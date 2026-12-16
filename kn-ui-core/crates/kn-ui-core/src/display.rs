@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use crate::controller::Env;
 use crate::fields::{
     FieldTypes, as_text, companion_attribute, companions_of, field_label, field_value,
-    formatter_of, is_record_id, name_of,
+    formatter_of, fraction_digits, is_record_id, money_parts, name_of,
 };
 use crate::format::format_value;
 use crate::json::{object, str_of};
@@ -352,7 +352,26 @@ fn formatted(
 ) -> Value {
     let kind = str_of(format, "kind").unwrap_or_default();
     let mut format = format.clone();
-    if kind == "currency"
+    // Spec p10/03 R34: a money value shows its amount in its own currency; the format's
+    // `currency` is the value's, never its own, and its `digits` never drop below the amount's
+    // (a rounded money would display as exact).
+    let money = (formatter_of(field, types) == "money")
+        .then(|| money_parts(value))
+        .flatten();
+    if let Some((amount, code)) = money {
+        let own = fraction_digits(amount);
+        let digits = format.get("digits").and_then(Value::as_u64).unwrap_or(0) as usize;
+        format["digits"] = Value::from(digits.max(own));
+        if kind == "currency" {
+            format["currency"] = Value::from(code);
+        } else if let Some(members) = format.as_object_mut() {
+            members.remove("currency");
+        }
+    }
+    let amount_value = money.map(|(amount, _)| Value::from(amount));
+    let value = amount_value.as_ref().unwrap_or(value);
+    if money.is_none()
+        && kind == "currency"
         && let Some(code) = currency_code(env, field, record, types, str_of(&format, "currency"))
     {
         format["currency"] = Value::from(code);
@@ -471,7 +490,8 @@ fn companion_code(field: &Value, record: &Value, types: &FieldTypes) -> Option<S
 /// Kn-dev spec p8/14 R26: the text beside a currency, percent or `unit` control's input, as the
 /// host's locale places it: a zero formatted in the field's kind, split at its digits. A currency
 /// takes the control's own companion code (the code being typed), else the display format's, else
-/// the tenant's default; with no code it has none. `control` is the control's value.
+/// the tenant's default; with no code it has none. `control` is the control's value. A money
+/// field's code is its fixed one, else the typed one (spec p10/03 R33).
 pub(crate) fn affix(
     env: &Env<'_>,
     field: &Value,
@@ -486,22 +506,17 @@ pub(crate) fn affix(
         .and_then(|format| str_of(format, "kind"))
         .unwrap_or(renderer);
     let spec = match kind {
-        "currency" => {
-            let typed = companions_of(field, types)
-                .first()
-                .and_then(|suffix| control.get(suffix.as_str()))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|code| is_code(code))
-                .map(str::to_ascii_uppercase);
-            let code = typed
-                .or_else(|| {
-                    format
-                        .and_then(|f| str_of(f, "currency"))
-                        .filter(|c| is_code(c))
-                        .map(str::to_owned)
-                })
-                .or_else(|| default_currency(env))?;
+        "currency" | "money" => {
+            // A money field's code is the fixed one, else the one being typed; no other.
+            let code = if renderer == "money" {
+                crate::fields::money_code(field, control).filter(|c| is_code(c))?
+            } else {
+                format
+                    .and_then(|f| str_of(f, "currency"))
+                    .filter(|c| is_code(c))
+                    .map(str::to_owned)
+                    .or_else(|| default_currency(env))?
+            };
             let mut spec = object([
                 ("kind", Value::from("currency")),
                 ("value", Value::from("0")),
@@ -862,23 +877,24 @@ fn built_in(
             }
             shown
         }
-        "currency" => {
-            if crate::exact::Decimal::from_json(&value).is_none() {
+        "money" => {
+            // Spec p10/03 R34: the amount in the value's own currency, its digits those of the
+            // amount's text; a value that is not the wire object shows as text.
+            let Some((amount, code)) = money_parts(&value) else {
                 return text(as_text(Some(&value)));
-            }
-            // Kn-dev spec p8/14 R20: with no companion code, the tenant's default currency.
-            let code = companion_code(field, record, types).or_else(|| default_currency(env));
-            // A three-letter code is the locale's currency format; another code is the amount and
-            // the code as written; none is the amount alone.
-            match code.as_deref() {
-                Some(code) if code.len() == 3 && code.bytes().all(|b| b.is_ascii_alphabetic()) => {
-                    numeric(text(number(
-                        serde_json::json!({"kind": "currency", "currency": code, "digits": 2}),
-                    )))
-                }
-                Some(code) => numeric(text(format!("{} {code}", number(two)))),
-                None => numeric(text(number(two))),
-            }
+            };
+            let spec = serde_json::json!({
+                "kind": "currency",
+                "currency": code,
+                "digits": fraction_digits(amount),
+            });
+            let amount = Value::from(amount);
+            numeric(text(format_value(
+                &amount,
+                Some(&spec),
+                env.time_zone,
+                env.locale,
+            )))
         }
         "percent" => {
             if crate::exact::Decimal::from_json(&value).is_none() {

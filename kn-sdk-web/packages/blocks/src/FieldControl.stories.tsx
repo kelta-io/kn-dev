@@ -2,7 +2,7 @@ import { fieldValue } from '@kn/sdk';
 import type { Story, StoryDefault } from '@ladle/react';
 import { useState } from 'react';
 import { FieldControl } from './FieldControl.tsx';
-import { type ControlValue, companionValues, toControlValue } from './fields.ts';
+import { type ControlValue, toControlValue } from './fields.ts';
 import { COMPUTED, COMPUTED_RECORD } from './testing/computed.ts';
 import { createFakeServer } from './testing/fakeServer.ts';
 import { FIELD_TYPES, TASK_RECORDS, TASKS, VENUE_RECORDS, VENUES } from './testing/fixtures.ts';
@@ -24,7 +24,7 @@ const RENDERERS: Readonly<Record<string, Parameters<typeof toControlValue>[0]>> 
   DATETIME: 'datetime',
   JSON: 'json',
   LOOKUP: 'reference',
-  CURRENCY: 'currency',
+  MONEY: 'money',
   PERCENT: 'percent',
   PHONE: 'phone',
   EMAIL: 'email',
@@ -32,8 +32,6 @@ const RENDERERS: Readonly<Record<string, Parameters<typeof toControlValue>[0]>> 
   RICH_TEXT: 'rich_text',
   GEOLOCATION: 'geolocation',
 };
-
-const COMPANIONS: Readonly<Record<string, readonly string[]>> = { CURRENCY: ['currency_code'] };
 
 function Controls({
   disabled = false,
@@ -54,7 +52,6 @@ function Controls({
         toControlValue(
           RENDERERS[field.type] ?? 'text',
           record === undefined ? undefined : fieldValue(record, field.name),
-          companionValues(field, COMPANIONS[field.type] ?? [], record?.attributes),
         ),
       ]),
     ),
@@ -104,7 +101,7 @@ export const WithErrors: Story = () => {
   );
 };
 
-/** One control per Phase 2 renderer key (spec p2/05): currency, percent, phone, email, url, rich text, geolocation. */
+/** One control per Phase 2 renderer key (spec p2/05): money, percent, phone, email, url, rich text, geolocation. */
 export const ExtendedTypes: Story = () => {
   const [server] = useState(() => sampleServer());
   return (

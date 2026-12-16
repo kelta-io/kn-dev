@@ -8,9 +8,28 @@ import { type Definition, type FieldDescriptor, fieldOrFail, isSecret } from './
 
 const INTEGER = /^-?(0|[1-9]\d*)$/;
 const NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
+/** A money amount's text (spec p10/03 R4): digits and one point, no exponent, no `+`. */
+const AMOUNT = /^-?\d+(\.\d+)?$/;
+const CURRENCY_CODE = /^[A-Z]{3}$/;
 
 function invalid(field: FieldDescriptor, raw: string, what: string): CliError {
   return new CliError('INVALID_VALUE', `${field.name} is ${field.type}: '${raw}' is not ${what}`);
+}
+
+/**
+ * A money cell is `"<amount> <CODE>"` (`12.50 USD`); a fixed-currency field also takes the bare
+ * amount (spec p10/03 R37). The amount stays text, as written: the server checks its digits
+ * against the currency's exponent (R6), the CLI keeps no currency table.
+ */
+function money(field: FieldDescriptor, raw: string): { amount: string; currency: string } {
+  const [amount = '', code, ...extra] = raw.trim().split(/\s+/);
+  if (!AMOUNT.test(amount) || extra.length > 0) throw invalid(field, raw, "an amount like '12.50 USD'");
+  if (code === undefined) {
+    if (field.fixedCurrency === undefined) throw invalid(field, raw, "an amount and a currency, like '12.50 USD'");
+    return { amount, currency: field.fixedCurrency };
+  }
+  if (!CURRENCY_CODE.test(code)) throw invalid(field, raw, 'a 3-letter currency code like USD');
+  return { amount, currency: code };
 }
 
 /** A command-line value as the field's type; the literal `null` is null on every type. */
@@ -23,8 +42,9 @@ export function coerce(field: FieldDescriptor, raw: string): unknown {
       if (!INTEGER.test(raw) || !Number.isSafeInteger(Number(raw))) throw invalid(field, raw, 'an integer');
       return Number(raw);
     }
+    case 'MONEY':
+      return money(field, raw);
     case 'DOUBLE':
-    case 'CURRENCY':
     case 'PERCENT':
       if (!NUMBER.test(raw) || !Number.isFinite(Number(raw))) throw invalid(field, raw, 'a number');
       return Number(raw);

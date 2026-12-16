@@ -15834,7 +15834,7 @@
             "x-kn-order": 5
           },
           "field": {
-            "description": "Inside a record form: the field the value is written to (INTEGER, LONG, DOUBLE, PERCENT or CURRENCY). Give this or a state entry.",
+            "description": "Inside a record form: the field the value is written to (INTEGER, LONG, DOUBLE, PERCENT or MONEY). Give this or a state entry.",
             "maxLength": 128,
             "title": "Field",
             "type": "string",
@@ -16066,7 +16066,7 @@
         ],
         "root": "kn-slider-input"
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {

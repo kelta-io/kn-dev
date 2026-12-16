@@ -688,7 +688,7 @@ enum ValueKind {
 
 fn kind_of(field: &Field) -> ValueKind {
     match field.spec.type_key.as_str() {
-        "CURRENCY" => return ValueKind::Currency,
+        "MONEY" => return ValueKind::Currency,
         "PICKLIST" | "MULTI_PICKLIST" | "RICH_TEXT" => return ValueKind::Text,
         _ => {}
     }

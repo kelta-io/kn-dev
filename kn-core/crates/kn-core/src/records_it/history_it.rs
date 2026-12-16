@@ -94,7 +94,7 @@ async fn sealed(h: &Harness) -> Uuid {
             {"name": "name", "type": "STRING", "required": true},
             {"name": "size", "type": "INTEGER"},
             {"name": "note", "type": "STRING", "encrypted": true},
-            {"name": "price", "type": "CURRENCY", "encrypted": true},
+            {"name": "price", "type": "RATE", "encrypted": true},
             {"name": "token", "type": "STRING", "classification": "secret"},
         ]),
     )
@@ -868,7 +868,7 @@ async fn a_field_delete_removes_its_keys_and_companions(pool: PgPoolOptions, con
         &h,
         json!([
             {"name": "name", "type": "STRING", "required": true},
-            {"name": "price", "type": "CURRENCY"},
+            {"name": "price", "type": "RATE"},
             {"name": "note", "type": "STRING"},
         ]),
     )

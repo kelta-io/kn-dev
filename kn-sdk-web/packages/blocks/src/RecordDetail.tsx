@@ -58,7 +58,14 @@ import {
   readableFields,
   toControlValue,
 } from './fields.ts';
-import { includeRefused, type ReferenceLabels, referenceOf, useReferenceLabels, useRenderers } from './hooks.ts';
+import {
+  includeRefused,
+  type ReferenceLabels,
+  referenceOf,
+  useCurrencies,
+  useReferenceLabels,
+  useRenderers,
+} from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { InlineFieldView } from './RecordField.tsx';
 import { RecordHistory, RecordHistoryPanel } from './RecordHistory.tsx';
@@ -602,6 +609,7 @@ function InlineField({ collection, field, record, etag, references, reload }: In
   const t = useT();
   const { rendererOf, companionsOf, storageTypeOf } = useRenderers();
   const renderer = rendererOf(field);
+  const currencies = useCurrencies({ enabled: renderer === 'money' });
   const update = useUpdateRecord(collection);
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState<ControlValue>(null);
@@ -625,7 +633,7 @@ function InlineField({ collection, field, record, etag, references, reload }: In
     if (saving.current || conflict) {
       return;
     }
-    const converted = fromControlValue(field, renderer, value, t, storageTypeOf(field));
+    const converted = fromControlValue(field, renderer, value, t, storageTypeOf(field), currencies);
     if (!converted.ok) {
       setError(converted.error);
       return;

@@ -42,7 +42,7 @@ export const ACCOUNTS: FakeCollection = {
     { name: 'amount', type: 'INTEGER' },
     { name: 'big', type: 'LONG' },
     { name: 'ratio', type: 'DOUBLE' },
-    { name: 'price', type: 'CURRENCY' },
+    { name: 'price', type: 'MONEY' },
     { name: 'share', type: 'PERCENT' },
     { name: 'done', type: 'BOOLEAN' },
     { name: 'meta', type: 'JSON' },

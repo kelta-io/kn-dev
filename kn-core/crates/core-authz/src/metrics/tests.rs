@@ -33,7 +33,7 @@ fn tickets(registry: &SystemCollectionRegistry) -> Collection {
             {"name": "title", "type": "STRING"},
             {"name": "notes", "type": "TEXT"},
             {"name": "hours", "type": "INTEGER"},
-            {"name": "cost", "type": "CURRENCY"},
+            {"name": "cost", "type": "RATE"},
             {"name": "openedOn", "type": "DATE"},
             {"name": "closedAt", "type": "DATETIME"},
             {"name": "urgent", "type": "BOOLEAN"},

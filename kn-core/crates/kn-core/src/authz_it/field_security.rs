@@ -273,7 +273,7 @@ async fn a_lazy_branch_still_suppresses_the_root(pool: PgPoolOptions, connect: P
 /// N13: a companion follows its parent on read and on write.
 #[sqlx::test(migrations = false)]
 async fn a_companion_follows_its_parent(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let price = json!({"name": "price", "type": "CURRENCY"});
+    let price = json!({"name": "price", "type": "RATE"});
     let w = World::with_fields(pool, connect, all(), &[price]).await;
     let sent = json!({"price": 5, "price_currency_code": "EUR"});
     let (status, body) =

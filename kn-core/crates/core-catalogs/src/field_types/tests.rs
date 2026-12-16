@@ -6,7 +6,7 @@
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-use crate::{FieldTypeCatalog, FieldTypeEntry};
+use crate::{FieldTypeCatalog, FieldTypeEntry, StorageType};
 
 /// The core package's record file, as `migrate` installs it.
 fn catalog() -> FieldTypeCatalog {
@@ -46,7 +46,6 @@ fn phase_2_entries_build_a_catalog() {
             "ARRAY",
             "AUTO_NUMBER",
             "BOOLEAN",
-            "CURRENCY",
             "DATE",
             "DATETIME",
             "DOUBLE",
@@ -60,10 +59,12 @@ fn phase_2_entries_build_a_catalog() {
             "LONG",
             "LOOKUP",
             "MASTER_DETAIL",
+            "MONEY",
             "MULTI_PICKLIST",
             "PERCENT",
             "PHONE",
             "PICKLIST",
+            "RATE",
             "RICH_TEXT",
             "ROLLUP_SUMMARY",
             "ROLLUP_SUMMARY_DATE",
@@ -73,10 +74,12 @@ fn phase_2_entries_build_a_catalog() {
             "URL"
         ]
     );
-    let currency = catalog.get("CURRENCY").unwrap();
-    assert_eq!(currency.column_type().as_deref(), Some("numeric(18,2)"));
-    assert_eq!(currency.companions().len(), 1);
-    assert_eq!(currency.companions()[0].suffix, "currency_code");
+    let money = catalog.get("MONEY").unwrap();
+    assert_eq!(money.column_type().as_deref(), Some("bigint"));
+    assert!(
+        money.companions().is_empty(),
+        "the currency column is the storage type's, not a companion"
+    );
     assert_eq!(
         catalog.get("PERCENT").unwrap().column_type().as_deref(),
         Some("numeric(8,4)")
@@ -95,7 +98,7 @@ fn phase_2_entries_build_a_catalog() {
         "lowercase array stays JSON (R9)"
     );
     for (alias, key) in [
-        ("currency", "CURRENCY"),
+        ("rate", "RATE"),
         ("percent", "PERCENT"),
         ("phone", "PHONE"),
         ("email", "EMAIL"),
@@ -385,4 +388,27 @@ fn computed_entries_have_no_physical_storage_or_search() {
     }
     let stored: FieldTypeEntry = serde_json::from_value(json!({"key":"BROKEN","displayName":"Broken"})).unwrap();
     assert_eq!(stored.problems(), ["stored entries require storageType"]);
+}
+
+/// Spec p10/03 R1, C2: `MONEY` replaces `CURRENCY`.
+#[test]
+fn money_replaces_currency() {
+    let catalog = catalog();
+    assert!(catalog.get("CURRENCY").is_none());
+    assert!(catalog.resolve("currency").is_none(), "the alias is dropped (C2)");
+    let money = catalog.get("MONEY").unwrap();
+    assert_eq!(money.storage_type, Some(StorageType::Money));
+    assert_eq!(money.renderer.as_deref(), Some("money"));
+    assert!(!money.is_unique());
+    assert!(money.aliases.as_ref().is_none_or(Vec::is_empty));
+}
+
+/// Spec p10/03 R14: `RATE` is a plain number with 12 decimals, not money.
+#[test]
+fn rate_entry() {
+    let catalog = catalog();
+    let rate = catalog.get("RATE").unwrap();
+    assert_eq!(rate.column_type().as_deref(), Some("numeric(28,12)"));
+    assert_eq!(rate.storage_type, Some(StorageType::Decimal));
+    assert!(rate.companions().is_empty());
 }

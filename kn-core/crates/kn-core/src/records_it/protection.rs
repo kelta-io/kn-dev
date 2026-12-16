@@ -236,8 +236,8 @@ async fn a_decimal_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, conne
         None,
         json!([
             {"name": "label", "type": "STRING"},
-            {"name": "amount", "type": "CURRENCY", "encrypted": true},
-            {"name": "plain_amount", "type": "CURRENCY"},
+            {"name": "amount", "type": "RATE", "encrypted": true},
+            {"name": "plain_amount", "type": "RATE"},
             {"name": "rate", "type": "PERCENT", "encrypted": true},
             {"name": "plain_rate", "type": "PERCENT"},
         ]),

@@ -1,0 +1,82 @@
+/**
+ * P10.03 — MONEY: an amount in a currency, exact (spec p10/03 R1, R3–R8). Written, not run
+ * locally (no stack): CI's acceptance job runs it. The cases for R2 (the `money` attribute),
+ * R9–R30, R36 and R38 wait for the rest of the slice (spec status line).
+ *
+ * Kelta Next suite. Environment: see ../support/collections.ts.
+ */
+import { expect, test } from '@playwright/test';
+import {
+  call,
+  createUserCollection,
+  deleteCollection,
+  errorAtPointer,
+  postRecord,
+  show,
+  tenantA,
+  type UserCollection,
+} from '../support/collections';
+import { forSlice } from '../support/slices';
+
+test.describe('P10.03 money', forSlice('p10/03'), () => {
+  const made: UserCollection[] = [];
+
+  test.afterEach(async ({ request }) => {
+    for (const collection of made.reverse()) {
+      await deleteCollection(request, tenantA, collection);
+    }
+    made.length = 0;
+  });
+
+  async function priced(request: Parameters<typeof createUserCollection>[0]): Promise<UserCollection> {
+    const created = await createUserCollection(request, tenantA, [{ name: 'price', type: 'MONEY' }], {}, {
+      recordAccess: { canRead: true, canCreate: true },
+    });
+    made.push(created);
+    return created;
+  }
+
+  test('MONEY is in the catalog, CURRENCY is not', async ({ request }) => {
+    const money = await call(request, tenantA, 'GET', '/api/field-types?filter[key][eq]=MONEY');
+    expect(money.status, show(money)).toBe(200);
+    expect((money.body.data as unknown[]).length).toBe(1);
+    const currency = await call(request, tenantA, 'GET', '/api/field-types?filter[key][eq]=CURRENCY');
+    expect((currency.body.data as unknown[]).length, show(currency)).toBe(0);
+  });
+
+  test('the wire value is a string amount and a code; numbers and partial objects are refused', async ({ request }) => {
+    const c = await priced(request);
+    const ok = await postRecord(request, tenantA, c.name, { price: { amount: '12.5', currency: 'USD' } });
+    expect(ok.status, show(ok)).toBe(201);
+    const served = (ok.body.data as { attributes: Record<string, unknown> }).attributes.price;
+    expect(served, 'served with exactly the exponent digits').toEqual({ amount: '12.50', currency: 'USD' });
+    for (const bad of [{ amount: 12.5, currency: 'USD' }, { amount: '1e3', currency: 'USD' }, { currency: 'USD' }, { amount: '1', extra: 1 }]) {
+      const result = await postRecord(request, tenantA, c.name, { price: bad });
+      expect(result.status, show(result)).toBe(400);
+    }
+    const noCurrency = await postRecord(request, tenantA, c.name, { price: { amount: '1.00' } });
+    errorAtPointer(noCurrency, '/data/attributes/price/currency', 'moneyCurrency');
+  });
+
+  test('JPY refuses 0.5, USD refuses 1.234, KWD takes 1.234, trailing zeros are exact, bigint overflow is moneyRange', async ({ request }) => {
+    const c = await priced(request);
+    errorAtPointer(await postRecord(request, tenantA, c.name, { price: { amount: '0.5', currency: 'JPY' } }), '/data/attributes/price/amount', 'moneyScale');
+    errorAtPointer(await postRecord(request, tenantA, c.name, { price: { amount: '1.234', currency: 'USD' } }), '/data/attributes/price/amount', 'moneyScale');
+    const kwd = await postRecord(request, tenantA, c.name, { price: { amount: '1.234', currency: 'KWD' } });
+    expect(kwd.status, show(kwd)).toBe(201);
+    const exact = await postRecord(request, tenantA, c.name, { price: { amount: '12.500', currency: 'USD' } });
+    expect(exact.status, show(exact)).toBe(201);
+    expect((exact.body.data as { attributes: { price: unknown } }).attributes.price).toEqual({ amount: '12.50', currency: 'USD' });
+    errorAtPointer(await postRecord(request, tenantA, c.name, { price: { amount: '92233720368547758.08', currency: 'USD' } }), '/data/attributes/price/amount', 'moneyRange');
+  });
+
+  test('an unknown currency is refused and null clears both columns', async ({ request }) => {
+    const c = await priced(request);
+    errorAtPointer(await postRecord(request, tenantA, c.name, { price: { amount: '1', currency: 'ZZZ' } }), '/data/attributes/price/currency', 'moneyCurrency');
+    const created = await postRecord(request, tenantA, c.name, { price: { amount: '3', currency: 'EUR' } });
+    const id = (created.body.data as { id: string }).id;
+    const cleared = await call(request, tenantA, 'PATCH', `/api/${c.name}/${id}`, { data: { type: c.name, id, attributes: { price: null } } });
+    expect(cleared.status, show(cleared)).toBe(200);
+    expect((cleared.body.data as { attributes: { price: unknown } }).attributes.price).toBeNull();
+  });
+});

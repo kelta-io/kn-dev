@@ -139,7 +139,7 @@ fn coerces(inferred: ValueType, field: &Field) -> bool {
         StorageType::Date => inferred == ValueType::Date,
         StorageType::Datetime => matches!(inferred, ValueType::Datetime | ValueType::Date),
         StorageType::Json => true,
-        StorageType::Bytes | StorageType::Vector => false,
+        StorageType::Bytes | StorageType::Vector | StorageType::Money => false,
     }
 }
 

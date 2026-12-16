@@ -62,7 +62,7 @@ fn column_types_follow_the_storage_type() {
         assert_eq!(plan.column_type, expected, "{key}");
     }
     // Spec p2/05: a companion's column follows its field's; an entry's `unique` is an index.
-    let plans = column_plans(&registry, registry.catalog(), &field("amount", "CURRENCY", None, false)).unwrap();
+    let plans = column_plans(&registry, registry.catalog(), &field("amount", "MONEY", None, false)).unwrap();
     let columns: Vec<(&str, String)> = plans
         .iter()
         .map(|p| (p.column.as_str(), p.column_type.sql().to_string()))
@@ -70,8 +70,8 @@ fn column_types_follow_the_storage_type() {
     assert_eq!(
         columns,
         [
-            ("amount", "numeric(18,2)".to_owned()),
-            ("amount_currency_code", "text".to_owned())
+            ("amount", "bigint".to_owned()),
+            ("amount_currency", "character(3)".to_owned())
         ]
     );
     let external = column_plan(&registry, &field("ref", "EXTERNAL_ID", None, false))
@@ -226,7 +226,7 @@ fn computed_logical_entries_never_allocate_a_column_or_index() {
 #[test]
 fn a_companion_of_an_encrypted_field_is_bytea() {
     let registry = registry();
-    let mut field = field("price", "CURRENCY", None, true);
+    let mut field = field("price", "MONEY", None, true);
     field.attributes.encrypted = true;
     let plans = column_plans(&registry, registry.catalog(), &field).unwrap();
     assert!(plans.len() > 1, "{plans:?}");
@@ -234,4 +234,19 @@ fn a_companion_of_an_encrypted_field_is_bytea() {
         assert_eq!(plan.column_type, ColumnType::Bytea, "{}", plan.column);
         assert!(!plan.unique, "{}", plan.column);
     }
+}
+
+/// Spec p10/03 R3: a money field plans two columns, minor units and the currency code.
+#[test]
+fn a_money_field_plans_two_columns() {
+    let registry = registry();
+    let plans = column_plans(&registry, registry.catalog(), &field("price", "MONEY", None, false)).unwrap();
+    let columns: Vec<(&str, ColumnType)> = plans.iter().map(|p| (p.column.as_str(), p.column_type)).collect();
+    assert_eq!(
+        columns,
+        [("price", ColumnType::BigInt), ("price_currency", ColumnType::Char3)]
+    );
+    assert!(plans.iter().all(|p| !p.unique));
+    let entry = registry.catalog().get("MONEY").unwrap();
+    assert_eq!(columns_of(entry, "price"), ["price", "price_currency"]);
 }

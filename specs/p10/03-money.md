@@ -1,6 +1,15 @@
 # P10.03 — MONEY: an amount in a currency, exact, validated and never silently rounded
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice by path: it changes `core-query` (`grammar.rs`,
+> **Status:** 🟡 Partly built (2026-12-15). Built: R1, R3 (two columns, no DB check constraint:
+> the pipeline is the only writer), R4–R8 without the `money` attribute's storage, `StorageType::Money`,
+> `ColumnType::Char3`, `MONEY` and `RATE` replacing `CURRENCY`, the seeded ISO rows
+> (`crates/core-catalogs/data/iso-4217.json`) and the pod table `core_catalogs::money::CurrencyTable`, rounding modes (pure),
+> display and edit controls, CLI text form, document values. **Not built** (follow-up on this branch): the
+> `currencies` and `fx-rates` collections, migration, `money` attribute storage (R2), tenant-added currencies
+> (the table is process-wide, so a per-tenant overlay is needed first), R9–R15, R16–R24 (formulas, `CONVERT`,
+> `money.convert`), R25–R30 (query names, aggregate, rollup, metrics), R31 history check, R38 (an
+> `encrypted` MONEY field is refused until the pair is sealed together), contracts, `MANAGE_FX_RATES`, the p2/48 R2
+> relaxation. Original status: ⚪ Draft (2026-12-15). Security slice by path: it changes `core-query` (`grammar.rs`,
 > `sql.rs`, `eval.rs`), `core-metadata` (`store.rs`, `pipeline.rs`, `derive.rs`), `core-documents`
 > and `kn-sdk-rust/crates/kn-db/src/ddl.rs` (`.github/security-paths.yaml`). Craig reviews the spec.
 > **Repos:** kn-protocol, kn-core (`core-catalogs`, `core-model`, `core-storage`, `core-metadata`,

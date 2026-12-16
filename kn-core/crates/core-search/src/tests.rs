@@ -52,7 +52,7 @@ fn label_is_cut_at_the_setting() {
 #[test]
 fn labelable_is_false_for_each_excluded_kind() {
     for labelable in [
-        "STRING", "TEXT", "INTEGER", "CURRENCY", "DOUBLE", "BOOLEAN", "DATE", "DATETIME", "EMAIL",
+        "STRING", "TEXT", "INTEGER", "RATE", "DOUBLE", "BOOLEAN", "DATE", "DATETIME", "EMAIL",
     ] {
         assert!(labelable_storage(&field(labelable)), "{labelable}");
     }

@@ -165,10 +165,10 @@ fn labels(field: &Field) -> BTreeMap<String, String> {
 
 /// The typed value of `field`'s `raw` attribute (C12); `null` for an absent value.
 fn typed(
-    collection: &Collection,
+    _collection: &Collection,
     field: &Field,
     raw: &Value,
-    attributes: &Map<String, Value>,
+    _attributes: &Map<String, Value>,
     zone: &TimeZone,
     max_bytes: u64,
 ) -> Value {
@@ -176,13 +176,14 @@ fn typed(
         return Value::Null;
     }
     match field.spec.type_key.as_str() {
-        "CURRENCY" => {
-            let code = collection
-                .companions_of(field.name())
-                .find_map(|c| attributes.get(c.name()).and_then(Value::as_str).map(str::to_owned));
-            return match decimal_text(raw) {
-                Some(value) => json!({"type": "currency", "value": value, "currency": code}),
-                None => Value::Null,
+        // Kn-dev spec p10/03 R36: the value is the money object, in its own currency.
+        "MONEY" => {
+            return match (
+                raw.get("amount").and_then(Value::as_str),
+                raw.get("currency").and_then(Value::as_str),
+            ) {
+                (Some(value), code) => json!({"type": "currency", "value": value, "currency": code}),
+                _ => Value::Null,
             };
         }
         "PICKLIST" | "MULTI_PICKLIST" => {

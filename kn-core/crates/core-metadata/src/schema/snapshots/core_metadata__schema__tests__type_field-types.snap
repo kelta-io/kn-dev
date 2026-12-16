@@ -154,7 +154,8 @@ expression: to_canonical_pretty(schema)
         "uuid",
         "vector",
         "bytes",
-        "reference"
+        "reference",
+        "money"
       ],
       "title": "storageType",
       "type": "string",

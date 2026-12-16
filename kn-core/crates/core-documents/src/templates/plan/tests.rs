@@ -42,13 +42,7 @@ fn fields_used_cover_every_source() {
         ("invoices", "paid"),
         ("invoices", "total"),
     ])));
-    // A currency's companion code is read and used with it.
-    assert!(
-        plan.used
-            .contains(&("invoices".to_owned(), "total_currency_code".to_owned())),
-        "{:?}",
-        plan.used
-    );
+    // A money value is one attribute: its currency travels in the object (spec p10/03 R36).
     assert!(plan.fieldsets["invoices"].contains("lines"), "{:?}", plan.fieldsets);
     assert!(plan.fieldsets["invoice-lines"].contains("customer"));
     // A cell path is read from the root through the table's source.

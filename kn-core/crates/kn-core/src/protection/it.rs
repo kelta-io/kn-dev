@@ -108,7 +108,7 @@ impl Fixture {
                 json!([
                     {"name": "token", "type": "STRING", "classification": "secret"},
                     {"name": "note", "type": "STRING", "encrypted": true},
-                    {"name": "price", "type": "CURRENCY", "encrypted": true},
+                    {"name": "price", "type": "RATE", "encrypted": true},
                     {"name": "must", "type": "STRING", "encrypted": true, "required": true},
                     {"name": "plain", "type": "STRING"}
                 ]),

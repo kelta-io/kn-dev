@@ -1551,7 +1551,7 @@ fn derive(
             env.time_zone,
         );
         let control = match (values.get(&each.field), control) {
-            // A currency's parts other than the amount stay as they were.
+            // A money control's parts other than the derived ones stay as they were.
             (Some(Value::Object(kept)), Value::Object(parts)) => {
                 let mut merged = kept.clone();
                 merged.extend(parts);
@@ -2093,8 +2093,14 @@ fn change(
     } else {
         value
     };
-    remember_pick(controller, io, node, field, &value);
     let mut values = local_object(controller, node, "values");
+    let value = if renderer_of(shown, &types) == "money" {
+        let previous = values.get(field).cloned().unwrap_or(Value::Null);
+        crate::fields::money_typed(env, shown, &previous, value)
+    } else {
+        value
+    };
+    remember_pick(controller, io, node, field, &value);
     values.insert(field.to_owned(), value.clone());
     controller.set_local(io, node, "values", Value::Object(values));
     let mut dirty = local_strings(controller, node, "dirty");
@@ -2812,13 +2818,22 @@ pub(crate) fn control_of(
     }
     // A decimal-stored number or amount is exact text, never a binary number input.
     if storage_of(field, types) == Some("decimal")
-        && matches!(renderer, "number" | "percent" | "integer" | "currency")
+        && matches!(renderer, "number" | "percent" | "integer")
     {
         model["decimal"] = Value::Bool(true);
     }
-    // Kn-dev spec p8/14 R26: a currency, percent or unit amount shows its affix; the typed text
+    // Spec p10/03 R33: a money control is an amount input whose step and digits come from the
+    // currency's exponent, and a currency picker, both bound to the one `{amount, currency}`.
+    if renderer == "money" {
+        model["money"] = crate::fields::money_picker(env, field);
+        model["money"]["amount"] = crate::fields::money_amount(env, field, &value);
+        if let Some(code) = crate::fields::money_code(field, &value) {
+            model["money"]["code"] = Value::from(code);
+        }
+    }
+    // Kn-dev spec p8/14 R26: a money, percent or unit amount shows its affix; the typed text
     // stays as typed.
-    if matches!(renderer, "number" | "percent" | "integer" | "currency")
+    if matches!(renderer, "number" | "percent" | "integer" | "money")
         && let Some(affix) = crate::display::affix(env, field, types, &value)
     {
         model["affix"] = affix;
@@ -4006,11 +4021,33 @@ mod tests {
         );
         let mut fixture: Value =
             serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json");
+        fixture["manifest"]["currencies"] = json!([
+            {"code": "EUR", "exponent": 2, "name": "Euro", "symbol": "€", "active": true},
+            {"code": "SEK", "exponent": 2, "name": "Krona", "symbol": "kr", "active": true},
+            {"code": "JPY", "exponent": 0, "name": "Yen", "symbol": "¥", "active": true},
+            {"code": "DEM", "exponent": 2, "name": "Mark", "symbol": "DM", "active": false}
+        ]);
+        // The fixture's field types answer a `currency` entry; this test makes it the MONEY one.
+        for step in fixture["steps"].as_array_mut().into_iter().flatten() {
+            for entry in step["input"]["result"]["body"]["data"]
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+            {
+                if entry["id"] == "currency" {
+                    entry["attributes"] =
+                        json!({"key": "MONEY", "renderer": "money", "storageType": "money"});
+                    entry["id"] = json!("MONEY");
+                }
+            }
+        }
         let fields = fixture["steps"][4]["input"]["result"]["body"]["data"]["attributes"]["fields"]
             .as_array_mut()
             .expect("fields");
-        fields.push(json!({"name": "price", "type": "currency",
-            "display": {"format": {"kind": "currency", "currency": "EUR"}}}));
+        fields.push(json!({"name": "price", "type": "MONEY",
+            "money": {"currency": {"mode": "fixed", "code": "EUR"}}}));
+        fields.push(json!({"name": "cost", "type": "MONEY",
+            "money": {"currency": {"mode": "variable", "allowed": ["SEK", "JPY", "DEM"]}}}));
         fields.push(
             json!({"name": "share", "type": "number", "display": {"format": {"kind": "percent"}}}),
         );
@@ -4062,15 +4099,74 @@ mod tests {
         assert_eq!(control(&core, "share")["affix"], json!({"end": "%"}));
         assert_eq!(control(&core, "weight")["affix"], json!({"end": "kg"}));
         assert_eq!(control(&core, "amount").get("affix"), None);
-        // The typed companion code wins; the typed amount stays as typed.
-        core.handle(
-            &json!({"kind": "event", "session": "s1", "generation": "2", "node": "form", "name": "change",
-                "payload": {"field": "price", "value": {"$amount": "1234.50", "currency_code": "sek"}}}),
-            Some(&now),
-        );
+        // A fixed field shows its code, not editable; its amount takes the exponent.
         let price = control(&core, "price");
-        assert_eq!(price["affix"], json!({"end": "kr"}), "{price}");
-        assert_eq!(price["value"]["$amount"], json!("1234.50"));
+        assert_eq!(price["renderer"], json!("money"));
+        assert_eq!(price["money"]["editable"], json!(false));
+        assert_eq!(price["money"]["code"], json!("EUR"));
+        assert_eq!(
+            price["money"]["amount"],
+            json!({"step": "0.01", "digits": 2})
+        );
+        // A variable field picks among the active currencies its `allowed` names, and has no
+        // affix or digits until one is chosen.
+        let cost = control(&core, "cost");
+        assert_eq!(cost["money"]["editable"], json!(true));
+        let codes: Vec<&str> = cost["money"]["currencies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["code"].as_str())
+            .collect();
+        assert_eq!(codes, ["SEK", "JPY"]);
+        assert_eq!(cost["money"]["amount"], Value::Null);
+        assert_eq!(cost.get("affix"), None);
+        let change = |core: &mut crate::UiCore, field: &str, value: Value| {
+            core.handle(
+                &json!({"kind": "event", "session": "s1", "generation": "2", "node": "form", "name": "change",
+                    "payload": {"field": field, "value": value}}),
+                Some(&now),
+            );
+        };
+        // The typed code gives the affix and the digits; the typed amount stays as typed.
+        change(
+            &mut core,
+            "cost",
+            json!({"amount": "1234.50", "currency": "SEK"}),
+        );
+        let cost = control(&core, "cost");
+        assert_eq!(cost["affix"], json!({"end": "kr"}), "{cost}");
+        assert_eq!(
+            cost["value"],
+            json!({"amount": "1234.50", "currency": "SEK"})
+        );
+        assert_eq!(cost["money"]["amount"]["digits"], json!(2));
+        // A digit beyond the exponent is refused as typed: the amount stays as it was.
+        change(
+            &mut core,
+            "cost",
+            json!({"amount": "1234.505", "currency": "SEK"}),
+        );
+        assert_eq!(
+            control(&core, "cost")["value"],
+            json!({"amount": "1234.50", "currency": "SEK"})
+        );
+        // JPY has no fraction.
+        change(
+            &mut core,
+            "cost",
+            json!({"amount": "1234", "currency": "JPY"}),
+        );
+        assert_eq!(
+            control(&core, "cost")["money"]["amount"],
+            json!({"step": "1", "digits": 0})
+        );
+        change(
+            &mut core,
+            "cost",
+            json!({"amount": "1234.5", "currency": "JPY"}),
+        );
+        assert_eq!(control(&core, "cost")["value"]["amount"], json!("1234"));
     }
 
     // ---- kn-dev spec p8/22: pickers from metadata ----

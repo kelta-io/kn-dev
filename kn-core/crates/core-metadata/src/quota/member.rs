@@ -273,7 +273,7 @@ fn refused(field: &str, code: &str, detail: impl Into<String>, meta: Map<String,
 fn scalar_kind(type_key: &str) -> Option<&'static str> {
     match type_key {
         "BOOLEAN" => Some("boolean"),
-        "INTEGER" | "LONG" | "DOUBLE" | "NUMBER" | "CURRENCY" | "PERCENT" => Some("number"),
+        "INTEGER" | "LONG" | "DOUBLE" | "NUMBER" | "PERCENT" => Some("number"),
         "LOOKUP" | "MASTER_DETAIL" | "JSON" | "ARRAY" | "MULTI_PICKLIST" | "ENTITLEMENTS" => None,
         _ => Some("string"),
     }

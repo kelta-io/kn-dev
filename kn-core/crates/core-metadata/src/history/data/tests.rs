@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::*;
-use crate::testing::registry_with;
+use crate::testing::registry_of;
 
 const GADGETS: &str = r#"{
   "name": "gadgets",
@@ -18,7 +18,7 @@ const GADGETS: &str = r#"{
   "fields": [
     {"name": "title", "type": "STRING"},
     {"name": "note", "type": "STRING"},
-    {"name": "price", "type": "CURRENCY"},
+    {"name": "price", "type": "PRICED"},
     {"name": "roll", "type": "INTEGER"}
   ]
 }"#;
@@ -29,7 +29,24 @@ fn id(n: u128) -> Uuid {
 
 /// A tracked user collection with `roll` as a stored platform-derived field.
 fn gadgets() -> Collection {
-    let registry = registry_with(&[("collections/gadgets.json", GADGETS)], Vec::new());
+    // The catalog has no entry with a companion since p10/03 (MONEY is one value), so the test
+    // adds one: the history keys of a companion column are still a generic mechanism.
+    let mut types: Value =
+        serde_json::from_str(include_str!("../../../../../metadata/system/records/field-types.json")).unwrap();
+    types["records"].as_array_mut().unwrap().push(json!({
+        "key": "PRICED", "displayName": "Priced", "storageType": "decimal",
+        "storageConfig": {"precision": 18, "scale": 2},
+        "companions": [{"suffix": "currency_code", "displayName": "Currency Code", "storageType": "string"}],
+        "renderer": "number", "search": "none", "active": true
+    }));
+    let types = types.to_string();
+    let registry = registry_of(
+        &[
+            ("collections/gadgets.json", GADGETS),
+            ("records/field-types.json", &types),
+        ],
+        Vec::new(),
+    );
     let mut gadgets = registry.get("gadgets").unwrap().clone();
     let fields: BTreeMap<String, Uuid> = gadgets
         .fields

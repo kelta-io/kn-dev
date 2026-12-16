@@ -403,7 +403,7 @@ run once after the last, and a failure is the first error's `Record.*` name with
   collection without the tool's flow access and at each literal name under `attributes`,
   `references`, `filter` (field and operator), `sort`, `fields`, `groupBy` and the measures that
   the collection lacks. Its names are the API's: `id`, the audit fields and the resolved fields,
-  companions included (a `CURRENCY` field `amount` gives `amount_currency_code`). A key
+  companions included (a `GEOLOCATION`-style companion field gives its own column; a `MONEY` field is one value `{amount, currency}`). A key
   with a dynamic value (`"amount.$"`) still names its field; a dynamic member is checked when the
   step runs. A literal that names no collection is the reference walker's `400 reference`.
 

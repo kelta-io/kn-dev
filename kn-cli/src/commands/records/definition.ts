@@ -20,6 +20,8 @@ export interface FieldDescriptor {
   classification?: string | null;
   enum?: unknown[];
   reference?: { target: string };
+  /** A `MONEY` field's fixed currency code (spec p10/03 R2): its cell may be a bare amount. */
+  fixedCurrency?: string;
 }
 
 export interface Definition {
@@ -49,6 +51,8 @@ function fieldOf(raw: unknown): FieldDescriptor | null {
   if (Array.isArray(f.enum)) field.enum = f.enum;
   const reference = f.reference as { target?: unknown } | undefined;
   if (typeof reference?.target === 'string') field.reference = { target: reference.target };
+  const currency = (f.money as { currency?: { mode?: unknown; code?: unknown } } | undefined)?.currency;
+  if (currency?.mode === 'fixed' && typeof currency.code === 'string') field.fixedCurrency = currency.code;
   return field;
 }
 

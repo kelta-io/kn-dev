@@ -51,7 +51,14 @@ function route(name: string, path: string, ref: string): Record<string, unknown>
   };
 }
 
+/** The served `currencies` rows the core reads for a money control's exponent (spec p10/03 R35). */
+const CURRENCIES_SERVED = [
+  { code: 'USD', exponent: 2, name: 'US dollar', symbol: '$', active: true },
+  { code: 'EUR', exponent: 2, name: 'Euro', symbol: '€', active: true },
+];
+
 const MANIFEST = {
+  currencies: CURRENCIES_SERVED,
   messages: Object.fromEntries(Object.entries(MESSAGES).filter(([, value]) => typeof value === 'string')),
   routes: [
     route(ROUTES.list, '/r/:collection', 'kn.record-list'),
@@ -324,26 +331,25 @@ describe('RecordFormNode', () => {
     expect(await screen.findByTestId('fallback-not-found-collection')).toBeInTheDocument();
   });
 
-  it('sends a changed currency code with its amount on edit', async () => {
+  it('sends the whole money object when its currency changes on edit', async () => {
     const user = userEvent.setup();
     const harness = await renderForm({ collection: 'venues', id: id(201) });
-    const code = await screen.findByTestId('field-fee-currency_code');
-    expect(code).toHaveValue('EUR');
-    await user.clear(code);
-    await user.type(code, 'usd');
+    const code = await screen.findByTestId('field-fee-currency');
+    await waitFor(() => expect(code).toHaveValue('EUR'));
+    await user.selectOptions(code, 'USD');
     await user.click(screen.getByTestId('save-button'));
     await waitFor(() => expect(requests(harness, 'PATCH')).toHaveLength(1));
     expect(requests(harness, 'PATCH')[0]?.body).toEqual({
-      data: { type: 'venues', id: id(201), attributes: { fee: 1234.5, fee_currency_code: 'USD' } },
+      data: { type: 'venues', id: id(201), attributes: { fee: { amount: '1234.50', currency: 'USD' } } },
     });
   });
-  it('writes a currency code and a geolocation with their field on a create', async () => {
+  it('writes a money object and a geolocation with their field on a create', async () => {
     const user = userEvent.setup();
     const harness = await renderForm({ collection: 'venues' });
     await screen.findByTestId('form-fields');
     await user.type(screen.getByTestId('field-name'), 'Annex');
     await user.type(screen.getByTestId('field-fee'), '20');
-    await user.type(screen.getByTestId('field-fee-currency_code'), 'chf');
+    await user.selectOptions(await screen.findByTestId('field-fee-currency'), 'EUR');
     await user.type(screen.getByTestId('field-location-latitude'), '46.2');
     await user.type(screen.getByTestId('field-location-longitude'), '6.15');
     await user.click(screen.getByTestId('save-button'));
@@ -351,12 +357,16 @@ describe('RecordFormNode', () => {
     expect(requests(harness, 'POST')[0]?.body).toEqual({
       data: {
         type: 'venues',
-        attributes: { name: 'Annex', fee: 20, fee_currency_code: 'CHF', location: { latitude: 46.2, longitude: 6.15 } },
+        attributes: {
+          name: 'Annex',
+          fee: { amount: '20.00', currency: 'EUR' },
+          location: { latitude: 46.2, longitude: 6.15 },
+        },
       },
     });
   });
 
-  it('draws a decimal-stored amount as exact text and sends every digit', async () => {
+  it('draws a money amount as exact text and sends every digit', async () => {
     const user = userEvent.setup();
     const amount = '1234567890123456.12';
     const harness = await renderForm(
@@ -369,12 +379,11 @@ describe('RecordFormNode', () => {
                 ...entry,
                 records: VENUE_RECORDS.map((record) => ({
                   ...record,
-                  attributes: { ...record.attributes, fee: amount },
+                  attributes: { ...record.attributes, fee: { amount, currency: 'EUR' } },
                 })),
               }
             : entry,
         ),
-        fieldTypes: FIELD_TYPES.map((type) => (type.key === 'CURRENCY' ? { ...type, storageType: 'decimal' } : type)),
       },
     );
     const fee = await screen.findByTestId('field-fee');
@@ -385,7 +394,9 @@ describe('RecordFormNode', () => {
     await user.type(fee, '1234567890123456.13');
     await user.click(screen.getByTestId('save-button'));
     await waitFor(() => expect(requests(harness, 'PATCH')).toHaveLength(1));
-    expect(requests(harness, 'PATCH')[0]?.body).toMatchObject({ data: { attributes: { fee: '1234567890123456.13' } } });
+    expect(requests(harness, 'PATCH')[0]?.body).toMatchObject({
+      data: { attributes: { fee: { amount: '1234567890123456.13', currency: 'EUR' } } },
+    });
   });
 });
 

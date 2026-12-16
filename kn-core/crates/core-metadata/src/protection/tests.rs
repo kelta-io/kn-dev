@@ -31,7 +31,6 @@ fn the_type_matrix_of_the_core_catalog() {
         "BOOLEAN",
         "DATE",
         "DATETIME",
-        "CURRENCY",
         "PERCENT",
         "JSON",
         "ARRAY",
@@ -46,6 +45,8 @@ fn the_type_matrix_of_the_core_catalog() {
         "EXTERNAL_ID",
         "PICKLIST",
         "MULTI_PICKLIST",
+        // Spec p10/03 R38 is not built: sealing the pair together.
+        "MONEY",
     ] {
         assert!(!encryptable(catalog.get(key).expect(key)), "{key}");
     }

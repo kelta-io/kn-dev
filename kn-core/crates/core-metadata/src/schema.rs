@@ -271,6 +271,11 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
         StorageType::Uuid | StorageType::Reference => {
             p.insert("type".into(), json!("string"));
         }
+        StorageType::Money => {
+            // Spec p10/03 R4: one object, `amount` a string, `currency` three capitals.
+            p.insert("$ref".into(), json!("money.v1"));
+            p.insert("x-kn-money".into(), json!(true));
+        }
         StorageType::Vector => {
             p.insert("type".into(), json!("array"));
             p.insert("items".into(), json!({"type": "number"}));

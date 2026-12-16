@@ -104,13 +104,13 @@ describe('metadata computed fields', () => {
   });
 });
 
-it('ordinary read-only currency and geolocation retain disabled composite control semantics', async () => {
+it('ordinary read-only money and geolocation retain disabled composite control semantics', async () => {
   const changed = vi.fn();
   renderBlock(
     <>
       <FieldControl
-        field={field('fee', 'CURRENCY', { readOnly: true })}
-        value={toControlValue('currency', '1234567890123456.12', { currency_code: 'USD' })}
+        field={field('fee', 'MONEY', { readOnly: true })}
+        value={toControlValue('money', { amount: '1234567890123456.12', currency: 'USD' })}
         onChange={changed}
         id="readonly-fee"
       />
@@ -125,8 +125,8 @@ it('ordinary read-only currency and geolocation retain disabled composite contro
   const fee = await screen.findByTestId('field-fee');
   expect(fee).toHaveValue('1234567890123456.12');
   expect(fee).toBeDisabled();
-  expect(screen.getByTestId('field-fee-currency_code')).toHaveValue('USD');
-  expect(screen.getByTestId('field-fee-currency_code')).toBeDisabled();
+  expect(screen.getByTestId('field-fee-currency')).toHaveValue('USD');
+  expect(screen.getByTestId('field-fee-currency')).toBeDisabled();
   expect(screen.getByTestId('field-location-latitude')).toHaveValue(1.25);
   expect(screen.getByTestId('field-location-longitude')).toHaveValue(-2.5);
   expect(screen.getByTestId('field-location-latitude')).toBeDisabled();

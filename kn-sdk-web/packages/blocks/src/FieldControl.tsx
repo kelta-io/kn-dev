@@ -31,7 +31,6 @@ import {
 } from 'react';
 import { FieldValue } from './FieldValue.tsx';
 import {
-  AMOUNT,
   type ControlParts,
   type ControlValue,
   collectionLabel,
@@ -39,10 +38,13 @@ import {
   fieldLabel,
   isControlParts,
   isRecordId,
+  moneyChoices,
+  moneyRule,
   type Renderer,
   toControlValue,
 } from './fields.ts';
-import { useRenderers } from './hooks.ts';
+import { useCurrencies, useRenderers } from './hooks.ts';
+import { MoneyInputs } from './MoneyInputs.tsx';
 import { PicklistControl } from './PicklistControl.tsx';
 import { documentOf, isEmptyDocument } from './richText.ts';
 import { focusControl } from './web/focus.ts';
@@ -61,7 +63,7 @@ export interface FieldControlProps {
   readonly field: CollectionSchemaField;
   /**
    * The control's value (`toControlValue`): text, a boolean for a checkbox, an id or null for a
-   * reference, parts for `currency` (the amount and each companion) and `geolocation`.
+   * reference, parts for `money` (`amount` and `currency`) and `geolocation`.
    */
   readonly value: ControlValue;
   readonly diagnostic?: FormulaDiagnostic | undefined;
@@ -86,7 +88,7 @@ const REFERENCE_OPTIONS = 10;
  * A field's control, by its type's renderer key (spec p1/11 → Field controls and values; spec
  * p2/05 → UI contract), with its visible label, its description and its error tied by
  * `aria-describedby`. The control carries the test id `field-<name>`; a control with several
- * inputs gives the others `field-<name>-<part>` (a currency's companion suffix, a geolocation's
+ * inputs gives the others `field-<name>-<part>` (a money's `currency`, a geolocation's
  * `latitude` and `longitude`). Keyboard: native inputs; a reference is a combobox (arrows, Enter,
  * Escape); rich text is a multi-line editor with a toolbar.
  */
@@ -248,7 +250,10 @@ function Control({
           recordValues={recordValues}
         />
       );
-    case 'currency':
+    case 'money':
+      return (
+        <MoneyControl aria={aria} field={field} value={value} onChange={onChange} onBlur={onBlur} disabled={disabled} />
+      );
     case 'geolocation':
       return (
         <PartsControl
@@ -352,9 +357,36 @@ function inputType(renderer: Renderer): { type: string; step?: string; inputMode
   }
 }
 
+interface MoneyControlProps {
+  readonly aria: FieldAria;
+  readonly field: CollectionSchemaField;
+  readonly value: ControlValue;
+  readonly onChange: (value: ControlValue) => void;
+  readonly onBlur: (() => void) | undefined;
+  readonly disabled: boolean;
+}
+
+/** A `money` field (spec p10/03 R33): the amount and the currency, by the served currencies' exponent. */
+function MoneyControl({ aria, field, value, onChange, onBlur, disabled }: MoneyControlProps): ReactNode {
+  const rows = useCurrencies();
+  const parts: ControlParts = isControlParts(value) ? value : (toControlValue('money', null) as ControlParts);
+  return (
+    <MoneyInputs
+      aria={aria}
+      name={field.name}
+      parts={parts}
+      fixed={moneyRule(field).fixed}
+      choices={moneyChoices(field, rows)}
+      disabled={disabled}
+      onChange={onChange}
+      onBlur={onBlur}
+    />
+  );
+}
+
 interface PartsControlProps {
   readonly aria: FieldAria;
-  readonly renderer: 'currency' | 'geolocation';
+  readonly renderer: 'geolocation';
   readonly field: CollectionSchemaField;
   readonly value: ControlValue;
   readonly onChange: (value: ControlValue) => void;
@@ -378,57 +410,26 @@ interface Part {
 }
 
 /**
- * A control with several inputs. `currency`: the amount (step 0.01) and, per companion of the
- * entry, a 3-letter code input, upper-cased (spec p2/05: its attribute is `<field>_<suffix>`,
- * never derived from the type key). `geolocation`: latitude (−90 to 90) and longitude (−180 to
+ * A control with several inputs. `geolocation`: latitude (−90 to 90) and longitude (−180 to
  * 180). The first input takes the field's id and label; blur reports leaving the group.
  */
 function PartsControl({ aria, renderer, field, value, onChange, onBlur, disabled }: PartsControlProps): ReactNode {
   const t = useT();
-  const { companionsOf, storageTypeOf } = useRenderers();
-  const parts: ControlParts = isControlParts(value)
-    ? value
-    : (toControlValue(
-        renderer,
-        null,
-        Object.fromEntries(companionsOf(field).map((suffix) => [suffix, null])),
-      ) as ControlParts);
-  const list: Part[] =
-    renderer === 'currency'
-      ? [
-          {
-            key: AMOUNT,
-            labelKey: 'blocks.currency.amount',
-            input:
-              storageTypeOf(field) === 'decimal'
-                ? { type: 'text', inputMode: 'decimal' }
-                : { type: 'number', step: '0.01', inputMode: 'decimal' },
-            className: 'min-w-0 flex-1',
-          },
-          ...Object.keys(parts)
-            .filter((key) => key !== AMOUNT)
-            .map((key) => ({
-              key,
-              labelKey: 'blocks.currency.code',
-              input: { type: 'text', maxLength: 3 },
-              className: 'w-24',
-              inputClassName: 'uppercase',
-            })),
-        ]
-      : [
-          {
-            key: 'latitude',
-            labelKey: 'blocks.geolocation.latitude',
-            input: { type: 'number', step: 'any', inputMode: 'decimal', min: '-90', max: '90' },
-            className: 'min-w-0 flex-1',
-          },
-          {
-            key: 'longitude',
-            labelKey: 'blocks.geolocation.longitude',
-            input: { type: 'number', step: 'any', inputMode: 'decimal', min: '-180', max: '180' },
-            className: 'min-w-0 flex-1',
-          },
-        ];
+  const parts: ControlParts = isControlParts(value) ? value : (toControlValue(renderer, null) as ControlParts);
+  const list: Part[] = [
+    {
+      key: 'latitude',
+      labelKey: 'blocks.geolocation.latitude',
+      input: { type: 'number', step: 'any', inputMode: 'decimal', min: '-90', max: '90' },
+      className: 'min-w-0 flex-1',
+    },
+    {
+      key: 'longitude',
+      labelKey: 'blocks.geolocation.longitude',
+      input: { type: 'number', step: 'any', inputMode: 'decimal', min: '-180', max: '180' },
+      className: 'min-w-0 flex-1',
+    },
+  ];
 
   function leave(event: FocusEvent<HTMLElement>): void {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -446,7 +447,6 @@ function PartsControl({ aria, renderer, field, value, onChange, onBlur, disabled
       {list.map((part, index) => {
         const id = index === 0 ? aria.id : `${aria.id}-${part.key}`;
         const partId = `${aria.id}-${part.key}-label`;
-        const first = index === 0 && renderer === 'currency';
         return (
           <div key={part.key} className={`flex flex-col gap-1 ${part.className}`}>
             <span id={partId} className="text-muted-fg text-xs">
@@ -456,17 +456,11 @@ function PartsControl({ aria, renderer, field, value, onChange, onBlur, disabled
               {...aria}
               id={id}
               aria-labelledby={`${aria.id}-label ${partId}`}
-              testId={first ? `field-${field.name}` : `field-${field.name}-${part.key}`}
+              testId={`field-${field.name}-${part.key}`}
               {...part.input}
               className={part.inputClassName}
               value={parts[part.key] ?? ''}
-              onChange={(event) => {
-                const next =
-                  renderer === 'currency' && part.key !== AMOUNT
-                    ? event.target.value.toUpperCase()
-                    : event.target.value;
-                onChange({ ...parts, [part.key]: next });
-              }}
+              onChange={(event) => onChange({ ...parts, [part.key]: event.target.value })}
               disabled={disabled}
             />
           </div>

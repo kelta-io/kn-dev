@@ -556,6 +556,17 @@
             "null"
           ]
         },
+        "money": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MoneySpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The currency rule of a `MONEY` field (spec p10/03 R2)."
+        },
         "name": {
           "description": "The attribute name.",
           "maxLength": 100,
@@ -824,6 +835,83 @@
           "type": "string"
         }
       ]
+    },
+    "MoneyCurrency": {
+      "description": "The currency rule of a `MONEY` field (spec p10/03 R2).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Every value is in `code`; a write may omit the currency.",
+          "properties": {
+            "code": {
+              "description": "A `currencies` code.",
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            },
+            "mode": {
+              "const": "fixed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "code"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The value names its currency, from `allowed` when given.",
+          "properties": {
+            "allowed": {
+              "description": "The codes a value may use; absent means every active currency.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "mode": {
+              "const": "variable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MoneySpec": {
+      "additionalProperties": false,
+      "description": "The closed `money` attribute of a `MONEY` field (spec p10/03 R2; kn-protocol\n`schemas/metadata/money.v1.schema.json`). `min` and `max` are minor units and only a fixed\nfield takes them.",
+      "properties": {
+        "currency": {
+          "$ref": "#/$defs/MoneyCurrency",
+          "description": "Fixed or variable currency."
+        },
+        "max": {
+          "description": "Largest value, in minor units (fixed only).",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "min": {
+          "description": "Smallest value, in minor units (fixed only).",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "currency"
+      ],
+      "type": "object"
     },
     "NativeWrite": {
       "additionalProperties": false,
@@ -17323,7 +17411,7 @@
                 "x-kn-order": 5
               },
               "field": {
-                "description": "Inside a record form: the field the value is written to (INTEGER, LONG, DOUBLE, PERCENT or CURRENCY). Give this or a state entry.",
+                "description": "Inside a record form: the field the value is written to (INTEGER, LONG, DOUBLE, PERCENT or MONEY). Give this or a state entry.",
                 "maxLength": 128,
                 "title": "Field",
                 "type": "string",
@@ -17555,7 +17643,7 @@
             ],
             "root": "kn-slider-input"
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -35315,27 +35403,26 @@
         },
         {
           "active": true,
+          "description": "An exact amount in a currency: one value {amount, currency}. The amount has the currency's ISO 4217 digits and is never rounded; two currencies are never added.",
+          "displayName": "Money",
+          "key": "MONEY",
+          "renderer": "money",
+          "search": "none",
+          "storageType": "money"
+        },
+        {
+          "active": true,
           "aliases": [
-            "currency"
+            "rate"
           ],
-          "companions": [
-            {
-              "displayName": "Currency Code",
-              "storageType": "string",
-              "suffix": "currency_code",
-              "validation": {
-                "pattern": "^([A-Z]{3})?$"
-              }
-            }
-          ],
-          "description": "Money amount with 2 decimals, and its ISO 4217 currency code beside it.",
-          "displayName": "Currency",
-          "key": "CURRENCY",
-          "renderer": "currency",
+          "description": "A rate or unit price with more precision than a minor unit (an exchange rate, an hourly rate of 18.0625). Not money: no currency, a plain number in formulas.",
+          "displayName": "Rate",
+          "key": "RATE",
+          "renderer": "number",
           "search": "none",
           "storageConfig": {
-            "precision": 18,
-            "scale": 2
+            "precision": 28,
+            "scale": 12
           },
           "storageType": "decimal"
         },

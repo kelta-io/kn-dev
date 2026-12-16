@@ -11,7 +11,6 @@ Field-type catalog contract). A field's `type` is a key; code works per storage 
 | `ARRAY` | Array | `json` |  |  |  |  | json |
 | `AUTO_NUMBER` | Auto-number | `string` |  | `{"maxLength":100}` | auto_number |  | text |
 | `BOOLEAN` | Boolean | `boolean` |  |  | boolean |  | checkbox |
-| `CURRENCY` | Currency | `decimal` | `{"precision":18,"scale":2}` |  | currency |  | currency |
 | `DATE` | Date | `date` |  |  | date |  | date |
 | `DATETIME` | Date and Time | `datetime` |  |  | datetime |  | datetime |
 | `DOUBLE` | Number | `float` |  |  | number |  | number |
@@ -25,10 +24,12 @@ Field-type catalog contract). A field's `type` is a key; code works per storage 
 | `LONG` | Long | `integer` | `{"bits":64}` |  |  |  | integer |
 | `LOOKUP` | Lookup | `reference` |  |  | lookup | LOOKUP | reference |
 | `MASTER_DETAIL` | Master-Detail | `reference` |  |  | master_detail, reference | MASTER_DETAIL | reference |
+| `MONEY` | Money | `money` |  |  |  |  | money |
 | `MULTI_PICKLIST` | Multi-picklist | `string` | `{"many":true}` |  | multi_picklist |  | multi_picklist |
 | `PERCENT` | Percent | `decimal` | `{"precision":8,"scale":4}` |  | percent |  | percent |
 | `PHONE` | Phone | `string` |  | `{"maxLength":40,"pattern":"^([+]?[0-9() \\-.ext]+)?$"}` | phone |  | phone |
 | `PICKLIST` | Picklist | `string` |  |  | picklist |  | picklist |
+| `RATE` | Rate | `decimal` | `{"precision":28,"scale":12}` |  | rate |  | number |
 | `RICH_TEXT` | Rich Text | `json` |  |  | rich_text |  | rich_text |
 | `ROLLUP_SUMMARY` | Rollup summary | `decimal` | `{"precision":28,"scale":10}` |  | rollup_summary |  | number |
 | `ROLLUP_SUMMARY_DATE` | Rollup summary (date) | `date` |  |  | rollup_summary_date |  | date |

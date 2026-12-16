@@ -218,7 +218,12 @@ fn read_fields(collection: &Collection) -> impl Iterator<Item = &Field> {
 /// [`row_json`] of `id` and `fields` only.
 fn row_json_of<'a>(collection: &Collection, fields: impl Iterator<Item = &'a Field>) -> String {
     let mut columns = vec!["id".to_owned()];
-    columns.extend(fields.map(|f| f.column.clone()));
+    for f in fields {
+        columns.push(f.column.clone());
+        if f.storage() == StorageType::Money {
+            columns.push(currency_column(f));
+        }
+    }
     columns.dedup();
     let groups: Vec<String> = columns
         .chunks(50)
@@ -387,6 +392,14 @@ pub(crate) fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: 
             }
             _ => return Err(wrong()),
         },
+        StorageType::Money => match money_minor(value).map_err(|_| wrong())? {
+            Some(minor) => {
+                qb.push_bind(minor);
+            }
+            None => {
+                qb.push_bind(None::<i64>);
+            }
+        },
         StorageType::Vector | StorageType::Bytes => {
             return Err(WriteError::Internal(format!(
                 "field {}: storage {} has no Phase 1 field type",
@@ -396,6 +409,71 @@ pub(crate) fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: 
         }
     }
     Ok(())
+}
+
+/// The column of a money field's currency code (spec p10/03 R3): `<column>_currency`.
+pub fn currency_column(field: &Field) -> String {
+    format!("{}_currency", field.column)
+}
+
+/// The minor units of a money wire object, from its amount text and the exponent of its
+/// currency in the pod's table; `None` for `null`. The value is checked before it gets here
+/// (R6); this only converts.
+fn money_minor(value: &Value) -> Result<Option<i64>, ()> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let (amount, currency) = core_catalogs::money::wire_members(value).ok_or(())?;
+    let code = currency.ok_or(())?;
+    let exponent = core_catalogs::money::CurrencyTable::current()
+        .exponent(code)
+        .ok_or(())?;
+    core_catalogs::money::parse_amount(amount, exponent)
+        .map(Some)
+        .map_err(|_| ())
+}
+
+/// Binds the currency column of a money value.
+fn push_currency(qb: &mut QueryBuilder<Postgres>, field: &Field, value: &Value) -> Result<(), WriteError> {
+    let code = match value {
+        Value::Null => None,
+        v => core_catalogs::money::wire_members(v)
+            .and_then(|(_, c)| c)
+            .map(str::to_owned),
+    };
+    if !value.is_null() && code.is_none() {
+        return Err(WriteError::Internal(format!(
+            "field {}: a money value is written with its currency",
+            field.name()
+        )));
+    }
+    qb.push_bind(code);
+    qb.push("::character(3)");
+    Ok(())
+}
+
+/// The served object of a money field from its two columns; `null` when both are null. A code
+/// the table does not know is a defect, never a guess at an exponent (spec p10/03 R12).
+fn money_served(field: &Field, minor: &Value, currency: Option<&Value>) -> Result<Value, WriteError> {
+    let (Some(minor), Some(code)) = (minor.as_i64(), currency.and_then(Value::as_str)) else {
+        return Ok(Value::Null);
+    };
+    let code = code.trim();
+    let exponent = core_catalogs::money::CurrencyTable::current()
+        .exponent(code)
+        .ok_or_else(|| {
+            WriteError::Internal(format!(
+                "field {}: stored currency {code} is not in the currency table",
+                field.name()
+            ))
+        })?;
+    Ok(core_catalogs::money::to_wire(
+        &core_catalogs::money::Money {
+            minor,
+            currency: code.to_owned(),
+        },
+        exponent,
+    ))
 }
 
 /// A row read back as JSON text keyed by column (`jsonb_build_object` of `id` and the columns)
@@ -416,7 +494,13 @@ fn to_record_of<'a>(
     record.insert("id".into(), row.get("id").cloned().unwrap_or(Value::Null));
     for field in fields {
         let value = row.get(&field.column).cloned().unwrap_or(Value::Null);
-        let value = if value.is_null() { value } else { field.served(&value) };
+        let value = if field.storage() == StorageType::Money {
+            money_served(field, &value, row.get(&currency_column(field)))?
+        } else if value.is_null() {
+            value
+        } else {
+            field.served(&value)
+        };
         record.insert(field.name().to_owned(), value);
     }
     Ok(record)
@@ -837,7 +921,12 @@ pub async fn insert_sealed(
     let fields: Vec<&Field> = stored_fields(collection)
         .filter(|f| record.contains_key(f.name()))
         .collect();
-    columns.extend(fields.iter().map(|f| quote(&f.column)));
+    for f in &fields {
+        columns.push(quote(&f.column));
+        if f.storage() == StorageType::Money {
+            columns.push(quote(&currency_column(f)));
+        }
+    }
     columns.extend(sealed.iter().map(|s| quote(&s.column)));
     if collection.origin == Origin::Platform {
         columns.push(quote("updated_at"));
@@ -858,6 +947,10 @@ pub async fn insert_sealed(
     for field in fields {
         qb.push(", ");
         push_value(&mut qb, field, &record[field.name()])?;
+        if field.storage() == StorageType::Money {
+            qb.push(", ");
+            push_currency(&mut qb, field, &record[field.name()])?;
+        }
     }
     for column in sealed {
         qb.push(", ");
@@ -902,6 +995,10 @@ pub async fn update_sealed(
         first = false;
         qb.push(format!("{} = ", quote(&field.column)));
         push_value(&mut qb, field, &changes[field.name()])?;
+        if field.storage() == StorageType::Money {
+            qb.push(format!(", {} = ", quote(&currency_column(field))));
+            push_currency(&mut qb, field, &changes[field.name()])?;
+        }
     }
     for column in sealed {
         if !first {

@@ -130,30 +130,28 @@ describe('FieldValue', () => {
     expect(screen.getByTestId('value')).toHaveTextContent('4');
   });
 
-  it('currency shows the code', async () => {
+  it('money shows its own currency', async () => {
+    // Spec p10/03 R34: the value's own currency, the digits of its own amount.
     renderBlock(
       <>
-        <FieldValue
-          field={fieldOf('fee')}
-          value={1234.567}
-          attributes={{ fee: 1234.567, fee_currency_code: 'EUR' }}
-          testId="coded"
-        />
-        <FieldValue field={fieldOf('fee')} value={1234.5} attributes={{ fee_currency_code: null }} testId="plain" />
-        <FieldValue field={field('price', 'MONEY')} value={5} attributes={{ price_unit: 'JPY' }} testId="suffix" />
+        <FieldValue field={fieldOf('fee')} value={{ amount: '1234.57', currency: 'EUR' }} testId="coded" />
+        <FieldValue field={fieldOf('fee')} value={{ amount: '1200', currency: 'JPY' }} testId="yen" />
+        <FieldValue field={fieldOf('fee')} value={{ amount: '1.234', currency: 'KWD' }} testId="dinar" />
       </>,
     );
-    const twoDecimals = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+    const digits = (n: number) => ({ minimumFractionDigits: n, maximumFractionDigits: n });
     await vi.waitFor(() =>
       expect(screen.getByTestId('coded')).toHaveTextContent(
-        new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR', ...twoDecimals }).format(1234.567),
+        new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR', ...digits(2) }).format(1234.57),
       ),
     );
-    expect(screen.getByTestId('coded').textContent).toMatch(/1.?234.57/);
-    expect(screen.getByTestId('plain')).toHaveTextContent(new Intl.NumberFormat(undefined, twoDecimals).format(1234.5));
-    // The code comes from the entry's companion suffix, whatever the type.
-    expect(screen.getByTestId('suffix')).toHaveTextContent(
-      new Intl.NumberFormat(undefined, { style: 'currency', currency: 'JPY', ...twoDecimals }).format(5),
+    expect(screen.getByTestId('yen')).toHaveTextContent(
+      new Intl.NumberFormat(undefined, { style: 'currency', currency: 'JPY', ...digits(0) }).format(1200),
+    );
+    expect(screen.getByTestId('dinar')).toHaveTextContent(
+      new Intl.NumberFormat(undefined, { style: 'currency', currency: 'KWD', ...digits(3) })
+        .format(1.234)
+        .replace(/\u00a0/g, ' '),
     );
   });
 
@@ -311,12 +309,12 @@ describe('FieldValue', () => {
   it("draws the core's icon and tone", async () => {
     // Kn-dev spec p8/14 R23, R25: the core's display object, drawn as it is: the icon before the
     // text (decorative), the tone as a tone badge with its text; no formatting of its own.
-    const amount = field('amount', 'CURRENCY');
+    const amount = field('amount', 'MONEY');
     renderBlock(
       <>
         <FieldValue
           field={amount}
-          value={-1234.5}
+          value={{ amount: '-1234.50', currency: 'EUR' }}
           display={{ text: '(€1,234.50)', icon: 'arrow-down', tone: 'danger', numeric: true }}
           testId="ruled"
         />
@@ -326,7 +324,12 @@ describe('FieldValue', () => {
           display={{ text: 'fr', icon: 'flag:fr' }}
           testId="flag"
         />
-        <FieldValue field={amount} value={10} display={{ text: '€10.00', numeric: true }} testId="plain" />
+        <FieldValue
+          field={amount}
+          value={{ amount: '10.00', currency: 'EUR' }}
+          display={{ text: '€10.00', numeric: true }}
+          testId="plain"
+        />
       </>,
     );
     const ruled = await screen.findByTestId('ruled');

@@ -46,7 +46,7 @@ export interface FieldDisplayEditorProps {
   readonly value: FieldDisplay | null | undefined;
   /** The new `display`, or null when nothing is left. */
   readonly onChange: (value: FieldDisplay | null) => void;
-  /** The field's `field-types` key (`CURRENCY`, `DATE`, …). */
+  /** The field's `field-types` key (`MONEY`, `DATE`, …). */
   readonly fieldType: string;
   /** A FORMULA's return type: a NUMBER formula takes the number formats. */
   readonly returnType?: string | undefined;
@@ -148,6 +148,7 @@ export function FieldDisplayEditor({
           id={id}
           testId={testId}
           kinds={kinds}
+          money={fieldType === 'MONEY'}
           format={format}
           locale={locale}
           disabled={disabled}
@@ -264,6 +265,8 @@ interface FormatControlsProps {
   readonly id: string;
   readonly testId: string;
   readonly kinds: readonly ValueKind[];
+  /** The field is a MONEY: its currency is the value's. */
+  readonly money: boolean;
   readonly format: ValueFormat | undefined;
   readonly locale: string;
   readonly disabled: boolean;
@@ -276,6 +279,7 @@ function FormatControls({
   id,
   testId,
   kinds,
+  money,
   format,
   locale,
   disabled,
@@ -288,7 +292,10 @@ function FormatControls({
     () => (format?.kind === 'unit' ? units.units.map((unit) => ({ unit, name: unitName(unit, locale) })) : []),
     [format?.kind, locale],
   );
-  const members = format === undefined ? [] : membersFor(format.kind);
+  // A MONEY value shows in its own currency: a `currency` member would be a formatMismatch (spec p10/03 R34).
+  const members = (format === undefined ? [] : membersFor(format.kind)).filter(
+    (member) => !(money && member === 'currency'),
+  );
   const set = (member: FormatMember, value: unknown): void => {
     if (format !== undefined) onChange(withMember(format, member, value));
   };

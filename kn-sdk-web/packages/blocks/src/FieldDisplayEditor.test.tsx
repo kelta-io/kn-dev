@@ -56,7 +56,7 @@ const previewTexts = (): string[] =>
 
 describe('FieldDisplayEditor', () => {
   it("shows only the type's kinds", () => {
-    const { unmount } = renderBlock(<Harness type="CURRENCY" />);
+    const { unmount } = renderBlock(<Harness type="MONEY" />);
     expect(kindOptions()).toEqual(['', 'currency', 'number']);
     unmount();
 
@@ -111,23 +111,31 @@ describe('FieldDisplayEditor', () => {
     expect(onValue).toHaveBeenLastCalledWith(null);
   });
 
+  it('a money format names no currency of its own', async () => {
+    const user = userEvent.setup();
+    renderBlock(<Harness type="MONEY" />);
+    await user.selectOptions(screen.getByTestId('field-display-editor-kind'), 'currency');
+    // The value's currency is the display's (spec p10/03 R34): a `currency` member is a formatMismatch.
+    expect(screen.queryByTestId('field-display-editor-currency')).toBeNull();
+  });
+
   it('preview formats samples', async () => {
     const user = userEvent.setup();
-    renderBlock(<Harness type="CURRENCY" locale="de-DE" initial={{ format: { kind: 'currency', currency: 'EUR' } }} />);
-    // A CURRENCY's samples are decimal strings, drawn in the user's locale.
-    expect(previewTexts()).toEqual(['1.234,50 €', '-42,00 €', '1.250.000,00 €']);
+    renderBlock(<Harness type="DOUBLE" locale="de-DE" initial={{ format: { kind: 'currency', currency: 'EUR' } }} />);
+    // A number's samples are drawn in the user's locale.
+    expect(previewTexts()).toEqual(['1.234,57 €', '-0,25 €', '1.250.000,00 €']);
 
     await user.selectOptions(screen.getByTestId('field-display-editor-digits'), '0');
-    expect(previewTexts()).toEqual(['1.235 €', '-42 €', '1.250.000 €']);
+    expect(previewTexts()).toEqual(['1.235 €', '-0 €', '1.250.000 €']);
 
     // Compact with no digits takes the locale's compact rounding.
     await user.selectOptions(screen.getByTestId('field-display-editor-digits'), '');
     await user.selectOptions(screen.getByTestId('field-display-editor-notation'), 'compact');
     expect(previewTexts()[2]).toBe('1,3 Mio. €');
 
-    // With no format the type keeps its built-in one (R19): two digits, no code.
+    // With no format the type keeps its built-in one (R19): a plain number.
     await user.selectOptions(screen.getByTestId('field-display-editor-kind'), '');
-    expect(previewTexts()).toEqual(['1.234,50', '-42,00', '1.250.000,00']);
+    expect(previewTexts()).toEqual(['1.234,568', '-0,25', '1.250.000']);
   });
 
   it('previews a date in its form', async () => {
@@ -146,7 +154,7 @@ describe('FieldDisplayEditor', () => {
   it('edits rules: at most ten, each with an icon or a tone', async () => {
     const user = userEvent.setup();
     const onValue = vi.fn();
-    renderBlock(<Harness type="CURRENCY" onValue={onValue} />);
+    renderBlock(<Harness type="MONEY" onValue={onValue} />);
     await user.click(screen.getByTestId('field-display-editor-add-rule'));
     expect(onValue).toHaveBeenLastCalledWith({ rules: [{ when: '', tone: 'info' }] });
     expect(screen.getByTestId('field-display-editor-rule-0-problem').textContent).toBe('Enter the condition.');
@@ -169,7 +177,7 @@ describe('FieldDisplayEditor', () => {
 
   it('drops what a changed type does not take', () => {
     const display: FieldDisplay = { format: { kind: 'currency' }, valueIcon: 'flag', icon: 'coins' };
-    expect(fitDisplay(display, 'CURRENCY')).toEqual({ format: { kind: 'currency' }, icon: 'coins' });
+    expect(fitDisplay(display, 'MONEY')).toEqual({ format: { kind: 'currency' }, icon: 'coins' });
     expect(fitDisplay(display, 'STRING')).toEqual({ valueIcon: 'flag', icon: 'coins' });
     expect(fitDisplay({ format: { kind: 'date' } }, 'BOOLEAN')).toBeNull();
   });

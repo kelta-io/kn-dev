@@ -60,7 +60,9 @@ impl CollectionFormulas {
                 StorageType::Boolean => ValueType::Boolean,
                 StorageType::Date => ValueType::Date,
                 StorageType::Datetime => ValueType::Datetime,
-                StorageType::Json | StorageType::Bytes | StorageType::Vector => ValueType::Json,
+                // Spec p10/03 R16: the formula engine's money type is not built yet, so a money
+                // field reads as an opaque object.
+                StorageType::Json | StorageType::Bytes | StorageType::Vector | StorageType::Money => ValueType::Json,
             }
         }
     }

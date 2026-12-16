@@ -46,7 +46,12 @@ impl StorageTag {
             StorageType::Date => Self::Date,
             StorageType::Datetime => Self::Datetime,
             StorageType::Json => Self::Json,
-            StorageType::Uuid | StorageType::Reference | StorageType::Vector | StorageType::Bytes => return None,
+            StorageType::Uuid
+            | StorageType::Reference
+            | StorageType::Vector
+            | StorageType::Bytes
+            // Spec p10/03 R38 (sealing the money pair together) is not built: refused until it is.
+            | StorageType::Money => return None,
         })
     }
 }

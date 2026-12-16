@@ -185,10 +185,45 @@ impl Field {
     /// codec's (kn-dev spec ops/ui-portability R27: rich text's HTML is imported, its document made
     /// canonical). `null` stays `null`.
     pub fn coerce(&self, value: Value) -> Value {
+        if self.storage() == StorageType::Money {
+            return self.coerce_money(value);
+        }
         let value = self.storage().coerce(&self.config(), value);
         match self.entry.codec {
             Some(codec) if !value.is_null() => codec.coerce(value),
             _ => value,
+        }
+    }
+
+    /// A money object in its canonical form (spec p10/03 R4, R5): a fixed field's missing currency
+    /// taken from its code, the amount printed with exactly the currency's exponent. A value that
+    /// is not a valid money object, or whose amount is not exact, stays as sent, and the checks
+    /// refuse it: nothing is rounded here.
+    fn coerce_money(&self, value: Value) -> Value {
+        use core_catalogs::money::{CurrencyTable, Money, parse_amount, to_wire};
+        let Some((amount, currency)) = core_catalogs::money::wire_members(&value) else {
+            return value;
+        };
+        let fixed = match self.spec.money.as_ref().map(|m| &m.currency) {
+            Some(crate::spec::MoneyCurrency::Fixed { code }) => Some(code.as_str()),
+            _ => None,
+        };
+        let Some(code) = currency.or(fixed) else {
+            return value;
+        };
+        let table = CurrencyTable::current();
+        let Some(exponent) = table.exponent(code) else {
+            return value;
+        };
+        match parse_amount(amount, exponent) {
+            Ok(minor) => to_wire(
+                &Money {
+                    minor,
+                    currency: code.to_owned(),
+                },
+                exponent,
+            ),
+            Err(_) => value,
         }
     }
 

@@ -1913,13 +1913,7 @@ async fn unique_key_violation_maps_to_its_item(pool: PgPoolOptions, connect: PgC
 #[sqlx::test(migrations = false)]
 async fn decimals_beyond_a_double_round_trip_exact(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    define_keyed(
-        &h,
-        "ledgers",
-        json!([{"name": "amount", "type": "CURRENCY"}]),
-        json!([]),
-    )
-    .await;
+    define_keyed(&h, "ledgers", json!([{"name": "amount", "type": "RATE"}]), json!([])).await;
     let big = h.create("ledgers", json!({"amount": "9999999999999999.99"})).await;
     assert_eq!(big["attributes"]["amount"], json!("9999999999999999.99"));
     let id = big["id"].as_str().unwrap();

@@ -7,10 +7,10 @@ import {
   type JsonApiResource,
 } from '@kn/sdk';
 import type { FieldTypeEntry } from '@kn/sdk/react';
-import { collectionSchemaQuery, recordsQuery, useApi, useFieldTypes } from '@kn/sdk/react';
+import { collectionSchemaQuery, recordsQuery, useApi, useFieldTypes, useRecords } from '@kn/sdk/react';
 import { useQueries } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
-import { displayValue, isRenderer, type Renderer } from './fields.ts';
+import { type CurrencyRow, displayValue, isRenderer, type Renderer } from './fields.ts';
 
 const warned = new Set<string>();
 
@@ -207,4 +207,36 @@ export function useReferenceLabels(
     });
     return labels;
   }, [references, schemas, pages, targets, compound]);
+}
+
+const NO_CURRENCIES: readonly CurrencyRow[] = [];
+
+/**
+ * The served `currencies` rows (`code`, `exponent`, `name`, `symbol`, `active`; spec p10/03 R10): a
+ * money control's exponent and picker. Empty while they load, so a check that needs an exponent
+ * waits for the server's (R6).
+ */
+export function useCurrencies(options: { readonly enabled?: boolean } = {}): readonly CurrencyRow[] {
+  const result = useRecords('currencies', { page: { number: 1, size: 200 } }, options);
+  return useMemo(() => {
+    const rows = result.data?.data;
+    if (rows === undefined) {
+      return NO_CURRENCIES;
+    }
+    return rows.flatMap((row) => {
+      const attributes = (row as { readonly attributes?: Record<string, unknown> }).attributes ?? {};
+      const { code, exponent, name, symbol, active } = attributes;
+      return typeof code === 'string' && typeof exponent === 'number'
+        ? [
+            {
+              code,
+              exponent,
+              ...(typeof name === 'string' ? { name } : {}),
+              ...(typeof symbol === 'string' ? { symbol } : {}),
+              ...(typeof active === 'boolean' ? { active } : {}),
+            },
+          ]
+        : [];
+    });
+  }, [result.data]);
 }

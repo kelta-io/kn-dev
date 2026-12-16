@@ -2222,6 +2222,15 @@ constraints:
   - code: rangeKeyFromRequired
     since: p2/48
     description: "A `rangeKeys` item whose `from` field is not `required: true`, pointer `/data/attributes/rangeKeys/<i>/from` (kn-dev spec p2/48 R4): a record with no start would have an unbounded period."
+  - code: moneyScale
+    since: p10/03
+    description: "A `MONEY` amount with a non-zero digit beyond its currency's exponent (`0.5` JPY, `1.234` USD), pointer `/data/attributes/<field>/amount` (kn-dev spec p10/03 R6). Trailing zeros are the exact value they are; nothing is ever rounded."
+  - code: moneyCurrency
+    since: p10/03
+    description: "A `MONEY` value whose currency is missing on a variable field, unknown, inactive, not in the field's `allowed` list, or not the fixed field's code, pointer `/data/attributes/<field>/currency` (kn-dev spec p10/03 R4, R6)."
+  - code: moneyRange
+    since: p10/03
+    description: "A `MONEY` amount whose minor units do not fit `bigint` or the field's `min` and `max`, pointer `/data/attributes/<field>/amount` (kn-dev spec p10/03 R6)."
   - code: unknownKey
     since: p4/04
     description: "A `PATCH /api/tenant-modules/{id}` whose `settings` holds a key the installed version's `module-settings.json` does not define, pointer `/data/attributes/settings/<key>` (kn-dev spec p4/04 C20)."

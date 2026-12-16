@@ -4,7 +4,7 @@ import { cn, Icon, Skeleton, useT } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useState } from 'react';
 import { RouteLink, useBlocks } from './context.tsx';
 import { formatDecimal, numericValue } from './decimal.ts';
-import { companionAttribute, geoPoint, isRecordId, type Renderer } from './fields.ts';
+import { fractionDigits, geoPoint, isRecordId, type Renderer } from './fields.ts';
 import { type ReferenceTarget, useRenderers } from './hooks.ts';
 import { DisplayValue } from './list/DisplayValue.tsx';
 import { MAP_SIZE, mapImageUrl } from './map.ts';
@@ -26,7 +26,7 @@ export interface FieldValueProps {
   readonly linkReference?: boolean;
   readonly testId?: string | undefined;
   readonly className?: string;
-  /** The record's attributes: a value's companions (`<field>_<suffix>`, a currency's code) come from them. */
+  /** The record's attributes: a value's companions (`<field>_<suffix>`) come from them. */
   readonly attributes?: Readonly<Record<string, unknown>> | undefined;
   /**
    * A record's detail: a geolocation shows the static map when the map settings allow (spec p2/05 D11),
@@ -54,24 +54,25 @@ function formatNumber(value: unknown): string {
 
 const TWO_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const;
 
-/** An amount with 2 decimals; with a code, the locale's currency format for it (spec p2/05 C15). */
-export function formatCurrency(value: unknown, code: unknown, locale?: string): string {
+/**
+ * An amount with `digits` decimals (2 by default); with a code, the locale's currency format for it
+ * (spec p2/05 C15). A money value passes the digits of its own amount (spec p10/03 R34).
+ */
+export function formatCurrency(value: unknown, code: unknown, locale?: string, digits = 2): string {
+  const fixed = { minimumFractionDigits: digits, maximumFractionDigits: digits } as const;
   const number = numericValue(value);
   if (typeof number === 'number' && !Number.isFinite(number)) {
     return String(value);
   }
   if (typeof code === 'string' && code !== '') {
     try {
-      return formatDecimal(
-        new Intl.NumberFormat(locale, { style: 'currency', currency: code, ...TWO_DECIMALS }),
-        number,
-      );
+      return formatDecimal(new Intl.NumberFormat(locale, { style: 'currency', currency: code, ...fixed }), number);
     } catch {
       // An unknown code: the amount and the code as written.
-      return `${formatDecimal(new Intl.NumberFormat(locale, TWO_DECIMALS), number)} ${code}`;
+      return `${formatDecimal(new Intl.NumberFormat(locale, fixed), number)} ${code}`;
     }
   }
-  return formatDecimal(new Intl.NumberFormat(locale, TWO_DECIMALS), number);
+  return formatDecimal(new Intl.NumberFormat(locale, fixed), number);
 }
 
 /** The value with 2 decimals and `%` (spec p2/05 R17). */
@@ -185,12 +186,11 @@ export function FieldValue({
   linkReference = true,
   testId,
   className,
-  attributes,
   map = false,
   display,
 }: FieldValueProps): ReactNode {
   const t = useT();
-  const { ready, formatterOf, companionsOf } = useRenderers();
+  const { ready, formatterOf } = useRenderers();
   const { navigation } = useBlocks();
   if (display !== undefined) {
     // R25: the core's display object, drawn as it is; no formatting of its own.
@@ -304,12 +304,15 @@ export function FieldValue({
         />
       );
     }
-    case 'currency': {
-      const suffix = companionsOf(field)[0];
-      const code = suffix === undefined ? null : attributes?.[companionAttribute(field, suffix)];
+    case 'money': {
+      // Spec p10/03 R34: the amount in the value's own currency, the digits of its own fraction.
+      const money = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+      const amount = money?.amount;
       return (
         <span data-testid={testId} className={cn('tabular-nums', className)}>
-          {formatCurrency(value, code)}
+          {typeof amount === 'string'
+            ? formatCurrency(amount, money?.currency, undefined, fractionDigits(amount))
+            : String(value)}
         </span>
       );
     }

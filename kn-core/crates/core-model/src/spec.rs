@@ -591,6 +591,40 @@ impl AutoNumberSpec {
     }
 }
 
+/// The currency rule of a `MONEY` field (spec p10/03 R2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
+pub enum MoneyCurrency {
+    /// Every value is in `code`; a write may omit the currency.
+    Fixed {
+        /// A `currencies` code.
+        #[schemars(regex(pattern = r"^[A-Z]{3}$"))]
+        code: String,
+    },
+    /// The value names its currency, from `allowed` when given.
+    Variable {
+        /// The codes a value may use; absent means every active currency.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        allowed: Option<Vec<String>>,
+    },
+}
+
+/// The closed `money` attribute of a `MONEY` field (spec p10/03 R2; kn-protocol
+/// `schemas/metadata/money.v1.schema.json`). `min` and `max` are minor units and only a fixed
+/// field takes them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoneySpec {
+    /// Fixed or variable currency.
+    pub currency: MoneyCurrency,
+    /// Smallest value, in minor units (fixed only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<i64>,
+    /// Largest value, in minor units (fixed only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+}
+
 /// One field of a collection document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -633,6 +667,9 @@ pub struct FieldSpec {
     /// Auto-number configuration of an `AUTO_NUMBER` field (spec p2/27).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_number: Option<AutoNumberSpec>,
+    /// The currency rule of a `MONEY` field (spec p10/03 R2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub money: Option<MoneySpec>,
     /// Picklist source and optional controller whitelist (spec p2/15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "picklist_schema")]
@@ -810,6 +847,7 @@ impl FieldSpec {
             formula: None,
             rollup: None,
             auto_number: None,
+            money: None,
             validation: None,
             reference: None,
             immutable: false,

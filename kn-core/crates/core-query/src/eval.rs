@@ -191,7 +191,8 @@ fn compare(field: &QueryField, op: Operator, value: &Value, typed: &Typed) -> Op
             ordered(op, left.cmp(t))
         }
         // jsonb's text form is not the image's: the record is re-read.
-        StorageType::Json | StorageType::Vector | StorageType::Bytes => None,
+        // Spec p10/03 R27 (money filters by minor units) is not built: a money filter is refused.
+        StorageType::Json | StorageType::Vector | StorageType::Bytes | StorageType::Money => None,
     }
 }
 

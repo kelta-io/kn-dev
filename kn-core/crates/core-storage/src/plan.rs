@@ -124,7 +124,25 @@ pub fn column_plans(
             unique: false,
         });
     }
+    // Spec p10/03 R3: a money field's code is the second column of one value (`character(3)`).
+    if entry.storage_type == Some(core_catalogs::StorageType::Money) {
+        plans.push(ColumnPlan {
+            column: money_currency_column(&field.column),
+            column_type: if encrypted {
+                ColumnType::Bytea
+            } else {
+                ColumnType::Char3
+            },
+            reference: None,
+            unique: false,
+        });
+    }
     Ok(plans)
+}
+
+/// The currency column of a money field's column: `<column>_currency` (spec p10/03 R3).
+pub fn money_currency_column(column: &str) -> String {
+    format!("{column}_currency")
 }
 
 /// The column of a companion: `<column>_<suffix>` (spec p2/05 → Companion contract, item 1).
@@ -139,6 +157,7 @@ pub fn columns_of(entry: &FieldTypeEntry, column: &str) -> Vec<String> {
     }
     std::iter::once(column.to_owned())
         .chain(entry.companions().iter().map(|c| companion_column(column, &c.suffix)))
+        .chain((entry.storage_type == Some(core_catalogs::StorageType::Money)).then(|| money_currency_column(column)))
         .collect()
 }
 

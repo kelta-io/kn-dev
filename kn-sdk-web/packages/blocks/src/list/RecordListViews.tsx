@@ -102,7 +102,7 @@ const KanbanBoard = lazy(() => import('./KanbanBoard.tsx').then((module) => ({ d
 const CalendarMonth = lazy(() => import('./CalendarMonth.tsx').then((module) => ({ default: module.CalendarMonth })));
 const GalleryGrid = lazy(() => import('./GalleryGrid.tsx').then((module) => ({ default: module.GalleryGrid })));
 
-const NUMERIC = new Set(['integer', 'number', 'currency', 'percent']);
+const NUMERIC = new Set(['integer', 'number', 'percent']);
 const MAX_COLUMNS = 50;
 
 function stateKey(state: UrlState): string {

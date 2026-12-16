@@ -70,7 +70,7 @@ fn accepts(key: &str, field_type: &str) -> bool {
         TOGGLE => field_type == "BOOLEAN",
         SLIDER => matches!(
             field_type,
-            "INTEGER" | "LONG" | "DOUBLE" | "PERCENT" | "CURRENCY"
+            "INTEGER" | "LONG" | "DOUBLE" | "PERCENT" | "MONEY"
         ),
         TAGS => matches!(field_type, "MULTI_PICKLIST" | "ARRAY"),
         SCAN => field_type == "STRING",
@@ -121,7 +121,7 @@ fn from_control(key: &str, renderer: &str, control: &Value) -> Value {
     match key {
         TOGGLE => Value::Bool(control == &Value::Bool(true)),
         SLIDER => {
-            let text = if renderer == "currency" {
+            let text = if renderer == "money" {
                 control.get("amount").cloned().unwrap_or(Value::Null)
             } else {
                 control.clone()
@@ -160,15 +160,16 @@ fn from_control(key: &str, renderer: &str, control: &Value) -> Value {
 }
 
 /// The input's value as the form's control value (the inverse of [`from_control`]); `current` is
-/// the control's value now, whose other parts (a currency's code) stay.
+/// the control's value now, whose other parts (a money's currency) stay.
 fn to_control(key: &str, renderer: &str, value: &Value, current: &Value) -> Value {
     match key {
         SLIDER => {
             let text = match value {
                 Value::Null => String::new(),
-                other => Decimal::from_json(other).map_or_else(String::new, |d| d.text()),
+                other => Decimal::from_json(other.get("amount").unwrap_or(other))
+                    .map_or_else(String::new, |d| d.text()),
             };
-            if renderer == "currency" {
+            if renderer == "money" {
                 let mut parts = current.as_object().cloned().unwrap_or_default();
                 parts.insert("amount".to_owned(), Value::from(text));
                 Value::Object(parts)

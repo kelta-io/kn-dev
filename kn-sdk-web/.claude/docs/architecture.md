@@ -51,8 +51,9 @@ The client is the only code that holds a token. A change under `http/` is a secu
   and `FieldValue` the display by `formatter ?? renderer` (`field-types`; spec p2/05 D12), with
   `text` as the fallback. The keys are `RENDERERS` in `fields.ts`; see
   [`packages/blocks/README.md`](../../packages/blocks/README.md). A type's `companions`
-  (`<field>_<suffix>` attributes, spec p2/05) come from the entry, never from the type key:
-  `currency` binds its code input to the first one.
+  (`<field>_<suffix>` attributes, spec p2/05) come from the entry, never from the type key.
+  `money` (spec p10/03) is one `{amount, currency}` object with no companion: its control reads the
+  served `currencies` rows (`useCurrencies`) for the exponent and the picker.
 - Rich text is a `rich-text.v1` document, never HTML in the page (kn-dev spec
   ops/ui-portability R25–R32). `richText.ts` mirrors kn-core's `kn-rich-text`: the href rule
   (`hrefIsValid`), the canonical form, the HTML import (`importHtml`, over `html.ts`'s string

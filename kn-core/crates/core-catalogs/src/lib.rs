@@ -7,6 +7,7 @@ pub mod document_schema;
 pub mod event_types;
 pub mod field_types;
 pub mod json_schema;
+pub mod money;
 pub mod storage;
 
 pub use codec::Codec;

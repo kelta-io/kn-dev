@@ -161,7 +161,6 @@
     - "field-type:ARRAY"
     - "field-type:PICKLIST"
     - "field-type:MULTI_PICKLIST"
-    - "field-type:CURRENCY"
     - "field-type:PERCENT"
     - "field-type:AUTO_NUMBER"
     - "field-type:PHONE"
@@ -8947,12 +8946,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/03"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: in-progress
+  owns:
+    - "field-type:MONEY"
+    - "field-type:RATE"
   docs:
     - "kn-dev:specs/p10/03-money.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/money.spec.ts"
+  notes: "Built: storage type, two columns, wire object, exponent validation, catalog, kn-db char(3), display and edit controls. Not built: see the spec status line."
 
 - id: core.formula.money
   name: "MONEY (money)"

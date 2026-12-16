@@ -150,7 +150,8 @@
         "uuid",
         "vector",
         "bytes",
-        "reference"
+        "reference",
+        "money"
       ],
       "title": "storageType",
       "type": "string",

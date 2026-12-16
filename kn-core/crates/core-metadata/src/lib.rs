@@ -42,6 +42,7 @@ pub mod lock;
 pub mod menus;
 pub mod message_templates;
 pub mod messages;
+pub mod money;
 pub mod natural_key;
 pub mod node_bound;
 pub mod oidc_providers;

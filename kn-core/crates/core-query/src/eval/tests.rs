@@ -105,7 +105,7 @@ fn probes(field: &QueryField) -> Vec<&'static str> {
         ],
         StorageType::Json => vec!["{\"k\": \"v\"}", "[1, 2]", "\"text\"", "3", "k", "false"],
         StorageType::Uuid | StorageType::Reference => vec![R1, R2, "0195a1b2-0000-7000-8000-000000000009"],
-        StorageType::Vector | StorageType::Bytes => vec![],
+        StorageType::Vector | StorageType::Bytes | StorageType::Money => vec![],
     }
 }
 

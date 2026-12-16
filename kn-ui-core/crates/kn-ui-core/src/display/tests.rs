@@ -385,12 +385,8 @@ fn display_types() -> FieldTypes {
     let mut all = types();
     for (key, renderer, companions, storage) in [
         ("NUMBER", "number", vec![], "decimal"),
-        (
-            "CURRENCY",
-            "currency",
-            vec!["currency".to_owned()],
-            "decimal",
-        ),
+        ("MONEY", "money", vec![], "money"),
+        ("PRICED", "number", vec!["currency".to_owned()], "decimal"),
         ("STRING", "text", vec![], "text"),
     ] {
         all.insert(
@@ -453,7 +449,10 @@ fn no_display_keeps_built_in_output() {
     let schema = json!({"name": "deals", "fields": [{"name": "amount", "type": "NUMBER"}]});
     for (field, value) in [
         (json!({"name": "amount", "type": "NUMBER"}), json!(1250.5)),
-        (json!({"name": "amount", "type": "CURRENCY"}), json!(10)),
+        (
+            json!({"name": "amount", "type": "MONEY"}),
+            json!({"amount": "10.00", "currency": "USD"}),
+        ),
         (
             json!({"name": "amount", "type": "DATE"}),
             json!("2026-11-30"),
@@ -483,7 +482,7 @@ fn no_display_keeps_built_in_output() {
     assert_eq!(cells.compiled_rules(), 0);
 }
 
-/// R20: a currency's code is the record's companion, else the format's, else the tenant's
+/// R20: a currency's code (of a field with a companion code) is the record's companion, else the format's, else the tenant's
 /// `formats.currency.default`, else none.
 #[test]
 fn currency_code_precedence() {
@@ -493,7 +492,7 @@ fn currency_code_precedence() {
         if let Some(code) = code {
             format["currency"] = json!(code);
         }
-        json!({"name": "amount", "type": "CURRENCY", "display": {"format": format}})
+        json!({"name": "amount", "type": "PRICED", "display": {"format": format}})
     };
     let text = |field: Value, attributes: Value, settings: Value| {
         displayed(&field, attributes, None, settings, &cells)["text"].clone()
@@ -528,19 +527,58 @@ fn currency_code_precedence() {
         json!("⟦number:10|digits=2|style=fixed⟧")
     );
     // The built-in currency display takes the default too.
-    let plain = json!({"name": "amount", "type": "CURRENCY"});
-    let out = displayed(
-        &plain,
-        json!({"amount": 10}),
-        None,
-        json!({"formats.currency.default": "GBP"}),
-        &cells,
+}
+
+/// Spec p10/03 R34: a money value shows in its own currency, the digits those of the amount's
+/// text (`1200` JPY, `1.234` KWD); a format's `currency` is not the field's, and its `digits`
+/// never drop below the amount's.
+#[test]
+fn money_digits_from_the_value() {
+    let cells = CellMemo::default();
+    let show = |field: Value, amount: Value| {
+        displayed(
+            &field,
+            json!({"price": amount}),
+            None,
+            json!({"formats.currency.default": "GBP"}),
+            &cells,
+        )
+    };
+    let plain = json!({"name": "price", "type": "MONEY"});
+    for (amount, expected) in [
+        (
+            json!({"amount": "12.50", "currency": "USD"}),
+            "⟦currency:12.5|currency=USD|digits=2⟧",
+        ),
+        (
+            json!({"amount": "1200", "currency": "JPY"}),
+            "⟦currency:1200|currency=JPY|digits=0⟧",
+        ),
+        (
+            json!({"amount": "1.234", "currency": "KWD"}),
+            "⟦currency:1.234|currency=KWD|digits=3⟧",
+        ),
+    ] {
+        let out = show(plain.clone(), amount);
+        assert_eq!(out["text"], json!(expected));
+        assert_eq!(out["numeric"], json!(true));
+    }
+    // A null shows the placeholder.
+    assert_eq!(show(plain.clone(), Value::Null)["text"], json!("—"));
+    // A format's `currency` is ignored (the server answers formatMismatch); `digits` below the
+    // exponent never round the amount.
+    let formatted = json!({"name": "price", "type": "MONEY",
+        "display": {"format": {"kind": "currency", "currency": "EUR", "digits": 0}}});
+    assert_eq!(
+        show(formatted, json!({"amount": "12.50", "currency": "USD"}))["text"],
+        json!("⟦currency:12.5|currency=USD|digits=2⟧")
     );
-    assert!(
-        out["text"]
-            .as_str()
-            .is_some_and(|text| text.contains("currency=GBP")),
-        "{out}"
+    // A number kind shows the amount alone, at its own digits.
+    let number = json!({"name": "price", "type": "MONEY",
+        "display": {"format": {"kind": "number", "currency": "EUR"}}});
+    assert_eq!(
+        show(number, json!({"amount": "1.234", "currency": "KWD"}))["text"],
+        json!("⟦number:1.234|digits=3⟧")
     );
 }
 

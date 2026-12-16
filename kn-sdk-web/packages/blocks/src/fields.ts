@@ -168,7 +168,7 @@ export const RENDERERS = [
   'datetime',
   'json',
   'reference',
-  'currency',
+  'money',
   'percent',
   'phone',
   'email',
@@ -183,19 +183,86 @@ export function isRenderer(value: string | null | undefined): value is Renderer 
 }
 
 /**
- * The inputs of a control with several, each as text: `currency` holds its amount under `AMOUNT`
- * and each companion under its suffix; `geolocation` holds `latitude` and `longitude`.
+ * The inputs of a control with several, each as text: `money` holds its `amount` and its
+ * `currency` (the one wire object, spec p10/03 R33); `geolocation` holds `latitude` and `longitude`.
  */
 export type ControlParts = Readonly<Record<string, string>>;
 
 /**
  * What a control holds: text for most renderers, a boolean for `checkbox`, an id or null for
- * `reference`, parts for `currency` and `geolocation`.
+ * `reference`, parts for `money` and `geolocation`.
  */
 export type ControlValue = string | boolean | null | readonly string[] | ControlParts;
 
-/** The part of a `currency` control holding the amount; a companion suffix never starts with `$`. */
-export const AMOUNT = '$amount';
+/** The part of a `money` control holding the amount. */
+export const AMOUNT = 'amount';
+/** The part of a `money` control holding the currency's code. */
+export const CURRENCY = 'currency';
+
+/** One row of the served `currencies` collection (spec p10/03 R10): the exponent is the digits after the point. */
+export interface CurrencyRow {
+  readonly code: string;
+  readonly exponent: number;
+  readonly name?: string | undefined;
+  readonly symbol?: string | undefined;
+  readonly active?: boolean | undefined;
+}
+
+/** A `money` field's `money.currency` rule (spec p10/03 R2): fixed code, or variable with optional `allowed`. */
+export interface MoneyRule {
+  readonly fixed: string | null;
+  readonly allowed: readonly string[];
+}
+
+export function moneyRule(field: CollectionSchemaField): MoneyRule {
+  const money = (field as { readonly money?: { readonly currency?: Record<string, unknown> } }).money;
+  const currency = money?.currency;
+  const allowed = Array.isArray(currency?.allowed)
+    ? currency.allowed.filter((code): code is string => typeof code === 'string')
+    : [];
+  return { fixed: currency?.mode === 'fixed' && typeof currency.code === 'string' ? currency.code : null, allowed };
+}
+
+/** The currencies a `money` control offers: the fixed code, else the active rows narrowed by `allowed`. */
+export function moneyChoices(field: CollectionSchemaField, rows: readonly CurrencyRow[]): readonly CurrencyRow[] {
+  const rule = moneyRule(field);
+  if (rule.fixed !== null) {
+    return rows.filter((row) => row.code === rule.fixed);
+  }
+  return rows.filter((row) => row.active !== false && (rule.allowed.length === 0 || rule.allowed.includes(row.code)));
+}
+
+/** The exponent of a currency code among the served rows. */
+export function exponentOf(rows: readonly CurrencyRow[], code: string): number | undefined {
+  return rows.find((row) => row.code === code)?.exponent;
+}
+
+/** The digits after the point of an amount's text (`"12.50"` is 2, `"1200"` is 0). */
+export function fractionDigits(amount: string): number {
+  const at = amount.indexOf('.');
+  return at < 0 ? 0 : amount.length - at - 1;
+}
+
+const AMOUNT_TEXT = /^-?[0-9]+(\.[0-9]+)?$/;
+
+/**
+ * `amount` with exactly `exponent` fraction digits, or null when a non-zero digit lies beyond
+ * them (spec p10/03 R6: exact, never rounded); extra zero digits are the same value; `-0` is `0`.
+ */
+export function amountAt(amount: string, exponent: number): string | null {
+  const [whole = '', fraction = ''] = amount.split('.');
+  if (/[1-9]/.test(fraction.slice(exponent))) {
+    return null;
+  }
+  const kept = fraction.slice(0, exponent).padEnd(exponent, '0');
+  const text = exponent === 0 ? whole : `${whole}.${kept}`;
+  return /^[-0.]*$/.test(text) ? text.replace(/^-/, '') : text;
+}
+
+/** The code a `money` control shows: the fixed one, else the typed one. */
+export function moneyCode(field: CollectionSchemaField, parts: ControlParts): string {
+  return moneyRule(field).fixed ?? (parts[CURRENCY] ?? '').trim();
+}
 
 export function isControlParts(value: ControlValue | undefined): value is ControlParts {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -243,21 +310,20 @@ function toLocalDateTime(value: string): string {
 
 /**
  * A field's JSON value as its control's value; `companions` (suffix → value, `companionValues`)
- * fill a `currency` control's code.
+ * fill the companion parts some tenant types carry (a `money` value is one object, no companions).
  */
 export function toControlValue(
   renderer: Renderer,
   value: unknown,
-  companions: Readonly<Record<string, unknown>> = {},
+  _companions: Readonly<Record<string, unknown>> = {},
 ): ControlValue {
   switch (renderer) {
     case 'multi_picklist':
       return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
-    case 'currency':
-      return {
-        [AMOUNT]: asText(value),
-        ...Object.fromEntries(Object.entries(companions).map(([suffix, companion]) => [suffix, asText(companion)])),
-      };
+    case 'money': {
+      const money = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+      return { [AMOUNT]: asText(money.amount), [CURRENCY]: asText(money.currency) };
+    }
     case 'geolocation': {
       const point = geoPoint(value);
       return { latitude: asText(point?.latitude), longitude: asText(point?.longitude) };
@@ -301,6 +367,7 @@ export function fromControlValue(
   control: ControlValue,
   t: Translate,
   storageType?: FieldTypeEntry['storageType'],
+  currencies: readonly CurrencyRow[] = [],
 ): Converted {
   const label = fieldLabel(field);
   const fail = (key: string, vars: Readonly<Record<string, string | number>> = {}): Converted => ({
@@ -324,33 +391,30 @@ export function fromControlValue(
     return null;
   };
   if (isControlParts(control)) {
-    if (renderer === 'currency') {
-      const companions: Record<string, unknown> = {};
-      for (const [part, raw] of Object.entries(control)) {
-        if (part === AMOUNT) {
-          continue;
-        }
-        const code = raw.trim();
-        if (code !== '' && !CURRENCY_CODE.test(code)) {
-          return fail('blocks.check.currencyCode');
-        }
-        companions[companionAttribute(field, part)] = code === '' ? null : code;
-      }
+    if (renderer === 'money') {
+      // The wire object (spec p10/03 R4): the amount exact to the currency's exponent, a fixed
+      // field's code taken. The server's checks (R6) stay authoritative.
       const amount = (control[AMOUNT] ?? '').trim();
       if (amount === '') {
-        return field.required ? fail('blocks.check.required') : { ok: true, value: null, companions };
+        return field.required ? fail('blocks.check.required') : { ok: true, value: null };
       }
-      const number = Number(amount);
-      if (!Number.isFinite(number)) {
+      if (!AMOUNT_TEXT.test(amount)) {
         return fail('blocks.check.number');
       }
-      return (
-        range(number) ?? {
-          ok: true,
-          value: storageType === 'decimal' ? decimalWireValue(amount, number) : number,
-          companions,
-        }
-      );
+      const code = moneyCode(field, control);
+      const rule = moneyRule(field);
+      if (
+        !CURRENCY_CODE.test(code) ||
+        (rule.fixed === null && rule.allowed.length > 0 && !rule.allowed.includes(code))
+      ) {
+        return fail('blocks.check.currencyCode');
+      }
+      const exponent = exponentOf(currencies, code);
+      const exact = exponent === undefined ? amount : amountAt(amount, exponent);
+      if (exact === null) {
+        return fail('blocks.check.moneyScale', { digits: exponent ?? 0 });
+      }
+      return { ok: true, value: { amount: exact, currency: code } };
     }
     const latitude = (control.latitude ?? '').trim();
     const longitude = (control.longitude ?? '').trim();
@@ -385,8 +449,7 @@ export function fromControlValue(
   switch (renderer) {
     case 'integer':
     case 'number':
-    case 'percent':
-    case 'currency': {
+    case 'percent': {
       const number = Number(text.trim());
       if (!Number.isFinite(number)) {
         return fail('blocks.check.number');

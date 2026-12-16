@@ -404,7 +404,8 @@ pub(crate) fn typed(field: &QueryField, raw: &str) -> Option<Typed> {
         StorageType::Date => read(raw.trim())?.as_str().map(|s| Typed::Date(s.to_owned())),
         StorageType::Datetime => read(raw.trim())?.as_str().map(|s| Typed::Instant(s.to_owned())),
         StorageType::Uuid | StorageType::Reference => Uuid::try_parse(raw.trim()).ok().map(Typed::Uuid),
-        StorageType::Vector | StorageType::Bytes => None,
+        // Spec p10/03 R27 (`<f>.amount`, `<f>.currency`) is not built: no filter value types.
+        StorageType::Vector | StorageType::Bytes | StorageType::Money => None,
     }
 }
 

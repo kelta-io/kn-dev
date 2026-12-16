@@ -44,11 +44,14 @@ pub enum StorageType {
     Bytes,
     /// `UUID` with a composite foreign key to the target's table.
     Reference,
+    /// A money amount (spec p10/03 C1): two columns, `bigint` minor units and `character(3)`
+    /// currency code, written and read as one `{amount, currency}` object.
+    Money,
 }
 
 impl StorageType {
     /// Every storage type, in declaration order.
-    pub const ALL: [StorageType; 13] = [
+    pub const ALL: [StorageType; 14] = [
         StorageType::String,
         StorageType::Text,
         StorageType::Integer,
@@ -62,6 +65,7 @@ impl StorageType {
         StorageType::Vector,
         StorageType::Bytes,
         StorageType::Reference,
+        StorageType::Money,
     ];
 
     /// The name in package and catalog files.
@@ -80,6 +84,7 @@ impl StorageType {
             StorageType::Vector => "vector",
             StorageType::Bytes => "bytes",
             StorageType::Reference => "reference",
+            StorageType::Money => "money",
         }
     }
 
@@ -100,6 +105,7 @@ impl StorageType {
             StorageType::Uuid | StorageType::Reference => "uuid".into(),
             StorageType::Vector => format!("vector({})", config.dimension.unwrap_or(DEFAULT_DIMENSION)),
             StorageType::Bytes => "bytea".into(),
+            StorageType::Money => "bigint".into(),
         }
     }
 
@@ -148,6 +154,7 @@ impl StorageType {
             StorageType::String if config.many => {
                 Value::Array(text.split(';').map(|item| Value::String(item.to_owned())).collect())
             }
+            StorageType::Money => crate::money::from_text(text),
             StorageType::Json | StorageType::Vector => {
                 serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned()))
             }
@@ -179,6 +186,8 @@ impl StorageType {
             StorageType::Json => !value.is_null(),
             StorageType::Uuid => value.as_str().is_some_and(is_canonical_uuid),
             StorageType::Vector => value.as_array().is_some_and(|items| items.iter().all(Value::is_number)),
+            // The object's shape only (spec p10/03 R7): the exponent check needs the currency table.
+            StorageType::Money => crate::money::wire_members(value).is_some(),
         }
     }
 
@@ -418,6 +427,7 @@ mod tests {
                 | StorageType::Uuid
                 | StorageType::Vector
                 | StorageType::Bytes
+                | StorageType::Money
                 | StorageType::Reference => t.as_str(),
             })
             .collect();

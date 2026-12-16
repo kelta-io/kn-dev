@@ -610,7 +610,8 @@ fn every_phase1_field_type_has_a_catalog_renderer() {
         ("LOOKUP", "reference"),
         ("MASTER_DETAIL", "reference"),
         // Spec p2/05 D12.
-        ("CURRENCY", "currency"),
+        ("MONEY", "money"),
+        ("RATE", "number"),
         ("PERCENT", "percent"),
         ("PHONE", "phone"),
         ("EMAIL", "email"),

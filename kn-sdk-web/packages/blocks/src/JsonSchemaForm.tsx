@@ -347,7 +347,7 @@ function entrySchema(
     case 'rich_text':
     case 'multi_picklist':
     case 'json':
-    case 'currency':
+    case 'money':
     case 'geolocation':
       return {};
     default:

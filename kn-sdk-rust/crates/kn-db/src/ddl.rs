@@ -229,6 +229,8 @@ pub enum ColumnType {
     /// `bytea`: an encrypted field's envelope (spec p2/21). No storage type maps to it: a field
     /// takes it only from its `encrypted` attribute.
     Bytea,
+    /// `character(3)`: the currency code beside a money amount's minor units (spec p10/03 R3, C7).
+    Char3,
     /// `numeric(<precision>,<scale>)`: precision 1 to 38, scale 0 to the precision. A value
     /// outside that is refused by [`render`] (construct it with [`ColumnType::numeric`] to check
     /// early).
@@ -242,7 +244,7 @@ pub enum ColumnType {
 
 impl ColumnType {
     /// Every column type without a type modifier ([`ColumnType::Numeric`] is the one with one).
-    pub const ALL: [ColumnType; 11] = [
+    pub const ALL: [ColumnType; 12] = [
         ColumnType::Text,
         ColumnType::TextArray,
         ColumnType::Integer,
@@ -254,6 +256,7 @@ impl ColumnType {
         ColumnType::Jsonb,
         ColumnType::Uuid,
         ColumnType::Bytea,
+        ColumnType::Char3,
     ];
 
     /// `numeric(<precision>,<scale>)`, checked: precision 1 to 38, scale 0 to the precision.
@@ -298,6 +301,7 @@ impl ColumnType {
             ColumnType::Jsonb => "jsonb",
             ColumnType::Uuid => "uuid",
             ColumnType::Bytea => "bytea",
+            ColumnType::Char3 => "character(3)",
             ColumnType::Numeric { precision, scale } => {
                 return Cow::Owned(format!("numeric({precision},{scale})"));
             }
@@ -2201,6 +2205,14 @@ mod tests {
         assert_ne!(ddl_lock_key(a), ddl_lock_key(b));
     }
 
+    /// Spec p10/03 C7: the currency column is `character(3)`.
+    #[test]
+    fn char3_column() {
+        assert_eq!(ColumnType::Char3.sql(), "character(3)");
+        assert_eq!(ColumnType::from_catalog("character(3)"), Some(ColumnType::Char3));
+        assert_eq!(ColumnType::from_catalog("character(4)"), None);
+    }
+
     #[test]
     fn column_types_round_trip_through_the_catalog_name() {
         for t in ColumnType::ALL.into_iter().chain([ColumnType::Numeric {
@@ -2274,6 +2286,28 @@ mod tests {
             .unwrap(),
             [r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders" ADD COLUMN "amount" numeric(18,2)"#]
         );
+    }
+
+    /// Spec p10/03 C1, C7: a money field's two columns, `bigint` and `character(3)`.
+    #[test]
+    fn golden_money_column_sql() {
+        let s = schema();
+        for (column, column_type, sql) in [
+            ("price", ColumnType::BigInt, "bigint"),
+            ("price_currency", ColumnType::Char3, "character(3)"),
+        ] {
+            let op = DdlOp::AddColumn {
+                table: "orders".into(),
+                column: column.into(),
+                column_type,
+            };
+            assert_eq!(
+                render(&s, &op).unwrap(),
+                [format!(
+                    r#"ALTER TABLE "t_0192f1a2b3c4d5e6f708192a3b4c5d6e"."orders" ADD COLUMN "{column}" {sql}"#
+                )]
+            );
+        }
     }
 
     /// Spec p2/05 D6: `uc_<t>_<h>`, `<h>` the first 12 hex digits of the SHA-256 of the columns

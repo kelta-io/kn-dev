@@ -24,13 +24,7 @@ export const FIELD_TYPES: readonly FakeFieldType[] = [
   { key: 'LOOKUP', displayName: 'Lookup', renderer: 'reference' },
   { key: 'MASTER_DETAIL', displayName: 'Master-detail', renderer: 'reference' },
   // Phase 2's (spec p2/05 → The entries of this slice).
-  {
-    key: 'CURRENCY',
-    storageType: 'decimal',
-    displayName: 'Currency',
-    renderer: 'currency',
-    companions: [{ suffix: 'currency_code', displayName: 'Currency Code' }],
-  },
+  { key: 'MONEY', displayName: 'Money', renderer: 'money' },
   { key: 'PERCENT', displayName: 'Percent', renderer: 'percent' },
   { key: 'PHONE', displayName: 'Phone', renderer: 'phone' },
   { key: 'EMAIL', displayName: 'Email', renderer: 'email' },
@@ -41,12 +35,8 @@ export const FIELD_TYPES: readonly FakeFieldType[] = [
   { key: 'GEOLOCATION', displayName: 'Geolocation', renderer: 'geolocation' },
   // A tenant type: a string shown as an email, a value with a companion under another suffix.
   { key: 'CONTACT', displayName: 'Contact', renderer: 'text', formatter: 'email' },
-  {
-    key: 'MONEY',
-    displayName: 'Money',
-    renderer: 'currency',
-    companions: [{ suffix: 'unit', displayName: 'Unit' }],
-  },
+  // A tenant type: a value with a companion under its own suffix.
+  { key: 'PRICED', displayName: 'Priced', renderer: 'number', companions: [{ suffix: 'unit', displayName: 'Unit' }] },
 ];
 
 export function field(
@@ -135,13 +125,32 @@ export const VENUES: CollectionSchema = {
   fields: [
     ...AUDIT,
     field('name', 'STRING', { required: true }),
-    field('fee', 'CURRENCY'),
+    field('fee', 'MONEY'),
     field('occupancy', 'PERCENT'),
     field('phone', 'PHONE'),
     field('email', 'EMAIL'),
     field('website', 'URL'),
     field('about', 'RICH_TEXT'),
     field('location', 'GEOLOCATION'),
+  ],
+};
+
+/** The served currency reference rows (kn-dev spec p10/03 R10). */
+export const CURRENCIES: CollectionSchema = {
+  name: 'currencies',
+  displayName: 'Currencies',
+  systemCollection: true,
+  kind: 'data',
+  tenancy: 'tenant',
+  readOnly: true,
+  displayField: 'code',
+  fields: [
+    ...AUDIT,
+    field('code', 'STRING', { required: true }),
+    field('exponent', 'INTEGER'),
+    field('name', 'STRING'),
+    field('symbol', 'STRING'),
+    field('active', 'BOOLEAN'),
   ],
 };
 
@@ -220,12 +229,21 @@ export const TASK_RECORDS: readonly RecordResource[] = [
   }),
 ];
 
+export const CURRENCY_RECORDS: readonly RecordResource[] = [
+  ['USD', 2, 'US dollar', '$', true],
+  ['EUR', 2, 'Euro', '€', true],
+  ['JPY', 0, 'Yen', '¥', true],
+  ['KWD', 3, 'Kuwaiti dinar', 'KD', true],
+  ['DEM', 2, 'Mark', 'DM', false],
+].map(([code, exponent, name, symbol, active], index) =>
+  resource('currencies', id(300 + index), { ...audit(7), code, exponent, name, symbol, active }),
+);
+
 export const VENUE_RECORDS: readonly RecordResource[] = [
   resource('venues', id(201), {
     ...audit(6),
     name: 'Harbor Hall',
-    fee: 1234.5,
-    fee_currency_code: 'EUR',
+    fee: { amount: '1234.50', currency: 'EUR' },
     occupancy: 87.5,
     phone: '+1 555 0100',
     email: 'events@example.com',

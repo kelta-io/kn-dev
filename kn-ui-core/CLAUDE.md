@@ -275,10 +275,26 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
     set: `minDigits`, `grouping: false`, `signDisplay`, compact `notation` (no `digits` then),
     `currencyDisplay`, `accounting`, the kind `unit` (`unitDisplay`), the kind `date`, `dateForm`
     as `style`. A percent's `scale: points` is divided by 100 here; hosts never see `scale`.
-  - A currency's code is the record's companion, else the format's, else the client setting
-    `formats.currency.default` (`Env::setting`), else none (a fixed number). The built-in
-    currency display takes the setting too, and so do `kn.stat`'s `format` and each `kn.chart`
+  - A currency's code (of a number field with a companion code) is the record's companion, else
+    the format's, else the client setting `formats.currency.default` (`Env::setting`), else none
+    (a fixed number). The same setting is the default of `kn.stat`'s `format` and each `kn.chart`
     measure's (`with_currency_default`, R30, `display::tests::stat_and_chart_take_currency_default`).
+  - **Money** (kn-dev spec p10/03 R33–R35; renderer `money`, replaces `currency`). The value is the
+    one object `{amount, currency}` (the amount a string with the exponent's digits, no
+    `<field>_currency_code`). Display: `built_in` shows it as kind `currency` in the value's own
+    currency with the digits of the amount's own fraction (`1200` JPY, `1.234` KWD); in a
+    `format`, the value's code replaces the format's `currency` (ignored; the server answers
+    `formatMismatch`) and `digits` never go below the amount's (`display::formatted`;
+    `display::tests::money_digits_from_the_value`). The control value is the parts `{amount,
+    currency}` (texts, `fields::AMOUNT`/`CURRENCY`); the control model carries `money`:
+    `{fixed, editable, currencies: [{code, symbol, name, exponent}], amount: {step, digits}|null,
+    code?}`. A fixed field (`field.money.currency.mode: fixed`) lists its code, not editable; a
+    variable one lists the active rows of the manifest's served `currencies` (`Env.manifest
+    .currencies`: `code, exponent, name, symbol, active`), narrowed by `money.currency.allowed`.
+    `change` refuses digits beyond the exponent as typed (the amount stays); a submit builds the
+    wire object, exact to the exponent (`fields::money_from_control`, extra zeros dropped, other
+    digits `blocks.check.moneyScale`). `record_list_views` does not treat money as numeric (no
+    sums across currencies).
   - The icon is the first true rule's, else a picklist option's own, else `valueIcon: flag`'s
     `flag:<code>` (`flag_of`: an ISO code the icon set lists, any case), else the fixed `icon`.
   - The tone is the first true rule's; a picklist's badges take it. `align: end` sets `numeric`,
@@ -291,16 +307,16 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
     `kn.record-list`'s list view `columnDisplay`, `kn.record-field`'s `display` prop.
   - `kn.data-table`'s column `format` may be a value format object (`data_table::formatted_cell`,
     memoized by the format's JSON); a value its kind cannot read shows as text.
-  - A form control (`record_form::control_of`) of a currency, percent or `unit` amount carries
+  - A form control (`record_form::control_of`) of a money, percent or `unit` amount carries
     `affix {start?, end?}` (`display::affix`, R26): a zero formatted by the host's locale in that
-    kind, split at its digits, so the symbol sits where the locale puts it. A currency takes the
-    typed companion code first.
+    kind, split at its digits, so the symbol sits where the locale puts it. A money field takes its
+    fixed code, else the typed one.
 
   Tests: `display::tests::{no_display_keeps_built_in_output, currency_code_precedence,
   flag_from_string_value, unknown_code_no_icon, flag_from_picklist_value, option_icon_wins,
   rule_compiles_once_per_session, narrower_member_replaces}`,
   `models::data_table::tests::value_format_column`,
-  `models::record_form::tests::currency_control_has_affix`, fixtures
+  `models::record_form::tests::currency_control_has_affix` (money), fixtures
   `render/models/kn.record-detail.display-rules.json` and `kn.data-table.value-format.json`, the
   bench `list_50_rows_with_rules`.
 

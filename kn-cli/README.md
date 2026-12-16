@@ -189,7 +189,8 @@ repeats and is typed by the field:
 | Field type | `--set` value |
 |---|---|
 | `INTEGER`, `LONG` | an integer |
-| `DOUBLE`, `CURRENCY`, `PERCENT` | a JSON number |
+| `DOUBLE`, `PERCENT` | a JSON number |
+| `MONEY` | `<amount> <CODE>`, like `12.50 USD` (a fixed-currency field also takes the bare `12.50`); sent as `{"amount": "12.50", "currency": "USD"}` |
 | `BOOLEAN` | `true` or `false` |
 | `JSON`, `ARRAY` | JSON text |
 | a reference (`LOOKUP`, `MASTER_DETAIL`, …) | the related record's id; it is sent as a relationship |

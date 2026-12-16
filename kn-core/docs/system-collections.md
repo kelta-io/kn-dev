@@ -249,7 +249,7 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 | `description` | `STRING` | `description` | ≤ 500 chars | What the type is for. |
 | `computed` | `BOOLEAN` | `computed` | required, default `false` | Logical computed type without physical storage. |
 | `platformDerived` | `BOOLEAN` | `platform_derived` | required, system-maintained, default `false` | The platform derives the value: it stays out of record history (spec p2/30). |
-| `storageType` | `STRING` | `storage_type` | one of string, text, integer, float, decimal, boolean, date, datetime, json, uuid, vector, bytes, reference | The storage type the field type is built on. |
+| `storageType` | `STRING` | `storage_type` | one of string, text, integer, float, decimal, boolean, date, datetime, json, uuid, vector, bytes, reference, money | The storage type the field type is built on. |
 | `storageConfig` | `JSON` | `storage_config` |  | Storage parameters: maxLength, bits, precision, scale, dimension, many. |
 | `validation` | `JSON` | `validation` |  | Type rules every value meets, under the field's own: pattern, minLength, maxLength, minValue, maxValue. |
 | `companions` | `JSON` | `companions` |  | Extra columns a field of the type stores beside its value, each served as <field>_<suffix>. |

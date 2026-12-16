@@ -95,7 +95,7 @@ const SCHEMAS: Record<string, ApiHandler> = {
       'orders',
       [
         field('name'),
-        field('total', { type: 'CURRENCY' }),
+        field('total', { type: 'MONEY' }),
         field('notes', { type: 'RICH_TEXT' }),
         field('secret'),
         field('customer', { type: 'LOOKUP', isRelationship: true, reference: { target: 'customers' } }),
@@ -276,7 +276,7 @@ describe('kn.document-template-editor', () => {
             {
               status: '400',
               code: 'documentFormatInvalid',
-              detail: 'A currency format needs a CURRENCY field.',
+              detail: 'A currency format needs a MONEY field.',
               source: { pointer: '/data/attributes/definition/body/1/content/0/format' },
             },
           ],
@@ -308,7 +308,7 @@ describe('kn.document-template-editor', () => {
     await waitFor(() => expect(block('/body/1')).toHaveAttribute('data-problem', 'true'), { timeout: 3000 });
     await selectBlock('/body/1');
     expect(screen.getByTestId('document-editor-inspector')).toHaveTextContent(
-      'A currency format needs a CURRENCY field.',
+      'A currency format needs a MONEY field.',
     );
   });
 });

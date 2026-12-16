@@ -28,7 +28,7 @@ interface Row {
   readonly relative?: RelativeValue | undefined;
 }
 
-const NUMERIC = new Set(['integer', 'number', 'currency', 'percent']);
+const NUMERIC = new Set(['integer', 'number', 'percent']);
 const NO_CONDITIONS: readonly Condition[] = [];
 
 function textOf(condition: Condition): string {

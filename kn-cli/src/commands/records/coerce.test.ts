@@ -14,7 +14,6 @@ describe('field values (kn-dev spec p5/21 C9)', () => {
     expect(coerce(field('INTEGER'), '42')).toBe(42);
     expect(coerce(field('LONG'), '-7')).toBe(-7);
     expect(coerce(field('DOUBLE'), '1.5')).toBe(1.5);
-    expect(coerce(field('CURRENCY'), '2e3')).toBe(2000);
     expect(coerce(field('PERCENT'), '0.25')).toBe(0.25);
     expect(coerce(field('BOOLEAN'), 'true')).toBe(true);
     expect(coerce(field('BOOLEAN'), 'false')).toBe(false);
@@ -22,6 +21,22 @@ describe('field values (kn-dev spec p5/21 C9)', () => {
     expect(coerce(field('ARRAY'), '[1,"x"]')).toEqual([1, 'x']);
     expect(coerce(field('STRING'), '42')).toBe('42');
     expect(coerce(field('PICKLIST'), 'won')).toBe('won');
+  });
+
+  it('money', () => {
+    // A cell is "<amount> <CODE>"; a fixed-currency field also takes the bare amount.
+    expect(coerce(field('MONEY'), '12.50 USD')).toEqual({ amount: '12.50', currency: 'USD' });
+    expect(coerce(field('MONEY'), '1200 JPY')).toEqual({ amount: '1200', currency: 'JPY' });
+    expect(coerce(field('MONEY'), '-0.5  EUR')).toEqual({ amount: '-0.5', currency: 'EUR' });
+    expect(coerce(field('MONEY', { fixedCurrency: 'EUR' }), '12.50')).toEqual({ amount: '12.50', currency: 'EUR' });
+    expect(coerce(field('MONEY', { fixedCurrency: 'EUR' }), '12.50 USD')).toEqual({
+      amount: '12.50',
+      currency: 'USD',
+    });
+    expect(coerce(field('MONEY'), 'null')).toBeNull();
+    for (const raw of ['12.50', '12.50 usd', '12.50 US', '2e3 USD', '+1 USD', '1 USD x', 'USD', '']) {
+      expect(() => coerce(field('MONEY'), raw), raw).toThrow(/INVALID_VALUE/);
+    }
   });
 
   it('null on every type', () => {
@@ -36,7 +51,7 @@ describe('field values (kn-dev spec p5/21 C9)', () => {
       ['INTEGER', '1.5'],
       ['LONG', '99999999999999999999'],
       ['DOUBLE', 'NaN'],
-      ['CURRENCY', '1,5'],
+      ['MONEY', '1,5 USD'],
       ['BOOLEAN', 'yes'],
       ['JSON', '{'],
       ['ARRAY', '{}'],

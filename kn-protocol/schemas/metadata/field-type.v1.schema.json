@@ -215,6 +215,11 @@
           "const": "reference",
           "description": "`UUID` with a composite foreign key to the target's table.",
           "type": "string"
+        },
+        {
+          "const": "money",
+          "description": "A money amount (spec p10/03 C1): two columns, `bigint` minor units and `character(3)`\ncurrency code, written and read as one `{amount, currency}` object.",
+          "type": "string"
         }
       ]
     },
@@ -509,27 +514,26 @@
     },
     {
       "active": true,
+      "description": "An exact amount in a currency: one value {amount, currency}. The amount has the currency's ISO 4217 digits and is never rounded; two currencies are never added.",
+      "displayName": "Money",
+      "key": "MONEY",
+      "renderer": "money",
+      "search": "none",
+      "storageType": "money"
+    },
+    {
+      "active": true,
       "aliases": [
-        "currency"
+        "rate"
       ],
-      "companions": [
-        {
-          "displayName": "Currency Code",
-          "storageType": "string",
-          "suffix": "currency_code",
-          "validation": {
-            "pattern": "^([A-Z]{3})?$"
-          }
-        }
-      ],
-      "description": "Money amount with 2 decimals, and its ISO 4217 currency code beside it.",
-      "displayName": "Currency",
-      "key": "CURRENCY",
-      "renderer": "currency",
+      "description": "A rate or unit price with more precision than a minor unit (an exchange rate, an hourly rate of 18.0625). Not money: no currency, a plain number in formulas.",
+      "displayName": "Rate",
+      "key": "RATE",
+      "renderer": "number",
       "search": "none",
       "storageConfig": {
-        "precision": 18,
-        "scale": 2
+        "precision": 28,
+        "scale": 12
       },
       "storageType": "decimal"
     },

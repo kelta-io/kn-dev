@@ -49,7 +49,7 @@ pub fn format_kinds(entry: &FieldTypeEntry, formula_returns: Option<&str>) -> &'
     match entry.formatter.as_deref().or(entry.renderer.as_deref()) {
         Some("integer") => &["integer", "number", "unit"],
         Some("number") => NUMBER_KINDS,
-        Some("currency") => &["currency", "number"],
+        Some("money") => &["currency", "number"],
         Some("percent") => &["percent", "number"],
         Some("date") => &["date"],
         Some("datetime") => &["datetime", "date"],
