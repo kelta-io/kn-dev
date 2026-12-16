@@ -1013,6 +1013,12 @@ seal-rules on AnyUpdate: seal-rules.collectionId
 seal-rules on Delete: collections.name
 seal-rules on Delete: seal-rules.collectionId
 seal-rules on Delete: seal-rules.name
+analytics-schemas on write name: analytics-schemas.name
+analytics-schemas on write name: analytics-schemas.version
+analytics-schemas on write version: analytics-schemas.name
+analytics-schemas on write version: analytics-schemas.version
+analytics-schemas on Delete: analytics-schemas.name
+analytics-schemas on Delete: analytics-schemas.version
 calendars on Delete: calendars.key
 snapshot-specs on write name: snapshot-specs.name
 snapshot-specs on Delete: snapshot-specs.name

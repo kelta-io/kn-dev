@@ -35397,7 +35397,9 @@
         "ui",
         "users",
         "vault",
-        "wasm"
+        "wasm",
+        "protection",
+        "kms"
       ]
     },
     {
@@ -83664,6 +83666,222 @@
               "integer",
               "null"
             ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "protection",
+          "default": "default",
+          "description": "The key-encryption key that wraps new data keys (spec p10/18 R6): `default` is the provider's own default KEK. A tenant value brings the tenant's own KEK; changing it touches no existing key until core.protection.rewrap-keys runs. A protected setting: a personal access token cannot change it. (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "protection.kek-ref",
+          "label": "KEK reference",
+          "protected": true,
+          "schema": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "protection",
+          "default": 365,
+          "description": "The age at which core.protection.rotate-keys makes a data key DECRYPT_ONLY and creates a new ACTIVE one (R22). 0 is never. (kn-dev spec p10/18)",
+          "exposure": "admin",
+          "key": "protection.dek.max-age-days",
+          "label": "Data key age",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "protection",
+          "default": 1073741824,
+          "description": "The approximate seals under one data key at which it rotates (R22, R23): the AES-GCM random-nonce budget, 2^32 at most; the default is half of it because a crash can lose a flush interval's count. (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "protection.dek.max-seals",
+          "label": "Data key seal budget",
+          "schema": {
+            "maximum": 4294967296,
+            "minimum": 1000000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "protection",
+          "default": 30,
+          "description": "How often each pod adds its seal counts to the data key rows (R23). (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "protection.dek.count-flush-seconds",
+          "label": "Seal count flush",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "protection",
+          "default": 10000,
+          "description": "The most unwrapped data keys one pod holds; the least recently used goes first (R15). (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "protection.dek-cache.max-entries",
+          "label": "Data key cache size",
+          "schema": {
+            "maximum": 1000000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "protection",
+          "default": 300,
+          "description": "How long an unwrapped data key is used before it is unwrapped again (R15); also the longest a revoke can wait to reach a pod that missed its broadcast (R19). 0 unwraps on every use. (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "protection.dek-cache.ttl-seconds",
+          "label": "Data key cache life",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "protection",
+          "default": 900,
+          "description": "How long past its life a held data key stays usable while the key provider cannot be reached (R18). 0 disables serving stale. (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "protection.dek-cache.stale-seconds",
+          "label": "Data key stale period",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "protection",
+          "default": false,
+          "description": "When true, every open of a protected value reads the data key row, so a revoke is immediate on every pod, at the cost of one indexed read per page (R19, spec p10/18 Q6). (kn-dev spec p10/18)",
+          "exposure": "admin",
+          "key": "protection.dek-cache.verify-state",
+          "label": "Verify key state on open",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "protection",
+          "default": 7,
+          "description": "The days a data key stays REVOKED before a destroy is allowed (R30). A protected setting. (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "protection.destroy.min-revoked-days",
+          "label": "Days revoked before destroy",
+          "protected": true,
+          "schema": {
+            "maximum": 365,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "protection",
+          "default": 2000,
+          "description": "The deadline of every call to the KMS adapter (R17). (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "kms.timeout-ms",
+          "label": "KMS call deadline",
+          "schema": {
+            "maximum": 30000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "protection",
+          "default": 16,
+          "description": "The most KMS adapter calls one pod has in flight; a call past it waits at most the deadline for a slot (R17). (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "kms.max-concurrent-calls",
+          "label": "KMS concurrent calls",
+          "schema": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "protection",
+          "default": 5,
+          "description": "Consecutive unavailable results that open the KMS circuit breaker (R17). (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "kms.breaker.failures",
+          "label": "KMS breaker failures",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "protection",
+          "default": 15,
+          "description": "Seconds the breaker stays open before one call is let through (R17). (kn-dev spec p10/18)",
+          "exposure": "platform",
+          "key": "kms.breaker.open-seconds",
+          "label": "KMS breaker open time",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
           }
         }
       ],

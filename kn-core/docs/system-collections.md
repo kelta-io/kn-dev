@@ -55,6 +55,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`lifecycles`](#lifecycles) | `lifecycle` | core package | `config` |
 | [`record-transitions`](#record-transitions) | `record_transition` | core package | `log` |
 | [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
+| [`analytics-schemas`](#analytics-schemas) | `analytics_schema` | core package | `config` |
 | [`calendars`](#calendars) | `calendar` | core package | `data` |
 | [`calendar-rules`](#calendar-rules) | `calendar_rule` | core package | `data` |
 | [`calendar-days`](#calendar-days) | `calendar_day` | core package | `data` |
@@ -1250,6 +1251,31 @@ Immutable: `collectionId`.
 | `allowedFields` | `JSON` | `allowed_fields` | required, default `[]` | Field names of the collection that may still change while sealed. Each is a field of the same collection and a field a rule names cannot be deleted. |
 | `overrideBy` | `STRING` | `override_by` | ≤ 100 chars | A permission name from the permissions catalog. A caller whose profile holds it passes the seal, and the use is audited. Blank: nobody overrides. |
 | `errorMessage` | `STRING` | `error_message` | required, ≤ 1000 chars | Served as written, with no interpolation. |
+
+## `analytics-schemas`
+
+A named, versioned declaration of the views a replication tool may read (kn-dev spec p10/17 R1): per view one collection, named typed classified columns, an optional row filter and a redaction per column. Saving one publishes a Postgres schema of views for the granted read-only logins; a version's contract is frozen (R28).
+
+Analytics schemas · table `analytics_schema` · core package · kind `config` · tenancy `tenant` · natural key `name`, `version`
+
+Immutable: `name`, `version`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 40 chars, pattern `^[a-z][a-z0-9_]{0,39}$` | The declaration's name. Immutable; the published schema's name carries it. |
+| `version` | `INTEGER` | `version` | required | The version, 1 or more. Immutable; a breaking change is the next version (R28). |
+| `displayName` | `STRING` | `display_name` | ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the surface is for. |
+| `status` | `STRING` | `status` | required, default `"active"`, pattern `^(active\|deprecated\|retired\|applying\|blocked)$` | active, deprecated or retired (R30), or applying or blocked (set by the platform). |
+| `supersedes` | `INTEGER` | `supersedes` |  | The version this one replaces. |
+| `sunsetAt` | `DATE` | `sunset_at` |  | When a deprecated version retires: at least analytics.deprecation.min-days ahead (R30). |
+| `views` | `JSON` | `views` | required, default `[]` | [{name, collection, description, columns: [{name, field, type, description, classification, redaction}], filter, changeTracking}] (R2, R3). |
+| `policy` | `JSON` | `policy` | default `{}` | {pii: exclude\|allow, sensitive: exclude\|allow, allowJson, filterExitMarkers} (R9). |
+| `drift` | `STRING` | `drift` | required, default `"NONE"`, pattern `^(NONE\|MISSING_VIEW\|DEFINITION_CHANGED\|ORPHAN_OBJECT\|BLOCKED_COLUMN)$` | NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN (R36). Set by the platform. |
 
 ## `calendars`
 

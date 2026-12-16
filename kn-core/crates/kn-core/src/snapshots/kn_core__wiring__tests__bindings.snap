@@ -14,6 +14,8 @@ expression: "hooks.bindings().join(\"\\n\")"
 * delete-guard audit-touch
 activity-sources validator reference-guard
 activity-sources delete-guard reference-guard
+analytics-schemas validator reference-guard
+analytics-schemas delete-guard reference-guard
 apis normalize api-rules
 apis validator api-rules
 apis validator reference-guard
