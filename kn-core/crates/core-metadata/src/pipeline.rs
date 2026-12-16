@@ -116,6 +116,9 @@ pub struct Request<'a> {
     bulk: Option<Uuid>,
     /// A calculation run's result row (kn-dev spec p10/06 R10, R22): set only by [`Request::calculation`].
     calculation: Option<Uuid>,
+    /// Whether the defined-values stage re-resolves and re-pins every field it judges (kn-dev spec
+    /// p10/11 R39): set only by [`Request::revalidating`].
+    revalidating: bool,
     /// The transition this write fires (kn-dev spec p10/01 R11): the one writer of a bound field.
     /// Set only by [`Request::transitioning`].
     transition: Option<Transitioning<'a>>,
@@ -197,6 +200,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
+            revalidating: false,
             transition: None,
         }
     }
@@ -233,6 +237,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
+            revalidating: false,
             transition: None,
         }
     }
@@ -288,6 +293,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: Some(job),
             calculation: None,
+            revalidating: false,
             transition: None,
         }
     }
@@ -305,6 +311,19 @@ impl<'a> Request<'a> {
         let mut request = Self::caller(actor, admissions, correlation_id, None);
         request.calculation = Some(run);
         request
+    }
+
+    /// This write re-resolves the set of every `DEFINED_VALUES` field it carries and re-pins it
+    /// (kn-dev spec p10/11 R39): the re-validation run's write. The values are still judged by the
+    /// stage, as the caller; a failure writes nothing.
+    pub fn revalidating(mut self) -> Self {
+        self.revalidating = true;
+        self
+    }
+
+    /// Whether [`Request::revalidating`] was called.
+    pub fn is_revalidating(&self) -> bool {
+        self.revalidating
     }
 
     /// The calculation run whose result row writes (kn-dev spec p10/06 R10).
@@ -352,6 +371,7 @@ impl<'a> Request<'a> {
             }),
             bulk: None,
             calculation: None,
+            revalidating: false,
             transition: None,
         }
     }
@@ -462,6 +482,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
+            revalidating: false,
             transition: None,
         }
     }
@@ -488,6 +509,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
+            revalidating: false,
             transition: None,
         }
     }
@@ -600,6 +622,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
+            revalidating: false,
             transition: None,
         }
     }

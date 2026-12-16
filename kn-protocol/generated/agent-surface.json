@@ -1002,6 +1002,16 @@
       "area": "core/defined-fields",
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/defined-value-revalidations",
+      "operationId": "createDefinedValueRevalidation",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/11 R39: it rewrites many records' pins, so a person starts it."
+    },
+    {
+      "area": "core/defined-fields",
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/field-definition-sets/{id}/_publish",
       "operationId": "publishFieldDefinitionSet",
       "expose": "never",

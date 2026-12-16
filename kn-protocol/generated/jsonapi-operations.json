@@ -3272,6 +3272,25 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/defined-value-revalidations",
+      "operationId": "createDefinedValueRevalidation",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/defined-fields.yaml",
+      "noLocation": "A run is not stored; its answer is the counts, and its id has no GET or list.",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/11 R39: it rewrites many records' pins, so a person starts it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/document-previews",
       "operationId": "previewDocument",
       "caller": "admin",

@@ -9974,19 +9974,20 @@
     - "kn-core:records_it::defined_fields::resolve_pin_and_validate"
     - "kn-core:records_it::defined_fields::update_keeps_the_pin_and_a_new_country_repins"
     - "kn-core:records_it::defined_fields::no_set_is_refused"
+    - "kn-core:records_it::defined_fields::publish_route_and_resolution_route"
+    - "kn-core:records_it::defined_fields::filter_and_sort_on_a_declared_key"
+    - "kn-core:records_it::defined_fields::revalidation_moves_passes_and_lists_failures"
+    - "kn-sdk-rust:kn_db::ddl::tests::expression_index_names_and_golden_sql"
     - "kn-dev:acceptance/automation/tests/defined-fields.spec.ts"
   notes: |
     Built: the pure rules, the `DEFINED_VALUES` type and `behavior`, migration 0330, the two collections
-    with the seal (a published set and its items are never deleted), the item types and publish (version,
-    stamp); the write stage (`core_metadata::defined_write`: resolution by selector, date and node, the
-    server's pin, per-key validation and the per-key write gate, defaults, the merge-back of unreadable
-    keys, R11 R13-R15 R17-R20 R22 R26); reads omitting the keys the caller may not read (R25, R32:
-    `core_authz::defined_read`, `ReadScope::omit_denied`, get, list, history, version, diff); the
-    `defined-fields.*` settings; the 409 RANGE_OVERLAP mapping; the kn-protocol schemas
-    `defined-values.v1`, `field-definition-set.v1`, `field-definition.v1`. Not built: the `_publish`
-    and `_defined-fields` routes, the search text (R33), filter and sort on declared keys and the kn-db
-    expression-index op (R34), the re-validation job and onPublish (R39, R40), pin dependants (R16),
-    the audit events (R29), `kn config seed pull` and seed export (R8), realtime frames' key omission.
+    with the seal, the item types and publish; the write stage and the per-key gates (R11-R26); reads
+    omitting unreadable keys (R25, R32); the `_publish` and `_defined-fields` routes (R6, R35); the six
+    audit events (R29); search text (R33); filter and sort on declared keys and the kn-db expression-index
+    op (R34); pin dependants and the field delete guard (R16, R41); the `defined-fields.*` settings; the
+    kn-protocol schemas and `openapi/core/defined-fields.yaml`; a simplified bounded re-validation run and
+    `onPublish` (R39, R40: no result log collection, no queued job). Not built: `kn config seed pull` and seed export (R8, R38), and the control (row
+    core.ui.defined-values-control).
     See specs/p10/11 Implementation outcomes.
 
 - id: core.ui.defined-values-control

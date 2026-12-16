@@ -457,3 +457,66 @@ async fn filter_and_sort_on_a_declared_key(pool: PgPoolOptions, connect: PgConne
     tx.rollback().await.unwrap();
     h.stop().await;
 }
+
+/// R39: a dry run counts without writing; a real run re-pins the passes and lists the failures;
+/// a record already on the set it resolves is left alone.
+#[sqlx::test(migrations = false)]
+async fn revalidation_moves_passes_and_lists_failures(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    workers(&h, json!({})).await;
+    let field = field_id(&h, "workers", "details").await;
+    let v1 = publish(
+        &h,
+        field,
+        json!({"country": "DE"}),
+        "2020-01-01",
+        &[("taxId", "STRING", true), ("vat", "STRING", false)],
+    )
+    .await;
+    let ok = id(&h
+        .create(
+            "workers",
+            json!({"name": "a", "country": "DE", "details": {"values": {"taxId": "X1", "vat": "V"}}}),
+        )
+        .await);
+    let bad = id(&h
+        .create(
+            "workers",
+            json!({"name": "b", "country": "DE", "details": {"values": {"taxId": "X2"}}}),
+        )
+        .await);
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("field-definition-sets/{v1}"),
+            Some(json!({"data": {"type": SETS, "id": v1.to_string(), "attributes": {"effectiveTo": "2022-01-01"}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v2 = publish(
+        &h,
+        field,
+        json!({"country": "DE"}),
+        "2022-01-02",
+        &[("taxId", "STRING", true), ("vat", "STRING", true)],
+    )
+    .await;
+    let run = |dry: bool| json!({"data": {"type": "defined-value-revalidations", "attributes": {"collection": "workers", "field": "details", "dryRun": dry}}});
+    let (status, body) = h
+        .call(Method::POST, "defined-value-revalidations", Some(run(true)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!((body["meta"]["pass"].as_u64(), body["meta"]["fail"].as_u64()), (Some(1), Some(1)), "{body}");
+    let (_, got) = h.call(Method::GET, &format!("workers/{ok}"), None).await;
+    assert_eq!(got["data"]["attributes"]["details"]["set"], v1.to_string(), "a dry run writes nothing");
+    let (status, body) = h
+        .call(Method::POST, "defined-value-revalidations", Some(run(false)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["meta"]["failures"][0]["record"], bad.to_string(), "{body}");
+    let (_, got) = h.call(Method::GET, &format!("workers/{ok}"), None).await;
+    assert_eq!(got["data"]["attributes"]["details"]["set"], v2.to_string());
+    let (_, got) = h.call(Method::GET, &format!("workers/{bad}"), None).await;
+    assert_eq!(got["data"]["attributes"]["details"]["set"], v1.to_string());
+    h.stop().await;
+}

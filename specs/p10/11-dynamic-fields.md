@@ -1,6 +1,6 @@
 # P10.11 — Schema-driven dynamic fields: fields defined as data, validated and rendered from a definition
 
-> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules (`core_metadata::defined`), the `DEFINED_VALUES` type with `behavior` (R9, C3), migration 0330, the two collections with the seal and the publish version/stamp (R1-R7), the write stage (R11, R13-R15, R17-R20, R22, R26: `core_metadata::defined_write`), reads omitting unreadable keys on get, list, include, `_history`, `_diff` (R25, R32: `core_authz::defined_read`), the `defined-fields.*` settings (R4, R39), the `RANGE_OVERLAP` mapping of the period constraint. Not built: the `_publish` and `_defined-fields` routes (R6 route, R35), search text (R33), filter and sort on declared keys and the kn-db expression-index op (R34), the control (R36), seeds and `kn config seed pull` (R8, R38), re-validation and onPublish (R39, R40), pin dependants (R16), the audit events (R29), key omission in realtime frames and search hits (R25). Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
+> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules, the type and `behavior`, migration 0330, the two collections with the seal and publish (R1-R7), the write stage and per-key gates (R11-R26), reads omitting unreadable keys (R25, R32), the `_publish` and `_defined-fields` routes (R6, R35), the six audit events (R29), search text (R33), filter and sort on declared keys with the kn-db expression-index op (R34), pin dependants and the field delete guard (R16, R41), the `defined-fields.*` settings. Built too: the re-validation run and `onPublish` (R39, R40, simplified: see Implementation outcomes). Not built: the control (R36), seeds and `kn config seed pull` (R8, R38). Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
 > record values and a validator in the write pipeline (`kn-core/crates/core-authz/`,
 > `core-query/src/{grammar,engine}.rs`, `core-metadata/src/store.rs`) and a DDL operation in
 > `kn-sdk-rust/crates/kn-db/src/ddl.rs` (`.github/security-paths.yaml`). Craig reviews the spec;
@@ -287,12 +287,39 @@ only, declared filter keys):
   `ReadScope` the keys any definition of the field gates by a read permission the caller lacks (an upper
   bound across the field's sets: a key a set gates is never served; a same-named key of another set is
   hidden from a caller who lacks the permission there). `Projection::resource_with_formula_scope` and the
-  engine's `history`, `version`, `diff` apply it. Realtime frames and search hits do not yet.
+  engine's `history`, `version`, `diff` apply it. Realtime frames carry no record data (p2/02 C2) and a
+  defined field is not a search-hit label, so there is nothing to omit there; search never indexes a key
+  with a `readPermission` (R33).
 - **R4 (limits).** `defined-fields.max-items-per-set`, `max-sets-per-field`, `max-value-bytes` and
   `revalidate.batch` are seeded settings (namespace `defined-fields`); the constants in `defined_sets.rs` are
   the fallback when no settings are wired.
 - **R5 (deletes).** A published or retired set, and the items of one, are refused `409 RECORD_SEALED` on
-  delete (`DeleteGuard`). The `409 IN_USE` with `meta.dependants` for a pinned set (R16) needs the records
-  scan of a user collection by `(<f> ->> 'set')`, which is not built.
+  delete (`DeleteGuard`); when a record pins the set the answer is `409 IN_USE` with `meta.dependants`
+  (`{type: <collection>, key: <id>, path: /<f>/set}`, up to 50) from a scan of the user table by
+  `(<f> ->> 'set')` (R16). R41: a `DEFINED_VALUES` field with any set is `409 IN_USE` on delete
+  (`defined_sets::FieldGuard`).
 - **R7 (error).** `23P01` of `field_definition_set_period` maps to `409 RANGE_OVERLAP` at `effectiveFrom`
   (and `effectiveTo` when sent), in `core_query::engine`.
+- **R6 / R35 (routes).** `POST /{slug}/api/field-definition-sets/{id}/_publish` calls the generic update of
+  `status: published` as the caller (`kn-core::defined_fields`); `GET /{slug}/api/{collection}/_defined-fields/{field}`
+  resolves with `select[<name>]` (a new `select` query family in kn-jsonapi), `asOf`, `orgNode`; a draft is served
+  to a holder of `CUSTOMIZE_APPLICATION` only. The collection `field-definition-sets` is a reserved segment.
+- **R29 (audit).** `defined_sets::Audit` (effect and delete guard) enqueues the six events in the write's
+  transaction; the catalog, yaml, JSON seed and kn-audit typed details carry them.
+- **R34 (filter and sort).** `filterKeys` in the field config gives `filter[<f>.<key>]` and `sort=<f>.<key>`,
+  compiled to `(<f> #>> '{values,<key>}')` with the type's cast; `DATE` and `DATETIME` keys are compared as ISO
+  text because a cast to `date` is not immutable and an expression index cannot hold it. The expression index is
+  `kn_db::DdlOp::CreateExpressionIndex` (names `ex_<table>_<column>_<hash>`), planned with the field and found
+  by reconcile; adding a `filterKeys` entry to an existing field relies on reconcile to create the index.
+  Cursor pages stay `createdAt`/`id` only, so a sort on a key takes number pages.
+- **R39 / R40 (re-validation, simplified).** `POST /{slug}/api/defined-value-revalidations`
+  (`kn-core::defined_fields::revalidate`) is one bounded synchronous run, not a queued job: attributes
+  `collection`, `field`, `dryRun` (default `true`), `after`; up to `defined-fields.revalidate.batch`
+  records in id order, each in a savepoint of the call's transaction as the caller, with
+  `Request::revalidating()` making the write stage re-resolve and re-pin. A record already on its resolved
+  set is rolled back (`meta.unchanged`); a pass is kept; a failure is rolled back and listed in
+  `meta.failures` (50 at most); `meta.next` is the cursor. A dry run rolls everything back. Not built: the
+  `defined-value-revalidation-results` log collection (failures are returned, not stored), the job-queue
+  resource and resume, the `revalidation` history source, and the per-record node transaction (the run uses the
+  caller's bound node). `onPublish` runs one real bounded run after the publish route's write has committed
+  (`revalidate::after_publish`), not from the outbox event; a failure there is logged.

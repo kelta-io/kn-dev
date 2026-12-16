@@ -2108,6 +2108,19 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/defined-value-revalidations",
+      "operationId": "createDefinedValueRevalidation",
+      "caller": "member",
+      "file": "openapi/core/defined-fields.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/11 R39: it rewrites many records' pins, so a person starts it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/document-previews",
       "operationId": "previewDocument",
       "caller": "admin",

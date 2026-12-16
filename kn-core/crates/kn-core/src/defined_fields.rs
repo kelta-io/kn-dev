@@ -4,10 +4,12 @@
 //! - [`publish`]: `POST /{slug}/api/field-definition-sets/{id}/_publish`, a thin caller of the
 //!   pipeline's write of `status: published` (the checks, the version and the stamp are the set
 //!   hooks', `core_metadata::defined_sets`).
+//! - [`revalidate`]: `POST /{slug}/api/defined-value-revalidations` (R39).
 //! - [`resolve`]: `GET /{slug}/api/{collection}/_defined-fields/{field}`, the set a new record
 //!   takes, with the items the caller may read.
 
 pub(crate) mod resolve;
+pub(crate) mod revalidate;
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -22,6 +24,9 @@ pub const PUBLISH_PATH: &str = "/{slug}/api/field-definition-sets/{id}/_publish"
 /// The resolution route's path (R35).
 pub const RESOLVE_PATH: &str = "/{slug}/api/{collection}/_defined-fields/{field}";
 
+/// The re-validation run's path (R39).
+pub const REVALIDATE_PATH: &str = "/{slug}/api/defined-value-revalidations";
+
 /// The resolution route's query parameters (R35): one `select[<key>]` per selector key, the date
 /// and the node.
 pub(crate) const RESOLVE: kn_jsonapi::Policy = kn_jsonapi::Policy::new().select().params(&["asOf", "orgNode"]);
@@ -35,6 +40,7 @@ where
 {
     routes
         .post_api(PUBLISH_PATH, &core_api::routes::NONE, publish::<G>)
+        .post_api(REVALIDATE_PATH, &core_api::routes::NONE, revalidate::create::<G>)
         .get_api(RESOLVE_PATH, &RESOLVE, resolve::resolve::<G>)
 }
 
@@ -52,12 +58,19 @@ pub(crate) async fn publish<G: Gate>(
         "id": id,
         "attributes": {"status": "published"},
     }});
-    core_api::records::update::<G>(
+    let rid = request_id.clone();
+    let after = (state.clone(), head.clone(), id.clone());
+    let response = core_api::records::update::<G>(
         State(state),
         request_id,
         head,
         Path((slug, core_metadata::defined_sets::SETS.to_owned(), id)),
         Bytes::from(body.to_string()),
     )
-    .await
+    .await;
+    // R40: a field that revalidates `onPublish` moves its records once the publish has committed.
+    if response.status().is_success() {
+        revalidate::after_publish(&after.0, &after.1, rid.as_str(), &after.2).await;
+    }
+    response
 }

@@ -237,10 +237,11 @@ pub async fn stage(
             }
         };
         let stored_value = before.and_then(|b| b.get(&name)).filter(|v| !v.is_null());
-        let changed = match before {
-            None => true,
-            Some(b) => inputs_changed(&config, b, body),
-        };
+        let changed = request.is_revalidating()
+            || match before {
+                None => true,
+                Some(b) => inputs_changed(&config, b, body),
+            };
         // The value this write is judged on: the submitted one, else (a changed input) the stored.
         let submitted = match body.get(&name) {
             Some(v) => Some(v.clone()),

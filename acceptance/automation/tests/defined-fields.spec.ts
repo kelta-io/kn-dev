@@ -277,36 +277,38 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     return resourceOf(got).attributes.details as { set: string; values: Record<string, unknown> };
   }
 
-  async function revalidate(api: Api, fieldId: string, dryRun: boolean) {
-    return create(api, admin, '/api/defined-value-revalidations', 'defined-value-revalidations', { dryRun }, { field: { data: { type: 'fields', id: fieldId } } });
+  async function revalidate(api: Api, scratch: Scratch, dryRun: boolean) {
+    return create(api, admin, '/api/defined-value-revalidations', 'defined-value-revalidations', { collection: scratch.name, field: 'details', dryRun });
   }
 
-  test('R39 a dry run counts; a real run re-pins passes and logs failures', async ({ request: api }) => {
+  async function endAndSucceed(api: Api, fieldId: string, older: string, items: Array<Record<string, unknown>>) {
+    const ended = await update(api, admin, `${SETS}/${older}`, 'field-definition-sets', older, { effectiveTo: '2022-01-01' });
+    expect(ended.status, show(ended)).toBe(200);
+    return published(api, fieldId, {}, items, { effectiveFrom: '2022-01-02' });
+  }
+
+  test('R39 a dry run counts; a real run re-pins passes and reports failures', async ({ request: api }) => {
     const { scratch, fieldId } = await fieldWith(api, {});
-    const v1 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING' }], { effectiveTo: '2026-12-31' });
-    const ok = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { a: 'x' } } }));
-    // The next set keeps `a` and asks for a number `n`, so a stored value passes the first
-    // record's re-validation only if it fits: the second record's `a` is a number, which fails.
-    const v2 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING' }, { key: 'n', itemType: 'INTEGER' }], { effectiveFrom: '2027-01-01' });
-    expect(v2).not.toBe(v1);
-    const dry = await revalidate(api, fieldId, true);
+    const v1 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING', required: true }, { key: 'b', itemType: 'STRING' }], { effectiveFrom: '2020-01-01' });
+    const ok = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { a: 'x', b: 'y' } } }));
+    const bad = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { a: 'x' } } }));
+    const v2 = await endAndSucceed(api, fieldId, v1, [{ key: 'a', itemType: 'STRING', required: true }, { key: 'b', itemType: 'STRING', required: true }]);
+    const dry = await revalidate(api, scratch, true);
     expect(dry.status, show(dry)).toBe(201);
-    expect((dry.body as { meta: { pass: number; fail: number } }).meta).toMatchObject({ fail: 0 });
+    expect((dry.body as { meta: { pass: number; fail: number } }).meta).toMatchObject({ pass: 1, fail: 1 });
     expect((await show_one(api, admin, scratch, ok.id)).set).toBe(v1);
-    const real = await revalidate(api, fieldId, false);
+    const real = await revalidate(api, scratch, false);
     expect(real.status, show(real)).toBe(201);
-    const after = await until(() => show_one(api, admin, scratch, ok.id), (d) => d.set === v2, 60_000);
-    expect(after.set).toBe(v2);
+    expect(JSON.stringify((real.body as { meta: unknown }).meta)).toContain(bad.id);
+    expect((await show_one(api, admin, scratch, ok.id)).set).toBe(v2);
+    expect((await show_one(api, admin, scratch, bad.id)).set).toBe(v1);
   });
 
-  test('R40 revalidate onPublish runs after publish', async ({ request: api }) => {
+  test('R40 revalidate onPublish re-pins after the publish', async ({ request: api }) => {
     const { scratch, fieldId } = await fieldWith(api, { revalidate: 'onPublish' });
-    const v1 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING' }], { effectiveTo: '2026-12-31' });
+    const v1 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING' }], { effectiveFrom: '2020-01-01' });
     const made = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { a: 'x' } } }));
-    const v2 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING' }], { effectiveFrom: '2027-01-01' });
-    expect(v2).not.toBe(v1);
-    // The record's as-of date is the write's: a set that starts later does not resolve before it.
-    const stays = await show_one(api, admin, scratch, made.id);
-    expect([v1, v2]).toContain(stays.set);
+    const v2 = await endAndSucceed(api, fieldId, v1, [{ key: 'a', itemType: 'STRING' }]);
+    expect((await show_one(api, admin, scratch, made.id)).set).toBe(v2);
   });
 });

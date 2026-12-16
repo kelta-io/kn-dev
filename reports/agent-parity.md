@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-373 operations, 97 system collections.
+374 operations, 97 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 98 |
-| never (refused) | 83 |
+| never (refused) | 84 |
 | never (platform) | 46 |
 | tool plan | 34 |
 | never (caller-credential) | 24 |
@@ -223,6 +223,7 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
+| POST | `/api/defined-value-revalidations` | createDefinedValueRevalidation | never (refused) |  | Kn-dev spec p10/11 R39: it rewrites many records' pins, so a person starts it. |
 | POST | `/api/field-definition-sets/{id}/_publish` | publishFieldDefinitionSet | never (refused) |  | Kn-dev spec p10/11 R6: a published set changes what every record of a field is judged by, so a person publishes it. |
 | GET | `/api/{collection}/_defined-fields/{field}` | resolveDefinedFields | tool read |  |  |
 
