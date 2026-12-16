@@ -97,6 +97,9 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`oidc-providers`](#oidc-providers) | `oidc_provider` | core package | `config` |
 | [`egress-hosts`](#egress-hosts) | `egress_host` | core package | `config` |
 | [`apis`](#apis) | `api` | core package | `config` |
+| [`connectors`](#connectors) | `connector` | core package | `config` |
+| [`connector-requests`](#connector-requests) | `connector_request` | core package | `log` |
+| [`connector-events`](#connector-events) | `connector_event` | core package | `log` |
 | [`bulk-jobs`](#bulk-jobs) | `bulk_job` | core package | `log` |
 | [`bulk-job-results`](#bulk-job-results) | `bulk_job_result` | core package | `log` |
 | [`document-templates`](#document-templates) | `document_template` | core package | `config` |
@@ -2367,6 +2370,95 @@ Immutable: `name`.
 | `credential` | `STRING` | `credential` | ≤ 100 chars | The name of the tenant credential of type api-key, basic-auth or bearer-token every call carries; its baseUrl must equal this item's (credentialBindingMismatch). A credential an API names cannot be deleted. Empty: calls carry none. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A call's timeout when neither the task nor the operation sets one; at most apis.call.max-timeout-seconds. |
 | `operations` | `JSON` | `operations` | required | The operations, 1 to apis.max-operations with unique keys: method, path template, parameter and body schemas, the response's kept headers and schema, the accepted statuses, idempotency, timeout and retry. |
+
+## `connectors`
+
+The outside systems this tenant's processes call and hear back from (kn-dev spec p10/16 R1): api-backed (an apis item) or module-backed (a provider module's connector port), with per-tenant enablement (default off), limits, retry, a record policy and an inbound route for signed vendor messages. Holds no secret: credentials are named by the apis item, the module's consent and the inbound secret credential.
+
+Connectors · table `connector` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `kind`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The natural key, the middle part of each operation's tool key connector.<name>.<operation>. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the setup pages show. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the connector is for. |
+| `kind` | `STRING` | `kind` | required, one of api, module | api: an apis item's operations; module: a tenant module that provides the port <module-id>.connector (R1, R3, R4). Immutable. |
+| `api` | `STRING` | `api` | ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | Kind api: the apis item by name. An apis item a connector names cannot be deleted, and its api.* tools are refused at run time (Api.Managed, R28). |
+| `module` | `STRING` | `module` | ≤ 100 chars | Kind module: the provider module's id. |
+| `port` | `STRING` | `port` | ≤ 150 chars | Kind module: the port, <module-id>.connector, version 1 (R4). |
+| `operations` | `JSON` | `operations` |  | Kind module: the operations as data, {key, description, inputSchema, outputSchema, idempotent, idempotencyHeader, timeoutSeconds, reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double}, so core validates, limits and records whatever the module does (R4). |
+| `operationSettings` | `JSON` | `operation_settings` |  | Kind api: per apis-operation key, what p6/10 lacks: {reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double} (R3). Keys must name the apis item's operations. |
+| `enabled` | `BOOLEAN` | `enabled` |  | Whether calls and the inbound route run. Default false; a bundle or git apply cannot turn it on (R2). Enabling needs the connector complete: connectorIncomplete names what is missing. |
+| `mode` | `STRING` | `mode` | one of live, double | live calls the vendor; double answers from each operation's double data and never leaves the platform (R35). |
+| `allowedCallers` | `JSON` | `allowed_callers` |  | {flows (default true), modules: [module ids], system: [module ids]} (R29). A system module must also be in the platform setting connectors.system-callers. |
+| `retry` | `JSON` | `retry` |  | {maxAttempts 1-10, initialSeconds, factor, maxSeconds, jitter, on: [unreachable, timeout, rate-limited, server-error]} (R14). maxAttempts above 1 makes calls asynchronous. |
+| `limits` | `JSON` | `limits` |  | {perMinute, perDay, concurrent, inboundPerMinute}, each optional (R31). |
+| `record` | `JSON` | `record` |  | {allowPii} (R17): whether pii-classified members may be recorded. Each operation's own record lists the pointers. |
+| `inbound` | `JSON` | `inbound` |  | {enabled, scheme, signatureHeader, timestampHeader, eventIdPath, referencePath, statusPath, statusMap, secret, toleranceSeconds} (R20-R24). secret names a connector-webhook-secret credential. |
+| `callbackTimeoutSeconds` | `INTEGER` | `callback_timeout_seconds` |  | How long a PENDING request waits for its result before EXPIRED; default 86400, at most connectors.callback.max-timeout-seconds (R18). |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | The call timeout when the operation sets none; at most connectors.call.max-timeout-seconds (R13). |
+
+## `connector-requests`
+
+One call of a connector operation and everything that happened to it (kn-dev spec p10/16 R10): status, idempotency key, external reference, the allowlisted exchange. Written by core only; no secret, header, token or raw body is a field.
+
+Connector requests · table `connector_request` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `connector` | `STRING` | `connector` | required, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The connector's name (kept after the connector is deleted). |
+| `operation` | `STRING` | `operation` | required, ≤ 100 chars | The operation's key. |
+| `status` | `STRING` | `status` | required, one of QUEUED, SENDING, PENDING, SUCCEEDED, FAILED, UNKNOWN, EXPIRED, CANCELLED | QUEUED, SENDING, PENDING, SUCCEEDED, FAILED, UNKNOWN, EXPIRED or CANCELLED (R18). |
+| `idempotencyKey` | `STRING` | `idempotency_key` | required, ≤ 200 chars, pattern `^[A-Za-z0-9_.:-]{1,200}$` | The key; unique per connector and operation (R12). |
+| `externalReference` | `STRING` | `external_reference` | ≤ 500 chars | The vendor's own id, read from its answer; matches a later inbound message (R22). |
+| `correlation` | `JSON` | `correlation` |  | The caller's {kind, id}, so its own record is found when the request completes. |
+| `callerKind` | `STRING` | `caller_kind` | required, one of flow, module, system | flow, module or system (R29). |
+| `caller` | `STRING` | `caller` | required, ≤ 200 chars | The flow run, install or module id. |
+| `mode` | `STRING` | `mode` | required, one of live, double | live or double. |
+| `attempts` | `INTEGER` | `attempts` | required | Attempts made. |
+| `httpStatus` | `INTEGER` | `http_status` |  | The vendor's HTTP status. |
+| `error` | `JSON` | `error` |  | {name, cause?, vendorCode?}: an R16 name and a static cause; never a vendor body. |
+| `request` | `JSON` | `request` |  | The allowlisted members of the input, by pointer (R17). |
+| `response` | `JSON` | `response` |  | The allowlisted members of the answer, by pointer (R17). |
+| `requestBytes` | `INTEGER` | `request_bytes` | required | The input's size. |
+| `responseBytes` | `INTEGER` | `response_bytes` | required | The answer's size. |
+| `durationMs` | `INTEGER` | `duration_ms` |  | How long the last send took. |
+| `sentAt` | `DATETIME` | `sent_at` |  | When the first attempt was sent. |
+| `completedAt` | `DATETIME` | `completed_at` |  | When it became terminal. |
+| `expiresAt` | `DATETIME` | `expires_at` | required | When the retention job may delete it (R19). |
+
+## `connector-events`
+
+One inbound delivery from a vendor (kn-dev spec p10/16 R22): verified, matched to a request by its external reference, or kept as an orphan. A redelivery of one event id changes nothing.
+
+Connector events · table `connector_event` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `connector` | `STRING` | `connector` | required, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The connector's name (kept after the connector is deleted). |
+| `eventId` | `STRING` | `event_id` | required, ≤ 500 chars | The vendor's delivery id, or the SHA-256 of the body. |
+| `reference` | `STRING` | `reference` | ≤ 500 chars | The external reference the message names. |
+| `statusRaw` | `STRING` | `status_raw` | ≤ 500 chars | The vendor's status text. |
+| `matched` | `BOOLEAN` | `matched` |  | Whether a request had the reference. False is an orphan (R23). |
+| `ignored` | `BOOLEAN` | `ignored` |  | True when the request was already terminal. |
+| `request` | `LOOKUP` → `connector-requests` | `request_id` |  | The request it finished or named. |
+| `source` | `STRING` | `source` | required, one of vendor, double, module | vendor, double or module. |
+| `redacted` | `JSON` | `redacted` |  | The body, redacted by the operation's response allowlist. |
+| `receivedAt` | `DATETIME` | `received_at` | required | When it arrived. |
 
 ## `bulk-jobs`
 

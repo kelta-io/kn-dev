@@ -1381,6 +1381,8 @@ egress-hosts on Delete: egress-hosts.host
 egress-hosts on Delete: egress-hosts.port
 apis on write credential: credentials.name
 apis on write name: apis.name
+apis on write name: connectors.api
+apis on write name: connectors.name
 apis on write name: flow-tools.api
 apis on write name: flow-tools.key
 apis on AnyUpdate: apis.baseUrl
@@ -1389,9 +1391,29 @@ apis on AnyUpdate: apis.operations
 apis on AnyUpdate: apis.timeoutSeconds
 apis on AnyUpdate: credentials.name
 apis on Delete: apis.name
+apis on Delete: connectors.api
+apis on Delete: connectors.name
 apis on Delete: flow-tools.api
 apis on Delete: flows.definition
 apis on Delete: flows.name
+connectors on write api: apis.name
+connectors on write name: connectors.name
+connectors on AnyUpdate: apis.name
+connectors on AnyUpdate: connectors.api
+connectors on AnyUpdate: connectors.callbackTimeoutSeconds
+connectors on AnyUpdate: connectors.enabled
+connectors on AnyUpdate: connectors.inbound
+connectors on AnyUpdate: connectors.kind
+connectors on AnyUpdate: connectors.limits
+connectors on AnyUpdate: connectors.mode
+connectors on AnyUpdate: connectors.module
+connectors on AnyUpdate: connectors.operationSettings
+connectors on AnyUpdate: connectors.operations
+connectors on AnyUpdate: connectors.port
+connectors on AnyUpdate: connectors.record
+connectors on AnyUpdate: connectors.retry
+connectors on AnyUpdate: connectors.timeoutSeconds
+connectors on Delete: connectors.name
 bulk-jobs on AnyUpdate: bulk-jobs.status
 bulk-jobs on Delete: bulk-jobs.status
 document-templates on write body: document-assets.key
