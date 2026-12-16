@@ -74,7 +74,7 @@ async fn an_awaiting_task_parks_and_resumes_with_the_result(pool: PgPoolOptions,
     let run_id = launch(&h, &id, json!({})).await;
     drain(&workers).await;
     let waiting = run(&h, &run_id).await;
-    assert_eq!(waiting["status"], "RUNNING", "{waiting}");
+    assert_eq!(waiting["status"], "WAITING", "{waiting}");
     assert_eq!(
         waiting["waiting"]["signal"],
         json!({"name": core_flow_runs::CONNECTOR_RESULT, "key": request.to_string()}),

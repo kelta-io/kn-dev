@@ -355,6 +355,12 @@ fn bind_authorization(
     let builder = core_calendars::hooks::bind(builder, settings, core_jobs::engine::queue());
     // Spec p3/03: launch, retry and cancel of flow runs; a flow's delete guard; `flow.run` jobs.
     let builder = core_flow_runs::hooks::bind(builder, settings, core_jobs::engine::queue());
+    // Kn-dev spec p10/16 R26: a cancelled run cancels the connector requests its tasks await.
+    let builder = builder.effect(
+        core_flow_runs::FLOW_RUNS,
+        crate::connectors::run_cancel::NAME,
+        std::sync::Arc::new(crate::connectors::run_cancel::CancelAwaited),
+    );
     // Spec p3/06 C17 (c): a row that runs as another user needs the writer to hold their rights;
     // spec p3/03 C13: so does a retry of another user's run.
     let builder = match authorization {
