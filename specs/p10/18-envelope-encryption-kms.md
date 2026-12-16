@@ -1,6 +1,9 @@
 # P10.18 — Envelope encryption with an external KMS: per-tenant data keys, rotation, revoke
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: it changes the keys behind every protected
+> **Status:** 🟡 Partly built (2026-12-16): the key hierarchy, v2 envelopes, DB directory, KMS adapter,
+> cache and broadcast, jobs, operator commands and the stand-in are in; the HTTP admin API (R27-R32
+> routes, `data-keys` and `data-key-actions` collections), event-type contracts, the compose overlay
+> and the acceptance cases remain (see the PR notes). Earlier: ⚪ Draft (2026-12-15). Security slice: it changes the keys behind every protected
 > value, the vault, the module signing keys and the custom-host certificate keys, and adds a trust
 > dependency on an external system. Craig reviews the spec; the reviewer bot reviews it too.
 > **Repos:** kn-core (`core-protection`, `core-vault`, `core-modules`, `core-jobs`, `kn-core`

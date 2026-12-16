@@ -732,6 +732,10 @@ network and on the network `domains` (`10.254.53.0/24`):
 
 Three overlays include it:
 
+- **`compose/overlays/kms.yaml`** (all-in-one, layered last on a local test stack; spec p10/18): the
+  KMS stand-in (`compose/kms-stand-in`, Node, no dependency) runs as a sidecar in `kn`'s network
+  namespace and `kn` gets `KN_KEY_PROVIDER=kms`, `KN_KMS_ENDPOINT=http://127.0.0.1:8200` (the one
+  plain-HTTP destination the bootstrap allows) and `KN_KMS_TOKEN`. Test only.
 - **`compose/overlays/domains.yaml`** (all-in-one, layered last on a local test stack): `kn` gains
   `KN_EDGE_TLS_PORT=8443` (published as `127.0.0.1:${KN_DEV_EDGE_TLS_PORT:-8443}`, the suite's
   `EDGE_TLS_URL`), the CA, and the fixed address `10.254.53.10` on `domains`.

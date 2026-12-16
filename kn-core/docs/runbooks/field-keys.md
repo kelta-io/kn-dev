@@ -1,10 +1,12 @@
 # Runbook: field keys
 
-An `encrypted` field's value is stored as a `KF` envelope (AES-256-GCM) under a key derived from
-`KELTA_ENCRYPTION_KEY`, bound to its tenant, collection, record, field and part. Keys the process
-can still read are `KELTA_ENCRYPTION_KEY_PREVIOUS`, a comma-separated list of Base64 keys. Each
-envelope names its key by `kid`, the first 8 bytes of a one-way hash of the key. Contract: spec p2/21
-(Annex C).
+An `encrypted` field's value is stored as a `KF` version-2 envelope (AES-256-GCM) under a random
+data key (DEK) of its tenant, bound to its tenant, collection, record, field and part. The envelope
+names its DEK by a 16-byte id. A DEK is stored wrapped (`data_key`, `platform_data_key`) by a key
+encryption key (KEK): the `local` provider derives it from `KELTA_ENCRYPTION_KEY` (the old
+`KELTA_ENCRYPTION_KEY_PREVIOUS` ring stays readable), the `kms` provider asks an external KMS over
+the adapter protocol (`kn-protocol/openapi/external/kms-adapter.v1.yaml`, `KN_KEY_PROVIDER=kms`,
+`KN_KMS_ENDPOINT`, `KN_KMS_TOKEN`, `KN_KMS_CA_FILE`). Spec p10/18; contract p2/21 (Annex C).
 
 The vault's secrets (spec p3/05, `docs/vault.md`) use the same ring under their own key domain
 (`kn-core/vault/v1`): each `credential_secret` row (any tenant, decommissioned ones included) and
@@ -18,9 +20,15 @@ The commands below are `kn-core`'s. On an all-in-one install run the same ones w
 
 | Command | Does | Exit |
 |---|---|---|
-| `protection key-id` | Prints the `kid` of a Base64 key read from stdin. Touches nothing else. | `0`, `78` |
-| `protection status [--tenant <slug>] [--json]` | Rows per `kid` of every protected column, in tenants of any status. | `0` every row is on the current key, `1` otherwise |
-| `protection rewrap --to-kid <kid> [--tenant <slug>] [--batch-size <n>]` | Seals every row off the current key under it. No `updatedAt`, version or event. Refuses a `kid` other than the current key's. Resumes after a crash: rerun it. | `0` nothing left, `1` rows remain |
+| `protection key-id` | Prints the `kid` of a Base64 key read from stdin (a ring key; DEK ids are in `keys`). | `0`, `78` |
+| `protection keys (--tenant <slug> \| --platform) [--json]` | Lists data keys: id, purpose, state, provider, KEK. Never a key byte. | `0` |
+| `protection status [--tenant <slug>] [--json]` | Rows per DEK id of every protected column and vault secret; `0` when every row is on its owner's active DEK. | `0`, `1` |
+| `protection rewrap [--tenant <slug>] [--batch-size <n>]` | Seals every row off its owner's active DEK under it. No `updatedAt`, version or event. Resumes after a crash: rerun it. | `0` nothing left, `1` rows remain |
+| `protection rotate (--tenant <slug> \| --platform) [--purpose field\|vault]` | New active DEK per purpose; the old one keeps decrypting. Then run `rewrap`. | `0` |
+| `protection rewrap-keys --tenant <slug>` | Moves the tenant's key rows onto the configured KEK; values are not touched. | `0` |
+| `protection revoke --tenant <slug>` | Every DEK of the tenant `REVOKED`: no seal succeeds, no open past the cache bound. Deletes nothing. | `0` |
+| `protection restore --tenant <slug>` | After the provider allows the KEK, revoked DEKs back. | `0`, `1` |
+| `protection destroy --tenant <slug> --confirm-dek-id <id>...` | Crypto-shredding, IRREVERSIBLE. The ids must be exactly the revoked DEKs, revoked at least `protection.destroy.min-revoked-days` ago, with no value still sealed under them. | `0`, `1` |
 | `protection clear --tenant <slug> --collection <id> --field <id> [--part <suffix>] --record <id> [--unmatched-kid <kid>]` | Empties one column of one record whose value is lost. Refuses a value that opens and a plain field. A value under a key outside the ring needs the exact `kid`. | `0`, `1` |
 | `protection clear --module-signing-key <id> [--unmatched-kid <kid>]` | Removes one module signing key that does not open or whose public half differs from its private key, fills its ring again, broadcasts `module-signing-keys` and audits `platform-credential.secret-cleared` (reason `unopenable`, target `module-signing-key`), in one transaction under the ring's lock. Refuses a key that opens and matches. | `0`, `1` |
 | `protection clear (--tenant <slug> \| --platform) --credential <id> [--unmatched-kid <kid>]` | Removes one credential's secret that is lost, and audits `vault-credential.secret-cleared` or `platform-credential.secret-cleared` (reason `unopenable`, actor system) in the same transaction. Same refusals as a field. The credential keeps its properties; its `secretSet` is then `false`. | `0`, `1` |
@@ -67,7 +75,15 @@ install `kn-core` and kn-notify each rotate their own ring. That needs a value p
 `compose.split.yaml` shares one anchor, so an install copying it must split it first, or follow
 step 3. All-in-one `kn` is one process with one variable, so step 3 applies to it.
 
-## Rotation
+## Rotation (data keys, spec p10/18)
+
+A scheduled job rotates a DEK older than `protection.dek.max-age-days` (`core.protection.rotate-keys`),
+another re-seals values under the active DEK (`core.protection.rewrap-values`), another moves key rows
+onto the configured KEK (`core.protection.rewrap-keys`). By hand: `protection rotate`, then
+`protection rewrap` until `status` exits `0`. A KEK rotation (the ring's current key or
+`protection.kek-ref`) needs only `protection rewrap-keys` or the job: key rows only.
+
+## Rotation (legacy ring order; the ring still wraps `local` KEKs)
 
 1. Generate the new key K2 and, there, note its `kid` with `protection key-id`.
 2. Roll K2 into `KELTA_ENCRYPTION_KEY_PREVIOUS` on every `kn-core`. Every pod can now read it.

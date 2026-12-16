@@ -1,0 +1,26 @@
+# KMS test addition (kn-dev spec p10/18 R14, §6), layered last on a single-`kn` all-in-one test
+# stack: the KMS stand-in (compose/kms-stand-in) runs as a sidecar in `kn`'s network namespace, so
+# core reaches it on loopback, the one plain-HTTP destination the bootstrap allows.
+#
+#   docker compose -f compose.yaml -f compose/overlays/test.yaml -f compose/overlays/kms.yaml up --build --wait
+#
+# `kn` then wraps every data key through the stand-in (KN_KEY_PROVIDER=kms). Failure modes are
+# driven through the stand-in's own control endpoints (see compose/kms-stand-in/server.mjs).
+#
+# TEST ONLY. No dev, install or gate stack includes this file.
+x-kn-phase: 10
+services:
+  kms-stand-in:
+    build: ./compose/kms-stand-in
+    network_mode: "service:kn"
+    environment:
+      PORT: "8200"
+      KMS_TOKEN: stand-in-token
+    depends_on:
+      kn:
+        condition: service_started
+  kn:
+    environment:
+      KN_KEY_PROVIDER: kms
+      KN_KMS_ENDPOINT: http://127.0.0.1:8200
+      KN_KMS_TOKEN: stand-in-token
