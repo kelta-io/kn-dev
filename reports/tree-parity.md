@@ -14,14 +14,14 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 64 | 43 | 29 | 168 | 3 | 307 |
+| core | 64 | 43 | 29 | 173 | 3 | 312 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **73** | **53** | **42** | **189** | **37** | **394** |
+| **All** | **73** | **53** | **42** | **194** | **37** | **399** |
 
 ## What a non-root binding reaches today
 
@@ -71,11 +71,16 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
+| GET | `/{slug}/api/audit-custom-types` | listAuditCustomTypes | root-only |  |
+| POST | `/{slug}/api/audit-custom-types` | createAuditCustomType | root-only |  |
+| GET | `/{slug}/api/audit-custom-types/{id}` | getAuditCustomType | root-only |  |
+| DELETE | `/{slug}/api/audit-custom-types/{id}` | deleteAuditCustomType | root-only |  |
 | GET | `/{slug}/api/audit-exports` | listAuditExports | root-only |  |
 | POST | `/{slug}/api/audit-exports` | startAuditExport | root-only |  |
 | GET | `/{slug}/api/audit-exports/{id}` | getAuditExport | root-only |  |
 | DELETE | `/{slug}/api/audit-exports/{id}` | eraseAuditExport | root-only |  |
 | GET | `/{slug}/api/audit-exports/{id}/parts/{n}` | downloadAuditExportPart | root-only |  |
+| POST | `/{slug}/api/audit-records` | createAuditRecord | root-only |  |
 | GET | `/{slug}/api/audit-signing-keys` | listAuditSigningKeys | root-only |  |
 | GET | `/{slug}/api/audit-verifications` | listAuditVerifications | root-only |  |
 | POST | `/{slug}/api/audit-verifications` | startAuditVerification | root-only |  |

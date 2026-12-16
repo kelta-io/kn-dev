@@ -10,16 +10,16 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-353 operations, 91 system collections.
+358 operations, 91 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 97 |
-| never (refused) | 72 |
+| never (refused) | 76 |
 | never (platform) | 41 |
 | tool plan | 34 |
 | never (caller-credential) | 24 |
-| tool write | 20 |
+| tool write | 21 |
 | config read | 18 |
 | never (secret) | 10 |
 | never (transport) | 10 |
@@ -63,10 +63,15 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
+| GET | `/api/audit-custom-types` | listAuditCustomTypes | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
+| POST | `/api/audit-custom-types` | createAuditCustomType | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
+| GET | `/api/audit-custom-types/{id}` | getAuditCustomType | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
+| DELETE | `/api/audit-custom-types/{id}` | deleteAuditCustomType | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
 | GET | `/api/audit-exports` | listAuditExports | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
 | POST | `/api/audit-exports` | startAuditExport | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
 | GET | `/api/audit-exports/{id}` | getAuditExport | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
 | DELETE | `/api/audit-exports/{id}` | eraseAuditExport | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| POST | `/api/audit-records` | createAuditRecord | tool write |  |  |
 | GET | `/api/audit-signing-keys` | listAuditSigningKeys | tool read |  |  |
 | GET | `/api/audit-verifications` | listAuditVerifications | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
 | POST | `/api/audit-verifications` | startAuditVerification | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
