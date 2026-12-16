@@ -244,5 +244,15 @@ Resolved "to confirm" items and deviations found while building (kn-core on `fea
   `acceptance/approvals` suite): `reach-relations.spec.ts`, `reach-approvers.spec.ts`;
   `acceptance/org-tree/tests/assignment-nodes.spec.ts`. Cases that sign a person in through extras
   are covered below HTTP by kn-db tests; they are not written as HTTP cases.
-- **Not built in this PR.** `idPrefix` of the new collection (needs p10/09), the realtime socket
-  re-evaluation test, the EXPLAIN test and the array-max test with extras, the D5 flow-recipe test.
+- **DB tests.** `kn-core` `org_tree_it::reach::{reach_is_own_subtree_plus_live_extras,
+  extras_above_array_max_use_the_subquery, reach_with_extras_uses_the_closure_index (EXPLAIN with
+  sequential scans off, not spike-00 volumes), approval_covering_counts_extras_and_run_as_does_not,
+  extra_row_writes_emit_security_events}` (the spec's `core_org_tree::it::` names live there).
+  They found a real bug: the three `org-assignment-node.*` audit events were missing from
+  `kn-audit`'s `catalog.rs` and `details.rs`, so every row write failed `not an audit entry`; fixed.
+- **Realtime (R16, deviation).** A socket is bound to a node, not an assignment, and the per-event
+  check (`reach_pairs`) reads the node's closure only: extras never widen a socket's reach. That
+  under-delivers and fails closed; widening it needs the socket's assignment in the target. Not
+  built; no re-evaluation test.
+- **Not built in this PR.** `idPrefix` of the new collection (needs p10/09) and the D5 flow-recipe
+  test (the recipe uses only existing record tools; acceptance `reach-relations.spec.ts` covers it black-box).

@@ -33,6 +33,7 @@ use crate::testing::migrated;
 mod assignments;
 mod hop;
 mod offboarding;
+mod reach;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const NODES: &str = core_org_tree::NODES;

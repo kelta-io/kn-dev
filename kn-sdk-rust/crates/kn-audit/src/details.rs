@@ -454,6 +454,14 @@ details! {
     }
     /// `org-assignment.deleted`: the removed assignment's ids.
     "org-assignment.deleted" => OrgAssignmentDeleted { user: Uuid, org_node: Uuid, profile: Uuid }
+    /// `org-assignment-node.created` (kn-dev spec p10/10 R19): the assignment, the extra node and
+    /// the access, never a name.
+    "org-assignment-node.created" => OrgAssignmentNodeCreated { assignment: Uuid, node: Uuid, access: String }
+    /// `org-assignment-node.updated`: the ids, the access now held and which of `access`, `source`
+    /// and `expiresAt` changed.
+    "org-assignment-node.updated" => OrgAssignmentNodeUpdated { assignment: Uuid, node: Uuid, access: String, fields: Vec<String> }
+    /// `org-assignment-node.deleted`: the ids and the access it held.
+    "org-assignment-node.deleted" => OrgAssignmentNodeDeleted { assignment: Uuid, node: Uuid, access: String }
     /// `org-node-domain.added` (kn-dev spec p9/10 R36): the host and its node.
     "org-node-domain.added" => OrgNodeDomainAdded { host: String, org_node: Uuid }
     /// `org-node-domain.verified`: the host and the holding's generation.
