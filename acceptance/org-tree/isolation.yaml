@@ -367,6 +367,8 @@ claims:
       - openapi/core/operation-plans.yaml
       - openapi/core/views.yaml
       - openapi/notify/push.yaml
+      - openapi/notify/deliveries.yaml
+      - openapi/notify/inbox.yaml
       - listOwnTokens
       - mintOwnToken
       - getOwnToken
