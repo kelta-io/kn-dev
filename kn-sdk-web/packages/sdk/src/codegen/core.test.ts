@@ -21,8 +21,10 @@ describe('bundled core records', () => {
     ).not.toThrow();
     // Kn-dev spec p6/12: document-templates and document-assets; p2/42: ui-hierarchies; p8/09: metrics;
     // p9/11: node-quotas; p9/12: org-node-templates; p2/47: seal-rules; p10/03: currencies; p10/01: lifecycles; p10/05: decision-tables;
-    // p10/06: calculation-kinds; p10/07: snapshot-specs; p10/10: reach-relations.
-    expect(CORE_SCHEMA_IDS).toHaveLength(52);
+    // p10/06: calculation-kinds; p10/07: snapshot-specs; p10/10: reach-relations;
+    // p10/08, p10/11, p10/12, p10/13, p10/16, p10/17, p10/18: the erasure, defined-field, LLM, notification, connector,
+    // analytics and key types.
+    expect(CORE_SCHEMA_IDS).toHaveLength(63);
     expect(CORE_SCHEMA_IDS).toContain(typeId('ui-hierarchies'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('metrics'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('node-quotas'));

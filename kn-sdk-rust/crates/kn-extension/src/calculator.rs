@@ -227,10 +227,7 @@ mod tests {
     /// The shared vectors of kn-protocol: the platform and the SDK hash a document alike (R32).
     #[test]
     fn hash_vectors() {
-        let file: Value = serde_json::from_str(include_str!(
-            "../hash-vectors.json"
-        ))
-        .unwrap_or(Value::Null);
+        let file: Value = serde_json::from_str(include_str!("../hash-vectors.json")).unwrap_or(Value::Null);
         let vectors = file["vectors"].as_array().cloned().unwrap_or_default();
         assert!(vectors.len() >= 6);
         for vector in &vectors {

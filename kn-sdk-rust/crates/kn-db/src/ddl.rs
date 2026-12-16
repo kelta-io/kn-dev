@@ -2264,6 +2264,7 @@ mod tests {
             "CREATE TABLE \"t_0192f1a2b3c4d5e6f708192a3b4c5d6e\".\"work-orders\" (\"id\" uuid NOT NULL, \
              \"tenant_id\" uuid NOT NULL, \"created_at\" timestamp with time zone NOT NULL DEFAULT now(), \
              \"created_by\" uuid, \"updated_at\" timestamp with time zone NOT NULL, \"updated_by\" uuid, \
+             \"erased_at\" timestamp with time zone, \
              CONSTRAINT \"pk_work-orders\" PRIMARY KEY (\"id\"), \
              CONSTRAINT \"tk_work-orders\" UNIQUE (\"tenant_id\", \"id\"), \
              CONSTRAINT \"ck_work-orders_tenant\" CHECK (\"tenant_id\" = '0192f1a2-b3c4-d5e6-f708-192a3b4c5d6e'::uuid));\n\
