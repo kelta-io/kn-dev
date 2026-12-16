@@ -383,7 +383,7 @@ pub async fn matching(
 /// A hold's condition over the stored record: true, or not (false, null and an evaluation error are
 /// "does not hold": a hold with a broken condition must not freeze a whole collection by accident,
 /// and its creation compiled it).
-fn condition_true(
+pub fn condition_true(
     collection: &Collection,
     record: &Record,
     condition: &str,
@@ -598,6 +598,112 @@ pub fn history_keys(collection: &Collection, erased: &[Erased]) -> (Vec<String>,
         }
     }
     (keys, ids)
+}
+
+/// What an erasure does to a record (R11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Clears the personal fields, keeps the row.
+    Anonymize,
+    /// Deletes the row.
+    Delete,
+}
+
+impl Mode {
+    /// The stored and event name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Anonymize => "anonymize",
+            Mode::Delete => "delete",
+        }
+    }
+}
+
+/// What one `erase` did, R25's outcomes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Done as asked.
+    Erased,
+    /// A delete the collection does not allow (a ledger) anonymized instead (R44).
+    AnonymizedInstead,
+    /// Already anonymized or gone.
+    SkippedAlready,
+    /// An active hold named so holds it (R30).
+    Held(String),
+    /// A seal rule refuses it (R43).
+    Sealed,
+    /// A pending approval locks it (R11).
+    Locked,
+    /// A record outside the set references it with a restrict reference (R20).
+    BlockedInUse,
+}
+
+impl Outcome {
+    /// The `erasure_request_item.outcome` text.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Outcome::Erased => "erased",
+            Outcome::AnonymizedInstead => "anonymized-instead",
+            Outcome::SkippedAlready => "skipped-already",
+            Outcome::Held(_) => "held",
+            Outcome::Sealed => "sealed",
+            Outcome::Locked => "locked",
+            Outcome::BlockedInUse => "blocked-in-use",
+        }
+    }
+}
+
+/// The request and policy an erasure's tombstone names (R16).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Cause<'a> {
+    /// The erasure request.
+    pub request: Option<Uuid>,
+    /// The retention policy's name.
+    pub policy: Option<&'a str>,
+}
+
+/// The tombstone of an erasure (R16): the p10/17 row with the mode, the erased field names and
+/// the cause. A delete's own row (written by the delete) gets the proof; an anonymize writes one.
+/// Idempotent by the unique index.
+pub async fn tombstone(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    id: Uuid,
+    node: Option<Uuid>,
+    mode: &str,
+    fields: &[String],
+    cause: Cause<'_>,
+) -> Result<(), WriteError> {
+    let Some(tenant) = tx.tenant() else { return Ok(()) };
+    let query = if mode == "anonymize" || mode == "anonymized-instead" {
+        sqlx::query(
+            "INSERT INTO record_tombstone (id, tenant_id, collection, record_id, node_id, erasure_mode, erased_fields, request_id, policy) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant.as_uuid())
+        .bind(collection.name())
+        .bind(id)
+        .bind(node)
+        .bind(mode)
+        .bind(serde_json::json!(fields))
+        .bind(cause.request)
+        .bind(cause.policy.map(str::to_owned))
+    } else {
+        sqlx::query(
+            "UPDATE record_tombstone SET erasure_mode = $4, erased_fields = $5, request_id = $6, policy = $7 \
+             WHERE tenant_id = $1 AND collection = $2 AND record_id = $3 AND erasure_mode IS NULL",
+        )
+        .bind(tenant.as_uuid())
+        .bind(collection.name())
+        .bind(id)
+        .bind(mode)
+        .bind(serde_json::json!(fields))
+        .bind(cause.request)
+        .bind(cause.policy.map(str::to_owned))
+    };
+    on_conn!(tx, |conn| query.execute(conn).await)?;
+    Ok(())
 }
 
 pub mod hooks;

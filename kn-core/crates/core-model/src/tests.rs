@@ -125,6 +125,13 @@ fn every_collection_is_served_at_api_name() {
             "decision-tables",
             "field-definition-sets",
             "field-definitions",
+            "retention-policies",
+            "erasure-rules",
+            "erasure-reasons",
+            "legal-holds",
+            "erasure-requests",
+            "erasure-request-items",
+            "erasure-tombstones",
         ]
         .contains(&collection.name())
         {

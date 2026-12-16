@@ -497,6 +497,26 @@
       ],
       "type": "object"
     },
+    "ErasureAction": {
+      "description": "What an erasure does to a field's value (kn-dev spec p10/08 R1).",
+      "oneOf": [
+        {
+          "const": "clear",
+          "description": "The value, and its companion columns, become null.",
+          "type": "string"
+        },
+        {
+          "const": "replace",
+          "description": "The value becomes the field's `erasureReplacement`, `{id}` replaced by the record id.",
+          "type": "string"
+        },
+        {
+          "const": "keep",
+          "description": "The value stays.",
+          "type": "string"
+        }
+      ]
+    },
     "FieldSpec": {
       "additionalProperties": false,
       "description": "One field of a collection document.",
@@ -574,6 +594,24 @@
         "environment": {
           "description": "The value is environment-specific (spec p2/08: a config tree's overlay).",
           "type": "boolean"
+        },
+        "erasureAction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErasureAction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What an erasure does to the value (kn-dev spec p10/08 R1): null is `clear` for a classified\nfield and `keep` for any other."
+        },
+        "erasureReplacement": {
+          "description": "The value an erasure's `replace` writes, `{id}` standing for the record id (R2).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "filled": {
           "description": "A defaults hook sets it: a tree that omits it keeps the stored value (spec p2/31 R12).",
@@ -37025,6 +37063,504 @@
         },
         {
           "audit": true,
+          "category": "erasure",
+          "description": "An erasure request was filed (kn-dev spec p10/08 R38). The target is the erasure-requests row; details name the subject's collection, the mode and the reason key; never a value or the note.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "enum": [
+                  "anonymize",
+                  "delete"
+                ]
+              },
+              "reasonKey": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "subjectCollection": {
+                "maxLength": 63,
+                "type": "string"
+              }
+            },
+            "required": [
+              "subjectCollection",
+              "mode",
+              "reasonKey"
+            ],
+            "type": "object"
+          },
+          "displayName": "Erasure request created",
+          "lane": "ordinary",
+          "name": "erasure-request.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.erasure-request.created"
+        },
+        {
+          "audit": true,
+          "category": "erasure",
+          "description": "The plan of an erasure request finished (kn-dev spec p10/08 R38). Details hold the total and the status.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total"
+            ],
+            "type": "object"
+          },
+          "displayName": "Erasure request planned",
+          "lane": "ordinary",
+          "name": "erasure-request.planned",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.erasure-request.planned"
+        },
+        {
+          "audit": true,
+          "category": "erasure",
+          "description": "An erasure request was confirmed and will run at notBefore (kn-dev spec p10/08 R38).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total"
+            ],
+            "type": "object"
+          },
+          "displayName": "Erasure request confirmed",
+          "lane": "ordinary",
+          "name": "erasure-request.confirmed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.erasure-request.confirmed"
+        },
+        {
+          "audit": true,
+          "category": "erasure",
+          "description": "An erasure request was cancelled before it ran (kn-dev spec p10/08 R38).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "maxLength": 20,
+                "type": "string"
+              }
+            },
+            "required": [
+              "from"
+            ],
+            "type": "object"
+          },
+          "displayName": "Erasure request cancelled",
+          "lane": "ordinary",
+          "name": "erasure-request.cancelled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.erasure-request.cancelled"
+        },
+        {
+          "audit": true,
+          "category": "erasure",
+          "description": "An erasure request ended COMPLETED (kn-dev spec p10/08 R38). Details hold the counts of erased records.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "erased": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "erased"
+            ],
+            "type": "object"
+          },
+          "displayName": "Erasure request completed",
+          "lane": "ordinary",
+          "name": "erasure-request.completed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.erasure-request.completed"
+        },
+        {
+          "audit": true,
+          "category": "erasure",
+          "description": "An erasure request ended PARTIAL: some records were held, sealed, locked, outside reach or blocked (kn-dev spec p10/08 R38).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "erased": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kept": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "erased",
+              "kept"
+            ],
+            "type": "object"
+          },
+          "displayName": "Erasure request partial",
+          "lane": "ordinary",
+          "name": "erasure-request.partial",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.erasure-request.partial"
+        },
+        {
+          "audit": true,
+          "category": "erasure",
+          "description": "An erasure request ended FAILED after the job's retries (kn-dev spec p10/08 R38).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "erased": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "erased"
+            ],
+            "type": "object"
+          },
+          "displayName": "Erasure request failed",
+          "lane": "ordinary",
+          "name": "erasure-request.failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.erasure-request.failed"
+        },
+        {
+          "audit": true,
+          "category": "erasure",
+          "description": "A legal hold was placed (kn-dev spec p10/08 R38). The target is the legal-holds row; details hold the scope type, the collection name and the flags, never the reason.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "freezeUpdates": {
+                "type": "boolean"
+              },
+              "scopeType": {
+                "enum": [
+                  "subject",
+                  "collection"
+                ]
+              },
+              "suspendAuditRetention": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "scopeType",
+              "freezeUpdates",
+              "suspendAuditRetention"
+            ],
+            "type": "object"
+          },
+          "displayName": "Legal hold placed",
+          "lane": "ordinary",
+          "name": "legal-hold.placed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.legal-hold.placed"
+        },
+        {
+          "audit": true,
+          "category": "erasure",
+          "description": "A legal hold was changed (kn-dev spec p10/08 R38). Details as legal-hold.placed; never the reason.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "freezeUpdates": {
+                "type": "boolean"
+              },
+              "scopeType": {
+                "enum": [
+                  "subject",
+                  "collection"
+                ]
+              },
+              "suspendAuditRetention": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "scopeType",
+              "freezeUpdates",
+              "suspendAuditRetention"
+            ],
+            "type": "object"
+          },
+          "displayName": "Legal hold changed",
+          "lane": "ordinary",
+          "name": "legal-hold.changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.legal-hold.changed"
+        },
+        {
+          "audit": true,
+          "category": "erasure",
+          "description": "A legal hold was released by a person or at its expiry (kn-dev spec p10/08 R29, R38).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "by": {
+                "enum": [
+                  "user",
+                  "system"
+                ]
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "type": "object"
+          },
+          "displayName": "Legal hold released",
+          "lane": "ordinary",
+          "name": "legal-hold.released",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.legal-hold.released"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A retention policy was created, changed or deleted (kn-dev spec p10/08 R10, R38).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "enum": [
+                  "created",
+                  "updated",
+                  "deleted"
+                ]
+              },
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "policy": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "collection",
+              "policy",
+              "change"
+            ],
+            "type": "object"
+          },
+          "displayName": "Retention policy changed",
+          "lane": "ordinary",
+          "name": "retention-policy.changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.retention-policy.changed"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "An erasure rule was created, changed or deleted (kn-dev spec p10/08 R24, R38).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "enum": [
+                  "created",
+                  "updated",
+                  "deleted"
+                ]
+              },
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "referenceField": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "collection",
+              "referenceField",
+              "change"
+            ],
+            "type": "object"
+          },
+          "displayName": "Erasure rule changed",
+          "lane": "ordinary",
+          "name": "erasure-rule.changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.erasure-rule.changed"
+        },
+        {
+          "audit": true,
+          "category": "erasure",
+          "description": "core.retention.apply erased records under one policy in one run (kn-dev spec p10/08 R8, R38). Details hold counts.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "anonymized": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "collection": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "erased": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "held": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "policy": {
+                "maxLength": 100,
+                "type": "string"
+              }
+            },
+            "required": [
+              "collection",
+              "policy",
+              "erased",
+              "deleted",
+              "anonymized",
+              "held"
+            ],
+            "type": "object"
+          },
+          "displayName": "Retention applied",
+          "lane": "ordinary",
+          "name": "retention.applied",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.retention.applied"
+        },
+        {
+          "audit": true,
           "category": "record",
           "description": "A capture pinned settings, config items and records (kn-dev spec p10/07 R24). The target is the data-snapshots row; details hold the spec, the digest and the item counts by kind, never a value. The digest is the independent anchor of `_verify`.",
           "detailsSchema": {
@@ -38355,7 +38891,9 @@
         "vault",
         "wasm",
         "protection",
-        "kms"
+        "kms",
+        "erasure",
+        "legal-hold"
       ]
     },
     {
@@ -39340,6 +39878,30 @@
           "category": "Data & Reporting",
           "dataActions": [],
           "delegationGrantable": false,
+          "description": "Request, confirm and cancel the erasure of a person's data (kn-dev spec p10/08 R21, R41). Admin-grade: an erasure destroys data for good. Not implied by MODIFY_ALL_DATA.",
+          "displayName": "Erase Personal Data",
+          "name": "ERASE_PERSONAL_DATA",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 81
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Place, change and release legal holds (kn-dev spec p10/08 R29, R41). Admin-grade: a hold blocks erasure and deletion, and is a duty apart from ERASE_PERSONAL_DATA. Not implied by MODIFY_ALL_DATA.",
+          "displayName": "Manage Legal Holds",
+          "name": "MANAGE_LEGAL_HOLDS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 82
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": false,
           "description": "Write the fx-rates collection: the rate of one currency in another, its source and its period (kn-dev spec p10/03 R13). Held by no seeded profile; a module that publishes rates is granted it.",
           "displayName": "Manage Exchange Rates",
           "name": "MANAGE_FX_RATES",
@@ -39690,6 +40252,14 @@
         },
         {
           "permissionName": "OVERRIDE_SEAL",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "ERASE_PERSONAL_DATA",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_LEGAL_HOLDS",
           "profileId": "System Administrator"
         },
         {
@@ -64062,6 +64632,765 @@
     },
     {
       "agent": {
+        "detail": "A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "Per collection, which records expire, when, and whether they are anonymized or deleted (kn-dev spec p10/08 R5-R10). Inert until activated; the job core.retention.apply runs them, as a dry run first (retention.policies.dry-run). Changing one is a security-grade config change.",
+      "displayField": "name",
+      "displayName": "Retention policies",
+      "fields": [
+        {
+          "description": "The user collection the policy belongs to. Immutable.",
+          "name": "collectionId",
+          "reference": {
+            "collection": "collections",
+            "inverseName": "retentionPolicies",
+            "relationshipName": "Retention Policies"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "Unique in the collection.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What the policy is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "access": true,
+          "default": false,
+          "description": "A new policy is inert until activated.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "description": "A date or datetime field of the collection, or createdAt or updatedAt.",
+          "name": "basisField",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "access": true,
+          "description": "The record expires when basisField plus retainDays is in the past (1-36500).",
+          "name": "retainDays",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 36500.0,
+            "minValue": 1.0
+          }
+        },
+        {
+          "access": true,
+          "description": "An optional boolean formula over the collection's own fields; a null result does not apply.",
+          "name": "condition",
+          "type": "TEXT",
+          "widget": "formula.boolean"
+        },
+        {
+          "access": true,
+          "description": "anonymize or delete.",
+          "enum": [
+            "anonymize",
+            "delete"
+          ],
+          "name": "action",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "access": true,
+          "default": "delete",
+          "description": "delete or keep the record's attachments when it is erased.",
+          "enum": [
+            "delete",
+            "keep"
+          ],
+          "name": "attachments",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 6
+          }
+        }
+      ],
+      "immutableFields": [
+        "collectionId"
+      ],
+      "moduleWrite": "user",
+      "name": "retention-policies",
+      "naturalKey": [
+        "collectionId",
+        "name"
+      ],
+      "naturalKeySeparator": ":",
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "table": "retention_policy",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves (kn-dev spec p10/08 R24).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "Which referencing records an erasure of a subject pulls in or keeps out (kn-dev spec p10/08 R24). A security-grade config change.",
+      "displayField": "referenceField",
+      "displayName": "Erasure rules",
+      "fields": [
+        {
+          "description": "The collection whose reference field the rule names. Immutable.",
+          "name": "collectionId",
+          "reference": {
+            "collection": "collections",
+            "inverseName": "erasureRules",
+            "relationshipName": "Erasure Rules"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "A LOOKUP or MASTER_DETAIL field of the collection.",
+          "name": "referenceField",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "access": true,
+          "description": "include pulls the referencing record into the erasure set; exclude keeps a master-detail child out.",
+          "enum": [
+            "include",
+            "exclude"
+          ],
+          "name": "action",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 7
+          }
+        }
+      ],
+      "immutableFields": [
+        "collectionId",
+        "referenceField"
+      ],
+      "moduleWrite": "user",
+      "name": "erasure-rules",
+      "naturalKey": [
+        "collectionId",
+        "referenceField"
+      ],
+      "naturalKeySeparator": ":",
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "table": "erasure_rule",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "A catalog of reasons: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "Why a subject's data is erased (kn-dev spec p10/08 R21): the catalog an erasure request's reasonKey names. Core seeds four; a tenant adds its own and deactivates, never deletes, one.",
+      "displayField": "displayName",
+      "displayName": "Erasure reasons",
+      "fields": [
+        {
+          "description": "The natural key. Immutable.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]{0,99}$"
+          }
+        },
+        {
+          "description": "What a person reads.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive reason is not offered.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "moduleWrite": "user",
+      "name": "erasure-reasons",
+      "naturalKey": [
+        "key"
+      ],
+      "table": "erasure_reason",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "description": "A hold: do not erase or delete these records (kn-dev spec p10/08 R28-R35). Placed, changed and released with MANAGE_LEGAL_HOLDS in a signed-in session at the root binding; never deleted. A record read never says it is held.",
+      "displayField": "name",
+      "displayName": "Legal holds",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "What the hold is called.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "Why. By convention it holds no personal data. Never in an audit event.",
+          "name": "reason",
+          "type": "TEXT",
+          "validation": {
+            "maxLength": 2000
+          }
+        },
+        {
+          "description": "subject holds one record and what references it; collection holds a collection's records.",
+          "enum": [
+            "subject",
+            "collection"
+          ],
+          "name": "scopeType",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "With subject: the collection name.",
+          "name": "subjectCollection",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "With subject: the record id.",
+          "name": "subjectId",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          }
+        },
+        {
+          "description": "With collection: the collection name.",
+          "name": "collection",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "With collection: a boolean formula over its fields; only matching records are held.",
+          "name": "condition",
+          "type": "TEXT",
+          "widget": "formula.boolean"
+        },
+        {
+          "default": false,
+          "description": "Also refuse updates of held records, except by a hold manager.",
+          "name": "freezeUpdates",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": true,
+          "description": "While active, audit retention does not run for the tenant.",
+          "name": "suspendAuditRetention",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": "ACTIVE",
+          "description": "ACTIVE or RELEASED.",
+          "enum": [
+            "ACTIVE",
+            "RELEASED"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 8
+          }
+        },
+        {
+          "description": "When reached, the hold releases itself.",
+          "name": "expiresAt",
+          "type": "DATETIME"
+        },
+        {
+          "column": "placed_by",
+          "description": "Who placed it.",
+          "name": "placedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "When it was placed.",
+          "name": "placedAt",
+          "required": true,
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "Who released it: a user id, or system.",
+          "name": "releasedBy",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36
+          }
+        },
+        {
+          "description": "When it was released.",
+          "name": "releasedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "An optional note.",
+          "name": "releaseNote",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        }
+      ],
+      "kind": "data",
+      "name": "legal-holds",
+      "readPermission": [
+        "MANAGE_LEGAL_HOLDS",
+        "VIEW_SETUP"
+      ],
+      "table": "legal_hold",
+      "writePermission": [
+        "MANAGE_LEGAL_HOLDS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27, p8/04 R4).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "description": "A subject's erasure: plan, confirm, run, report (kn-dev spec p10/08 R21-R27). Needs ERASE_PERSONAL_DATA in a signed-in session; read at a root binding. The row is the regulator's report: it holds no field value and is never deleted.",
+      "displayName": "Erasure requests",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The subject's collection name.",
+          "name": "subjectCollection",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "The subject's record id.",
+          "name": "subjectId",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          }
+        },
+        {
+          "description": "anonymize or delete.",
+          "enum": [
+            "anonymize",
+            "delete"
+          ],
+          "name": "mode",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "A key of the erasure-reasons catalog.",
+          "name": "reasonKey",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "default": "delete",
+          "description": "delete or keep the attachments of erased records.",
+          "enum": [
+            "delete",
+            "keep"
+          ],
+          "name": "attachments",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 6
+          }
+        },
+        {
+          "description": "At most 500 characters. It must hold no personal data; it is stored in clear.",
+          "name": "note",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "default": "PLANNING",
+          "description": "PLANNING, PLANNED, CONFIRMED, RUNNING, COMPLETED, PARTIAL, FAILED or CANCELLED.",
+          "enum": [
+            "PLANNING",
+            "PLANNED",
+            "CONFIRMED",
+            "RUNNING",
+            "COMPLETED",
+            "PARTIAL",
+            "FAILED",
+            "CANCELLED"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "The plan's and the run's counts per collection; ids never.",
+          "name": "counts",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "What the platform erased, announced or retained, per surface (R26).",
+          "name": "surfaces",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "With status CONFIRMED: the plan's total, so a stale plan is refused.",
+          "name": "confirmCounts",
+          "type": "INTEGER"
+        },
+        {
+          "description": "The earliest the run starts: confirmation plus erasure.grace-days.",
+          "name": "notBefore",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "requested_by",
+          "description": "The requester.",
+          "name": "requestedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "confirmed_by",
+          "description": "Who confirmed.",
+          "name": "confirmedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "When the plan finished.",
+          "name": "plannedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When it was confirmed.",
+          "name": "confirmedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the run started.",
+          "name": "startedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When it ended.",
+          "name": "finishedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "immutableFields": [
+        "subjectCollection",
+        "subjectId",
+        "mode",
+        "reasonKey",
+        "attachments",
+        "note"
+      ],
+      "kind": "log",
+      "name": "erasure-requests",
+      "readPermission": [
+        "ERASE_PERSONAL_DATA",
+        "VIEW_SETUP"
+      ],
+      "table": "erasure_request",
+      "writePermission": [
+        "ERASE_PERSONAL_DATA"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "description": "One record of a request's erasure set and its outcome (kn-dev spec p10/08 R25): ids, never a value. Read at a root binding.",
+      "displayName": "Erasure request items",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "request_id",
+          "description": "The request.",
+          "name": "request",
+          "reference": {
+            "collection": "erasure-requests"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The record's collection name.",
+          "name": "collection",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "column": "record_id",
+          "description": "The record: polymorphic, its type is collection.",
+          "name": "record",
+          "reference": {
+            "typeField": "collection"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "Its distance from the subject.",
+          "name": "depth",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "erased, anonymized-instead, skipped-already, held, sealed, locked, blocked-in-use, outside-reach or failed; null until it runs.",
+          "name": "outcome",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "description": "When it ran.",
+          "name": "at",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "log",
+      "name": "erasure-request-items",
+      "readOnly": true,
+      "readPermission": [
+        "ERASE_PERSONAL_DATA",
+        "VIEW_SETUP"
+      ],
+      "table": "erasure_request_item"
+    },
+    {
+      "agent": {
+        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "description": "One row per erased record (kn-dev spec p10/08 R16): its id and the erased field names, never a value. It is the p10/17 deletion tombstone's table, so a hard delete also leaves a row with no mode. Rows are never deleted; `kn erasure reapply` replays them after a restore.",
+      "displayName": "Erasure tombstones",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The erased record's collection name.",
+          "name": "collection",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "column": "record_id",
+          "description": "The record: polymorphic, its type is collection.",
+          "name": "record",
+          "reference": {
+            "typeField": "collection"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "erasure_mode",
+          "description": "anonymize, delete or anonymized-instead; null for a plain delete.",
+          "name": "mode",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "column": "erased_fields",
+          "description": "The erased field names.",
+          "name": "fields",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "column": "request_id",
+          "description": "The erasure request, when one erased it.",
+          "name": "request",
+          "reference": {
+            "collection": "erasure-requests"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The retention policy, when one erased it.",
+          "name": "policy",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "deleted_at",
+          "description": "When.",
+          "name": "erasedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "log",
+      "name": "erasure-tombstones",
+      "readOnly": true,
+      "readPermission": [
+        "ERASE_PERSONAL_DATA",
+        "VIEW_SETUP"
+      ],
+      "table": "record_tombstone"
+    },
+    {
+      "collection": "erasure-reasons",
+      "records": [
+        {
+          "active": true,
+          "displayName": "Subject request",
+          "key": "subject-request"
+        },
+        {
+          "active": true,
+          "displayName": "Consent withdrawn",
+          "key": "consent-withdrawn"
+        },
+        {
+          "active": true,
+          "displayName": "Regulator",
+          "key": "regulator"
+        },
+        {
+          "active": true,
+          "displayName": "Other",
+          "key": "other"
+        }
+      ]
+    },
+    {
+      "agent": {
         "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15).",
         "read": true,
         "write": "plan"
@@ -67001,6 +68330,187 @@
           ],
           "since": "p10/18",
           "timeoutSeconds": 3600
+        },
+        {
+          "description": "Erases the records every active retention policy has expired: anonymize or delete, each through the erasure operation, held records skipped and counted (kn-dev spec p10/08 R8). Dry-run counts only (retention.policies.dry-run).",
+          "displayName": "Retention apply",
+          "key": "core.retention.apply",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "policies": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "anonymized": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "collection": {
+                      "type": "string"
+                    },
+                    "deleted": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "erased": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "held": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "locked": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "matched": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "policy": {
+                      "type": "string"
+                    },
+                    "sealed": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "collection",
+                    "policy",
+                    "matched",
+                    "erased",
+                    "deleted",
+                    "anonymized",
+                    "held",
+                    "sealed",
+                    "locked",
+                    "failed"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "policies",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/08",
+          "timeoutSeconds": 3600
+        },
+        {
+          "description": "Computes the set of every PLANNING erasure request and counts and moves it from PLANNING to PLANNED (kn-dev spec p10/08 R21).",
+          "displayName": "Erasure plan",
+          "key": "core.erasure.plan",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "erased": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/08",
+          "timeoutSeconds": 600
+        },
+        {
+          "description": "Erases the set of every due CONFIRMED (and resumable RUNNING) erasure request in dependency order, in pages, resumable from its cursor, and writes its report (kn-dev spec p10/08 R25).",
+          "displayName": "Erasure execute",
+          "key": "core.erasure.execute",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "erased": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "type": "string"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/08",
+          "timeoutSeconds": 3600
         }
       ]
     },
@@ -67472,6 +68982,39 @@
           "jobType": "core.protection.rewrap-values",
           "missedRuns": "once",
           "name": "data-key-rewrap-values",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "35 3 * * *",
+          "description": "Applies the active retention policies (kn-dev spec p10/08 R8).",
+          "jobType": "core.retention.apply",
+          "missedRuns": "once",
+          "name": "retention-apply",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "* * * * *",
+          "description": "Plans the erasure requests awaiting a plan (kn-dev spec p10/08 R20).",
+          "jobType": "core.erasure.plan",
+          "missedRuns": "skip",
+          "name": "erasure-plan",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "* * * * *",
+          "description": "Runs the erasure requests that are confirmed and due (kn-dev spec p10/08 R25).",
+          "jobType": "core.erasure.execute",
+          "missedRuns": "skip",
+          "name": "erasure-execute",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -87175,6 +88718,202 @@
           "label": "KMS breaker open time",
           "schema": {
             "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 10,
+          "description": "The most retention policies one collection may hold (kn-dev spec p10/08 R6).",
+          "exposure": "admin",
+          "key": "retention.max-policies-per-collection",
+          "label": "Retention policies per collection",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": true,
+          "description": "core.retention.apply counts what it would erase and erases nothing. A guard setting: a personal access token cannot arm it (kn-dev spec p10/08 R9).",
+          "exposure": "admin",
+          "guard": true,
+          "key": "retention.policies.dry-run",
+          "label": "Retention policies dry run",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 200,
+          "description": "The records one retention batch erases in one transaction (kn-dev spec p10/08 R8).",
+          "exposure": "admin",
+          "key": "retention.batch-size",
+          "label": "Retention batch size",
+          "schema": {
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 50,
+          "description": "The most batches core.retention.apply runs per policy per run (kn-dev spec p10/08 R8).",
+          "exposure": "admin",
+          "key": "retention.max-batches",
+          "label": "Retention batches per run",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "erasure",
+          "default": 0,
+          "description": "Days between confirming an erasure request and its run (kn-dev spec p10/08 R23).",
+          "exposure": "admin",
+          "key": "erasure.grace-days",
+          "label": "Erasure grace days",
+          "schema": {
+            "maximum": 90,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "erasure",
+          "default": 100000,
+          "description": "The most records one erasure request may reach (kn-dev spec p10/08 R20).",
+          "exposure": "admin",
+          "key": "erasure.max-set-size",
+          "label": "Erasure set size",
+          "schema": {
+            "maximum": 1000000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "erasure",
+          "default": 5,
+          "description": "How far an erasure set follows references (kn-dev spec p10/08 R20).",
+          "exposure": "admin",
+          "key": "erasure.max-depth",
+          "label": "Erasure depth",
+          "schema": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "erasure",
+          "default": 5,
+          "description": "The most erasure requests a tenant holds that are not completed, cancelled or failed (kn-dev spec p10/08 R42).",
+          "exposure": "admin",
+          "key": "erasure.max-open-requests",
+          "label": "Open erasure requests",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "erasure",
+          "default": 100,
+          "description": "The records one erasure execution page erases (kn-dev spec p10/08 R25).",
+          "exposure": "admin",
+          "key": "erasure.batch-size",
+          "label": "Erasure batch size",
+          "schema": {
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "legal-hold",
+          "default": 100,
+          "description": "The most active legal holds a tenant holds (kn-dev spec p10/08 R42).",
+          "exposure": "admin",
+          "key": "legal-hold.max-active",
+          "label": "Active legal holds",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "legal-hold",
+          "default": 5,
+          "description": "How far a subject hold follows reference fields upward from a record (kn-dev spec p10/08 R30).",
+          "exposure": "admin",
+          "key": "legal-hold.max-depth",
+          "label": "Legal hold reference depth",
+          "schema": {
+            "maximum": 10,
             "minimum": 1,
             "type": "integer"
           }

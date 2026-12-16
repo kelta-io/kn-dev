@@ -118,6 +118,7 @@ enum Purpose {
     OrgInvitations,
     OrgNodeProvision,
     OrgNodePurge,
+    Erasure,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -329,6 +330,10 @@ impl PlatformWriter {
     /// R49; kn-core's `org_lifecycle::purge`): `users` updates only, setting `status`
     /// `ANONYMIZED` and nulling the personal fields. Every other stage of the `users` pipeline runs.
     pub const ORG_NODE_PURGE: Self = Self(Purpose::OrgNodePurge);
+    /// The erase operation's own writes (kn-dev spec p10/08 R11; kn-core's erasure and retention
+    /// jobs): the anonymizing update, the delete and their tombstone of one user-collection record,
+    /// through `Pipeline::erase`, which is the only code that takes it.
+    pub const ERASURE: Self = Self(Purpose::Erasure);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -359,6 +364,7 @@ impl PlatformWriter {
             Purpose::OrgInvitations => "org-invitations",
             Purpose::OrgNodeProvision => "org-node-provision",
             Purpose::OrgNodePurge => "org-node-purge",
+            Purpose::Erasure => "erasure",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -390,6 +396,7 @@ impl PlatformWriter {
             Purpose::OrgInvitations => &Actor::Platform(Self::ORG_INVITATIONS),
             Purpose::OrgNodeProvision => &Actor::Platform(Self::ORG_NODE_PROVISION),
             Purpose::OrgNodePurge => &Actor::Platform(Self::ORG_NODE_PURGE),
+            Purpose::Erasure => &Actor::Platform(Self::ERASURE),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -453,7 +460,8 @@ impl PlatformWriter {
             | Purpose::BulkJobs
             | Purpose::OrgInvitations
             | Purpose::OrgNodeProvision
-            | Purpose::OrgNodePurge => false,
+            | Purpose::OrgNodePurge
+            | Purpose::Erasure => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -485,7 +493,8 @@ impl PlatformWriter {
             | Purpose::ApiTools
             | Purpose::BulkJobs
             | Purpose::OrgNodeProvision
-            | Purpose::OrgNodePurge => false,
+            | Purpose::OrgNodePurge
+            | Purpose::Erasure => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -519,7 +528,7 @@ impl PlatformWriter {
             // A node value has no system-maintained field.
             Purpose::OrgNodeProvision => &[],
             // It writes only fields an admin writes too.
-            Purpose::OrgNodePurge => &[],
+            Purpose::OrgNodePurge | Purpose::Erasure => &[],
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

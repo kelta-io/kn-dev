@@ -65,6 +65,13 @@ fn built_from_embedded_package_without_db() {
             "field-definitions",
             "lifecycles",
             "record-transitions",
+            "retention-policies",
+            "erasure-rules",
+            "erasure-reasons",
+            "legal-holds",
+            "erasure-requests",
+            "erasure-request-items",
+            "erasure-tombstones",
             "seal-rules",
             "analytics-schemas",
             "calendars",
@@ -179,12 +186,14 @@ fn user_collection_without_fields_resolves() {
     // Kn-dev spec p9/03 R16: every user collection has its `orgNode` after the audit fields.
     let mut want = crate::spec::AUDIT_FIELDS.to_vec();
     want.push(crate::tree::ORG_NODE_FIELD);
+    // Kn-dev spec p10/08 R36: and `erasedAt`.
+    want.push(crate::tree::ERASED_AT_FIELD);
     assert_eq!(names, want);
     assert!(
         collection
             .fields
             .iter()
-            .all(|f| f.audit == (f.name() != crate::tree::ORG_NODE_FIELD))
+            .all(|f| f.audit == (f.name() != crate::tree::ORG_NODE_FIELD && f.name() != crate::tree::ERASED_AT_FIELD))
     );
 
     let problems = resolve_problems(&registry, &spec, Origin::Package);
@@ -368,6 +377,7 @@ fn service_grantable_defaults_and_seeds() {
             "BULK_RECORD_JOBS",
             "CUSTOMIZE_APPLICATION",
             "DELETE_DOCUMENTS",
+            "ERASE_PERSONAL_DATA",
             "GENERATE_DOCUMENTS",
             "MANAGE_ANALYTICS",
             "MANAGE_CALENDARS",
@@ -378,6 +388,7 @@ fn service_grantable_defaults_and_seeds() {
             "MANAGE_DOMAINS",
             "MANAGE_EGRESS",
             "MANAGE_GROUPS",
+            "MANAGE_LEGAL_HOLDS",
             "MANAGE_MODULES",
             "MANAGE_ORG_TREE",
             "MANAGE_SANDBOXES",
@@ -420,6 +431,7 @@ fn every_permission_declares_delegation_grantable() {
             "BULK_RECORD_JOBS",
             "CALL_CONNECTORS",
             "DELETE_DOCUMENTS",
+            "ERASE_PERSONAL_DATA",
             "MANAGE_ANALYTICS",
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CONNECTORS",
@@ -428,6 +440,7 @@ fn every_permission_declares_delegation_grantable() {
             "MANAGE_DOMAINS",
             "MANAGE_EGRESS",
             "MANAGE_FX_RATES",
+            "MANAGE_LEGAL_HOLDS",
             "MANAGE_MODULES",
             "MANAGE_ORG_TREE",
             "MANAGE_SANDBOXES",

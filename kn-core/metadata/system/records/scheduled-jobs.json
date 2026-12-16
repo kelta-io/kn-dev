@@ -323,6 +323,28 @@
       "active": true,
       "overlap": "skip",
       "missedRuns": "once"
+    },
+    {
+      "name": "erasure-plan",
+      "description": "Plans the erasure requests awaiting a plan (kn-dev spec p10/08 R20).",
+      "jobType": "core.erasure.plan",
+      "parameters": {},
+      "cron": "* * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "skip"
+    },
+    {
+      "name": "erasure-execute",
+      "description": "Runs the erasure requests that are confirmed and due (kn-dev spec p10/08 R25).",
+      "jobType": "core.erasure.execute",
+      "parameters": {},
+      "cron": "* * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "skip"
     }
   ]
 }

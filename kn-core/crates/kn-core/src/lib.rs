@@ -34,6 +34,7 @@ pub mod documents;
 pub mod domains;
 pub mod edge;
 pub mod email_domains;
+pub mod erasure_jobs;
 pub mod extensions;
 pub mod federation;
 pub mod flow_events;
@@ -885,6 +886,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let module_notices =
         core_modules::installs::notices::NoticeHandler::new(modules_state.clone(), module_calls.clone());
     // Kn-dev spec p8/06 R8–R14: the plan routes, the plan gate and the sweep.
+    let erasure_state = erasure_jobs::Erasure::new(records.clone());
     let operation_plans = operation_plans::OperationPlans::new(
         auth.clone(),
         db.clone(),
@@ -1019,6 +1021,13 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                         operation_plans::SWEEP_TYPE,
                         operation_plans::sweep::Sweep::new(operation_plans.clone()),
                     ),
+                    // Kn-dev spec p10/08 R8, R20, R25: retention, and the erasure requests' plan and run.
+                    (
+                        erasure_jobs::RETENTION_TYPE,
+                        erasure_state.of(erasure_jobs::RETENTION_TYPE),
+                    ),
+                    (erasure_jobs::PLAN_TYPE, erasure_state.of(erasure_jobs::PLAN_TYPE)),
+                    (erasure_jobs::EXECUTE_TYPE, erasure_state.of(erasure_jobs::EXECUTE_TYPE)),
                     // Kn-dev spec p9/12 R37: unconfirmed exports cancelled, expired ones erased.
                     (
                         org_lifecycle::erase::EXPIRY_TYPE,

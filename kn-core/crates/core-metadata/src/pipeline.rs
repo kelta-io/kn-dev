@@ -49,6 +49,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::store::on_conn;
 use core_catalogs::Relationship;
 use core_events::{ConfigChange, ConfigChanged, emit_config_changed, emit_platform_config_changed};
 use core_model::{Collection, Kind, Origin, SystemCollectionRegistry, Tenancy};
@@ -1108,8 +1109,10 @@ impl Pipeline {
         before: &Record,
         body: Option<&Record>,
         delete: bool,
+        erasure: bool,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
-        let platform = matches!(request.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS);
+        let platform =
+            !erasure && matches!(request.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS);
         if collection.seals.is_empty() || platform {
             return Ok(Vec::new());
         }
@@ -1117,8 +1120,17 @@ impl Pipeline {
         for (_, hook) in self.hooks.every_seal() {
             let context = self.context(collection, request);
             receipts.extend(
-                hook.check(context, tx, crate::hooks::SealedWrite { before, body, delete })
-                    .await?,
+                hook.check(
+                    context,
+                    tx,
+                    crate::hooks::SealedWrite {
+                        before,
+                        body,
+                        delete,
+                        erasure,
+                    },
+                )
+                .await?,
             );
         }
         Ok(receipts)
@@ -2269,7 +2281,7 @@ impl Pipeline {
         // not be audited as an override, so it overrides nothing.
         let mut overrides = Vec::new();
         if !matches!(checked, Err(WriteError::NotFound)) {
-            overrides = self.seal(tx, request, collection, &before, body, false).await?;
+            overrides = self.seal(tx, request, collection, &before, body, false, false).await?;
             if body.is_none() && !overrides.is_empty() {
                 return Err(crate::seal::refuse_unbodied(collection, &before));
             }
@@ -2547,7 +2559,7 @@ impl Pipeline {
         // Kn-dev spec p2/47 R13: before the stale write and the approval lock.
         let overrides = match checked {
             Err(WriteError::NotFound) => Vec::new(),
-            _ => self.seal(tx, request, collection, &before, None, true).await?,
+            _ => self.seal(tx, request, collection, &before, None, true, false).await?,
         };
         let locked = match checked {
             Err(WriteError::NotFound) => false,
@@ -2621,6 +2633,136 @@ impl Pipeline {
             pending: prepared,
             changed: true,
             warnings: Vec::new(),
+        })
+    }
+
+    /// The erase operation (kn-dev spec p10/08 R11): the only code that anonymizes or erases a
+    /// user-collection record, in the caller's transaction, bound to the record's node. In order:
+    /// the hold check (R30), the approval lock, the seal check (R43), the write or the delete, the
+    /// history scrub and the search removal (R14), the tombstone (R16). Idempotent: an anonymized
+    /// or missing record is `skipped-already`. The events and the request's items are the caller's.
+    pub async fn erase(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        mode: crate::erasure::Mode,
+        cause: crate::erasure::Cause<'_>,
+    ) -> Result<crate::erasure::Outcome, WriteError> {
+        use crate::erasure::{self, Mode, Outcome};
+        if collection.origin != Origin::User {
+            return Err(WriteError::Internal(
+                "only a user collection's records are erased".to_owned(),
+            ));
+        }
+        self.fence(tx, collection).await?;
+        let Some(before) = store::find(tx, collection, id, true).await? else {
+            return Ok(Outcome::SkippedAlready);
+        };
+        let done = before
+            .get(core_model::tree::ERASED_AT_FIELD)
+            .is_some_and(|v| !v.is_null());
+        if done && mode == Mode::Anonymize {
+            return Ok(Outcome::SkippedAlready);
+        }
+        if let Some(settings) = self.settings.as_ref()
+            && let Some(hold) = erasure::matching(tx, collection, &before, settings).await?
+        {
+            return Ok(Outcome::Held(hold.name));
+        }
+        if let Some(lock) = &self.record_lock
+            && lock.probe(tx, collection.name(), id).await?.is_some()
+        {
+            return Ok(Outcome::Locked);
+        }
+        let instead = mode == Mode::Delete && !collection.erasure_delete_allowed;
+        let delete = mode == Mode::Delete && !instead;
+        let now = jiff::Timestamp::now().to_string();
+        let body = erasure::anonymize_body(collection, id, &now);
+        match self
+            .seal(
+                tx,
+                request,
+                collection,
+                &before,
+                (!delete).then_some(&body),
+                delete,
+                true,
+            )
+            .await
+        {
+            Ok(_) => {}
+            Err(WriteError::Conflict { code, .. }) if code == crate::seal::RECORD_SEALED => return Ok(Outcome::Sealed),
+            Err(e) => return Err(e),
+        }
+        let node = before
+            .get(core_model::tree::ORG_NODE_FIELD)
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse::<Uuid>().ok());
+        let erased = erasure::erased_fields(collection);
+        let names: Vec<String> = erased.iter().map(|f| f.name.clone()).collect();
+        let (keys, field_ids) = erasure::history_keys(collection, &erased);
+        if delete {
+            let savepoint = sqlx::query("SAVEPOINT kn_erase");
+            on_conn!(tx, |conn| savepoint.execute(conn).await)?;
+            match store::delete(tx, collection, id).await {
+                Ok(_) => {}
+                Err(WriteError::Database(e))
+                    if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503") =>
+                {
+                    let back = sqlx::query("ROLLBACK TO SAVEPOINT kn_erase");
+                    on_conn!(tx, |conn| back.execute(conn).await)?;
+                    return Ok(Outcome::BlockedInUse);
+                }
+                Err(e) => return Err(e),
+            }
+            let release = sqlx::query("RELEASE SAVEPOINT kn_erase");
+            on_conn!(tx, |conn| release.execute(conn).await)?;
+            crate::tombstone::write(tx, collection, id, &before, request).await?;
+            erasure::remove_history_and_search(tx, collection, &[id], None).await?;
+            erasure::tombstone(tx, collection, id, node, "delete", &names, cause).await?;
+            return Ok(Outcome::Erased);
+        }
+        // Anonymize (R12). A ledger entry takes this one write (R44).
+        if collection.ledger.is_some()
+            && let Tx::Tenant(inner) = &mut *tx
+        {
+            inner.erasure_write().await?;
+        }
+        erasure::remove_history_and_search(tx, collection, &[id], Some((&keys, &field_ids))).await?;
+        let after = store::update(tx, collection, id, &body)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+        if history::data::tracked(collection) {
+            let tenant = tx
+                .tenant()
+                .ok_or_else(|| WriteError::Internal("an erasure needs a tenant".into()))?;
+            history::write_data_version(
+                tx,
+                collection,
+                history::data::NewDataVersion {
+                    record_id: id,
+                    change_type: ChangeType::Erased,
+                    snapshot: history::data::snapshot(collection, &after),
+                    changed_fields: keys.clone(),
+                    changed_by: request.stamp(tenant),
+                    changed_via: None,
+                    source: history::ChangeSource::Erasure,
+                    flow_run: None,
+                    approval_request: None,
+                    bulk_job: None,
+                    module_changes: Vec::new(),
+                },
+            )
+            .await?;
+        }
+        let label = if instead { "anonymized-instead" } else { "anonymize" };
+        erasure::tombstone(tx, collection, id, node, label, &names, cause).await?;
+        Ok(if instead {
+            Outcome::AnonymizedInstead
+        } else {
+            Outcome::Erased
         })
     }
 

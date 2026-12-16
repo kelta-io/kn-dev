@@ -267,6 +267,9 @@ pub struct SealedWrite<'a> {
     pub body: Option<&'a Record>,
     /// Whether the write is a delete.
     pub delete: bool,
+    /// Whether the write is an erasure (kn-dev spec p10/08 R43): an anonymizing update passes a rule
+    /// that allows erasure, and a platform writer is bound like any other.
+    pub erasure: bool,
 }
 
 /// The seal admission (kn-dev spec p2/47 R5): after the row is loaded under its lock, before the

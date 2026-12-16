@@ -855,3 +855,13 @@
 /kn-core/crates/kn-core/src/defined_fields.rs @cklinker
 # spec p10/11: the resolution route: the caller's read scope and the per-key read gate decide what it serves (R24, R35)
 /kn-core/crates/kn-core/src/defined_fields/resolve.rs @cklinker
+# spec p10/08: the erasure operation's pure parts and the legal hold check: what is destroyed for good and what is protected from it (R11-R14, R28-R32)
+/kn-core/crates/core-metadata/src/erasure.rs @cklinker
+# spec p10/08: the hooks of legal holds, erasure requests, retention policies and erasure rules: session-only writes, the status machine, the quotas and the audit (R21-R29, R38)
+/kn-core/crates/core-metadata/src/erasure/ @cklinker
+# spec p10/08: the retention, plan and execute jobs: the only holder of the erasure writer, which anonymizes and deletes records (R8, R20, R25)
+/kn-core/crates/kn-core/src/erasure_jobs.rs @cklinker
+# spec p10/08: the erasure tables, the tombstone proof columns and the ledger guard's single erasure write (R44)
+/kn-core/crates/kn-core/migrations/0360_erasure.sql @cklinker
+# spec p10/08: the erasure, retention and legal hold spec
+/specs/p10/08-erasure-retention-legal-hold.md @cklinker

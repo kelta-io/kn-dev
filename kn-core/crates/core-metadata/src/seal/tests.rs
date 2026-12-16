@@ -33,7 +33,12 @@ fn run(rules: Vec<SealRule>, before: &Value, body: Option<&Value>, delete: bool)
     let plan = Plan::compile(&collection)?;
     let before = before.as_object().unwrap();
     let body = body.map(|body| body.as_object().unwrap());
-    let operation = Operation::of(&SealedWrite { before, body, delete });
+    let operation = Operation::of(&SealedWrite {
+        before,
+        body,
+        delete,
+        erasure: false,
+    });
     let environment = Environment::new("2026-11-06T00:00:00Z", "UTC").unwrap();
     let running: Vec<&(String, SealRule)> = plan
         .rules
@@ -176,6 +181,7 @@ fn unreadable_field_is_judged_stored() {
 
 fn sealed_error(rules: Vec<SealRule>, before: &Value) -> WriteError {
     let operation = Operation {
+        erasure: false,
         delete: false,
         changed: Some(BTreeSet::from(["name".to_owned()])),
     };

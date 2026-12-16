@@ -194,6 +194,17 @@ fn kernel_matches_reference() {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let at = fields.iter().position(|f| f["name"] == "rangeKeys").unwrap() + 1;
                 fields.insert(at, ledger);
+                // Kn-dev spec p10/08 R13: `erasureDeleteAllowed` follows the ledger.
+                let erasure = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "erasureDeleteAllowed")
+                    .unwrap()
+                    .clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let at = fields.iter().position(|f| f["name"] == "ledger").unwrap() + 1;
+                fields.insert(at, erasure);
                 // Spec p2/30: `trackHistory` says what it now does.
                 let fields = added["fields"].as_array().unwrap();
                 let track = fields.iter().find(|x| x["name"] == "trackHistory").unwrap();
@@ -249,6 +260,21 @@ fn kernel_matches_reference() {
                         .find(|x| x["name"] == f)
                         .unwrap();
                     fields.push(field.clone());
+                }
+                // Kn-dev spec p10/08 R1, R4: the erasure attributes follow `classification`.
+                for (offset, name) in [(1, "erasureAction"), (2, "erasureReplacement")] {
+                    let added_field = added["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|field| field["name"] == name)
+                        .unwrap()
+                        .clone();
+                    let at = fields
+                        .iter()
+                        .position(|field| field["name"] == "classification")
+                        .unwrap();
+                    fields.insert(at + offset, added_field);
                 }
                 // Spec p2/15 adds the field-owned picklist source next to the other constraints.
                 let picklist = added["fields"]

@@ -1284,3 +1284,18 @@ paths:
   - path: /kn-core/crates/kn-core/src/defined_fields/resolve.rs
     spec: p10/11
     reason: "the resolution route: the caller's read scope and the per-key read gate decide what it serves (R24, R35)"
+  - path: /kn-core/crates/core-metadata/src/erasure.rs
+    spec: p10/08
+    reason: "the erasure operation's pure parts and the legal hold check: what is destroyed for good and what is protected from it (R11-R14, R28-R32)"
+  - path: /kn-core/crates/core-metadata/src/erasure/
+    spec: p10/08
+    reason: "the hooks of legal holds, erasure requests, retention policies and erasure rules: session-only writes, the status machine, the quotas and the audit (R21-R29, R38)"
+  - path: /kn-core/crates/kn-core/src/erasure_jobs.rs
+    spec: p10/08
+    reason: "the retention, plan and execute jobs: the only holder of the erasure writer, which anonymizes and deletes records (R8, R20, R25)"
+  - path: /kn-core/crates/kn-core/migrations/0360_erasure.sql
+    spec: p10/08
+    reason: "the erasure tables, the tombstone proof columns and the ledger guard's single erasure write (R44)"
+  - path: /specs/p10/08-erasure-retention-legal-hold.md
+    spec: p10/08
+    reason: "the erasure, retention and legal hold spec"

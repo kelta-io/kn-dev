@@ -136,6 +136,7 @@ impl Stage {
 /// the write has no body to compare, which counts as changing every field).
 #[derive(Debug)]
 pub(crate) struct Operation {
+    pub erasure: bool,
     pub delete: bool,
     pub changed: Option<BTreeSet<String>>,
 }
@@ -150,6 +151,7 @@ impl Operation {
                 .collect()
         });
         Self {
+            erasure: write.erasure,
             delete: write.delete,
             changed,
         }
@@ -187,6 +189,10 @@ impl Operation {
     /// Whether `rule`, matched, refuses this write: a delete always, an update unless every field
     /// it changes is allowed.
     fn blocked_by(&self, rule: &SealRule) -> bool {
+        // Kn-dev spec p10/08 R43: an anonymizing write passes a rule that allows erasure.
+        if self.erasure && !self.delete && rule.allow_erasure {
+            return false;
+        }
         self.refused_fields(rule).is_none_or(|fields| !fields.is_empty())
     }
 }

@@ -58,6 +58,8 @@ fn phase1_types_snapshot() {
             "document-assets",
             "document-templates",
             "egress-hosts",
+            "erasure-reasons",
+            "erasure-rules",
             "event-types",
             "field-types",
             "fields",
@@ -80,6 +82,7 @@ fn phase1_types_snapshot() {
             "profile-system-permissions",
             "profiles",
             "reach-relations",
+            "retention-policies",
             "scheduled-jobs",
             "seal-rules",
             "setting-values",
@@ -450,7 +453,8 @@ fn user_collection_schema() {
     assert_eq!(
         names.iter().copied().collect::<BTreeSet<_>>(),
         // Kn-dev spec p9/03 R16: every user collection's `orgNode`.
-        BTreeSet::from(["account", "amount", "orgNode", "title"])
+        // Kn-dev spec p10/08 R36: and `erasedAt`.
+        BTreeSet::from(["account", "amount", "erasedAt", "orgNode", "title"])
     );
     assert_eq!(
         properties["account"]["x-kn-ref"],

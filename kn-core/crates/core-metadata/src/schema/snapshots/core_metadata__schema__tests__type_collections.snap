@@ -253,6 +253,14 @@ expression: to_canonical_pretty(schema)
       "x-kn-field-type": "STRING",
       "x-kn-order": 1
     },
+    "erasureDeleteAllowed": {
+      "default": true,
+      "description": "Whether an erasure may delete the collection's records; false anonymizes them instead. A ledger is always false.",
+      "title": "erasureDeleteAllowed",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 17
+    },
     "flowAccess": {
       "default": "write",
       "description": "Which record tools of a flow may use the records: write (create, update, delete, query and aggregate), read (query and aggregate) or none. A system collection takes its package's.",
@@ -266,7 +274,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 21
+      "x-kn-order": 22
     },
     "icon": {
       "description": "The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own.",
@@ -300,7 +308,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 17
+      "x-kn-order": 18
     },
     "ownerScope": {
       "default": "NONE",
@@ -315,7 +323,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 18
+      "x-kn-order": 19
     },
     "ownerScopeReads": {
       "default": true,
@@ -324,7 +332,7 @@ expression: to_canonical_pretty(schema)
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 19
+      "x-kn-order": 20
     },
     "path": {
       "description": "API path the collection's records are served at.",
@@ -406,7 +414,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 20
+      "x-kn-order": 21
     }
   },
   "required": [

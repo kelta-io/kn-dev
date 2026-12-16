@@ -1576,7 +1576,7 @@
     {
       "key": "core.erasure.plan",
       "displayName": "Erasure plan",
-      "description": "Computes an erasure request's set and counts and moves it from PLANNING to PLANNED (kn-dev spec p10/08 R21).",
+      "description": "Computes the set of every PLANNING erasure request and counts and moves it from PLANNING to PLANNED (kn-dev spec p10/08 R21).",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1584,16 +1584,7 @@
       "runsAs": "system",
       "parametersSchema": {
         "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "requestId"
-        ],
-        "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
+        "additionalProperties": false
       },
       "outputSchema": {
         "type": "object",
@@ -1625,7 +1616,7 @@
     {
       "key": "core.erasure.execute",
       "displayName": "Erasure execute",
-      "description": "Erases a confirmed request's set in dependency order, in pages, resumable from its cursor, and writes its report (kn-dev spec p10/08 R25).",
+      "description": "Erases the set of every due CONFIRMED (and resumable RUNNING) erasure request in dependency order, in pages, resumable from its cursor, and writes its report (kn-dev spec p10/08 R25).",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -1633,16 +1624,7 @@
       "runsAs": "system",
       "parametersSchema": {
         "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "requestId"
-        ],
-        "properties": {
-          "requestId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
+        "additionalProperties": false
       },
       "outputSchema": {
         "type": "object",
