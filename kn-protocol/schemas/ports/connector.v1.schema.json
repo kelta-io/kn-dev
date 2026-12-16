@@ -28,7 +28,7 @@
       }
     },
     "errorName": {
-      "enum": ["Connector.Rejected", "Connector.ServerError", "Connector.RateLimited", "Connector.Timeout", "Connector.Unavailable", "Connector.CredentialUnavailable"]
+      "enum": ["Connector.InputInvalid", "Connector.IdempotencyConflict", "Connector.Rejected", "Connector.ServerError", "Connector.RateLimited", "Connector.Timeout", "Connector.Unavailable", "Connector.CredentialUnavailable"]
     }
   }
 }
