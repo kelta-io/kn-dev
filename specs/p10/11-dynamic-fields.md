@@ -60,7 +60,7 @@ form designer (the editors are the generated ones, spec p2/19); a per-key encryp
 shows the one-field-per-protection-class answer); computing a set from a formula; inheritance
 between *selectors* (a country set inheriting a region's) beyond the tenant default (R12).
 
-**Gate suites moved:** none. Black-box cases in `acceptance/api/tests/defined-fields.spec.ts` and
+**Gate suites moved:** none. Black-box cases in `acceptance/automation/tests/defined-fields.spec.ts` and
 `acceptance/ui/tests/defined-values.spec.ts`.
 
 ## 2. Behavior

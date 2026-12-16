@@ -17,6 +17,66 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/admin/analytics-grants",
+      "method": "GET",
+      "operationId": "listAnalyticsGrants",
+      "file": "openapi/core/analytics-grants.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/analytics-grants",
+      "method": "POST",
+      "operationId": "createAnalyticsGrant",
+      "file": "openapi/core/analytics-grants.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/analytics-grants/{id}",
+      "method": "GET",
+      "operationId": "getAnalyticsGrant",
+      "file": "openapi/core/analytics-grants.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/analytics-grants/{id}",
+      "method": "PATCH",
+      "operationId": "updateAnalyticsGrant",
+      "file": "openapi/core/analytics-grants.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/analytics-grants/{id}",
+      "method": "DELETE",
+      "operationId": "deleteAnalyticsGrant",
+      "file": "openapi/core/analytics-grants.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/admin/audit-events",
       "method": "GET",
       "operationId": "listPlatformAuditEvents",

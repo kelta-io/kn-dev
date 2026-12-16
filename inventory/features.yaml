@@ -10029,7 +10029,7 @@
     - "kn-core:defined::tests::merge_back_unreadable_keys"
     - "kn-core:defined::tests::resolution_order"
     - "kn-core:defined_sets::tests::published_sets_are_sealed_except_end_and_retire"
-    - "kn-dev:acceptance/api/tests/defined-fields.spec.ts"
+    - "kn-dev:acceptance/automation/tests/defined-fields.spec.ts"
   notes: |
     Built: the pure rules (items, conditions, per-key gates, resolution order, the field config), the
     `DEFINED_VALUES` type and `behavior`, migration 0330, the two collections with the seal, the item

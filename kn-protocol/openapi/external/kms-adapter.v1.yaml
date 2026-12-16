@@ -24,7 +24,8 @@ paths:
     post:
       operationId: generate
       summary: A new random DEK, wrapped under the KEK and bound to the context.
-      description: The adapter returns 32 random bytes as `plaintext` and the same key as `wrapped`. Core keeps `plaintext` in memory and stores only `wrapped`. The call has no side effect a KMS cannot ignore: core may discard the answer (a concurrent creator won, R5).
+      description: >-
+        The adapter returns 32 random bytes as `plaintext` and the same key as `wrapped`. Core keeps `plaintext` in memory and stores only `wrapped`. The call has no side effect a KMS cannot ignore: core may discard the answer (a concurrent creator won, R5).
       requestBody:
         required: true
         content:

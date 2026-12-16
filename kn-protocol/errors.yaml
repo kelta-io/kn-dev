@@ -2364,6 +2364,43 @@ codes:
     source: header
     since: p8/06
     description: "A request with `Kn-Operation-Plan` that does not carry out that plan exactly (kn-dev spec p8/06 R12): `meta.reason` is `state` (not `pending`, expired, or another tenant's or unknown), `session` (the caller's `amr` is not `oidc`), `actor` (the caller is not the plan's `requestedBy`), `operation` (the matched route's `operationId` differs), `digest` (the request digest differs) or `binding` (the caller's credential is bound to another assignment than the one that drafted the plan, kn-dev spec p9/06 R33). Header `Kn-Operation-Plan`. Nothing runs, and the plan is unchanged."
+  - code: KEY_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: The encryption key service did not answer; nothing was written
+    since: p10/18
+    description: "(kn-dev spec p10/18 R10, R18) A write that must seal a protected value or a vault secret could not get its active data key: the key provider did not answer within `kms.timeout-ms` and no usable key is cached. Nothing was committed. It carries `Retry-After`. A write that touches no protected field is never affected."
+  - code: TENANT_KEY_REVOKED
+    status: 409
+    title: Conflict
+    detail: This tenant's encryption keys are revoked; protected values cannot be written
+    since: p10/18
+    description: "(kn-dev spec p10/18 R10, R27, R29) The tenant's data keys are `REVOKED` or `DESTROYED`, or the key provider refuses the tenant's key-encryption key. Protected values are not written and not read (reads leave them out with the reason `key-revoked`) until a platform admin restores the keys or the provider grants again."
+  - code: DATA_KEY_IN_USE
+    status: 409
+    title: Conflict
+    detail: A value is still sealed under this data key
+    since: p10/18
+    description: "(kn-dev spec p10/18 R26) A destroy of a data key that still has rows sealed under it. `meta.count` is the number of rows."
+  - code: DATA_KEY_DESTROYED
+    status: 409
+    title: Conflict
+    detail: The data key was destroyed
+    since: p10/18
+    description: "(kn-dev spec p10/18 R28, R30) A restore, rotate or other action on a data key whose wrapped bytes were destroyed. Crypto-shredding is irreversible."
+  - code: KEY_PROVIDER_REFUSES
+    status: 409
+    title: Conflict
+    detail: The key provider no longer allows this key-encryption key
+    since: p10/18
+    description: "(kn-dev spec p10/18 R28, R29) A restore whose pre-check found that the KMS refuses the tenant's key-encryption key. Nothing changed."
+  - code: CONFIRMATION_MISMATCH
+    status: 409
+    title: Conflict
+    detail: The confirmation does not match the keys to destroy
+    since: p10/18
+    description: "(kn-dev spec p10/18 R30) A destroy whose `confirmDekIds` is not exactly the set of the tenant's revoked data keys, or whose keys were revoked fewer than `protection.destroy.min-revoked-days` days ago."
+
 constraints:
   - code: maxBytes
     since: p1/04
@@ -3542,39 +3579,3 @@ protocolCodes:
     since: p4/14
     retired: p4/16
     description: "A `call` whose fetch failed: no answer reached the shell (kn-dev spec p4/14 C15). (kn-dev spec p4/16 C17) Retired with `ui-bridge.v1`: no module frame exists."
-  - code: KEY_UNAVAILABLE
-    status: 503
-    title: Service Unavailable
-    detail: The encryption key service did not answer; nothing was written
-    since: p10/18
-    description: "(kn-dev spec p10/18 R10, R18) A write that must seal a protected value or a vault secret could not get its active data key: the key provider did not answer within `kms.timeout-ms` and no usable key is cached. Nothing was committed. It carries `Retry-After`. A write that touches no protected field is never affected."
-  - code: TENANT_KEY_REVOKED
-    status: 409
-    title: Conflict
-    detail: This tenant's encryption keys are revoked; protected values cannot be written
-    since: p10/18
-    description: "(kn-dev spec p10/18 R10, R27, R29) The tenant's data keys are `REVOKED` or `DESTROYED`, or the key provider refuses the tenant's key-encryption key. Protected values are not written and not read (reads leave them out with the reason `key-revoked`) until a platform admin restores the keys or the provider grants again."
-  - code: DATA_KEY_IN_USE
-    status: 409
-    title: Conflict
-    detail: A value is still sealed under this data key
-    since: p10/18
-    description: "(kn-dev spec p10/18 R26) A destroy of a data key that still has rows sealed under it. `meta.count` is the number of rows."
-  - code: DATA_KEY_DESTROYED
-    status: 409
-    title: Conflict
-    detail: The data key was destroyed
-    since: p10/18
-    description: "(kn-dev spec p10/18 R28, R30) A restore, rotate or other action on a data key whose wrapped bytes were destroyed. Crypto-shredding is irreversible."
-  - code: KEY_PROVIDER_REFUSES
-    status: 409
-    title: Conflict
-    detail: The key provider no longer allows this key-encryption key
-    since: p10/18
-    description: "(kn-dev spec p10/18 R28, R29) A restore whose pre-check found that the KMS refuses the tenant's key-encryption key. Nothing changed."
-  - code: CONFIRMATION_MISMATCH
-    status: 409
-    title: Conflict
-    detail: The confirmation does not match the keys to destroy
-    since: p10/18
-    description: "(kn-dev spec p10/18 R30) A destroy whose `confirmDekIds` is not exactly the set of the tenant's revoked data keys, or whose keys were revoked fewer than `protection.destroy.min-revoked-days` days ago."

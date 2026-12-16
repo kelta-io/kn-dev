@@ -1,7 +1,7 @@
 /**
  * P10.11 dynamic fields (spec: kn-dev/specs/p10/11-dynamic-fields.md). Black-box through
  * `/api/field-definition-sets`, `/api/field-definitions` and a record route of a scratch collection
- * with a `DEFINED_VALUES` field. Environment: ../../automation/support/api.ts.
+ * with a `DEFINED_VALUES` field. Environment: support/api.ts.
  *
  * Built so far: R1-R7 (the definition collections: draft, items, publish, the seal, the period
  * constraint, the item types) and R9 (the field's config). The per-key gates, resolution on write,
@@ -9,8 +9,8 @@
  */
 import { expect, test } from '@playwright/test';
 
-import { admin, call, create, dropScratch, expectError, resourceOf, scratchCollection, show, update, type Scratch } from '../../automation/support/api';
-import { forSlice } from '../../support/slices';
+import { admin, call, create, dropScratch, expectError, resourceOf, scratchCollection, show, update, type Scratch } from '../support/api';
+import { forSlice } from '../support/slices';
 
 const SETS = '/api/field-definition-sets';
 const ITEMS = '/api/field-definitions';

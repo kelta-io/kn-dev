@@ -10,13 +10,13 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-358 operations, 96 system collections.
+363 operations, 97 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 97 |
 | never (refused) | 76 |
-| never (platform) | 41 |
+| never (platform) | 46 |
 | tool plan | 34 |
 | never (caller-credential) | 24 |
 | tool write | 21 |
@@ -39,6 +39,16 @@ tool serves it.
 | GET | `/api/agent-record-pages/{collection}` | getAgentRecordPage | tool read |  |  |
 | GET | `/api/agent-views` | listAgentViews | tool read |  |  |
 | GET | `/api/agent-views/{name}` | getAgentView | tool read |  |  |
+
+### core/analytics-grants
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/analytics-grants` | listAnalyticsGrants | never (platform) |  |  |
+| POST | `/api/admin/analytics-grants` | createAnalyticsGrant | never (platform) |  |  |
+| GET | `/api/admin/analytics-grants/{id}` | getAnalyticsGrant | never (platform) |  |  |
+| PATCH | `/api/admin/analytics-grants/{id}` | updateAnalyticsGrant | never (platform) |  |  |
+| DELETE | `/api/admin/analytics-grants/{id}` | deleteAnalyticsGrant | never (platform) |  |  |
 
 ### core/approvals
 
@@ -717,6 +727,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | Collection | Kind | Read | Write | Reason | Detail |
 |---|---|---|---|---|---|
 | activity-sources (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
+| analytics-schemas | config | yes | plan |  | A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26). |
 | apis | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | approval-assignments | log | yes | direct |  | An approver's decision, as the caller (the assignee). |
 | approval-processes | config | yes | direct |  | Automation configuration, like flows; written as the caller with MANAGE_APPROVALS. |

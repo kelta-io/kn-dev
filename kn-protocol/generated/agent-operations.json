@@ -30,6 +30,66 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/analytics-grants",
+      "operationId": "listAnalyticsGrants",
+      "caller": "platform",
+      "file": "openapi/core/analytics-grants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/analytics-grants",
+      "operationId": "createAnalyticsGrant",
+      "caller": "platform",
+      "file": "openapi/core/analytics-grants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "getAnalyticsGrant",
+      "caller": "platform",
+      "file": "openapi/core/analytics-grants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "updateAnalyticsGrant",
+      "caller": "platform",
+      "file": "openapi/core/analytics-grants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "deleteAnalyticsGrant",
+      "caller": "platform",
+      "file": "openapi/core/analytics-grants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/audit-events",
       "operationId": "listPlatformAuditEvents",
       "caller": "platform",

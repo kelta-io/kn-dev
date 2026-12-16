@@ -8,6 +8,7 @@
  * collections: 1ce8cedf9bae8cf3d118c313121bbe8273f8ed4f6739d9ff2ec1a35f3ac772b5
  * components: b060debce9635f16f370bdceef72d9bd77e4ca8547b6285cf9f1bc3751623c21
  * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
+ * connectors: 2cc43550a691d39dcfd9703c5da058ba252f5f510265f5bd6e61c40ef507a70e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
  * currencies: 6067fbbf23298f30627fefd7470a7418ddbf928bbaa10d277bb0f304e35317bc
@@ -1655,6 +1656,328 @@ export interface ConnectedAppsUpdate {
    * @maxLength 2000
    */
     readonly initiateLoginUri?: string | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface ConnectorsAttributes {
+  /**
+   * name
+   * The natural key, the middle part of each operation's tool key connector.<name>.<operation>. Immutable.
+   * @x-kn-immutable true
+   * @minLength 1
+   * @maxLength 40
+   */
+  readonly name: string;
+  /**
+   * displayName
+   * The label the setup pages show.
+   * @minLength 1
+   * @maxLength 100
+   */
+  readonly displayName: string;
+  /**
+   * description
+   * What the connector is for.
+   * @maxLength 1000
+   */
+  readonly description: string | null;
+  /**
+   * kind
+   * api: an apis item's operations; module: a tenant module that provides the port <module-id>.connector (R1, R3, R4). Immutable.
+   * @x-kn-immutable true
+   */
+  readonly kind: "api" | "module";
+  /**
+   * api
+   * Kind api: the apis item by name. An apis item a connector names cannot be deleted, and its api.* tools are refused at run time (Api.Managed, R28).
+   * @maxLength 40
+   */
+  readonly api: string | null;
+  /**
+   * module
+   * Kind module: the provider module's id.
+   * @maxLength 100
+   */
+  readonly module: string | null;
+  /**
+   * port
+   * Kind module: the port, <module-id>.connector, version 1 (R4).
+   * @maxLength 150
+   */
+  readonly port: string | null;
+  /**
+   * operations
+   * Kind module: the operations as data, {key, description, inputSchema, outputSchema, idempotent, idempotencyHeader, timeoutSeconds, reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double}, so core validates, limits and records whatever the module does (R4).
+   */
+  readonly operations: NonNullable<JsonValue> | null;
+  /**
+   * operationSettings
+   * Kind api: per apis-operation key, what p6/10 lacks: {reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double} (R3). Keys must name the apis item's operations.
+   */
+  readonly operationSettings: NonNullable<JsonValue> | null;
+  /**
+   * enabled
+   * Whether calls and the inbound route run. Default false; a bundle or git apply cannot turn it on (R2). Enabling needs the connector complete: connectorIncomplete names what is missing.
+   */
+  readonly enabled: boolean | null;
+  /**
+   * mode
+   * live calls the vendor; double answers from each operation's double data and never leaves the platform (R35).
+   */
+  readonly mode: "live" | "double" | null;
+  /**
+   * allowedCallers
+   * {flows (default true), modules: [module ids], system: [module ids]} (R29). A system module must also be in the platform setting connectors.system-callers.
+   */
+  readonly allowedCallers: NonNullable<JsonValue> | null;
+  /**
+   * retry
+   * {maxAttempts 1-10, initialSeconds, factor, maxSeconds, jitter, on: [unreachable, timeout, rate-limited, server-error]} (R14). maxAttempts above 1 makes calls asynchronous.
+   */
+  readonly retry: NonNullable<JsonValue> | null;
+  /**
+   * limits
+   * {perMinute, perDay, concurrent, inboundPerMinute}, each optional (R31).
+   */
+  readonly limits: NonNullable<JsonValue> | null;
+  /**
+   * record
+   * {allowPii} (R17): whether pii-classified members may be recorded. Each operation's own record lists the pointers.
+   */
+  readonly record: NonNullable<JsonValue> | null;
+  /**
+   * inbound
+   * {enabled, scheme, signatureHeader, timestampHeader, eventIdPath, referencePath, statusPath, statusMap, secret, toleranceSeconds} (R20-R24). secret names a connector-webhook-secret credential.
+   */
+  readonly inbound: NonNullable<JsonValue> | null;
+  /**
+   * callbackTimeoutSeconds
+   * How long a PENDING request waits for its result before EXPIRED; default 86400, at most connectors.callback.max-timeout-seconds (R18).
+   * @minimum 1
+   * @maximum 2147483647
+   */
+  readonly callbackTimeoutSeconds: number | null;
+  /**
+   * timeoutSeconds
+   * The call timeout when the operation sets none; at most connectors.call.max-timeout-seconds (R13).
+   * @minimum 1
+   * @maximum 2147483647
+   */
+  readonly timeoutSeconds: number | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface ConnectorsRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type ConnectorsRecord = ResourceObject<"connectors", ConnectorsAttributes, ConnectorsRelationships>;
+
+export interface ConnectorsCreate {
+  readonly attributes: {
+  /**
+   * name
+   * The natural key, the middle part of each operation's tool key connector.<name>.<operation>. Immutable.
+   * @x-kn-immutable true
+   * @minLength 1
+   * @maxLength 40
+   */
+    readonly name: string;
+  /**
+   * displayName
+   * The label the setup pages show.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly displayName: string;
+  /**
+   * description
+   * What the connector is for.
+   * @maxLength 1000
+   */
+    readonly description?: string | null;
+  /**
+   * kind
+   * api: an apis item's operations; module: a tenant module that provides the port <module-id>.connector (R1, R3, R4). Immutable.
+   * @x-kn-immutable true
+   */
+    readonly kind: "api" | "module";
+  /**
+   * api
+   * Kind api: the apis item by name. An apis item a connector names cannot be deleted, and its api.* tools are refused at run time (Api.Managed, R28).
+   * @maxLength 40
+   */
+    readonly api?: string | null;
+  /**
+   * module
+   * Kind module: the provider module's id.
+   * @maxLength 100
+   */
+    readonly module?: string | null;
+  /**
+   * port
+   * Kind module: the port, <module-id>.connector, version 1 (R4).
+   * @maxLength 150
+   */
+    readonly port?: string | null;
+  /**
+   * operations
+   * Kind module: the operations as data, {key, description, inputSchema, outputSchema, idempotent, idempotencyHeader, timeoutSeconds, reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double}, so core validates, limits and records whatever the module does (R4).
+   */
+    readonly operations?: NonNullable<JsonValue> | null;
+  /**
+   * operationSettings
+   * Kind api: per apis-operation key, what p6/10 lacks: {reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double} (R3). Keys must name the apis item's operations.
+   */
+    readonly operationSettings?: NonNullable<JsonValue> | null;
+  /**
+   * enabled
+   * Whether calls and the inbound route run. Default false; a bundle or git apply cannot turn it on (R2). Enabling needs the connector complete: connectorIncomplete names what is missing.
+   */
+    readonly enabled?: boolean | null;
+  /**
+   * mode
+   * live calls the vendor; double answers from each operation's double data and never leaves the platform (R35).
+   */
+    readonly mode?: "live" | "double" | null;
+  /**
+   * allowedCallers
+   * {flows (default true), modules: [module ids], system: [module ids]} (R29). A system module must also be in the platform setting connectors.system-callers.
+   */
+    readonly allowedCallers?: NonNullable<JsonValue> | null;
+  /**
+   * retry
+   * {maxAttempts 1-10, initialSeconds, factor, maxSeconds, jitter, on: [unreachable, timeout, rate-limited, server-error]} (R14). maxAttempts above 1 makes calls asynchronous.
+   */
+    readonly retry?: NonNullable<JsonValue> | null;
+  /**
+   * limits
+   * {perMinute, perDay, concurrent, inboundPerMinute}, each optional (R31).
+   */
+    readonly limits?: NonNullable<JsonValue> | null;
+  /**
+   * record
+   * {allowPii} (R17): whether pii-classified members may be recorded. Each operation's own record lists the pointers.
+   */
+    readonly record?: NonNullable<JsonValue> | null;
+  /**
+   * inbound
+   * {enabled, scheme, signatureHeader, timestampHeader, eventIdPath, referencePath, statusPath, statusMap, secret, toleranceSeconds} (R20-R24). secret names a connector-webhook-secret credential.
+   */
+    readonly inbound?: NonNullable<JsonValue> | null;
+  /**
+   * callbackTimeoutSeconds
+   * How long a PENDING request waits for its result before EXPIRED; default 86400, at most connectors.callback.max-timeout-seconds (R18).
+   * @minimum 1
+   * @maximum 2147483647
+   */
+    readonly callbackTimeoutSeconds?: number | null;
+  /**
+   * timeoutSeconds
+   * The call timeout when the operation sets none; at most connectors.call.max-timeout-seconds (R13).
+   * @minimum 1
+   * @maximum 2147483647
+   */
+    readonly timeoutSeconds?: number | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface ConnectorsUpdate {
+  readonly attributes?: {
+  /**
+   * displayName
+   * The label the setup pages show.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly displayName?: string;
+  /**
+   * description
+   * What the connector is for.
+   * @maxLength 1000
+   */
+    readonly description?: string | null;
+  /**
+   * api
+   * Kind api: the apis item by name. An apis item a connector names cannot be deleted, and its api.* tools are refused at run time (Api.Managed, R28).
+   * @maxLength 40
+   */
+    readonly api?: string | null;
+  /**
+   * module
+   * Kind module: the provider module's id.
+   * @maxLength 100
+   */
+    readonly module?: string | null;
+  /**
+   * port
+   * Kind module: the port, <module-id>.connector, version 1 (R4).
+   * @maxLength 150
+   */
+    readonly port?: string | null;
+  /**
+   * operations
+   * Kind module: the operations as data, {key, description, inputSchema, outputSchema, idempotent, idempotencyHeader, timeoutSeconds, reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double}, so core validates, limits and records whatever the module does (R4).
+   */
+    readonly operations?: NonNullable<JsonValue> | null;
+  /**
+   * operationSettings
+   * Kind api: per apis-operation key, what p6/10 lacks: {reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double} (R3). Keys must name the apis item's operations.
+   */
+    readonly operationSettings?: NonNullable<JsonValue> | null;
+  /**
+   * enabled
+   * Whether calls and the inbound route run. Default false; a bundle or git apply cannot turn it on (R2). Enabling needs the connector complete: connectorIncomplete names what is missing.
+   */
+    readonly enabled?: boolean | null;
+  /**
+   * mode
+   * live calls the vendor; double answers from each operation's double data and never leaves the platform (R35).
+   */
+    readonly mode?: "live" | "double" | null;
+  /**
+   * allowedCallers
+   * {flows (default true), modules: [module ids], system: [module ids]} (R29). A system module must also be in the platform setting connectors.system-callers.
+   */
+    readonly allowedCallers?: NonNullable<JsonValue> | null;
+  /**
+   * retry
+   * {maxAttempts 1-10, initialSeconds, factor, maxSeconds, jitter, on: [unreachable, timeout, rate-limited, server-error]} (R14). maxAttempts above 1 makes calls asynchronous.
+   */
+    readonly retry?: NonNullable<JsonValue> | null;
+  /**
+   * limits
+   * {perMinute, perDay, concurrent, inboundPerMinute}, each optional (R31).
+   */
+    readonly limits?: NonNullable<JsonValue> | null;
+  /**
+   * record
+   * {allowPii} (R17): whether pii-classified members may be recorded. Each operation's own record lists the pointers.
+   */
+    readonly record?: NonNullable<JsonValue> | null;
+  /**
+   * inbound
+   * {enabled, scheme, signatureHeader, timestampHeader, eventIdPath, referencePath, statusPath, statusMap, secret, toleranceSeconds} (R20-R24). secret names a connector-webhook-secret credential.
+   */
+    readonly inbound?: NonNullable<JsonValue> | null;
+  /**
+   * callbackTimeoutSeconds
+   * How long a PENDING request waits for its result before EXPIRED; default 86400, at most connectors.callback.max-timeout-seconds (R18).
+   * @minimum 1
+   * @maximum 2147483647
+   */
+    readonly callbackTimeoutSeconds?: number | null;
+  /**
+   * timeoutSeconds
+   * The call timeout when the operation sets none; at most connectors.call.max-timeout-seconds (R13).
+   * @minimum 1
+   * @maximum 2147483647
+   */
+    readonly timeoutSeconds?: number | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -9113,6 +9436,7 @@ declare module '@kn/sdk' {
     "collections": { record: CollectionsRecord; create: CollectionsCreate; update: CollectionsUpdate };
     "components": { record: ComponentsRecord; create: ComponentsCreate; update: ComponentsUpdate };
     "connected-apps": { record: ConnectedAppsRecord; create: ConnectedAppsCreate; update: ConnectedAppsUpdate };
+    "connectors": { record: ConnectorsRecord; create: ConnectorsCreate; update: ConnectorsUpdate };
     "credential-types": { record: CredentialTypesRecord; create: CredentialTypesCreate; update: CredentialTypesUpdate };
     "credentials": { record: CredentialsRecord; create: CredentialsCreate; update: CredentialsUpdate };
     "currencies": { record: CurrenciesRecord; create: CurrenciesCreate; update: CurrenciesUpdate };
@@ -9159,4 +9483,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/calculation-kinds.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/decision-tables.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/lifecycles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/reach-relations.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/snapshot-specs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/calculation-kinds.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connectors.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/decision-tables.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/lifecycles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/reach-relations.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/snapshot-specs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

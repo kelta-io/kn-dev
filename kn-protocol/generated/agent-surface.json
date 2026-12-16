@@ -32,6 +32,51 @@
       "gate": "none"
     },
     {
+      "area": "core/analytics-grants",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/analytics-grants",
+      "operationId": "listAnalyticsGrants",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/analytics-grants",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/analytics-grants",
+      "operationId": "createAnalyticsGrant",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/analytics-grants",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "getAnalyticsGrant",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/analytics-grants",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "updateAnalyticsGrant",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/analytics-grants",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "deleteAnalyticsGrant",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
       "area": "core/approvals",
       "server": "/{tenantSlug}",
       "method": "GET",
@@ -3954,6 +3999,14 @@
       "write": "never",
       "reason": "platform",
       "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
+    },
+    {
+      "name": "analytics-schemas",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26)."
     },
     {
       "name": "apis",

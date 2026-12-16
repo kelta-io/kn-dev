@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 64 | 43 | 29 | 173 | 3 | 312 |
+| core | 64 | 43 | 29 | 178 | 3 | 317 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **73** | **53** | **42** | **194** | **37** | **399** |
+| **All** | **73** | **53** | **42** | **199** | **37** | **404** |
 
 ## What a non-root binding reaches today
 
-73 `reach` operations (on collections whose `treeScope` is not `root`: 23 of 96 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
+73 `reach` operations (on collections whose `treeScope` is not `root`: 23 of 97 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -54,6 +54,16 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/agent-record-pages/{collection}` | getAgentRecordPage | self |  |
 | GET | `/{slug}/api/agent-views` | listAgentViews | self |  |
 | GET | `/{slug}/api/agent-views/{name}` | getAgentView | self |  |
+
+#### `openapi/core/analytics-grants.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/admin/analytics-grants` | listAnalyticsGrants | root-only |  |
+| POST | `/{slug}/api/admin/analytics-grants` | createAnalyticsGrant | root-only |  |
+| GET | `/{slug}/api/admin/analytics-grants/{id}` | getAnalyticsGrant | root-only |  |
+| PATCH | `/{slug}/api/admin/analytics-grants/{id}` | updateAnalyticsGrant | root-only |  |
+| DELETE | `/{slug}/api/admin/analytics-grants/{id}` | deleteAnalyticsGrant | root-only |  |
 
 #### `openapi/core/approvals.yaml`
 
@@ -809,6 +819,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | Collection | treeScope | treeReads |
 |---|---|---|
 | activity-sources | root |  |
+| analytics-schemas | root |  |
 | apis | root |  |
 | approval-assignments | node | down |
 | approval-processes | root |  |
