@@ -14,6 +14,7 @@ pub mod api_calls;
 pub mod audit;
 pub mod audit_writer;
 pub mod bulk_jobs;
+pub mod calendar_tools;
 pub mod certificates;
 pub mod cli;
 pub mod collections;
@@ -571,7 +572,12 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         settings.clone(),
         job_queue.clone(),
         outbox.clone(),
-        org_lifecycle::tools::with_tools(record_tools::tools(records.clone()), records.clone())
+        calendar_tools::KEYS
+            .iter()
+            .fold(
+                org_lifecycle::tools::with_tools(record_tools::tools(records.clone()), records.clone()),
+                |tools, key| tools.with_step(key, calendar_tools::tool(key, settings.clone())),
+            )
             .with_step(
                 record_tools::documents::KEY,
                 record_tools::documents::tool(documents_state.clone()),

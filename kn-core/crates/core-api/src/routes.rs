@@ -95,7 +95,11 @@ where
             records::record_transitions_list::<G>,
         )
         // Kn-dev spec p10/20 R18: a calendar evaluation, a creation resource that is not stored.
-        .post_api("/{slug}/api/calendar-evaluations", &NONE, crate::calendars::evaluate::<G>)
+        .post_api(
+            "/{slug}/api/calendar-evaluations",
+            &NONE,
+            crate::calendars::evaluate::<G>,
+        )
         // Kn-dev spec p10/02 R1: the Atomic Operations extension, on this route only.
         .post_api(
             crate::atomic::PATH,

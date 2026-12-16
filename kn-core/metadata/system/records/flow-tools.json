@@ -1365,6 +1365,347 @@
       ],
       "idempotent": true,
       "since": "p9/12"
+    },
+    {
+      "key": "calendar.is-working-day",
+      "displayName": "Is a working day",
+      "category": "calendars",
+      "description": "Whether a date is a working day of a calendar (kn-dev spec p10/20 R10). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "date": {
+            "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "boolean"
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "calendar.roll",
+      "displayName": "Roll a date",
+      "category": "calendars",
+      "description": "Rolls a date to a working day by a convention; a working day is returned as it is (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "date": {
+            "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "convention": {
+            "type": "string",
+            "enum": [
+              "following",
+              "preceding",
+              "modified-following"
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "calendar.add-working-days",
+      "displayName": "Add working days",
+      "category": "calendars",
+      "description": "The n-th working day after (or before, for a negative n) a date (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date",
+          "days"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "date": {
+            "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "days": {
+            "type": "integer"
+          },
+          "convention": {
+            "type": "string",
+            "enum": [
+              "following",
+              "preceding",
+              "modified-following"
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "calendar.working-days-between",
+      "displayName": "Working days between",
+      "category": "calendars",
+      "description": "The count of working days d with from < d <= to (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "from": {
+            "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "integer"
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "calendar.period",
+      "displayName": "Period of a date",
+      "category": "calendars",
+      "description": "The period of a schedule that contains a date (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schedule",
+          "date"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "schedule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "date": {
+            "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "start": {
+            "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end": {
+            "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "calendar.cutoff",
+      "displayName": "Cutoff of a period",
+      "category": "calendars",
+      "description": "The cutoff instant of a rule for a reference date, whether it is reached at `at` (the step's start by default) and its period (R10, R19). `utc` is an RFC 3339 instant a `wait` state's `timestampPath` takes (R20). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "referenceDate"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "referenceDate": {
+            "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instant",
+          "utc",
+          "reached",
+          "period"
+        ],
+        "properties": {
+          "instant": {
+            "type": "string"
+          },
+          "utc": {
+            "type": "string"
+          },
+          "reached": {
+            "type": "boolean"
+          },
+          "period": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "start",
+                  "end"
+                ],
+                "properties": {
+                  "start": {
+                    "type": "string",
+                                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "end": {
+                    "type": "string",
+                                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
     }
   ]
 }

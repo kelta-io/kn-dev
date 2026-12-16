@@ -59,9 +59,13 @@ pub fn refusal(error: CalendarError) -> ApiError {
                 .with_meta("limit", json!(limit)),
         ),
         CalendarError::NotDefined { ref calendar, date } => ApiError::of(
-            ErrorObject::new(StatusCode::UNPROCESSABLE_ENTITY, "CALENDAR_NOT_DEFINED", error.to_string())
-                .with_meta("calendar", json!(calendar))
-                .with_meta("date", json!(date.to_string())),
+            ErrorObject::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "CALENDAR_NOT_DEFINED",
+                error.to_string(),
+            )
+            .with_meta("calendar", json!(calendar))
+            .with_meta("date", json!(date.to_string())),
         ),
         CalendarError::NoWorkingDay { ref calendar, from, .. } => ApiError::of(
             ErrorObject::new(
@@ -86,7 +90,10 @@ fn parse(bytes: &[u8]) -> Result<Map<String, Value>, ApiError> {
         return Err(malformed("/data/type", "The resource type is calendar-evaluations"));
     }
     if data.get("relationships").is_some() {
-        return Err(malformed("/data/relationships", "A calendar evaluation has no relationships"));
+        return Err(malformed(
+            "/data/relationships",
+            "A calendar evaluation has no relationships",
+        ));
     }
     data.get("attributes")
         .and_then(Value::as_object)
@@ -125,13 +132,15 @@ async fn serve<G: Gate>(
     }
     let mut attributes = parse(bytes)?;
     let operation = match attributes.remove("operation") {
-        Some(Value::String(name)) => {
-            Operation::parse(&name).ok_or_else(|| invalid("enum", "operation", format!("{name} is not an operation")))?
-        }
+        Some(Value::String(name)) => Operation::parse(&name)
+            .ok_or_else(|| invalid("enum", "operation", format!("{name} is not an operation")))?,
         Some(_) => return Err(invalid("type", "operation", "operation is a string".into())),
         None => return Err(invalid("required", "operation", "operation is required".into())),
     };
-    if let Some(unknown) = attributes.keys().find(|k| !evaluate::ALL_ATTRIBUTES.contains(&k.as_str())) {
+    if let Some(unknown) = attributes
+        .keys()
+        .find(|k| !evaluate::ALL_ATTRIBUTES.contains(&k.as_str()))
+    {
         return Err(malformed(&format!("/data/attributes/{unknown}"), "Unknown attribute"));
     }
     let scope = state.gate.scope(&identity);
@@ -141,7 +150,11 @@ async fn serve<G: Gate>(
         .await
         .map_err(db_error)?;
     let caller = state.gate.caller(&identity, &mut tx).await?;
-    let calendars = state.engine.resolve(&mut tx, "calendars", Fresh::Registry).await?.collection;
+    let calendars = state
+        .engine
+        .resolve(&mut tx, "calendars", Fresh::Registry)
+        .await?
+        .collection;
     state
         .gate
         .access(&caller, &mut tx, &calendars, RecordOperation::Read)

@@ -985,3 +985,100 @@ async fn a_transaction_step_is_all_or_nothing(pool: PgPoolOptions, connect: PgCo
     assert!(pointers[1].starts_with("/operations/2/"), "{run}");
     assert_eq!(widget_count(&h).await, 2, "the first add of the failed group is gone");
 }
+
+/// Kn-dev spec p10/20 R19, R20: the `calendar.*` tools answer the route's values from the step's
+/// transaction, `calendar.cutoff` reads `at` from the step's start, and a refusal is a catchable
+/// flow error named for it.
+#[sqlx::test(migrations = false)]
+async fn calendar_tools_answer_in_a_step(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let (status, body) = h
+        .post(
+            &h.b,
+            admin,
+            "calendars",
+            json!({"key": "nl", "displayName": "NL", "timeZone": "Europe/Amsterdam"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let calendar = resource_id(&body);
+    let rule = json!({"data": {"type": "calendar-rules",
+        "attributes": {"effectiveFrom": "2020-01-01", "workDays": [1, 2, 3, 4, 5]},
+        "relationships": {"calendar": {"data": {"type": "calendars", "id": calendar}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "calendar-rules"),
+            &h.b,
+            Some(admin),
+            Some(rule),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("widgets", json!([{"name": "title", "type": "STRING"}]))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, _, _, user) = author(&h, crud()).await;
+    // 2025-03-15 is a Saturday.
+    let working = flow(
+        &h,
+        "calendar-working",
+        task(
+            "calendar.is-working-day",
+            json!({"calendar": "nl", "date": "2025-03-15"}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &working, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert_eq!(run["output"]["result"], json!(false), "{run}");
+    let roll = flow(
+        &h,
+        "calendar-roll",
+        task("calendar.roll", json!({"calendar": "nl", "date": "2025-03-15"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &roll, user, json!({})).await).await;
+    assert_eq!(run["output"]["result"], json!("2025-03-17"), "{run}");
+    let between = flow(
+        &h,
+        "calendar-between",
+        task(
+            "calendar.working-days-between",
+            json!({"calendar": "nl", "from": "2025-03-14", "to": "2025-03-21"}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &between, user, json!({})).await).await;
+    assert_eq!(run["output"]["result"], json!(5), "{run}");
+    // No calendar named and no calendar.default: a catchable Calendar.Unknown.
+    let none = flow(
+        &h,
+        "calendar-none",
+        task("calendar.is-working-day", json!({"date": "2025-03-15"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &none, user, json!({})).await).await;
+    assert_eq!(run["status"], "FAILED", "{run}");
+    assert_eq!(error_name(&run), "Calendar.Unknown", "{run}");
+    // A date before the first rule is Calendar.NotDefined.
+    let early = flow(
+        &h,
+        "calendar-early",
+        task(
+            "calendar.is-working-day",
+            json!({"calendar": "nl", "date": "2019-06-03"}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &early, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Calendar.NotDefined", "{run}");
+}
