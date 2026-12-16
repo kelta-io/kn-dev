@@ -761,6 +761,12 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/bulk_jobs/batch.rs",
             "kn-core/src/bulk_jobs/hooks.rs",
             "kn-core/src/bulk_jobs/store.rs",
+            // Kn-dev spec p10/06: the calculation run tables' own SQL, and the create, plan and route
+            // reads of the run's kind, subjects and permissions, each under the caller's or owner's tx.
+            "kn-core/src/calculations/create.rs",
+            "kn-core/src/calculations/plan.rs",
+            "kn-core/src/calculations/routes.rs",
+            "kn-core/src/calculations/store.rs",
             // Kn-dev spec p9/10 R15, R16: a host's certificate and its key's vault reference
             // (platform tables); served only to kn-edge's system call.
             "kn-core/src/certificates/store.rs",
