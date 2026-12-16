@@ -43,6 +43,38 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
         '503': { description: 'kn-identity keys unavailable. No body.' }
+  /internal/notify/connector-calls:
+    post:
+      operationId: createNotifyConnectorCall
+      summary: kn-notify calls a connector operation for one tenant (the caller is fixed as kn-notify).
+      description: |
+        Kn-dev spec p10/13 R6 (an amendment of p10/16 R30 (c)): kn-notify holds no signing key for a
+        `Kn-System-Call`, so this route is authorized by `KN_INTERNAL_TOKEN` alone, as the vault
+        capability reads are, and the tenant is the body's `tenantId`. The caller is always the
+        system module `kn-notify`; the call is allowed only when the connector's
+        `allowedCallers.system` lists it **and** `connectors.system-callers` does, exactly as for the
+        signed door.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/connectors/connector-calls.v1.schema.json#/$defs/notifyRequest' }
+      responses:
+        '200':
+          description: The call's outcome as a plain object.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/connectors/connector-calls.v1.schema.json#/$defs/result' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { description: 'A missing or wrong internal token. No body.' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { description: 'The tenant is not active. No body.' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     internalToken:

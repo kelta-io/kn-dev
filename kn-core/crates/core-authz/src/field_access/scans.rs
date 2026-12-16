@@ -944,6 +944,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p8/02 R52: the `apns` platform credential bound to an app id (no tenant
             // field), opened for kn-notify's APNs send (`notify.apns`).
             "kn-core/src/vault/apns.rs",
+            // Kn-dev spec p10/13 R40: the `fcm-service-account` platform credential bound to an app
+            // id (no tenant field), opened for kn-notify's FCM send (`notify.fcm`).
+            "kn-core/src/vault/fcm.rs",
             // Spec p3/15 C12: the `config.git` capability and its read windows.
             "kn-core/src/vault/config_git.rs",
             // Kn-dev spec p5/17 C18: a distribution module's platform credential of its own type.

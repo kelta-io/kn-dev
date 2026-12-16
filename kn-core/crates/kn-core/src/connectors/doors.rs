@@ -45,6 +45,10 @@ pub const INBOUND_PATH: &str = "/{slug}/api/connector-inbound";
 pub const TESTS_PATH: &str = "/{slug}/api/connector-tests";
 /// The internal route (c).
 pub const INTERNAL_PATH: &str = "/internal/connector-calls";
+/// kn-notify's own internal route (spec p10/13 R6, an amendment of p10/16 R30 (c)).
+pub const INTERNAL_NOTIFY_PATH: &str = "/internal/notify/connector-calls";
+/// The system module that route calls as.
+pub const NOTIFY_MODULE: &str = "kn-notify";
 /// The permission a calling module's principal holds (R42).
 pub const CALL_PERMISSION: &str = "CALL_CONNECTORS";
 /// The permission that runs the self-test (R42).
@@ -72,7 +76,9 @@ where
     ConnectorsState: FromRef<S>,
     InternalCalls: FromRef<S>,
 {
-    routes.post(INTERNAL_PATH, system_call)
+    routes
+        .post(INTERNAL_PATH, system_call)
+        .post(INTERNAL_NOTIFY_PATH, notify_call)
 }
 
 fn invalid(detail: &str, pointer: &str) -> ApiError {
@@ -255,6 +261,58 @@ async fn system_call(
         Err(error) => return error.into_response(),
     };
     // (4) The call: R29 needs the connector's `system` list and the platform setting.
+    match state.runtime().call(&tenant.scope(), request).await {
+        Ok(outcome) => {
+            let mut response = (StatusCode::OK, attributes(&outcome).to_string()).into_response();
+            let headers = response.headers_mut();
+            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err(error) => refusal(error).into_response(),
+    }
+}
+
+/// Door (c'): `POST /internal/notify/connector-calls` (spec p10/13 R6). kn-notify cannot sign a
+/// `Kn-System-Call`, so the internal token alone opens the route (as the vault reads), the tenant is
+/// the body's `tenantId` and the caller is fixed as `kn-notify`. R29 still applies in the call: the
+/// connector's `allowedCallers.system` and the platform `connectors.system-callers` both name it.
+async fn notify_call(
+    State(state): State<ConnectorsState>,
+    State(calls): State<InternalCalls>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Response {
+    if !is_internal_caller(&headers, calls.token()) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let value: Value = match serde_json::from_slice(&bytes) {
+        Ok(value) => value,
+        Err(_) => return invalid("The body is not JSON", "").into_response(),
+    };
+    let tenant = value
+        .get("tenantId")
+        .and_then(Value::as_str)
+        .and_then(|id| kn_db::TenantId::parse(id).ok())
+        .and_then(|id| state.runtime().tenants().get(id))
+        .filter(|tenant| tenant.is_routable());
+    let Some(tenant) = tenant else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut body = value;
+    if let Some(object) = body.as_object_mut() {
+        object.remove("tenantId");
+    }
+    let request = match parse_call(
+        json!({"data": {"type": CALLS_TYPE, "attributes": body}})
+            .to_string()
+            .as_bytes(),
+        CallerKind::System,
+        NOTIFY_MODULE,
+    ) {
+        Ok(request) => request,
+        Err(error) => return error.into_response(),
+    };
     match state.runtime().call(&tenant.scope(), request).await {
         Ok(outcome) => {
             let mut response = (StatusCode::OK, attributes(&outcome).to_string()).into_response();

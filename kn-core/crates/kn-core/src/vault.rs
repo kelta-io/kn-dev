@@ -28,6 +28,7 @@ pub mod capability;
 pub mod config_git;
 pub mod connector_inbound;
 pub mod credential_test;
+pub mod fcm;
 mod github;
 pub mod module_platform;
 pub mod module_read;

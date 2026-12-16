@@ -9,6 +9,7 @@ pub mod core_client;
 pub mod credential_test;
 pub mod credential_types;
 pub mod delivery;
+pub mod destinations;
 pub mod feedback;
 pub mod locale;
 pub mod module_calls;

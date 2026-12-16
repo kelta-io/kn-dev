@@ -5,7 +5,8 @@
 //! no-store`. No handler or layer logs a request or an answer body (kn-service's trace span
 //! records the method, route and request id only), and a refusal logs its reason, never a value.
 //!
-//! Five capabilities are served here. `notify.apns` (kn-dev spec p8/02 R52, a native Apple app's APNs
+//! Six capabilities are served here. `notify.fcm` (kn-dev spec p10/13 R40, a native Android app's FCM
+//! service account, chosen by its app id) is [`super::fcm`]. `notify.apns` (kn-dev spec p8/02 R52, a native Apple app's APNs
 //! key, chosen by its app id) is [`super::apns`]. `identity.oidc-client` (kn-dev spec p5/06 C3, a tenant's
 //! OpenID Provider client secret) is [`super::oidc_client`]. `module.platform-credential` (kn-dev spec p5/17 C18, a
 //! distribution module's own platform credential) is [`super::module_platform`]. `notify.relay` (kn-dev spec p5/12 C7, a tenant's own relay)
@@ -209,6 +210,17 @@ pub async fn read(
             };
             super::apns::read(&state, &request).await
         }
+        // Kn-dev spec p10/13 R40.
+        super::fcm::NOTIFY_FCM => {
+            let Some(request) = super::fcm::Request::parse(&body) else {
+                return errors(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_PAYLOAD",
+                    "The request body must be exactly {\"appId\"}",
+                );
+            };
+            super::fcm::read(&state, &request).await
+        }
         super::module_platform::MODULE_PLATFORM_CREDENTIAL => {
             let Some(request) = super::module_platform::Request::parse(&body) else {
                 return errors(
@@ -226,6 +238,7 @@ pub async fn read(
         super::oidc_client::OIDC_CLIENT => super::oidc_client::OIDC_CLIENT,
         super::module_platform::MODULE_PLATFORM_CREDENTIAL => super::module_platform::MODULE_PLATFORM_CREDENTIAL,
         super::apns::NOTIFY_APNS => super::apns::NOTIFY_APNS,
+        super::fcm::NOTIFY_FCM => super::fcm::NOTIFY_FCM,
         _ => super::relay::NOTIFY_RELAY,
     };
     match outcome {

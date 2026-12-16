@@ -8,6 +8,10 @@
 //! in the caller's `TenantTx`. kn-notify has no SMS or chat code: such a provider is a connector
 //! operation (spec p10/16), called through core.
 //!
+pub mod pace;
+pub mod provider;
+pub mod render;
+
 use rust_decimal::Decimal;
 use serde_json::{Map, Value};
 use sqlx::Row as _;

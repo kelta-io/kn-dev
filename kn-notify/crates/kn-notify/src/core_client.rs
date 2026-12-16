@@ -235,6 +235,14 @@ pub struct Variant {
     /// older than spec p5/13: `true`, as every template was.
     #[serde(default = "transactional")]
     pub transactional: bool,
+    /// The per-channel template parts (kn-dev spec p10/13 R9): an object from a channel key other
+    /// than `email` to that channel's part sources. Absent from a core older than p10/13.
+    #[serde(default)]
+    pub channels: Option<Value>,
+    /// The template's explicit category (R13); `None` derives it from `transactional`
+    /// ([`crate::channels::category_of`]).
+    #[serde(default)]
+    pub category: Option<String>,
 }
 fn transactional() -> bool {
     true

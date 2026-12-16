@@ -273,6 +273,48 @@ pub fn render(
     })
 }
 
+/// The context of a channel part: caller variables plus `tenant` (with its brand) and an empty
+/// `recipient` (kn-dev spec p10/13 R10, R12: a text, a push, an inbox row or a chat line carries
+/// no address, and a channel with no logo uses `tenant.brand.name` only).
+pub struct PartContext<'a> {
+    /// Committed tenant display name.
+    pub tenant_name: &'a str,
+    /// Committed tenant slug.
+    pub tenant_slug: &'a str,
+    /// The tenant's checked brand.
+    pub tenant_brand: &'a Brand,
+    /// `tenant.appUrl`.
+    pub tenant_app_url: &'a str,
+    /// Already schema/byte validated caller variables.
+    pub variables: &'a Value,
+}
+
+/// Renders one channel part (`sms` `text`, `push` `title`, ...) as text: no HTML escaping, within
+/// `max_bytes` and `fuel`. The failed part is the caller's to name (R25).
+pub fn render_channel_part(source: &str, context: &PartContext<'_>, limits: Limits) -> Result<Secret<String>, Error> {
+    if limits.fuel == 0 || limits.max_bytes == 0 {
+        return Err(Error::Limits);
+    }
+    let Some(mut variables) = context.variables.as_object().cloned() else {
+        return Err(Error::Variables);
+    };
+    if variables.contains_key("tenant") || variables.contains_key("recipient") {
+        return Err(Error::Reserved);
+    }
+    variables.insert(
+        "tenant".into(),
+        json!({
+            "name": context.tenant_name,
+            "slug": context.tenant_slug,
+            "appUrl": context.tenant_app_url,
+            "brand": {"name": context.tenant_brand.name},
+        }),
+    );
+    variables.insert("recipient".into(), json!({}));
+    let mut remaining = limits.max_bytes;
+    part(source, Part::Text, &Value::Object(variables), limits.fuel, &mut remaining)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
