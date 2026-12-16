@@ -331,6 +331,7 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
             tenant_id: id,
             user_id: done.admin_user_id,
             via: None,
+            credential: Default::default(),
         },
         mode,
     }

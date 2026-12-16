@@ -38,6 +38,24 @@ pub enum Amr {
     App,
 }
 
+impl Amr {
+    /// The assertion's `amr` claim values (kn-protocol `kn-assertion.v1`): the audit actor's kind is
+    /// a function of one of them (kn-dev spec p10/19 R1).
+    pub const NAMES: [&'static str; 5] = ["oidc", "pat", "service", "delegated", "app"];
+
+    /// The method of an `amr` claim value; `None` for one the schema does not list.
+    pub fn of_name(name: &str) -> Option<Self> {
+        match name {
+            "oidc" => Some(Self::Oidc),
+            "pat" => Some(Self::Pat),
+            "service" => Some(Self::Service),
+            "delegated" => Some(Self::Delegated),
+            "app" => Some(Self::App),
+            _ => None,
+        }
+    }
+}
+
 /// Immutable evidence bound by the verified HTTP caller to its request's pipeline clone.
 /// Not serialized, persisted, parsed from caller JSON or used to choose a trusted actor.
 /// Implementations belong to the authentication gate; hooks must verify tenant/user binding.
@@ -525,6 +543,10 @@ pub enum Actor {
         /// started, C21), never from a body. The write stays the user's: `createdBy`, `updatedBy`
         /// and a default owner are `user_id`; history and the record event name both.
         via: Option<Uuid>,
+        /// How the credential was verified (kn-dev spec p10/19 R1): the audit event's
+        /// `actor.kind` is a function of it and `via`. Set from the verified assertion's `amr`
+        /// where the caller is a request; `None` for work no credential drives (read as a person).
+        credential: Option<Amr>,
     },
     /// An anonymous visitor of a tenant with guest grants (spec p2/25): an API caller, judged by
     /// the same hooks as a user, who stamps nothing and owns nothing.
@@ -618,6 +640,7 @@ mod tests {
             tenant_id: tenant,
             user_id,
             via: None,
+            credential: Default::default(),
         };
         assert_eq!(user.stamp(tenant), Some(user_id));
         assert_eq!(
@@ -652,6 +675,7 @@ mod tests {
             tenant_id: tenant,
             user_id,
             via: Some(principal),
+            credential: Default::default(),
         };
         assert_eq!(delegated.stamp(tenant), Some(user_id), "the write is the caller's");
         assert_eq!(delegated.stamp_via(tenant), Some(principal));
@@ -661,6 +685,7 @@ mod tests {
             tenant_id: tenant,
             user_id,
             via: None,
+            credential: Default::default(),
         };
         assert_eq!(own.stamp_via(tenant), None);
         assert_eq!(Actor::MIGRATE.stamp_via(tenant), None);

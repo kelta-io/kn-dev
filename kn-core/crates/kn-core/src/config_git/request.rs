@@ -181,6 +181,7 @@ pub(super) async fn create(
         tenant_id: caller.tenant.id,
         user_id: user,
         via: None,
+        credential: Default::default(),
     };
     let event = core_metadata::audit::builder("config-git.push-requested", &actor, None, caller.client.as_ref())
         .target(Some(AuditTarget::new(CONFIG_GIT_PUSHES, id.to_string(), title.clone())))

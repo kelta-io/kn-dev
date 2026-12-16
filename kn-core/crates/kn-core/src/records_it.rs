@@ -324,6 +324,7 @@ impl Gate for TestGate {
             tenant_id: caller.0,
             user_id: caller.1,
             via: None,
+            credential: Default::default(),
         })
     }
 }
@@ -585,6 +586,7 @@ impl Harness {
             tenant_id: self.scope.id(),
             user_id: self.admin,
             via: None,
+            credential: Default::default(),
         }
     }
 
@@ -1293,6 +1295,7 @@ async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgCo
             tenant_id: scope.id(),
             user_id: Uuid::now_v7(),
             via: None,
+            credential: Default::default(),
         };
         let request = Request::testing(&actor, None, None);
         let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();

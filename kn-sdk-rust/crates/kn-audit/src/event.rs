@@ -51,6 +51,98 @@ impl ActorType {
     }
 }
 
+/// How an actor acted (kn-dev spec p10/19 R1), beside [`ActorType`] (who it is): a function of the
+/// type and the verified credential, never chosen freely by a producer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ActorKind {
+    /// A user signed in (`amr` `oidc`).
+    Person,
+    /// The user's personal access token (`amr` `pat`).
+    Token,
+    /// A connected app's user token (`amr` `app`, spec p5/08).
+    App,
+    /// A service principal's own token (`amr` `service`).
+    Service,
+    /// A module install acting for the user (`amr` `delegated`, spec p5/01).
+    Delegated,
+    /// As [`ActorKind::Delegated`], where the install's kind is `agent` (R3).
+    Agent,
+    /// A platform admin.
+    PlatformAdmin,
+    /// `kn bootstrap`.
+    Operator,
+    /// The platform's own work.
+    System,
+    /// Nobody signed in.
+    Anonymous,
+}
+
+impl ActorKind {
+    /// Every kind, in the schema's order.
+    pub const ALL: [ActorKind; 10] = [
+        ActorKind::Person,
+        ActorKind::Token,
+        ActorKind::App,
+        ActorKind::Service,
+        ActorKind::Delegated,
+        ActorKind::Agent,
+        ActorKind::PlatformAdmin,
+        ActorKind::Operator,
+        ActorKind::System,
+        ActorKind::Anonymous,
+    ];
+
+    /// The stored and wire name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ActorKind::Person => "person",
+            ActorKind::Token => "token",
+            ActorKind::App => "app",
+            ActorKind::Service => "service",
+            ActorKind::Delegated => "delegated",
+            ActorKind::Agent => "agent",
+            ActorKind::PlatformAdmin => "platform-admin",
+            ActorKind::Operator => "operator",
+            ActorKind::System => "system",
+            ActorKind::Anonymous => "anonymous",
+        }
+    }
+
+    /// The kind of the assertion's `amr` claim (`kn-assertion.v1`): the one mapping a
+    /// request-driven producer uses (R1). `None` for a value the schema does not list. `agent`
+    /// is a `delegated` credential whose install is an agent: [`Actor::from_credential`].
+    pub fn of_amr(amr: &str) -> Option<ActorKind> {
+        match amr {
+            "oidc" => Some(ActorKind::Person),
+            "pat" => Some(ActorKind::Token),
+            "app" => Some(ActorKind::App),
+            "service" => Some(ActorKind::Service),
+            "delegated" => Some(ActorKind::Delegated),
+            _ => None,
+        }
+    }
+
+    /// The kinds an actor of `actor_type` may carry.
+    fn fits(self, actor_type: ActorType) -> bool {
+        match actor_type {
+            ActorType::User => matches!(
+                self,
+                ActorKind::Person
+                    | ActorKind::Token
+                    | ActorKind::App
+                    | ActorKind::Service
+                    | ActorKind::Delegated
+                    | ActorKind::Agent
+            ),
+            ActorType::PlatformAdmin => self == ActorKind::PlatformAdmin,
+            ActorType::Operator => self == ActorKind::Operator,
+            ActorType::System => self == ActorKind::System,
+            ActorType::Anonymous => self == ActorKind::Anonymous,
+        }
+    }
+}
+
 /// `actor`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -58,6 +150,8 @@ pub struct Actor {
     /// The type.
     #[serde(rename = "type")]
     pub actor_type: ActorType,
+    /// How it acted (kn-dev spec p10/19 R1): required, checked against the type.
+    pub kind: ActorKind,
     /// A user's id, or a platform admin's on a platform event.
     pub user_id: Option<Uuid>,
     /// A platform admin's home tenant, on a platform event only.
@@ -89,6 +183,43 @@ pub struct Via {
     pub via_type: ViaType,
     /// The service principal.
     pub user_id: Uuid,
+    /// The install's module id (kn-dev spec p10/19 R3). A producer that does not know it leaves
+    /// it out: core's audit writer fills it from the install of `user_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module: Option<String>,
+    /// The install's kind (R3), filled with `module`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ViaKind>,
+}
+
+/// The kind of module install an actor acted through (kn-dev spec p10/19 R3): the distribution
+/// version's manifest `actorKind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ViaKind {
+    /// An integration (the default).
+    Integration,
+    /// An AI agent (kn-mcp).
+    Agent,
+}
+
+impl ViaKind {
+    /// The stored and wire name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ViaKind::Integration => "integration",
+            ViaKind::Agent => "agent",
+        }
+    }
+
+    /// From the stored name.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "integration" => Some(ViaKind::Integration),
+            "agent" => Some(ViaKind::Agent),
+            _ => None,
+        }
+    }
 }
 
 /// The kind of [`Via`].
@@ -103,6 +234,13 @@ impl Actor {
     fn of(actor_type: ActorType) -> Self {
         Self {
             actor_type,
+            kind: match actor_type {
+                ActorType::User => ActorKind::Person,
+                ActorType::PlatformAdmin => ActorKind::PlatformAdmin,
+                ActorType::Operator => ActorKind::Operator,
+                ActorType::System => ActorKind::System,
+                ActorType::Anonymous => ActorKind::Anonymous,
+            },
             user_id: None,
             tenant_id: None,
             login: None,
@@ -150,12 +288,57 @@ impl Actor {
     /// `principal` (kn-dev spec p5/01 C18).
     pub fn user_via(id: Uuid, principal: Uuid) -> Self {
         Self {
+            kind: ActorKind::Delegated,
             via: Some(Via {
                 via_type: ViaType::Module,
                 user_id: principal,
+                module: None,
+                kind: None,
             }),
             ..Self::user(id)
         }
+    }
+
+    /// A user of the event's tenant, as the verified credential says (kn-dev spec p10/19 R1):
+    /// `amr` is the assertion's claim (`oidc`, `pat`, `app`, `service`, `delegated`) and `via` the
+    /// install's principal when the request is delegated. This is the one constructor a
+    /// request-driven producer uses for a user, so no producer picks a kind freely. A delegated
+    /// credential with no `via` is refused (`None`), as is an `amr` the schema does not list.
+    pub fn from_credential(user: Uuid, amr: &str, via: Option<Uuid>) -> Option<Self> {
+        let kind = ActorKind::of_amr(amr)?;
+        match (kind, via) {
+            (ActorKind::Delegated, Some(principal)) => Some(Self::user_via(user, principal)),
+            (ActorKind::Delegated, None) => None,
+            // A run a delegated request started keeps its install (spec p5/01 C21).
+            (kind, Some(principal)) => Some(Self {
+                kind,
+                ..Self::user_via(user, principal)
+            }),
+            (kind, None) => Some(Self {
+                kind,
+                ..Self::user(user)
+            }),
+        }
+    }
+
+    /// This actor reading as an agent: a delegated actor whose install is an agent (R3).
+    #[must_use]
+    pub fn through(mut self, module: &str, kind: ViaKind) -> Self {
+        if let Some(via) = &mut self.via {
+            via.module = Some(module.to_owned());
+            via.kind = Some(kind);
+        }
+        if kind == ViaKind::Agent && self.kind == ActorKind::Delegated {
+            self.kind = ActorKind::Agent;
+        }
+        self
+    }
+
+    /// This actor with `kind`, for the producer that knows the credential's kind.
+    #[must_use]
+    pub fn with_kind(mut self, kind: ActorKind) -> Self {
+        self.kind = kind;
+        self
     }
 
     /// A platform admin on a tenant event: no ids (spec p1/06 C26). Add
@@ -646,6 +829,16 @@ fn check_payload(
 ) -> std::result::Result<(), &'static str> {
     let actor = &payload.actor;
     let platform_scope = entry.scope == Scope::Platform;
+    // Kn-dev spec p10/19 R1: the kind fits the type, and a delegated or agent kind names its install.
+    if !actor.kind.fits(actor.actor_type) {
+        return Err("actor.kind does not fit actor.type");
+    }
+    if matches!(actor.kind, ActorKind::Delegated | ActorKind::Agent) && actor.via.is_none() {
+        return Err("a delegated or agent actor names the install it acted through");
+    }
+    if actor.via.is_some() && actor.actor_type != ActorType::User {
+        return Err("only a user acts through an install");
+    }
     match actor.actor_type {
         ActorType::User => {
             if platform_scope || actor.user_id.is_none() || actor.tenant_id.is_some() {
@@ -839,7 +1032,7 @@ mod tests {
         let mut checked = 0;
         for file in std::fs::read_dir(dir).unwrap() {
             let path = file.unwrap().path();
-            if path.file_name().unwrap().to_str().unwrap().contains("digest") {
+            if path.file_name().unwrap().to_str().unwrap().contains("golden") {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
@@ -848,6 +1041,66 @@ mod tests {
             checked += 1;
         }
         assert!(checked >= 21);
+    }
+
+    /// Kn-dev spec p10/19 R1: the kind is required on the wire, derived from the credential, and
+    /// checked against the type.
+    #[test]
+    fn kind_is_required_and_derived_from_the_assertion() {
+        let user = Uuid::from_u128(7);
+        let principal = Uuid::from_u128(8);
+        for (amr, kind) in [
+            ("oidc", ActorKind::Person),
+            ("pat", ActorKind::Token),
+            ("app", ActorKind::App),
+            ("service", ActorKind::Service),
+        ] {
+            assert_eq!(Actor::from_credential(user, amr, None).unwrap().kind, kind, "{amr}");
+        }
+        let delegated = Actor::from_credential(user, "delegated", Some(principal)).unwrap();
+        assert_eq!(delegated.kind, ActorKind::Delegated);
+        assert_eq!(
+            delegated.clone().through("kn-mcp", ViaKind::Agent).kind,
+            ActorKind::Agent
+        );
+        assert_eq!(
+            delegated.through("acme-sync", ViaKind::Integration).kind,
+            ActorKind::Delegated
+        );
+        // A delegated credential with no install, and an amr the schema does not list, have no actor.
+        assert!(Actor::from_credential(user, "delegated", None).is_none());
+        assert!(Actor::from_credential(user, "basic", None).is_none());
+        // A run a delegated request started keeps its install under the credential's own kind.
+        let run = Actor::from_credential(user, "pat", Some(principal)).unwrap();
+        assert_eq!((run.kind, run.via.is_some()), (ActorKind::Token, true));
+        // Missing on the wire is refused; a kind that does not fit the type is refused at build.
+        let mut wire = serde_json::to_value(Actor::system()).unwrap();
+        wire.as_object_mut().unwrap().remove("kind");
+        assert!(serde_json::from_value::<Actor>(wire).is_err());
+        let result = AuditEvent::builder("pat.revoked")
+            .actor(Actor::user(user).with_kind(ActorKind::System))
+            .details(&PatRevoked { reason: "admin".into() })
+            .build();
+        assert!(matches!(result, Err(AuditError::Invalid(_))));
+        let result = AuditEvent::builder("pat.revoked")
+            .actor(Actor::user(user).with_kind(ActorKind::Agent))
+            .details(&PatRevoked { reason: "admin".into() })
+            .build();
+        assert!(
+            matches!(result, Err(AuditError::Invalid(_))),
+            "an agent names its install"
+        );
+    }
+
+    #[test]
+    fn no_assertion_is_anonymous() {
+        assert_eq!(Actor::anonymous().kind, ActorKind::Anonymous);
+        assert_eq!(Actor::system().kind, ActorKind::System);
+        assert_eq!(Actor::operator().kind, ActorKind::Operator);
+        assert_eq!(Actor::platform_admin().kind, ActorKind::PlatformAdmin);
+        for kind in ActorKind::ALL {
+            assert_eq!(serde_json::to_value(kind).unwrap(), kind.as_str());
+        }
     }
 
     #[test]

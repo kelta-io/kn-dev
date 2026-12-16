@@ -794,6 +794,7 @@ pub(crate) async fn refresh(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: None,
+        credential: Default::default(),
     };
     let mut tx = state
         .db
@@ -1282,6 +1283,7 @@ async fn provision_steps(
         tenant_id: parent.id(),
         user_id: request.requested_by(),
         via: None,
+        credential: Default::default(),
     };
     pending.push(
         audit(
@@ -1433,6 +1435,7 @@ async fn archive_steps(
             tenant_id: parent.id(),
             user_id,
             via: None,
+            credential: Default::default(),
         },
         None => Actor::Platform(PlatformWriter::SANDBOXES),
     };
@@ -1511,6 +1514,7 @@ async fn failed_in(
             tenant_id: tx.tenant(),
             user_id: row.requested_by,
             via: None,
+            credential: Default::default(),
         };
         pending.push(
             audit(

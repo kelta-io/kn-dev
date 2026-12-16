@@ -31,6 +31,7 @@ fn runs_bindings_classifies_every_purpose_and_source() {
         tenant_id: tenant,
         user_id: Uuid::now_v7(),
         via: None,
+        credential: Default::default(),
     };
     let admin = Actor::PlatformAdmin {
         user_id: Uuid::now_v7(),
@@ -132,6 +133,7 @@ fn the_caller_is_who_the_write_is_for() {
         tenant_id: tenant,
         user_id: id,
         via: None,
+        credential: Default::default(),
     };
     assert_eq!(input::caller(&user, Some(Amr::Oidc), Some(id)).kind, CallerKind::User);
     assert_eq!(

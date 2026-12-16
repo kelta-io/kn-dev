@@ -424,6 +424,7 @@ impl Host {
             tenant_id: self.tenant.id(),
             user_id: self.user,
             via: None,
+            credential: Default::default(),
         };
         let event = core_metadata::audit::builder(kind, &actor, None, None)
             .target(Some(AuditTarget::new(

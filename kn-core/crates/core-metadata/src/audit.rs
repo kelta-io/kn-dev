@@ -22,11 +22,14 @@ pub const LIMIT_DETAIL: &str = "Too many audited actions: try again later";
 /// `system`.
 pub fn audit_actor(actor: &Actor) -> (AuditActor, Option<PlatformActor>) {
     match actor {
-        // Kn-dev spec p5/01 C18: a delegated request names the module it came through.
-        Actor::User { user_id, via, .. } => (
-            via.map_or_else(|| AuditActor::user(*user_id), |via| AuditActor::user_via(*user_id, via)),
-            None,
-        ),
+        // Kn-dev spec p5/01 C18: a delegated request names the module it came through. Kn-dev
+        // spec p10/19 R1: the kind follows the verified credential.
+        Actor::User {
+            user_id,
+            via,
+            credential,
+            ..
+        } => (user_actor(*user_id, *via, *credential), None),
         Actor::PlatformAdmin {
             user_id,
             home_tenant_id,
@@ -39,6 +42,34 @@ pub fn audit_actor(actor: &Actor) -> (AuditActor, Option<PlatformActor>) {
         ),
         Actor::Guest { .. } => (AuditActor::anonymous(), None),
         Actor::Platform(_) => (AuditActor::system(), None),
+    }
+}
+
+/// A user's audit actor as the verified credential says (kn-dev spec p10/19 R1): `amr` `pat` is a
+/// `token`, `app` an `app`, `service` a `service`, `delegated` a `delegated` actor naming its
+/// install (an `agent` once the writer reads the install's kind, R3), anything else a `person`.
+/// A credential the assertion lists with no install (a corrupt `delegated`) stays a person: the
+/// install is the only thing a delegated actor adds.
+pub fn user_actor(user: uuid::Uuid, via: Option<uuid::Uuid>, credential: Option<crate::Amr>) -> AuditActor {
+    use crate::Amr;
+    use kn_audit::ActorKind;
+    let kind = match credential {
+        Some(Amr::Pat) => ActorKind::Token,
+        Some(Amr::App) => ActorKind::App,
+        Some(Amr::Service) => ActorKind::Service,
+        Some(Amr::Delegated) | Some(Amr::Oidc) | None => ActorKind::Person,
+    };
+    match via {
+        Some(via) => {
+            let actor = AuditActor::user_via(user, via);
+            // A run a delegated request started keeps the credential's own kind (spec p5/01 C21).
+            if kind == ActorKind::Person || credential == Some(Amr::Delegated) {
+                actor
+            } else {
+                actor.with_kind(kind)
+            }
+        }
+        None => AuditActor::user(user).with_kind(kind),
     }
 }
 

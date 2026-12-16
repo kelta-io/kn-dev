@@ -750,6 +750,7 @@ mod tests {
             tenant_id: TenantId::generate(),
             user_id: Uuid::now_v7(),
             via: None,
+            credential: Default::default(),
         }
     }
 

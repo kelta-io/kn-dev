@@ -715,6 +715,7 @@ async fn rolled_back_write_sends_nothing(pool: PgPoolOptions, connect: PgConnect
         tenant_id: h.a.id,
         user_id: h.a.admin,
         via: None,
+        credential: Default::default(),
     };
     let collections = UserCollections::new(h.db.clone(), Arc::new(Scopes(TenantRegistry::new(h.db.clone()))));
     collections.load().await.unwrap();
@@ -1187,6 +1188,7 @@ async fn deleted_collection_sends_not_found(pool: PgPoolOptions, connect: PgConn
         tenant_id: h.a.id,
         user_id: h.a.admin,
         via: None,
+        credential: Default::default(),
     };
     h.write(&h.a, &actor, COLLECTIONS, Some(id), json!({"active": false}))
         .await;
@@ -1628,6 +1630,7 @@ async fn north_assignment(h: &Harness, tenant: &T, member: Uuid) -> (Uuid, Uuid)
         tenant_id: tenant.id,
         user_id: tenant.admin,
         via: None,
+        credential: Default::default(),
     };
     h.write(
         tenant,
@@ -1748,6 +1751,7 @@ async fn one_user_two_bindings_decided_apart(pool: PgPoolOptions, connect: PgCon
         tenant_id: tenant.id,
         user_id: tenant.admin,
         via: None,
+        credential: Default::default(),
     };
     h.write(
         tenant,
@@ -1792,6 +1796,7 @@ async fn a_suspended_ancestor_closes_a_socket_below_it(pool: PgPoolOptions, conn
         tenant_id: tenant.id,
         user_id: tenant.admin,
         via: None,
+        credential: Default::default(),
     };
     let member = h.reader_user(tenant, "member@acme.example.test").await;
     let (north, _) = north_assignment(&h, tenant, member).await;
@@ -1868,6 +1873,7 @@ fn admin_of(tenant: &T) -> Actor {
         tenant_id: tenant.id,
         user_id: tenant.admin,
         via: None,
+        credential: Default::default(),
     }
 }
 

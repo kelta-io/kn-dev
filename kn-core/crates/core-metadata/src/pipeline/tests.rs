@@ -488,6 +488,7 @@ async fn platform_write_stamps_null_actor(pool: PgPoolOptions, connect: PgConnec
         tenant_id: kn_db::TenantId::generate(),
         user_id: Uuid::now_v7(),
         via: None,
+        credential: Default::default(),
     };
     let admin = Actor::PlatformAdmin {
         user_id: Uuid::now_v7(),
@@ -893,6 +894,7 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
             tenant_id: tenant,
             user_id: user,
             via: None,
+            credential: Default::default(),
         };
         let request = Request::testing(&actor, None, None);
         tokio::task::yield_now().await;
@@ -919,6 +921,7 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
         tenant_id: tenant,
         user_id: first,
         via: None,
+        credential: Default::default(),
     };
     let request = Request::testing(&actor, None, None);
     assert!(
@@ -1530,6 +1533,7 @@ fn derivation_skips_import_and_migration_only() {
         tenant_id: kn_db::TenantId::generate(),
         user_id: Uuid::now_v7(),
         via: None,
+        credential: Default::default(),
     };
     assert!(crate::derive::runs_for(&Request::testing(&user, None, None)));
     assert!(!crate::derive::runs_for(

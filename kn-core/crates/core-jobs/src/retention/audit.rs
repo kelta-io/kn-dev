@@ -101,6 +101,9 @@ impl Log for Audit {
                 .details(&AuditRetentionApplied {
                     cutoff: summary.cutoff.to_string(),
                     deleted: summary.deleted,
+                    class: None,
+                    from_block: None,
+                    through_block: None,
                 })
                 .build()
                 .map_err(|e| SweepError::Finish(e.to_string()))?;

@@ -503,6 +503,7 @@ mod tests {
             delegation: None,
             read_only_system: std::collections::BTreeSet::new(),
             read_intent: false,
+            credential: None,
             assignment: None,
         }))
     }

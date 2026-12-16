@@ -319,7 +319,73 @@ details! {
     }
     /// `audit.retention-applied` (kn-dev spec p3/04 C10): an armed audit sweep's cutoff (RFC 3339)
     /// and the entries it deleted, at least one.
-    "audit.retention-applied" => AuditRetentionApplied { cutoff: String, deleted: u64 }
+    "audit.retention-applied" => AuditRetentionApplied {
+        cutoff: String,
+        deleted: u64,
+        /// The retention class of the run's chain (kn-dev spec p10/19 R22a, R29).
+        #[serde(skip_serializing_if = "Option::is_none")] class: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] from_block: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")] through_block: Option<u64>,
+    }
+    /// `touch.record-written` (kn-dev spec p10/19 R10): ids and field names, never a value.
+    "touch.record-written" => TouchRecordWritten {
+        collection: String,
+        record_id: Uuid,
+        operation: String,
+        changed_fields: Vec<String>,
+        org_node: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")] run: Option<Uuid>,
+    }
+    /// `touch.record-read` (R12): one entry per window, `repeats` the opens inside it.
+    "touch.record-read" => TouchRecordRead {
+        collection: String,
+        record_id: Uuid,
+        org_node: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `touch.flow-step` (R13): the person's comment is never copied, only that one was given.
+    "touch.flow-step" => TouchFlowStep {
+        flow: String,
+        run: Uuid,
+        step: String,
+        #[serde(skip_serializing_if = "Option::is_none")] decision: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] reason_present: Option<bool>,
+    }
+    /// `audit-export.created` (R36, R38).
+    "audit-export.created" => AuditExportCreated {
+        export_id: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")] class: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] from: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] to: Option<String>,
+        format: String,
+    }
+    /// `audit-export.downloaded`: one part fetched by the requester.
+    "audit-export.downloaded" => AuditExportDownloaded { export_id: Uuid, part: u32 }
+    /// `audit-export.erased`: `expired` or `deleted`.
+    "audit-export.erased" => AuditExportErased { export_id: Uuid, reason: String }
+    /// `audit-verification.completed` (R34, R38): status, counts, the first failure's kind.
+    "audit-verification.completed" => AuditVerificationCompleted {
+        verification_id: Uuid,
+        status: String,
+        checked_blocks: u64,
+        checked_rows: u64,
+        #[serde(skip_serializing_if = "Option::is_none")] failure_kind: Option<String>,
+    }
+    /// `audit-chain.truncated` (R29, R38): one retention run's deletion of whole blocks of one class.
+    "audit-chain.truncated" => AuditChainTruncated {
+        class: String,
+        from_block: u64,
+        through_block: u64,
+        deleted_rows: u64,
+    }
+    /// `audit-row.redacted` (R41, R42): member names and a count, never a value.
+    "audit-row.redacted" => AuditRowRedacted { rows: u64, members: Vec<String> }
+    /// `audit-signing-key.rotated` (R27): the new key's `kid` and the retired one's.
+    "audit-signing-key.rotated" => AuditSigningKeyRotated {
+        kid: String,
+        #[serde(skip_serializing_if = "Option::is_none")] previous_kid: Option<String>,
+    }
     /// `tenant.created`; `parentTenantId` names a sandbox's parent (kn-dev spec p6/03 N4).
     "tenant.created" => TenantCreated {
         #[serde(skip_serializing_if = "Option::is_none")] parent_tenant_id: Option<Uuid>,

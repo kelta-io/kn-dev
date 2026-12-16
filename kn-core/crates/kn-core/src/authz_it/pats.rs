@@ -212,6 +212,7 @@ async fn concurrent_mints_respect_the_limit(pool: PgPoolOptions, connect: PgConn
         tenant_id: h.a.id,
         user_id: h.a.admin,
         via: None,
+        credential: Default::default(),
     };
     let h = &h;
     let results = futures::stream::iter(0..8)
@@ -403,6 +404,7 @@ async fn deactivation_revokes_tokens_in_the_write(pool: PgPoolOptions, connect: 
         tenant_id: h.a.id,
         user_id: h.a.admin,
         via: None,
+        credential: Default::default(),
     };
     let refused = h
         .write_user(&h.a, &caller, Some(user), json!({"status": "ANONYMIZED"}))
@@ -464,6 +466,7 @@ async fn every_revoke_writes_pid_and_pat_markers(pool: PgPoolOptions, connect: P
         tenant_id: h.a.id,
         user_id: h.a.admin,
         via: None,
+        credential: Default::default(),
     };
     h.write_user(&h.a, &caller, Some(user), json!({"status": "INACTIVE"}))
         .await
@@ -486,6 +489,7 @@ async fn revoke_enqueues_the_marker_in_its_transaction(pool: PgPoolOptions, conn
         tenant_id: h.a.id,
         user_id: h.a.admin,
         via: None,
+        credential: Default::default(),
     };
     let mut tx =
         h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))

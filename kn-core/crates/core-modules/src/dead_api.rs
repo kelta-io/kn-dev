@@ -159,6 +159,7 @@ async fn act(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: None,
+        credential: Default::default(),
     };
     let details = Details {
         module_id: install.module_id.clone(),

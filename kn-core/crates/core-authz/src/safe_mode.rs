@@ -316,6 +316,7 @@ pub(crate) async fn enter(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: None,
+        credential: Default::default(),
     };
     let queue = state
         .pipeline

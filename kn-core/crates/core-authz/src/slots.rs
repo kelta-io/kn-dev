@@ -401,6 +401,7 @@ mod tests {
             tenant_id: kn_db::TenantId::from_uuid(Uuid::now_v7()).unwrap(),
             user_id: Uuid::nil(),
             via: None,
+            credential: Default::default(),
         }
     }
 

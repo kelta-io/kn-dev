@@ -1129,6 +1129,7 @@ pub(crate) fn actor(principal: &Principal, target: &Target) -> Actor {
             tenant_id: principal.tenant.id(),
             user_id: principal.user_id,
             via: None,
+            credential: Default::default(),
         },
         _ => Actor::PlatformAdmin {
             user_id: principal.user_id,

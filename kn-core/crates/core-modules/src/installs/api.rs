@@ -1193,6 +1193,7 @@ async fn refused(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: None,
+        credential: Default::default(),
     };
     let result: Result<(), ApiError> = async {
         let mut tx = state
@@ -1853,6 +1854,7 @@ async fn apply_in(
         tenant_id: session.caller().tenant.id,
         user_id: actor_id,
         via: None,
+        credential: Default::default(),
     };
     let client = session.caller().client.clone();
     let target = audit_target(install_id, module_id, &version.version);
@@ -2152,6 +2154,7 @@ async fn set_settings(
             tenant_id: caller.tenant.id,
             user_id: caller.principal.user_id,
             via: None,
+            credential: Default::default(),
         };
         store::set_settings(&mut tx, id, &Value::Object(values.clone()), caller.principal.user_id).await?;
         let details = kn_audit::details::TenantModuleSettingsChanged {
@@ -2336,6 +2339,7 @@ async fn disable(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: None,
+        credential: Default::default(),
     };
     let details = TenantModuleDisabled {
         module_id: install.module_id.clone(),
@@ -2517,6 +2521,7 @@ async fn enable(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: None,
+        credential: Default::default(),
     };
     let details = TenantModuleEnabled {
         module_id: install.module_id.clone(),

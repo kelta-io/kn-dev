@@ -85,6 +85,13 @@ pub struct CatalogEntry {
 }
 
 impl CatalogEntry {
+    /// Which chain and retention window its rows belong to (kn-dev spec p10/19 R22a): `touch` for
+    /// the touch entries, `default` otherwise; the catalog's `retentionClass` says the same, and a
+    /// test compares them.
+    pub fn retention_class(&self) -> &'static str {
+        if self.category == "touch" { "touch" } else { "default" }
+    }
+
     /// Whether `producer` may emit it.
     pub fn produced_by(&self, producer: &str) -> bool {
         self.producers.contains(&producer)
@@ -460,6 +467,86 @@ pub const ENTRIES: &[CatalogEntry] = &[
         severity: Severity::Warning,
         scope: Scope::Tenant,
         lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "touch.record-written",
+        category: "touch",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "touch.record-read",
+        category: "touch",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "touch.flow-step",
+        category: "touch",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-export.created",
+        category: "audit",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-export.downloaded",
+        category: "audit",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-export.erased",
+        category: "audit",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-verification.completed",
+        category: "audit",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-chain.truncated",
+        category: "audit",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-row.redacted",
+        category: "audit",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "audit-signing-key.rotated",
+        category: "audit",
+        severity: Severity::Info,
+        scope: Scope::Platform,
+        lane: None,
         producers: &["kn-core"],
     },
     CatalogEntry {
@@ -1556,6 +1643,9 @@ pub struct FileEntry {
     /// The JSON Schema of the event runs' `$.input`, on a triggerable entry.
     #[serde(default)]
     pub input_schema: Option<serde_json::Value>,
+    /// The retention class of an audit entry (kn-dev spec p10/19 R22a); `default` when absent.
+    #[serde(default)]
+    pub retention_class: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1580,7 +1670,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 176);
+        assert_eq!(file.len(), 186);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -1594,6 +1684,12 @@ mod tests {
                 entry.name
             );
             assert_eq!(entry.producers, found.producers, "{}", entry.name);
+            assert_eq!(
+                entry.retention_class(),
+                found.retention_class.as_deref().unwrap_or("default"),
+                "{}",
+                entry.name
+            );
         }
     }
 

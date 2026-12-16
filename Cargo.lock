@@ -3648,10 +3648,13 @@ dependencies = [
 name = "kn-audit"
 version = "0.47.0"
 dependencies = [
+ "base64 0.22.1",
  "bytes",
+ "flate2",
  "futures",
  "jiff",
  "kn-db",
+ "kn-jose",
  "kn-outbox",
  "opentelemetry",
  "schemars 1.2.3",

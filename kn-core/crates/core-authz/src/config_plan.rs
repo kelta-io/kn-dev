@@ -2197,6 +2197,7 @@ async fn apply_in(
         tenant_id: admitted.caller.tenant.id,
         user_id: admitted.caller.principal.user_id,
         via: admitted.principal.via(),
+        credential: Default::default(),
     };
     let pipeline = state
         .pipeline

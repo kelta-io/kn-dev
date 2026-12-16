@@ -314,6 +314,7 @@ async fn workflow_rows_name_the_run(pool: PgPoolOptions, connect: PgConnectOptio
         tenant_id: f.tenant,
         user_id: actor,
         via: None,
+        credential: Default::default(),
     };
     let open = crate::Admissions::testing_open();
     let literal = std::collections::BTreeSet::new();

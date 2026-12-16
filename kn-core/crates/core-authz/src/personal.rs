@@ -95,6 +95,7 @@ impl<'a> Own<'a> {
             tenant_id: self.caller.tenant.id,
             user_id: self.owner(),
             via: None,
+            credential: Default::default(),
         }
     }
 

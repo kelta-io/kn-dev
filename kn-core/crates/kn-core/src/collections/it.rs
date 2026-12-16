@@ -155,6 +155,7 @@ impl Fixture {
             tenant_id: self.scope.id(),
             user_id: self.admin,
             via: None,
+            credential: Default::default(),
         }
     }
 
@@ -165,6 +166,7 @@ impl Fixture {
             tenant_id: scope.id(),
             user_id: user,
             via: None,
+            credential: Default::default(),
         };
         let mut tx = self
             .db

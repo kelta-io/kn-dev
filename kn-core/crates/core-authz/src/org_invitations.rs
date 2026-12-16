@@ -692,6 +692,7 @@ pub async fn send(
         tenant_id: caller.tenant.id,
         user_id: inviter,
         via: None,
+        credential: Default::default(),
     };
     let event = core_metadata::audit::builder(SENT, &actor, Some(&correlation), caller.client.as_ref())
         .user(Some(user))

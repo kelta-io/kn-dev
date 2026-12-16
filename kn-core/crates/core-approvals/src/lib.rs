@@ -233,6 +233,7 @@ pub(crate) fn writes<'a>(
                     tenant_id,
                     user_id,
                     via,
+                    ..
                 } if *tenant_id == tenant && *user_id == user => *via,
                 _ => None,
             };

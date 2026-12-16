@@ -169,6 +169,7 @@ impl Fixture {
             tenant_id: tenant.id(),
             user_id,
             via: None,
+            credential: Default::default(),
         }
     }
 

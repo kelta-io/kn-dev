@@ -1060,6 +1060,7 @@ async fn audit(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: caller.principal.via(),
+        credential: Default::default(),
     };
     let details = kn_audit::details::ModuleActionCalled {
         tenant_module: install.id,

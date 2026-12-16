@@ -833,13 +833,22 @@ impl Gate for RecordGate {
                     read = None;
                 }
             }
+            // Kn-dev spec p10/19 R1: the audit actor's kind follows the verified credential.
+            if let Some(principal) = &mut read {
+                principal.credential = identity.amr.map(kn_service::assertion::Amr::as_str);
+            }
             match (read, user.via) {
                 (Some(principal), None) if principal.status == ACTIVE => Ok(RecordCaller::User(Box::new(principal))),
                 // Kn-dev spec p5/01 C11: the delegated principal is built once, here.
                 (Some(principal), Some(via)) if principal.status == ACTIVE => principal::delegate(tx, principal, via)
                     .await
                     .map_err(|e| ApiError::internal(&e))?
-                    .map(|principal| RecordCaller::User(Box::new(principal)))
+                    .map(|principal| {
+                        RecordCaller::User(Box::new(Principal {
+                            credential: identity.amr.map(kn_service::assertion::Amr::as_str),
+                            ..principal
+                        }))
+                    })
                     .ok_or_else(|| ApiError::forbidden("act for", "this install")),
                 _ => Err(ApiError::unauthorized()),
             }
@@ -1267,6 +1276,7 @@ impl Gate for RecordGate {
                 tenant_id: principal.tenant_id,
                 user_id: principal.user_id,
                 via: principal.via(),
+                credential: principal.credential.and_then(core_metadata::Amr::of_name),
             }),
             RecordCaller::Guest { tenant } => Some(Actor::Guest { tenant_id: *tenant }),
             RecordCaller::Anonymous => None,

@@ -16,10 +16,13 @@ workspace = true
 testing = []
 
 [dependencies]
+base64.workspace = true
 bytes.workspace = true
+flate2 = "1"
 futures.workspace = true
 jiff.workspace = true
 jiff.features = ["serde"]
+kn-jose.workspace = true
 kn-db.workspace = true
 kn-outbox.workspace = true
 opentelemetry.workspace = true

@@ -60,6 +60,10 @@ pub struct Principal {
     /// Whether the request is a read (kn-dev spec p8/06 R4): a `GET` or `HEAD`, or a `POST` on
     /// core-authz's `delegated::COMPUTE_ONLY` list. Set by core-authz's admission only.
     pub read_intent: bool,
+    /// How the credential was verified (the assertion's `amr`: `oidc`, `pat`, `app`, `service` or
+    /// `delegated`; kn-dev spec p10/19 R1): set by core-authz's admission only, so the audit actor's
+    /// kind follows the verified credential. `None` for work no credential drives.
+    pub credential: Option<&'static str>,
     /// The assignment the request is bound to (kn-dev spec p9/02 R26), whose profile
     /// `profile_id` names; `None` for an unbound read or a user without the named assignment.
     pub assignment: Option<crate::assignments::Assignment>,
@@ -194,6 +198,7 @@ mod tests {
             delegation: None,
             read_only_system: BTreeSet::new(),
             read_intent: false,
+            credential: None,
             assignment: None,
         }
     }
