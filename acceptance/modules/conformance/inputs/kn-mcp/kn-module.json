@@ -4,6 +4,7 @@
   "version": "1.23.0",
   "name": "Kelta MCP",
   "description": "An MCP server for agents acting as the signed-in user: record, flow, approval, search, action, operation, draft and config tools. It writes at most these config types: CUSTOMIZE_APPLICATION: collections, fields, field-types, global-picklists, validation-rules, list-views, member-quotas, message-templates, metrics, document-templates, document-assets, ui-hierarchies, ui-menus, ui-messages, ui-routes, ui-setup-categories, ui-slot-assignments, ui-themes, ui-views; MANAGE_WORKFLOWS: flows, flow-tools, scheduled-jobs (saved inactive); VIEW_SETUP: none (setting-values never). GENERATE_DOCUMENTS generates; VIEW_CREDENTIALS, VIEW_EMAIL_LOG, KN_FILES__USE, KN_OBSERVABILITY__READ read (no secret); SEND_EMAIL only drafts. Read only: MANAGE_USERS, MANAGE_CONNECTED_APPS, MANAGE_SANDBOXES. Security changes wait for kelta approve. It shows Kelta views that read your data as you, and the saved views and record pages your admins offer; describe_view_components, kn://components read blocks.",
+  "actorKind": "agent",
   "tier": "tenant",
   "package": {
     "path": "kn-package.json",
@@ -16,7 +17,9 @@
         "CUSTOMIZE_APPLICATION",
         "MANAGE_WORKFLOWS",
         "GENERATE_DOCUMENTS",
+        "RUN_CALCULATIONS",
         "VIEW_CREDENTIALS",
+        "VIEW_ALL_DATA",
         "VIEW_NODE_USAGE",
         "VIEW_EMAIL_LOG",
         "SEND_EMAIL",
@@ -95,6 +98,36 @@
           ]
         },
         {
+          "collection": "calculation-kinds",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calculation-runs",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calendar-days",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calendar-rules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calendars",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "collections",
           "actions": [
             "read"
@@ -138,6 +171,30 @@
         },
         {
           "collection": "credentials",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "currencies",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "cutoff-rules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "data-snapshots",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "decision-tables",
           "actions": [
             "read"
           ]
@@ -215,6 +272,12 @@
           ]
         },
         {
+          "collection": "fx-rates",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "global-picklists",
           "actions": [
             "read"
@@ -228,6 +291,12 @@
         },
         {
           "collection": "job-types",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "lifecycles",
           "actions": [
             "read"
           ]
@@ -281,6 +350,12 @@
           ]
         },
         {
+          "collection": "org-assignment-nodes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "org-assignments",
           "actions": [
             "read"
@@ -329,6 +404,12 @@
           ]
         },
         {
+          "collection": "period-schedules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "permissions",
           "actions": [
             "read"
@@ -359,6 +440,18 @@
           ]
         },
         {
+          "collection": "reach-relations",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "record-transitions",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "sandboxes",
           "actions": [
             "read"
@@ -378,6 +471,12 @@
         },
         {
           "collection": "setting-values",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "snapshot-specs",
           "actions": [
             "read"
           ]

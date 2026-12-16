@@ -397,10 +397,11 @@
   decision: change
   decisionSource: reviewed
   why: "no endpoints of their own: a range key is an attribute of the collection, enforced by a Postgres exclusion constraint and carried in its config file (slice p2/48)"
-  target: { repo: kn-core, phase: 2 }
+  target: { repo: kn-core, phase: 10 }
   status: complete
   owns: []
-  docs: []
+  docs:
+    - "kn-dev:specs/p2/48-range-keys.md"
   tests:
     - "kn-dev:acceptance/api/tests/range-keys.spec.ts"
     - "kn-dev:acceptance/automation/tests/bulk-jobs.spec.ts"
@@ -8840,23 +8841,6 @@
     - "kn-core:core_metadata::rules::tests::rule_sees_the_before_image"
     - "kn-core:core_metadata::rules::tests::platform_actor_skips_prior_value_rules"
     - "kn-sdk-web:clientRules.test.ts › a prior-value rule is skipped"
-  notes: ""
-
-- id: core.metadata.range-keys
-  name: "Range keys"
-  area: core.metadata
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): records of one key may not cover overlapping date ranges, enforced by a Postgres exclusion constraint (slice p2/48)"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p2/48-range-keys.md"
-  tests:
-    - "kn-dev:acceptance/api/tests/range-keys.spec.ts"
-    - "kn-dev:acceptance/automation/tests/bulk-jobs.spec.ts"
-    - "kn-dev:acceptance/config/tests/range-keys.spec.ts"
   notes: ""
 
 - id: core.metadata.lifecycles
