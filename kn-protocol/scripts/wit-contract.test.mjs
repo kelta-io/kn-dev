@@ -30,7 +30,7 @@ test('the world `js-engine` has the same imports and exports only `javascript`',
 
 test('every WIT file is in the package kn:extension@1.0.0', () => {
   const files = readdirSync(WIT_DIR).sort()
-  assert.deepEqual(files, ['hooks.wit', 'javascript.wit', 'js-engine.wit', 'log.wit', 'records.wit', 'types.wit', 'validators.wit', 'write.wit'])
+  assert.deepEqual(files, ['calculation.wit', 'calculator.wit', 'hooks.wit', 'javascript.wit', 'js-engine.wit', 'log.wit', 'records.wit', 'types.wit', 'validators.wit', 'write.wit'])
   for (const file of files) assert.match(readFileSync(join(WIT_DIR, file), 'utf8'), /^package kn:extension@1\.0\.0;\n/, file)
 })
 
