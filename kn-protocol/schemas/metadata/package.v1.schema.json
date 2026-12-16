@@ -39627,6 +39627,7 @@
         "formulas",
         "history",
         "jobs",
+        "llm",
         "ledger",
         "defined-fields",
         "lifecycles",
@@ -40513,6 +40514,18 @@
         {
           "category": "Automation & Workflows",
           "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Choose the outside language models this tenant's flows may send data to (kn-dev spec p10/12 R2). Admin-grade: a model is a place tenant data can go.",
+          "displayName": "Manage LLM Models",
+          "name": "MANAGE_LLM_MODELS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 33
+        },
+        {
+          "category": "Automation & Workflows",
+          "dataActions": [],
           "delegationGrantable": true,
           "description": "Start, retry, cancel and close calculation runs and read their subjects. Admin-grade: a run writes result records as its owner for subjects the owner can read (kn-dev spec p10/06 R22)",
           "displayName": "Run Calculations",
@@ -40957,6 +40970,10 @@
         },
         {
           "permissionName": "RUN_CALCULATIONS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_LLM_MODELS",
           "profileId": "System Administrator"
         },
         {
@@ -67434,6 +67451,843 @@
     },
     {
       "agent": {
+        "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A named model endpoint the LLM step may call (kn-dev spec p10/12 R1): protocol, base URL on an approved host, the provider's model id, the bound credential, defaults, limits and price. A model is a place tenant data can go, so writing one needs MANAGE_LLM_MODELS and a PAT needs session consent (R2).",
+      "displayField": "displayName",
+      "displayName": "LLM models",
+      "fields": [
+        {
+          "description": "The natural key. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          }
+        },
+        {
+          "description": "The label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What the model is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "A key of the llm-protocols catalog (R3).",
+          "name": "protocol",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 60,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "An absolute https URL without userinfo, query or fragment; its host:port is an approved host (egressHostNotApproved).",
+          "name": "baseUrl",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2000
+          }
+        },
+        {
+          "description": "The provider's model id.",
+          "name": "model",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "The tenant credential (api-key or bearer-token) bound to baseUrl (credentialBindingMismatch).",
+          "name": "credential",
+          "reference": {
+            "collection": "credentials",
+            "credentialTypes": [
+              "bearer-token",
+              "api-key"
+            ]
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "{temperature 0-2 (default 0), maxOutputTokens, topP?}.",
+          "name": "defaults",
+          "type": "JSON"
+        },
+        {
+          "description": "{maxInputBytes, maxOutputTokens}.",
+          "name": "limits",
+          "type": "JSON"
+        },
+        {
+          "description": "{inputPerMillionTokens, outputPerMillionTokens (decimal strings), currency (ISO 4217)}.",
+          "name": "pricing",
+          "type": "JSON"
+        },
+        {
+          "description": "A call's timeout when the task sets none; at most llm.call.max-timeout-seconds.",
+          "name": "timeoutSeconds",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive model is refused by new calls.",
+          "name": "active",
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "moduleWrite": "user",
+      "name": "llm-models",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_LLM_MODELS"
+      ],
+      "table": "llm_model",
+      "writePermission": [
+        "MANAGE_LLM_MODELS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A prompt as immutable numbered versions (kn-dev spec p10/12 R4, R5): system text, a user template over declared variables, and the output schema the answer is validated against. A published version never changes.",
+      "displayField": "name",
+      "displayName": "LLM prompts",
+      "fields": [
+        {
+          "description": "The prompt's name. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 60,
+            "pattern": "^[a-z][a-z0-9-]{0,59}$"
+          }
+        },
+        {
+          "description": "The version, 1 or more; a POST without it takes max + 1 of the name (R4). Immutable.",
+          "name": "version",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "What the prompt does.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "default": "DRAFT",
+          "description": "DRAFT, PUBLISHED or RETIRED (R5).",
+          "name": "status",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 12
+          }
+        },
+        {
+          "description": "The static system text: no variable (systemNotTemplated, R7).",
+          "name": "system",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20000
+          }
+        },
+        {
+          "column": "user_template",
+          "description": "The user template: {{name}} substitution only (R6).",
+          "name": "user",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100000
+          }
+        },
+        {
+          "description": "JSON Schema object of the variables the template may use.",
+          "name": "variables",
+          "type": "JSON"
+        },
+        {
+          "description": "JSON Schema of the answer, object at the root; required to publish (R8).",
+          "name": "outputSchema",
+          "type": "JSON"
+        },
+        {
+          "description": "The default model (an llm-models name).",
+          "name": "model",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 40
+          }
+        },
+        {
+          "description": "{temperature, maxOutputTokens} overrides.",
+          "name": "parameters",
+          "type": "JSON"
+        },
+        {
+          "default": false,
+          "description": "A step that names this prompt must set a review (R28).",
+          "name": "reviewRequired",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "Why this version exists.",
+          "name": "changeNote",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "version"
+      ],
+      "moduleWrite": "user",
+      "name": "llm-prompts",
+      "naturalKey": [
+        "name",
+        "version"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_WORKFLOWS"
+      ],
+      "table": "llm_prompt",
+      "writePermission": [
+        "MANAGE_WORKFLOWS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "The engine writes it (kn-dev spec p10/12 R34).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "One row per model call (kn-dev spec p10/12 R17): tokens, cost, latency, status, prompt version and model. Written only by the LLM step as PlatformWriter::LLM_CALLS; read with MANAGE_WORKFLOWS (its content may hold what field security hides elsewhere).",
+      "displayName": "LLM calls",
+      "fields": [
+        {
+          "column": "org_node_id",
+          "description": "The org node the run was created at.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "STARTED, SUCCEEDED, FAILED, INVALID_OUTPUT, BLOCKED, REPLAYED, PENDING_REVIEW, APPROVED or REJECTED.",
+          "name": "status",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "description": "1, then 2 for a repair attempt.",
+          "name": "attempt",
+          "required": true,
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "The prompt's name.",
+          "name": "promptName",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 60
+          }
+        },
+        {
+          "description": "The version the call resolved (R9).",
+          "name": "promptVersion",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "The model's name.",
+          "name": "model",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 40
+          }
+        },
+        {
+          "description": "The provider's model id at call time.",
+          "name": "providerModel",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The protocol key.",
+          "name": "protocol",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 60
+          }
+        },
+        {
+          "description": "The canonical request hash (R32).",
+          "name": "requestHash",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "SHA-256 of the answer's text.",
+          "name": "responseHash",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The provider's input tokens or the estimate.",
+          "name": "inputTokens",
+          "systemMaintained": true,
+          "type": "LONG"
+        },
+        {
+          "description": "The provider's output tokens or the estimate.",
+          "name": "outputTokens",
+          "systemMaintained": true,
+          "type": "LONG"
+        },
+        {
+          "description": "Whether the tokens are ceil(bytes/4).",
+          "name": "usageEstimated",
+          "systemMaintained": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "A decimal string, six places, at the model's price at call time (R18).",
+          "name": "cost",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 40
+          }
+        },
+        {
+          "description": "ISO 4217.",
+          "name": "currency",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 3
+          }
+        },
+        {
+          "description": "Provider latency.",
+          "name": "latencyMs",
+          "systemMaintained": true,
+          "type": "LONG"
+        },
+        {
+          "description": "stop, length, content-filter or other.",
+          "name": "finishReason",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "description": "The Llm.* error name of a failed call.",
+          "name": "errorName",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 60
+          }
+        },
+        {
+          "description": "The cause code, never a value.",
+          "name": "errorCode",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The provider's request id header.",
+          "name": "providerRequestId",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "Served from a recording (R30).",
+          "name": "replayed",
+          "systemMaintained": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "When the call was started.",
+          "name": "queuedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When it ended.",
+          "name": "finishedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The rendered messages, under llm.calls.record-content full (R19).",
+          "name": "input",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The validated answer, under record-content output or full, or a reviewed call.",
+          "name": "output",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "column": "step_name",
+          "description": "The flow state name.",
+          "name": "step",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "run_id",
+          "description": "The flow run.",
+          "name": "run",
+          "reference": {
+            "collection": "flow-runs"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "flow_id",
+          "description": "The flow.",
+          "name": "flow",
+          "reference": {
+            "collection": "flows"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "actor_id",
+          "description": "The run's actor.",
+          "name": "actor",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "review_id",
+          "description": "The approval request of a reviewed call (R27).",
+          "name": "review",
+          "reference": {
+            "collection": "approval-requests"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "log",
+      "name": "llm-calls",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "table": "llm_call",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "agent": {
+        "detail": "The engine and an admin import write it (kn-dev spec p10/12 R34).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "A stored model answer keyed by request hash, replayed in tests without any call (kn-dev spec p10/12 R30, R31). Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the retention and field-security posture of llm-calls.",
+      "displayField": "requestHash",
+      "displayName": "LLM recordings",
+      "fields": [
+        {
+          "description": "The canonical request hash (R32).",
+          "name": "requestHash",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        {
+          "description": "The protocol key.",
+          "name": "protocol",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 60
+          }
+        },
+        {
+          "description": "The provider's model id.",
+          "name": "providerModel",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The prompt's name.",
+          "name": "promptName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 60
+          }
+        },
+        {
+          "description": "The prompt version.",
+          "name": "promptVersion",
+          "type": "INTEGER"
+        },
+        {
+          "description": "The protocol-normalized answer text.",
+          "name": "response",
+          "required": true,
+          "type": "TEXT"
+        },
+        {
+          "description": "{inputTokens, outputTokens, estimated}.",
+          "name": "usage",
+          "type": "JSON"
+        },
+        {
+          "description": "stop, length, content-filter or other.",
+          "name": "finishReason",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "default": "IMPORTED",
+          "description": "RECORDED or IMPORTED.",
+          "name": "source",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "When it was recorded or imported.",
+          "name": "recordedAt",
+          "type": "DATETIME"
+        }
+      ],
+      "immutableFields": [
+        "requestHash"
+      ],
+      "moduleWrite": "user",
+      "name": "llm-recordings",
+      "naturalKey": [
+        "requestHash"
+      ],
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "table": "llm_recording",
+      "writePermission": [
+        "MANAGE_WORKFLOWS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package seeds; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "The wire shapes the LLM step speaks (kn-dev spec p10/12 R3): read-only to tenants, seeded by core's package; each entry joins an adapter in core-llm.",
+      "displayField": "displayName",
+      "displayName": "LLM protocols",
+      "fields": [
+        {
+          "description": "The protocol key.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 60,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "The label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What the shape is.",
+          "name": "description",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "JSON Schema of the provider's request body as the adapter writes it.",
+          "name": "request",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "JSON Schema of the provider's answer as the adapter reads it.",
+          "name": "response",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "default": false,
+          "description": "The adapter passes the output schema natively.",
+          "name": "supportsOutputSchema",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The map from the provider's names to stop, length, content-filter, other.",
+          "name": "finishReasons",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "Where the token counts are.",
+          "name": "usage",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The first platform version.",
+          "name": "since",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "moduleWrite": "host",
+      "name": "llm-protocols",
+      "naturalKey": [
+        "key"
+      ],
+      "readOnly": true,
+      "table": "llm_protocol"
+    },
+    {
+      "collection": "llm-protocols",
+      "records": [
+        {
+          "description": "A system text plus a list of user and assistant messages; the answer is a list of content blocks. The output schema is validated by the platform, not passed natively.",
+          "displayName": "Messages",
+          "finishReasons": {
+            "end_turn": "stop",
+            "max_tokens": "length",
+            "refusal": "content-filter",
+            "stop_sequence": "stop"
+          },
+          "key": "messages",
+          "request": {
+            "properties": {
+              "max_tokens": {
+                "type": "integer"
+              },
+              "messages": {
+                "type": "array"
+              },
+              "model": {
+                "type": "string"
+              },
+              "system": {
+                "type": "string"
+              },
+              "temperature": {
+                "type": "number"
+              },
+              "top_p": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "model",
+              "max_tokens",
+              "messages"
+            ],
+            "type": "object"
+          },
+          "response": {
+            "properties": {
+              "content": {
+                "type": "array"
+              },
+              "stop_reason": {
+                "type": "string"
+              },
+              "usage": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "content"
+            ],
+            "type": "object"
+          },
+          "since": "p10/12",
+          "supportsOutputSchema": false,
+          "usage": {
+            "inputTokens": "usage.input_tokens",
+            "outputTokens": "usage.output_tokens"
+          }
+        },
+        {
+          "description": "A list of system, user and assistant messages; the answer is a list of choices. The output schema is passed as a native json_schema response format.",
+          "displayName": "Chat completions",
+          "finishReasons": {
+            "content_filter": "content-filter",
+            "length": "length",
+            "stop": "stop"
+          },
+          "key": "chat-completions",
+          "request": {
+            "properties": {
+              "max_tokens": {
+                "type": "integer"
+              },
+              "messages": {
+                "type": "array"
+              },
+              "model": {
+                "type": "string"
+              },
+              "response_format": {
+                "type": "object"
+              },
+              "temperature": {
+                "type": "number"
+              },
+              "top_p": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "model",
+              "messages"
+            ],
+            "type": "object"
+          },
+          "response": {
+            "properties": {
+              "choices": {
+                "type": "array"
+              },
+              "usage": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "choices"
+            ],
+            "type": "object"
+          },
+          "since": "p10/12",
+          "supportsOutputSchema": true,
+          "usage": {
+            "inputTokens": "usage.prompt_tokens",
+            "outputTokens": "usage.completion_tokens"
+          }
+        }
+      ]
+    },
+    {
+      "agent": {
         "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
         "read": true,
         "reason": "platform",
@@ -90584,6 +91438,367 @@
             "maximum": 10,
             "minimum": 1,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "llm",
+          "default": true,
+          "description": "The operator's kill switch: false makes every llm.complete step fail Llm.Disabled (R22). (kn-dev spec p10/12)",
+          "exposure": "platform",
+          "guard": true,
+          "key": "llm.platform-enabled",
+          "label": "LLM step enabled (platform)",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "llm",
+          "default": false,
+          "description": "Whether this tenant's flows may call a model; false by default, an admin turns it on (R22). (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "llm.enabled",
+          "label": "LLM step enabled",
+          "protected": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "llm",
+          "default": "off",
+          "description": "off, record or replay (R30): replay never calls a model. (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "llm.replay.mode",
+          "label": "LLM replay mode",
+          "protected": true,
+          "schema": {
+            "enum": [
+              "off",
+              "record",
+              "replay"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "llm",
+          "default": "output",
+          "description": "none keeps hashes and counts, output also the answer, full also the rendered messages (R19). (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "llm.calls.record-content",
+          "label": "Call content kept",
+          "schema": {
+            "enum": [
+              "none",
+              "output",
+              "full"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "llm",
+          "default": 60,
+          "description": "Calls per minute per tenant; a call past it is deferred (R24). (kn-dev spec p10/12)",
+          "exposure": "platform",
+          "key": "llm.max-calls-per-minute",
+          "label": "LLM calls per minute",
+          "schema": {
+            "maximum": 6000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "llm",
+          "default": 10,
+          "description": "A step deferred this often fails Llm.BudgetExceeded (R24). (kn-dev spec p10/12)",
+          "exposure": "platform",
+          "key": "llm.max-deferrals",
+          "label": "LLM deferrals",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "llm",
+          "default": 50,
+          "description": "Calls of one run tree (R25). A tenant or tier value may only lower the inherited one. (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "llm.max-calls-per-run",
+          "label": "LLM calls per run",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "llm",
+          "default": 262144,
+          "description": "The most rendered input bytes of a call (R12, R26). A tenant or tier value may only lower the inherited one. (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "llm.max-input-bytes",
+          "label": "LLM input bytes",
+          "schema": {
+            "maximum": 4194304,
+            "minimum": 1024,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "llm",
+          "default": 60,
+          "description": "A call's timeout when nothing else sets one (R26). (kn-dev spec p10/12)",
+          "exposure": "platform",
+          "key": "llm.call.default-timeout-seconds",
+          "label": "LLM call timeout",
+          "schema": {
+            "maximum": 300,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "llm",
+          "default": 120,
+          "description": "The most a call's timeout may be (R26). (kn-dev spec p10/12)",
+          "exposure": "platform",
+          "key": "llm.call.max-timeout-seconds",
+          "label": "LLM call max timeout",
+          "schema": {
+            "maximum": 300,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "llm",
+          "default": 5000,
+          "description": "Milliseconds to connect to a provider (R12). (kn-dev spec p10/12)",
+          "exposure": "platform",
+          "key": "llm.call.connect-timeout-ms",
+          "label": "LLM connect timeout",
+          "schema": {
+            "maximum": 30000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "llm",
+          "default": 1048576,
+          "description": "The most bytes of a provider's answer (R12). (kn-dev spec p10/12)",
+          "exposure": "platform",
+          "key": "llm.call.max-response-bytes",
+          "label": "LLM response cap",
+          "schema": {
+            "maximum": 8388608,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "llm",
+          "default": 1,
+          "description": "Extra calls after an invalid answer (R13). A tenant or tier value may only lower the inherited one. (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "llm.max-repair-attempts",
+          "label": "LLM repair attempts",
+          "schema": {
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "llm",
+          "default": 65536,
+          "description": "The most bytes of input or output a call row keeps (R19). (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "llm.calls.max-content-bytes",
+          "label": "LLM kept content cap",
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "llm",
+          "default": 365,
+          "description": "Days a call row is kept (R26). (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "llm.calls.keep-days",
+          "label": "LLM call retention days",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "llm",
+          "default": 2000,
+          "description": "The most recordings a tenant stores (R31). A tenant or tier value may only lower the inherited one. (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "llm.recordings.max-per-tenant",
+          "label": "LLM recordings per tenant",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": null,
+          "description": "Tokens of live model calls per UTC month; a call past it is Llm.BudgetExceeded (R23). Empty (null) is no limit. (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "quota.llm-tokens-per-month",
+          "label": "LLM tokens per month",
+          "protected": true,
+          "quota": {
+            "counter": "period",
+            "period": "month"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 20,
+          "description": "The most llm-models a tenant has (R1). (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "quota.llm-models",
+          "label": "LLM models",
+          "protected": true,
+          "quota": {
+            "collection": "llm-models",
+            "counter": "count"
+          },
+          "schema": {
+            "maximum": 1000,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 500,
+          "description": "The most llm-prompts versions a tenant has (R26). (kn-dev spec p10/12)",
+          "exposure": "admin",
+          "key": "quota.llm-prompts",
+          "label": "LLM prompts",
+          "protected": true,
+          "quota": {
+            "collection": "llm-prompts",
+            "counter": "count"
+          },
+          "schema": {
+            "maximum": 100000,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         }
       ],

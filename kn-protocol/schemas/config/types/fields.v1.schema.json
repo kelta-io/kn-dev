@@ -823,6 +823,26 @@
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 33
     },
+    "erasureAction": {
+      "description": "What an erasure does to the value: clear, replace or keep. Blank: clear for a classified field, keep for any other.",
+      "enum": [
+        "clear",
+        "replace",
+        "keep"
+      ],
+      "title": "erasureAction",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 35
+    },
+    "erasureReplacement": {
+      "description": "The value replace writes; {id} is the record id. Only with erasureAction replace.",
+      "maxLength": 200,
+      "title": "erasureReplacement",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 36
+    },
     "fieldOrder": {
       "description": "Ordinal position of the field within the collection.",
       "maximum": 2147483647,

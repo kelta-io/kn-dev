@@ -159,6 +159,7 @@ collections on Delete: collections.uniqueConstraints
 collections on Delete: decision-tables.name
 collections on Delete: document-templates.collection
 collections on Delete: document-templates.key
+collections on Delete: erasure-rules.collectionId
 collections on Delete: fields.collectionId
 collections on Delete: fields.name
 collections on Delete: fields.picklist
@@ -188,6 +189,7 @@ collections on Delete: reach-relations.collection
 collections on Delete: reach-relations.name
 collections on Delete: reach-relations.subjectField
 collections on Delete: reach-relations.userField
+collections on Delete: retention-policies.collectionId
 collections on Delete: seal-rules.collectionId
 collections on Delete: ui-hierarchies.levels
 collections on Delete: ui-hierarchies.name
@@ -983,6 +985,34 @@ lifecycles on AnyUpdate: lifecycles.name
 lifecycles on AnyUpdate: lifecycles.transitions
 lifecycles on AnyUpdate: permissions.name
 lifecycles on Delete: lifecycles.name
+retention-policies on write collectionId: collections.name
+retention-policies on write collectionId: retention-policies.collectionId
+retention-policies on write collectionId: retention-policies.name
+retention-policies on write name: collections.name
+retention-policies on write name: retention-policies.collectionId
+retention-policies on write name: retention-policies.name
+retention-policies on AnyCreate: collections.name
+retention-policies on AnyUpdate: collections.name
+retention-policies on Delete: collections.name
+retention-policies on Delete: retention-policies.collectionId
+retention-policies on Delete: retention-policies.name
+erasure-rules on write collectionId: collections.name
+erasure-rules on write collectionId: erasure-rules.collectionId
+erasure-rules on write collectionId: erasure-rules.referenceField
+erasure-rules on write referenceField: collections.name
+erasure-rules on write referenceField: erasure-rules.collectionId
+erasure-rules on write referenceField: erasure-rules.referenceField
+erasure-rules on AnyCreate: collections.name
+erasure-rules on AnyUpdate: collections.name
+erasure-rules on Delete: collections.name
+erasure-rules on Delete: erasure-rules.collectionId
+erasure-rules on Delete: erasure-rules.referenceField
+erasure-reasons on write key: erasure-reasons.key
+erasure-reasons on Delete: erasure-reasons.key
+legal-holds on AnyCreate: collections.name
+legal-holds on AnyUpdate: collections.name
+erasure-requests on AnyCreate: collections.name
+erasure-requests on AnyUpdate: collections.name
 seal-rules on write collectionId: collections.name
 seal-rules on write collectionId: seal-rules.collectionId
 seal-rules on write collectionId: seal-rules.name

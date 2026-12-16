@@ -54,6 +54,13 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`field-definitions`](#field-definitions) | `field_definition` | core package | `data` |
 | [`lifecycles`](#lifecycles) | `lifecycle` | core package | `config` |
 | [`record-transitions`](#record-transitions) | `record_transition` | core package | `log` |
+| [`retention-policies`](#retention-policies) | `retention_policy` | core package | `config` |
+| [`erasure-rules`](#erasure-rules) | `erasure_rule` | core package | `config` |
+| [`erasure-reasons`](#erasure-reasons) | `erasure_reason` | core package | `config` |
+| [`legal-holds`](#legal-holds) | `legal_hold` | core package | `data` |
+| [`erasure-requests`](#erasure-requests) | `erasure_request` | core package | `log` |
+| [`erasure-request-items`](#erasure-request-items) | `erasure_request_item` | core package | `log` |
+| [`erasure-tombstones`](#erasure-tombstones) | `record_tombstone` | core package | `log` |
 | [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
 | [`analytics-schemas`](#analytics-schemas) | `analytics_schema` | core package | `config` |
 | [`calendars`](#calendars) | `calendar` | core package | `data` |
@@ -208,6 +215,7 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `uniqueConstraints` | `JSON` | `unique_constraints` | default `[]` | Composite unique keys: a list of {"fields": [names]} whose values together must be unique. |
 | `rangeKeys` | `JSON` | `range_keys` | default `[]` | Range keys: a list of {"key": [names], "from": name, "to": name} whose records may not cover overlapping dates. |
 | `ledger` | `JSON` | `ledger` |  | Ledger: {"account", "amount", "effectiveDate", "dimensions"} names the fields of an append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger. |
+| `erasureDeleteAllowed` | `BOOLEAN` | `erasure_delete_allowed` | default `true` | Whether an erasure may delete the collection's records; false anonymizes them instead. A ledger is always false. |
 | `ownerField` | `STRING` | `owner_field` | ≤ 100 chars | Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned. |
 | `ownerScope` | `STRING` | `owner_scope` | default `"NONE"`, one of NONE, PORTAL, ALL, ≤ 10 chars | Who sees and changes only their own records: NONE, PORTAL (portal members) or ALL (everyone without View/Modify All Data). |
 | `ownerScopeReads` | `BOOLEAN` | `owner_scope_reads` | default `true` | Whether owner scoping also hides other people's records from reads; false keeps reads open and limits only writes. |
@@ -261,6 +269,8 @@ Immutable: `collectionId`, `columnName`.
 | `columnName` | `STRING` | `column_name` | system-maintained, ≤ 63 chars | Column that stores the field's values; set when the field is created. |
 | `encrypted` | `BOOLEAN` | `encrypted` | default `false` | Whether the stored value is ciphertext. Set when the field is created, never changed. |
 | `classification` | `STRING` | `classification` | one of pii, sensitive, secret | pii, sensitive or secret. A secret is encrypted and never served; it is fixed at creation. |
+| `erasureAction` | `STRING` | `erasure_action` | one of clear, replace, keep | What an erasure does to the value: clear, replace or keep. Blank: clear for a classified field, keep for any other. |
+| `erasureReplacement` | `STRING` | `erasure_replacement` | ≤ 200 chars | The value replace writes; {id} is the record id. Only with erasureAction replace. |
 
 ## `field-types`
 
@@ -1233,6 +1243,166 @@ Record transitions · table `record_transition` · core package · kind `log` ·
 | `flowRun` | `LOOKUP` → `flow-runs` | `flow_run_id` | system-maintained | The run whose step fired it. |
 | `approvalRequest` | `LOOKUP` → `approval-requests` | `approval_request_id` | system-maintained | The request whose outcome fired it. |
 
+## `retention-policies`
+
+Per collection, which records expire, when, and whether they are anonymized or deleted (kn-dev spec p10/08 R5-R10). Inert until activated; the job core.retention.apply runs them, as a dry run first (retention.policies.dry-run). Changing one is a security-grade config change.
+
+Retention policies · table `retention_policy` · core package · kind `config` · tenancy `tenant` · natural key `collectionId`, `name`
+
+Immutable: `collectionId`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The user collection the policy belongs to. Immutable. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars | Unique in the collection. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the policy is for. |
+| `active` | `BOOLEAN` | `active` | required, default `false` | A new policy is inert until activated. |
+| `basisField` | `STRING` | `basis_field` | required, ≤ 100 chars | A date or datetime field of the collection, or createdAt or updatedAt. |
+| `retainDays` | `INTEGER` | `retain_days` | required | The record expires when basisField plus retainDays is in the past (1-36500). |
+| `condition` | `TEXT` | `condition` |  | An optional boolean formula over the collection's own fields; a null result does not apply. |
+| `action` | `STRING` | `action` | required, one of anonymize, delete, ≤ 10 chars | anonymize or delete. |
+| `attachments` | `STRING` | `attachments` | required, default `"delete"`, one of delete, keep, ≤ 6 chars | delete or keep the record's attachments when it is erased. |
+
+## `erasure-rules`
+
+Which referencing records an erasure of a subject pulls in or keeps out (kn-dev spec p10/08 R24). A security-grade config change.
+
+Erasure rules · table `erasure_rule` · core package · kind `config` · tenancy `tenant` · natural key `collectionId`, `referenceField`
+
+Immutable: `collectionId`, `referenceField`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The collection whose reference field the rule names. Immutable. |
+| `referenceField` | `STRING` | `reference_field` | required, ≤ 100 chars | A LOOKUP or MASTER_DETAIL field of the collection. |
+| `action` | `STRING` | `action` | required, one of include, exclude, ≤ 7 chars | include pulls the referencing record into the erasure set; exclude keeps a master-detail child out. |
+
+## `erasure-reasons`
+
+Why a subject's data is erased (kn-dev spec p10/08 R21): the catalog an erasure request's reasonKey names. Core seeds four; a tenant adds its own and deactivates, never deletes, one.
+
+Erasure reasons · table `erasure_reason` · core package · kind `config` · tenancy `tenant` · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]{0,99}$` | The natural key. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 200 chars | What a person reads. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive reason is not offered. |
+
+## `legal-holds`
+
+A hold: do not erase or delete these records (kn-dev spec p10/08 R28-R35). Placed, changed and released with MANAGE_LEGAL_HOLDS in a signed-in session at the root binding; never deleted. A record read never says it is held.
+
+Legal holds · table `legal_hold` · core package · kind `data` · tenancy `tenant` · natural key `name`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 200 chars | What the hold is called. |
+| `reason` | `TEXT` | `reason` | ≤ 2000 chars | Why. By convention it holds no personal data. Never in an audit event. |
+| `scopeType` | `STRING` | `scope_type` | required, one of subject, collection, ≤ 10 chars | subject holds one record and what references it; collection holds a collection's records. |
+| `subjectCollection` | `STRING` | `subject_collection` | ≤ 63 chars | With subject: the collection name. |
+| `subjectId` | `STRING` | `subject_id` | ≤ 36 chars, pattern `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$` | With subject: the record id. |
+| `collection` | `STRING` | `collection` | ≤ 63 chars | With collection: the collection name. |
+| `condition` | `TEXT` | `condition` |  | With collection: a boolean formula over its fields; only matching records are held. |
+| `freezeUpdates` | `BOOLEAN` | `freeze_updates` | required, default `false` | Also refuse updates of held records, except by a hold manager. |
+| `suspendAuditRetention` | `BOOLEAN` | `suspend_audit_retention` | required, default `true` | While active, audit retention does not run for the tenant. |
+| `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, RELEASED, ≤ 8 chars | ACTIVE or RELEASED. |
+| `expiresAt` | `DATETIME` | `expires_at` |  | When reached, the hold releases itself. |
+| `placedBy` | `LOOKUP` → `users` | `placed_by` | system-maintained | Who placed it. |
+| `placedAt` | `DATETIME` | `placed_at` | required, system-maintained | When it was placed. |
+| `releasedBy` | `STRING` | `released_by` | system-maintained, ≤ 36 chars | Who released it: a user id, or system. |
+| `releasedAt` | `DATETIME` | `released_at` | system-maintained | When it was released. |
+| `releaseNote` | `STRING` | `release_note` | ≤ 500 chars | An optional note. |
+
+## `erasure-requests`
+
+A subject's erasure: plan, confirm, run, report (kn-dev spec p10/08 R21-R27). Needs ERASE_PERSONAL_DATA in a signed-in session; read at a root binding. The row is the regulator's report: it holds no field value and is never deleted.
+
+Erasure requests · table `erasure_request` · core package · kind `log` · tenancy `tenant`
+
+Immutable: `subjectCollection`, `subjectId`, `mode`, `reasonKey`, `attachments`, `note`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `subjectCollection` | `STRING` | `subject_collection` | required, ≤ 63 chars | The subject's collection name. |
+| `subjectId` | `STRING` | `subject_id` | required, ≤ 36 chars, pattern `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$` | The subject's record id. |
+| `mode` | `STRING` | `mode` | required, one of anonymize, delete, ≤ 10 chars | anonymize or delete. |
+| `reasonKey` | `STRING` | `reason_key` | required, ≤ 100 chars | A key of the erasure-reasons catalog. |
+| `attachments` | `STRING` | `attachments` | required, default `"delete"`, one of delete, keep, ≤ 6 chars | delete or keep the attachments of erased records. |
+| `note` | `STRING` | `note` | ≤ 500 chars | At most 500 characters. It must hold no personal data; it is stored in clear. |
+| `status` | `STRING` | `status` | required, default `"PLANNING"`, one of PLANNING, PLANNED, CONFIRMED, RUNNING, COMPLETED, PARTIAL, FAILED, CANCELLED, ≤ 10 chars | PLANNING, PLANNED, CONFIRMED, RUNNING, COMPLETED, PARTIAL, FAILED or CANCELLED. |
+| `counts` | `JSON` | `counts` | system-maintained | The plan's and the run's counts per collection; ids never. |
+| `surfaces` | `JSON` | `surfaces` | system-maintained | What the platform erased, announced or retained, per surface (R26). |
+| `confirmCounts` | `INTEGER` | `confirm_counts` |  | With status CONFIRMED: the plan's total, so a stale plan is refused. |
+| `notBefore` | `DATETIME` | `not_before` | system-maintained | The earliest the run starts: confirmation plus erasure.grace-days. |
+| `requestedBy` | `LOOKUP` → `users` | `requested_by` | system-maintained | The requester. |
+| `confirmedBy` | `LOOKUP` → `users` | `confirmed_by` | system-maintained | Who confirmed. |
+| `plannedAt` | `DATETIME` | `planned_at` | system-maintained | When the plan finished. |
+| `confirmedAt` | `DATETIME` | `confirmed_at` | system-maintained | When it was confirmed. |
+| `startedAt` | `DATETIME` | `started_at` | system-maintained | When the run started. |
+| `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When it ended. |
+
+## `erasure-request-items`
+
+One record of a request's erasure set and its outcome (kn-dev spec p10/08 R25): ids, never a value. Read at a root binding.
+
+Erasure request items · table `erasure_request_item` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `request` | `LOOKUP` → `erasure-requests` | `request_id` | required, system-maintained | The request. |
+| `collection` | `STRING` | `collection` | required, system-maintained, ≤ 63 chars | The record's collection name. |
+| `record` | `LOOKUP` | `record_id` | required, system-maintained | The record: polymorphic, its type is collection. |
+| `depth` | `INTEGER` | `depth` | system-maintained | Its distance from the subject. |
+| `outcome` | `STRING` | `outcome` | system-maintained, ≤ 20 chars | erased, anonymized-instead, skipped-already, held, sealed, locked, blocked-in-use, outside-reach or failed; null until it runs. |
+| `at` | `DATETIME` | `at` | system-maintained | When it ran. |
+
+## `erasure-tombstones`
+
+One row per erased record (kn-dev spec p10/08 R16): its id and the erased field names, never a value. It is the p10/17 deletion tombstone's table, so a hard delete also leaves a row with no mode. Rows are never deleted; `kn erasure reapply` replays them after a restore.
+
+Erasure tombstones · table `record_tombstone` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `collection` | `STRING` | `collection` | required, system-maintained, ≤ 63 chars | The erased record's collection name. |
+| `record` | `LOOKUP` | `record_id` | required, system-maintained | The record: polymorphic, its type is collection. |
+| `mode` | `STRING` | `erasure_mode` | system-maintained, ≤ 20 chars | anonymize, delete or anonymized-instead; null for a plain delete. |
+| `fields` | `JSON` | `erased_fields` | system-maintained | The erased field names. |
+| `request` | `LOOKUP` → `erasure-requests` | `request_id` | system-maintained | The erasure request, when one erased it. |
+| `policy` | `STRING` | `policy` | system-maintained, ≤ 100 chars | The retention policy, when one erased it. |
+| `erasedAt` | `DATETIME` | `deleted_at` | system-maintained | When. |
+
 ## `seal-rules`
 
 Rules that refuse an update or a delete of a user collection's record while the stored record satisfies a condition (kn-dev spec p2/47). The condition is judged on the stored record, so the write that makes it true is not refused. Rules belong to their collection's definition and go with it.
@@ -1281,6 +1451,7 @@ Immutable: `name`, `version`.
 | `views` | `JSON` | `views` | required, default `[]` | [{name, collection, description, columns: [{name, field, type, description, classification, redaction}], filter, changeTracking}] (R2, R3). |
 | `policy` | `JSON` | `policy` | default `{}` | {pii: exclude\|allow, sensitive: exclude\|allow, allowJson, filterExitMarkers} (R9). |
 | `drift` | `STRING` | `drift` | required, default `"NONE"`, pattern `^(NONE\|MISSING_VIEW\|DEFINITION_CHANGED\|ORPHAN_OBJECT\|BLOCKED_COLUMN)$` | NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN (R36). Set by the platform. |
+| `lastChangeAt` | `DATETIME` | `last_change_at` |  | When the newest change of the declaration's tables was written: the freshness of its views (R35). Set by the health job; empty before its first run or while the tables are empty. |
 
 ## `calendars`
 

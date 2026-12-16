@@ -33,6 +33,14 @@ expression: to_canonical_pretty(schema)
       "x-kn-field-type": "STRING",
       "x-kn-order": 9
     },
+    "lastChangeAt": {
+      "description": "When the newest change of the declaration's tables was written: the freshness of its views (R35). Set by the health job; empty before its first run or while the tables are empty.",
+      "format": "date-time",
+      "title": "lastChangeAt",
+      "type": "string",
+      "x-kn-field-type": "DATETIME",
+      "x-kn-order": 10
+    },
     "name": {
       "description": "The declaration's name. Immutable; the published schema's name carries it.",
       "maxLength": 40,
