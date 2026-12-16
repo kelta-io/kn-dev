@@ -322,3 +322,93 @@ async fn a_money_field_is_not_a_display_field(pool: PgPoolOptions, connect: PgCo
         .unwrap();
     h.stop().await;
 }
+
+/// R31: a version of a tracked collection holds the money object, a change of currency alone is a
+/// change of the value (one `changedFields` entry), and the snapshot is the wire object.
+#[sqlx::test(migrations = false)]
+async fn history_carries_the_money_object(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    super::history_it::tracked(&h, gadgets_fields()).await;
+    let record = id(&h
+        .create(
+            "gadgets",
+            json!({"name": "a", "price": {"amount": "5.00", "currency": "USD"}}),
+        )
+        .await);
+    let path = format!("gadgets/{record}");
+    // The currency alone changes: one entry, the value.
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &path,
+            Some(document(json!({"price": {"amount": "5.00", "currency": "EUR"}}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The same value again writes no version.
+    let (status, _) = h
+        .call(
+            Method::PATCH,
+            &path,
+            Some(document(json!({"price": {"amount": "5.00", "currency": "EUR"}}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = h.call(Method::GET, &format!("{path}/_history"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let rows = body["data"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{body}");
+    assert_eq!(rows[0]["attributes"]["changedFields"], json!(["price"]), "{body}");
+    assert_eq!(
+        rows[0]["attributes"]["snapshot"]["price"],
+        json!({"amount": "5.00", "currency": "EUR"}),
+        "{body}"
+    );
+    assert_eq!(
+        rows[1]["attributes"]["snapshot"]["price"],
+        json!({"amount": "5.00", "currency": "USD"}),
+        "{body}"
+    );
+    h.stop().await;
+}
+
+/// R22: a formula field that converts reads the tenant's rates as they stand at the read: the
+/// served value is the converted money object, and a rate that is not valid leaves it null.
+#[sqlx::test(migrations = false)]
+async fn a_formula_field_converts_with_the_live_rates(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define(
+        "gadgets",
+        Some("name"),
+        json!([
+            {"name": "name", "type": "STRING", "required": true},
+            {"name": "price", "type": "MONEY"},
+            {"name": "on", "type": "DATE"},
+            {"name": "eur", "type": "FORMULA",
+             "formula": {"expression": "CONVERT(price, \"EUR\", on, \"HALF_EVEN\", \"ecb\")", "returnType": "MONEY"}},
+        ]),
+        true,
+    )
+    .await;
+    try_create(
+        &h,
+        "fx-rates",
+        json!({"base": "USD", "quote": "EUR", "rate": "0.90", "source": "ecb", "validFrom": "2026-01-01"}),
+    )
+    .await
+    .unwrap();
+    let record = id(&h
+        .create(
+            "gadgets",
+            json!({"name": "a", "price": {"amount": "10.00", "currency": "USD"}, "on": "2026-02-01"}),
+        )
+        .await);
+    let (status, body) = h.call(Method::GET, &format!("gadgets/{record}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["attributes"]["eur"],
+        json!({"amount": "9.00", "currency": "EUR"}),
+        "{body}"
+    );
+    h.stop().await;
+}

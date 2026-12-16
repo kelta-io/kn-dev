@@ -44,6 +44,7 @@ pub mod module_fanout;
 pub mod module_routes;
 pub mod module_seed;
 pub mod module_signing;
+pub mod money_tools;
 pub mod node_usage;
 pub mod oauth_resources;
 pub mod operation_plans;
@@ -599,6 +600,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             )
             .with_step(decision_tools::KEY, decision_tools::tool(settings.clone()))
             .with_step(lookup_tools::KEY, lookup_tools::tool(Arc::new(host_data.clone())))
+            .with_step(money_tools::KEY, money_tools::tool(settings.clone()))
             .with_step(
                 record_tools::documents::KEY,
                 record_tools::documents::tool(documents_state.clone()),

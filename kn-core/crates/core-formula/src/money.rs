@@ -392,6 +392,82 @@ pub fn resolve_rate(
     })
 }
 
+/// What `money.convert` returns beside the converted amount (R22): the rate applied as stored, the
+/// source and the day of the matched row, and whether the pair was the stored one reversed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conversion {
+    /// The converted amount, in minor units of the target currency.
+    pub minor: i64,
+    /// The target currency's exponent.
+    pub exponent: u8,
+    /// The stored rate of the matched row (`"1"` when the currency did not change).
+    pub rate: String,
+    /// True when the stored pair is the reverse of the requested one (a division).
+    pub inverse: bool,
+    /// The source the match was made under; `None` when the currency did not change.
+    pub source: Option<String>,
+    /// The matched row's `validFrom`; `None` when the currency did not change.
+    pub rate_date: Option<String>,
+}
+
+/// Why [`convert_amount`] could not convert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConvertError {
+    /// The rate resolution failed (R15).
+    Rate(RateError),
+    /// The rounding mode is none of R19's.
+    Mode,
+    /// The result does not fit a `bigint`.
+    Overflow,
+}
+
+/// `CONVERT` as the flow tool `money.convert` runs it (R22): the same rate resolution and the same
+/// exact, once-rounded arithmetic as the formula function, with the evidence of the match.
+///
+/// # Errors
+/// See [`ConvertError`].
+#[allow(clippy::too_many_arguments)] // the function's own arguments, as `CONVERT` has them
+pub fn convert_amount(
+    minor: i64,
+    from: (&str, u8),
+    to: (&str, u8),
+    rows: &[RateRow],
+    as_of: &str,
+    source: Option<&str>,
+    default_source: Option<&str>,
+    mode: &str,
+) -> std::result::Result<Conversion, ConvertError> {
+    let mode = Mode::parse(mode).ok_or(ConvertError::Mode)?;
+    if from.0 == to.0 {
+        return Ok(Conversion {
+            minor,
+            exponent: to.1,
+            rate: "1".to_owned(),
+            inverse: false,
+            source: None,
+            rate_date: None,
+        });
+    }
+    let found = resolve_rate(rows, from.0, to.0, as_of, source, default_source).map_err(ConvertError::Rate)?;
+    let rate = Decimal::from_str_exact(&found.rate).map_err(|_| ConvertError::Overflow)?;
+    let money = Money {
+        minor,
+        code: Arc::from(from.0),
+        exp: from.1,
+    };
+    let converted = money
+        .convert(to.0, to.1, rate, found.inverse, mode)
+        .map_err(|_| ConvertError::Overflow)?;
+    Ok(Conversion {
+        minor: converted.minor,
+        exponent: to.1,
+        rate: found.rate,
+        inverse: found.inverse,
+        source: Some(found.source),
+        rate_date: Some(found.valid_from),
+    })
+}
+
 /// `FXRATE` for an inverse pair: the stored rate's reciprocal, rounded half-even to 12 digits.
 pub(crate) fn reciprocal(rate: Decimal) -> Result<Decimal> {
     if rate.is_zero() {
@@ -407,6 +483,70 @@ pub(crate) fn reciprocal(rate: Decimal) -> Result<Decimal> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
     use super::*;
+
+    /// R22: the tool's conversion is the formula's, with the matched row as evidence.
+    #[test]
+    fn convert_amount_returns_the_evidence() {
+        let rows = vec![RateRow {
+            base: "EUR".into(),
+            quote: "USD".into(),
+            rate: "1.10".into(),
+            source: "ecb".into(),
+            valid_from: "2026-01-01".into(),
+            valid_to: None,
+        }];
+        let direct = convert_amount(
+            1000,
+            ("EUR", 2),
+            ("USD", 2),
+            &rows,
+            "2026-01-15",
+            Some("ecb"),
+            None,
+            "HALF_EVEN",
+        )
+        .unwrap();
+        assert_eq!((direct.minor, direct.inverse), (1100, false));
+        assert_eq!(direct.rate_date.as_deref(), Some("2026-01-01"));
+        let inverse = convert_amount(
+            1100,
+            ("USD", 2),
+            ("EUR", 2),
+            &rows,
+            "2026-01-15",
+            None,
+            Some("ecb"),
+            "HALF_EVEN",
+        )
+        .unwrap();
+        assert_eq!(
+            (inverse.minor, inverse.inverse, inverse.rate.as_str()),
+            (1000, true, "1.10")
+        );
+        let same = convert_amount(5, ("USD", 2), ("USD", 2), &rows, "2026-01-15", None, None, "UP").unwrap();
+        assert_eq!((same.minor, same.source), (5, None));
+        assert_eq!(
+            convert_amount(1, ("EUR", 2), ("USD", 2), &rows, "2026-01-15", None, None, "UP"),
+            Err(ConvertError::Rate(RateError::SourceRequired))
+        );
+        assert_eq!(
+            convert_amount(1, ("EUR", 2), ("USD", 2), &rows, "2025-12-31", Some("ecb"), None, "UP"),
+            Err(ConvertError::Rate(RateError::NotFound))
+        );
+        assert_eq!(
+            convert_amount(
+                1,
+                ("EUR", 2),
+                ("USD", 2),
+                &rows,
+                "2026-01-15",
+                Some("ecb"),
+                None,
+                "ROUND"
+            ),
+            Err(ConvertError::Mode)
+        );
+    }
 
     fn d(s: &str) -> Decimal {
         Decimal::from_str_exact(s).unwrap()

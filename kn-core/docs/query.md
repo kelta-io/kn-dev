@@ -317,6 +317,23 @@ One `SELECT … GROUP BY` per request, every value bound: each group is one `jso
 is the first 16 bytes of the SHA-256 of that link, in hex; `relationships.collection` names the
 `collections` record. A repeated field in a list counts once.
 
+**Money** (kn-dev spec p10/03 R25, R28): `sumOf`, `minOf` and `maxOf` of `<field>.amount` answer a money
+object `{amount, currency}` per group, from the exact `bigint` sum; the currency is the group key's
+`<field>.currency`, a fixed field's code, or the request's pin (`filter[<field>.currency][eq]`), and an
+open one is `400 INVALID_QUERY` with `meta.code moneyCurrencyOpen`. `avgOf` is rounded once to the
+currency's exponent by the setting `query.aggregate.money-rounding` (seeded `HALF_EVEN`). `groupBy=<field>`
+and `groupBy=<field>.amount` are `400 INVALID_QUERY`. The `record.aggregate` flow tool takes the same rules.
+
+### Ledgers (kn-dev spec p10/04 R20-R23)
+
+A ledger's balances are `_aggregate`: `groupBy=account,<dimension>,amount.currency&sumOf=amount.amount`
+with `filter[effectiveDate][lte]=<asOf>` (`core_query::aggregate`). A list of a ledger takes
+`runningBalance=<currency>` (`core_query::running`, `running.rs`): each entry also carries
+`meta.runningBalance`, the sum of the amounts of the entries the filter matches up to and including it
+in the fixed order `(effectiveDate, postedAt, entryGroup, line)`; it is one sea-query window over the
+filtered set, bounded by `ledger.running-balance.max-rows` (`400 ledgerRunningTooLarge`), and needs the
+currency and the account pinned (`400 ledgerRunningScope`). It is a read of the caller's reach.
+
 ### Time buckets (kn-dev spec p2/43 R1–R8)
 
 `timeBucket` (`minute`, `hour`, `day`, `week`, `month`, `quarter`, `year`, `auto`) buckets the

@@ -70,14 +70,14 @@ async fn a_gapless_number_is_retained(pool: PgPoolOptions, connect: PgConnectOpt
     h.stop().await;
 }
 
-/// R28: concurrent writers of three scopes get every number once, in no gap, and the writes a
+/// R28: 60 concurrent writers of three scopes get every number once, in no gap, and the writes a
 /// third rolled back after stage 9 gave theirs back.
 #[sqlx::test(migrations = false)]
-async fn no_gap_no_duplicate_under_rollback_and_concurrency(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn no_gap_no_duplicate_under_rollback_and_60_concurrent_issues(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     docs(&h, false).await;
     let mut tasks = Vec::new();
-    for i in 0..30usize {
+    for i in 0..60usize {
         let (db, scope, engine) = (h.db.clone(), h.scope.clone(), h.engine.clone());
         let actor = h.actor();
         tasks.push(tokio::spawn(async move {
@@ -112,6 +112,60 @@ async fn no_gap_no_duplicate_under_rollback_and_concurrency(pool: PgPoolOptions,
         let expected: Vec<String> = (1..=numbers.len()).map(|n| format!("D-{n:03}")).collect();
         assert_eq!(numbers, expected.iter().collect::<Vec<_>>(), "scope {entity}");
     }
+    h.stop().await;
+}
+
+/// R29: a write that takes two series takes their counters in one sorted order, so concurrent
+/// writers of the same two series never wait on each other in a cycle.
+#[sqlx::test(migrations = false)]
+async fn two_series_in_sorted_order_do_not_deadlock(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = h
+        .define("pairs", None, json!([{"name": "memo", "type": "STRING"}]), true)
+        .await;
+    for (name, prefix) in [("second", "B-"), ("first", "A-")] {
+        let body = json!({"collectionId": id.to_string(), "name": name, "fieldType": "AUTO_NUMBER",
+            "autoNumber": {"prefix": prefix, "padding": 3, "startValue": 1, "gapless": true}});
+        super::rollups::add_field(&h, body, true).await;
+    }
+    let mut tasks = Vec::new();
+    for _ in 0..20usize {
+        let (db, scope, engine) = (h.db.clone(), h.scope.clone(), h.engine.clone());
+        let actor = h.actor();
+        tasks.push(tokio::spawn(async move {
+            let request = Request::testing(&actor, None, None);
+            let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
+            let pairs = engine
+                .resolve(&mut tx, "pairs", Fresh::Registry)
+                .await
+                .unwrap()
+                .collection;
+            let written = engine
+                .create(&mut tx, &request, &pairs, record(json!({"memo": "x"})))
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            (
+                written.record["first"].as_str().unwrap().to_owned(),
+                written.record["second"].as_str().unwrap().to_owned(),
+            )
+        }));
+    }
+    let mut firsts = Vec::new();
+    let mut seconds = Vec::new();
+    for task in tasks {
+        let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(60), task)
+            .await
+            .expect("no deadlock: every writer finished")
+            .unwrap();
+        firsts.push(first);
+        seconds.push(second);
+    }
+    firsts.sort();
+    seconds.sort();
+    let expect = |prefix: &str| (1..=20).map(|n| format!("{prefix}{n:03}")).collect::<Vec<_>>();
+    assert_eq!(firsts, expect("A-"));
+    assert_eq!(seconds, expect("B-"));
     h.stop().await;
 }
 

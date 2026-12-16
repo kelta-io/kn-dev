@@ -8974,7 +8974,10 @@
     - "kn-dev:specs/p10/03-money.md"
   tests:
     - "kn-dev:acceptance/api/tests/money.spec.ts"
-  notes: "Built: storage type, two columns, wire object, exponent validation, the money attribute, currencies and fx-rates collections with the per-tenant overlay, MANAGE_FX_RATES, catalog, kn-db char(3), display and edit controls, query names and the currency-closed rule (R25, R27). Not built: see the spec status line (rollup, aggregate, quotas, import/export, sealing)."
+    - "kn-core:records_it::money::history_carries_the_money_object"
+    - "kn-core:core_query::aggregate::tests::a_money_measure_is_a_money_object"
+    - "kn-core:authz_it::record_tools::money_convert_answers_the_evidence"
+  notes: "Built: storage type, two columns, wire object, exponent validation, the money attribute, currencies and fx-rates collections with the per-tenant overlay, MANAGE_FX_RATES, catalog, kn-db char(3), display and edit controls, query names and the currency-closed rule (R25, R27). Also built: the money-shaped _aggregate result, money.convert, live formula-field rates, history and the CSV/XLSX text cell. Not built: see the spec status line (ROLLUP_SUMMARY_MONEY, quotas, export, sealing, the shell currencies)."
 
 - id: core.formula.money
   name: "MONEY (money)"
@@ -8990,7 +8993,9 @@
   tests:
     - "kn-core:core_formula::money::tests::rounding_modes_table"
     - "kn-core:core_formula::test_vectors::all_vectors_pass_natively"
-  notes: "Built: R15-R24 in the one engine (native and wasm) with 69 shared vectors. Committed wasm pending from CI; live formula-field rates not wired."
+    - "kn-core:core_formula::money::tests::convert_amount_returns_the_evidence"
+    - "kn-core:records_it::money::a_formula_field_converts_with_the_live_rates"
+  notes: "Built: R15-R24 in the one engine (native and wasm) with 69 shared vectors. Committed wasm pending from CI. Live formula-field rates are wired (core-api Projection::warm)."
 
 - id: core.metadata.ledger
   name: "Ledger (ledger)"
@@ -8999,11 +9004,17 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/04"
   target: { repo: kn-core, phase: 10 }
-  status: in-progress
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/04-ledger.md"
-  tests: []
+  tests:
+    - "kn-core:records_it::ledger::a_ledger_posts_replays_reverses_and_never_edits"
+    - "kn-core:records_it::ledger::raw_sql_update_delete_truncate_are_refused_for_every_role"
+    - "kn-core:authz_it::record_tools::ledger_tools_post_and_reverse_in_a_step"
+    - "kn-core:core_query::aggregate::tests::a_money_measure_is_a_money_object"
+    - "kn-dev:acceptance/api/tests/ledger.spec.ts"
+    - "kn-dev:acceptance/automation/tests/ledger-tools.spec.ts"
   notes: ""
 
 - id: core.formula.number-series
@@ -9013,11 +9024,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/04"
   target: { repo: kn-core, phase: 10 }
-  status: in-progress
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/04-ledger.md"
-  tests: []
+  tests:
+    - "kn-core:records_it::number_series::no_gap_no_duplicate_under_rollback_and_60_concurrent_issues"
+    - "kn-core:records_it::number_series::two_series_in_sorted_order_do_not_deadlock"
+    - "kn-core:records_it::number_series::a_number_is_assigned_when_the_record_is_issued"
+    - "kn-dev:acceptance/api/tests/number-series.spec.ts"
   notes: ""
 
 - id: core.formula.lookup

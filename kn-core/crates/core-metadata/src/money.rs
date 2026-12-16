@@ -122,6 +122,27 @@ pub async fn load_rates(tx: &mut kn_db::TenantTx<'_>) -> Result<Vec<core_formula
         .collect())
 }
 
+/// The tenant's currencies as its own rows state them over the packaged ISO table (R10, R12): the
+/// table `money.convert` reads in the step's transaction.
+pub async fn load_currencies(
+    tx: &mut kn_db::TenantTx<'_>,
+) -> Result<core_catalogs::money::CurrencyTable, crate::WriteError> {
+    let rows: Vec<(String, i32, String, Option<String>, bool)> =
+        sqlx::query_as("SELECT code, exponent, name, symbol, active FROM currency WHERE tenant_id = $1 ORDER BY code")
+            .bind(tx.tenant().as_uuid())
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|e| crate::WriteError::Internal(format!("currencies: {e}")))?;
+    let records: Vec<Value> = rows
+        .into_iter()
+        .map(|(code, exponent, name, symbol, active)| {
+            serde_json::json!({"code": code, "exponent": exponent, "name": name, "symbol": symbol, "active": active})
+        })
+        .collect();
+    Ok(core_catalogs::money::CurrencyTable::packaged()
+        .overlaid_with(&core_catalogs::money::CurrencyTable::from_records(records.iter())))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

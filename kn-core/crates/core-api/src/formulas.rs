@@ -128,6 +128,19 @@ impl<'a> Projection<'a> {
         tx: &mut kn_db::TenantTx<'_>,
         records: impl IntoIterator<Item = &'r Record>,
     ) -> Self {
+        // Kn-dev spec p10/03 R22: a `CONVERT` or `FXRATE` in a formula field resolves against the
+        // tenant's rates as they stand at this read, in the transaction that read the rows.
+        if self.plan.is_some() && self.converts() {
+            match core_metadata::money::load_rates(tx).await {
+                Ok(rates) => {
+                    let mut environment = self.context.environment.clone();
+                    environment.rates = rates;
+                    environment.default_source = self.context.options.fx_default_source.clone();
+                    self.hosted = Some(environment);
+                }
+                Err(error) => tracing::warn!(%error, "the exchange rates of a formula field could not be read"),
+            }
+        }
         let (Some(plan), Some(data)) = (&self.plan, core_metadata::lookups::HostData::of(self.collection)) else {
             return self;
         };
@@ -136,7 +149,7 @@ impl<'a> Projection<'a> {
         }
         let records: Vec<&Record> = records.into_iter().collect();
         let batch = data.batch();
-        let mut environment = self.context.environment.clone();
+        let mut environment = self.hosted.clone().unwrap_or_else(|| self.context.environment.clone());
         core_metadata::lookups::evaluate_hosted(tx, &data.lookups, &batch, data.limits.timeout, |host| {
             let mut environment = environment.clone();
             environment.host = Some(host);
@@ -155,6 +168,16 @@ impl<'a> Projection<'a> {
         environment.host = Some(batch);
         self.hosted = Some(environment);
         self
+    }
+
+    /// Whether a formula field of the collection converts currencies.
+    fn converts(&self) -> bool {
+        self.collection.fields.iter().any(|field| {
+            field.spec.formula.as_ref().is_some_and(|formula| {
+                let text = formula.expression.to_ascii_uppercase();
+                text.contains("CONVERT") || text.contains("FXRATE")
+            })
+        })
     }
 
     /// Opens encrypted values with `keys`, for `tenant`, the transaction's: the one open site of

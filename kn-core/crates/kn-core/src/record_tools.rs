@@ -42,6 +42,7 @@ use crate::admission::ledger::{self, Spend};
 
 pub mod documents;
 pub mod literals;
+pub mod posting;
 pub mod transaction;
 
 /// The six keys, each a `flow-tools` core entry of kn-core's package (C1).
@@ -419,7 +420,23 @@ pub fn tools(records: RecordsState<RecordGate>) -> Tools {
     })
     .with_step(
         TRANSACTION,
-        Arc::new(transaction::Transaction { records: shared }) as Arc<dyn StepTool>,
+        Arc::new(transaction::Transaction {
+            records: shared.clone(),
+        }) as Arc<dyn StepTool>,
+    )
+    .with_step(
+        posting::POST,
+        Arc::new(posting::Ledger {
+            records: shared.clone(),
+            reverse: false,
+        }) as Arc<dyn StepTool>,
+    )
+    .with_step(
+        posting::REVERSE,
+        Arc::new(posting::Ledger {
+            records: shared,
+            reverse: true,
+        }) as Arc<dyn StepTool>,
     )
 }
 

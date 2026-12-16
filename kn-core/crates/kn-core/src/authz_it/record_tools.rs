@@ -1031,6 +1031,173 @@ async fn a_transaction_step_is_all_or_nothing(pool: PgPoolOptions, connect: PgCo
     assert_eq!(widget_count(&h).await, 2, "the first add of the failed group is gone");
 }
 
+/// Kn-dev spec p10/04 R10, R14, R16, R17, R19: `ledger.post` posts a balanced group in the step's
+/// transaction (an unbalanced one is `Ledger.Unbalanced` and leaves nothing), the same key replays,
+/// other content under it is `Ledger.KeyConflict`, and `ledger.reverse` reverses the group once.
+#[sqlx::test(migrations = false)]
+async fn ledger_tools_post_and_reverse_in_a_step(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "account", "type": "STRING", "required": true},
+        {"name": "amount", "type": "MONEY", "required": true, "money": {"currency": {"mode": "variable"}}},
+        {"name": "effectiveOn", "type": "DATE", "required": true},
+    ]);
+    let mut body = definition("widgets", fields);
+    body["data"]["attributes"]["ledger"] =
+        json!({"account": "account", "amount": "amount", "effectiveDate": "effectiveOn", "dimensions": []});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, _, _, user) = author(&h, crud()).await;
+    let entry = |account: &str, amount: &str| json!({"title": "t", "account": account, "amount": {"amount": amount, "currency": "USD"}, "effectiveOn": "2026-12-01"});
+    let post = |key: &str, entries: Value| json!({"collection": "widgets", "postingKey": key, "entries": entries});
+    let balanced = json!([entry("cash", "10.00"), entry("sales", "-10.00")]);
+    let first = flow(&h, "post-1", task("ledger.post", post("k1", balanced.clone()))).await;
+    let run = ended(&h, &launch(&h, &first, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let posted = &run["output"]["result"];
+    assert_eq!(posted["replayed"], false, "{run}");
+    assert_eq!(posted["entryIds"].as_array().unwrap().len(), 2, "{run}");
+    let group = posted["group"].as_str().unwrap().to_owned();
+    assert_eq!(widget_count(&h).await, 2);
+
+    // The same key and content: the group answers, nothing is written.
+    let run = ended(&h, &launch(&h, &first, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert_eq!(run["output"]["result"]["replayed"], true, "{run}");
+    assert_eq!(run["output"]["result"]["group"], json!(group), "{run}");
+    assert_eq!(widget_count(&h).await, 2);
+
+    let other = flow(
+        &h,
+        "post-conflict",
+        task(
+            "ledger.post",
+            post("k1", json!([entry("cash", "5.00"), entry("sales", "-5.00")])),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &other, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Ledger.KeyConflict", "{run}");
+
+    let unbalanced = flow(
+        &h,
+        "post-unbalanced",
+        task(
+            "ledger.post",
+            post("k2", json!([entry("cash", "10.00"), entry("sales", "-9.00")])),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &unbalanced, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Ledger.Unbalanced", "{run}");
+    assert_eq!(widget_count(&h).await, 2, "the unbalanced group left nothing");
+
+    let reverse = |key: &str| json!({"collection": "widgets", "postingKey": key, "group": group});
+    let undo = flow(&h, "reverse-1", task("ledger.reverse", reverse("r1"))).await;
+    let run = ended(&h, &launch(&h, &undo, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert_eq!(run["output"]["result"]["reversed"], json!(group), "{run}");
+    assert_eq!(widget_count(&h).await, 4);
+    let again = flow(&h, "reverse-2", task("ledger.reverse", reverse("r2"))).await;
+    let run = ended(&h, &launch(&h, &again, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Ledger.AlreadyReversed", "{run}");
+}
+
+/// Kn-dev spec p10/03 R22: `money.convert` answers the converted amount with the whole evidence
+/// (the stored rate, whether the pair was reversed, the source and the matched row's date), and a
+/// refusal is a catchable flow error named for it.
+#[sqlx::test(migrations = false)]
+async fn money_convert_answers_the_evidence(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("widgets", json!([{"name": "title", "type": "STRING"}]))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // The admin's grant does not reach `fx-rates` (`MANAGE_FX_RATES`); the row is a fixture.
+    let tenant = h.scope(&h.b).await.id().as_uuid();
+    let mut owner = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO fx_rate (id, tenant_id, base, quote, rate, source, valid_from) \
+         VALUES (gen_random_uuid(), $1, 'EUR', 'USD', 1.10, 'ecb', '2026-01-01')",
+    )
+    .bind(tenant)
+    .execute(&mut owner)
+    .await
+    .unwrap();
+    let (_, _, _, user) = author(&h, crud()).await;
+    let convert = |from: &str, amount: &str, to: &str, extra: Value| {
+        let mut parameters = json!({"amount": {"amount": amount, "currency": from}, "to": to,
+            "asOf": "2026-02-01", "mode": "HALF_EVEN"});
+        for (key, value) in extra.as_object().unwrap() {
+            parameters[key] = value.clone();
+        }
+        task("money.convert", parameters)
+    };
+    let direct = flow(
+        &h,
+        "convert-direct",
+        convert("EUR", "10.00", "USD", json!({"source": "ecb"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &direct, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let result = &run["output"]["result"];
+    assert_eq!(result["amount"], json!({"amount": "11.00", "currency": "USD"}), "{run}");
+    assert_eq!(result["rate"], "1.100000000000", "{run}");
+    assert_eq!(result["inverse"], false, "{run}");
+    assert_eq!(result["rateSource"], "ecb", "{run}");
+    assert_eq!(result["rateDate"], "2026-01-01", "{run}");
+
+    let inverse = flow(
+        &h,
+        "convert-inverse",
+        convert("USD", "11.00", "EUR", json!({"source": "ecb"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &inverse, user, json!({})).await).await;
+    assert_eq!(
+        run["output"]["result"]["amount"],
+        json!({"amount": "10.00", "currency": "EUR"}),
+        "{run}"
+    );
+    assert_eq!(run["output"]["result"]["inverse"], true, "{run}");
+
+    let no_source = flow(&h, "convert-source", convert("EUR", "1.00", "USD", json!({}))).await;
+    let run = ended(&h, &launch(&h, &no_source, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Money.SourceRequired", "{run}");
+    let missing = flow(
+        &h,
+        "convert-missing",
+        convert("EUR", "1.00", "GBP", json!({"source": "ecb"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &missing, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Money.RateNotFound", "{run}");
+    let scale = flow(
+        &h,
+        "convert-scale",
+        convert("EUR", "1.001", "USD", json!({"source": "ecb"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &scale, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Money.Invalid", "{run}");
+}
+
 /// Kn-dev spec p10/20 R19, R20: the `calendar.*` tools answer the route's values from the step's
 /// transaction, `calendar.cutoff` reads `at` from the step's start, and a refusal is a catchable
 /// flow error named for it.

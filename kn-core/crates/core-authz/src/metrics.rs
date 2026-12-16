@@ -181,7 +181,11 @@ fn simple_measure(collection: &Collection, measure: &Value, at: &str, limits: &L
                 _ => true,
             };
             if !fits || field.config.many {
-                let needs = if matches!(kind, "sum" | "avg") {
+                let needs = if field.type_name == "MONEY" {
+                    // Kn-dev spec p10/03 R28: a MONEY amount is summed only currency-closed, which a
+                    // metric's whole-field measure cannot state (its field names carry no `.amount`).
+                    "a number: a MONEY field is read by `_aggregate` grouped by its currency"
+                } else if matches!(kind, "sum" | "avg") {
                     "a number (INTEGER, FLOAT, DECIMAL or a currency's amount)"
                 } else {
                     "a number, a DATE or a DATETIME"

@@ -13,7 +13,6 @@ import {
   call,
   dropScratch,
   isRecord,
-  resourceOf,
   resourcesOf,
   scratchCollection,
   show,

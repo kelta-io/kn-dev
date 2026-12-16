@@ -3957,7 +3957,7 @@ pub async fn tool_call<G: Gate>(
     tx: &mut TenantTx<'_>,
     call: &ToolCall<'_>,
 ) -> Result<ToolAnswer, ApiError> {
-    tool_call_in(state, identity, ready, tx, call, true).await
+    tool_call_in(state, identity, ready, tx, call, true, None).await
 }
 
 /// [`tool_call`] for one write of a group (kn-dev spec p10/02 R25: a flow's `record.transaction`):
@@ -3973,7 +3973,23 @@ pub async fn grouped_tool_call<G: Gate>(
     tx: &mut TenantTx<'_>,
     call: &ToolCall<'_>,
 ) -> Result<ToolAnswer, ApiError> {
-    tool_call_in(state, identity, ready, tx, call, false).await
+    tool_call_in(state, identity, ready, tx, call, false, None).await
+}
+
+/// [`grouped_tool_call`] under the group's one `session` (kn-dev spec p10/04 R10: a flow's
+/// `ledger.post` stamps each entry on it, as the atomic route does).
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn session_tool_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &ToolCall<'_>,
+    session: &core_metadata::extensions::WriteSession,
+) -> Result<ToolAnswer, ApiError> {
+    tool_call_in(state, identity, ready, tx, call, false, Some(session)).await
 }
 
 /// The registered group checks (kn-dev spec p10/02 R22) once over `touched`, in `tx`.
@@ -3995,6 +4011,7 @@ async fn tool_call_in<G: Gate>(
     tx: &mut TenantTx<'_>,
     call: &ToolCall<'_>,
     checks: bool,
+    session: Option<&core_metadata::extensions::WriteSession>,
 ) -> Result<ToolAnswer, ApiError> {
     if call.module_read && !matches!(call.operation, ToolOperation::List(_) | ToolOperation::Get(_)) {
         let action = match call.operation {
@@ -4018,6 +4035,7 @@ async fn tool_call_in<G: Gate>(
         origin,
         EntryExtra {
             checks: checks && call.operation.is_write(),
+            session,
             ..EntryExtra::default()
         },
     )

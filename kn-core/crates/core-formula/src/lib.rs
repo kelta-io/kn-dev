@@ -51,7 +51,7 @@ pub use host::{
     LookupCatalog, LookupSignature, Refusal,
 };
 pub use limits::Limits;
-pub use money::{RateError, RateMatch, RateRow, resolve_rate};
+pub use money::{Conversion, ConvertError, RateError, RateMatch, RateRow, convert_amount, resolve_rate};
 pub use types::{FieldSchema, FieldType, ValueType};
 
 #[cfg(any(test, feature = "conformance"))]

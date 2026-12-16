@@ -215,6 +215,14 @@ fn the_catalog_entries_are_the_protocols() {
             TRANSACTION,
             include_str!("../../../../schemas/flows/tools/record.transaction.v1.schema.json"),
         ),
+        (
+            posting::POST,
+            include_str!("../../../../schemas/flows/tools/ledger.post.v1.schema.json"),
+        ),
+        (
+            posting::REVERSE,
+            include_str!("../../../../schemas/flows/tools/ledger.reverse.v1.schema.json"),
+        ),
     ];
     for (key, schema) in vendored {
         let schema: Value = serde_json::from_str(schema).unwrap();
@@ -232,13 +240,18 @@ fn the_catalog_entries_are_the_protocols() {
         assert_eq!(entry["maxTimeoutSeconds"], 60, "{key}");
         assert_eq!(
             entry["retry"],
-            json!([{"errorEquals": [BUSY], "maxRetries": 2}]),
+            if key.starts_with("ledger.") {
+                json!([{"errorEquals": [posting::LEDGER_BUSY], "maxRetries": 2}])
+            } else {
+                json!([{"errorEquals": [BUSY], "maxRetries": 2}])
+            },
             "{key}"
         );
         assert_eq!(entry["idempotent"], true, "{key}");
         assert!(entry.get("triggerTypes").is_none(), "{key}: every trigger type");
         for name in entry["errors"].as_array().unwrap() {
-            assert!(NAMES.contains(&name.as_str().unwrap()), "{key}: {name}");
+            let name = name.as_str().unwrap();
+            assert!(NAMES.contains(&name) || posting::NAMES.contains(&name), "{key}: {name}");
         }
     }
 }
@@ -288,4 +301,26 @@ fn details_hold_every_error() {
         pointers,
         ["/operations/1/attributes/name", "/operations/2/attributes/qty"]
     );
+}
+
+/// Kn-dev spec p10/03 R22: `money.convert`'s entry is its protocol schema, and its errors are its own.
+#[test]
+fn the_money_convert_entry_is_the_protocols() {
+    let package: Value =
+        serde_json::from_str(include_str!("../../../../metadata/system/records/flow-tools.json")).unwrap();
+    let entry = package["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["key"] == crate::money_tools::KEY)
+        .unwrap();
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../../schemas/flows/tools/money.convert.v1.schema.json"
+    ))
+    .unwrap();
+    assert_eq!(entry["inputSchema"], schema["$defs"]["input"]);
+    assert_eq!(entry["outputSchema"], schema["$defs"]["output"]);
+    for name in entry["errors"].as_array().unwrap() {
+        assert!(crate::money_tools::NAMES.contains(&name.as_str().unwrap()), "{name}");
+    }
 }

@@ -34,6 +34,7 @@ fn tickets(registry: &SystemCollectionRegistry) -> Collection {
             {"name": "notes", "type": "TEXT"},
             {"name": "hours", "type": "INTEGER"},
             {"name": "cost", "type": "RATE"},
+            {"name": "price", "type": "MONEY"},
             {"name": "openedOn", "type": "DATE"},
             {"name": "closedAt", "type": "DATETIME"},
             {"name": "urgent", "type": "BOOLEAN"},
@@ -245,4 +246,17 @@ fn the_collection_is_a_user_collection() {
     let at: Vec<String> = errors.iter().map(FieldError::pointer).collect();
     assert_eq!(at, ["/data/attributes/collection"]);
     assert_eq!(errors[0].code(), METRIC_INVALID);
+}
+
+/// Kn-dev spec p10/03 R28: a metric's measure never sums a `MONEY` field as a bare number: the
+/// save refuses it at the measure's `field`, pointing to the currency-closed `_aggregate`.
+#[test]
+fn a_money_measure_is_refused_at_save() {
+    for kind in ["sum", "avg", "min", "max"] {
+        let found = check(json!({"measure": {"kind": kind, "field": "price"}}));
+        assert_eq!(found.len(), 1, "{kind}: {found:?}");
+        assert_eq!(found[0].0, "/measure/field");
+        assert!(found[0].1.contains("MONEY"), "{found:?}");
+    }
+    assert!(pointers(json!({"measure": {"kind": "count"}})).is_empty());
 }

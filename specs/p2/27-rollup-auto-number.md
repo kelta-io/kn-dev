@@ -4,6 +4,8 @@
 > **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-shell, kn-sdk-rust (`DdlOp`) · **Extractor session:** Phase 2 extraction, 2026-11-06 · **Implementer session:** p2/26 session of 2026-11-07; not the extractor.
 > **Reference:** `kelta-io/kelta` at `2fe937b2c8a1649e5d80c64e7c352473b20c64f9` — trust the code at that SHA over any doc.
 
+> **Note (p10/04):** the auto-number counter is now keyed by `(field, scope_key)` and the attribute takes `scope`, `assignWhen` and `gapless` (spec p10/04 R24-R28); a rollup over a `MONEY` field is `ROLLUP_SUMMARY_MONEY` (spec p10/03 R26), `ROLLUP_SUMMARY` over it is `400 ROLLUP_INVALID`.
+
 ## 1. Scope
 
 Inventory rows: `core.formula.rollup-summary`, `core.formula.auto-number`, and the

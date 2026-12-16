@@ -40,10 +40,14 @@ pub const KEY_CONFLICT: &str = "LEDGER_KEY_CONFLICT";
 pub const ALREADY_REVERSED: &str = "LEDGER_ALREADY_REVERSED";
 
 /// One entry to post.
-struct Entry {
-    attributes: Value,
-    relationships: Option<Map<String, Value>>,
-    reverses: Option<Uuid>,
+#[derive(Debug, Clone)]
+pub struct Entry {
+    /// The entry's attributes.
+    pub attributes: Value,
+    /// Its to-one relationships, by field name.
+    pub relationships: Option<Map<String, Value>>,
+    /// The entry it reverses (R16), for a contra entry.
+    pub reverses: Option<Uuid>,
 }
 
 /// What a route answers: the resource type and the reversed group of a reversal.
@@ -89,7 +93,11 @@ fn attributes_of(bytes: &Bytes, resource: &str) -> Result<Map<String, Value>, Ap
         .ok_or_else(|| payload("The request has data.attributes", "/data/attributes"))
 }
 
-fn posting_key(attributes: &Map<String, Value>) -> Result<String, ApiError> {
+/// The `postingKey` attribute of a posting or reversal (R10).
+///
+/// # Errors
+/// `400` when it is missing or not 1 to 100 characters.
+pub fn posting_key(attributes: &Map<String, Value>) -> Result<String, ApiError> {
     match attributes.get("postingKey") {
         None | Some(Value::Null) => Err(required(
             "required",
@@ -124,6 +132,38 @@ fn entry_pointers(error: ApiError, operations: usize) -> ApiError {
                             Some(rest) => format!("/data/attributes/entries/{index}/{rest}"),
                             None if rest.is_empty() => format!("/data/attributes/entries/{index}"),
                             None => format!("/data/attributes/entries/{index}/{rest}"),
+                        })
+                    })
+                    .unwrap_or(pointer);
+                *object.source_mut() = Some(Source::Pointer(mapped));
+            }
+            object
+        })
+        .collect();
+    ApiError::from_objects(status, objects)
+}
+
+/// `error`'s pointers, which a flow tool's group places under `/operations/<i>`, as the tool's own
+/// input's: `/entries/<i>/...` (R10).
+#[must_use]
+pub fn tool_entry_pointers(error: ApiError, entries: usize) -> ApiError {
+    let status = error.status();
+    let objects = error
+        .error_objects()
+        .iter()
+        .cloned()
+        .map(|mut object| {
+            if let Some(Source::Pointer(pointer)) = object.source().cloned() {
+                let mapped = pointer
+                    .strip_prefix("/operations/")
+                    .and_then(|rest| {
+                        let (index, rest) = rest.split_once('/').unwrap_or((rest, ""));
+                        let index: usize = index.parse().ok().filter(|i| *i < entries)?;
+                        let rest = rest.strip_prefix("data/").unwrap_or(rest);
+                        Some(if rest.is_empty() {
+                            format!("/entries/{index}")
+                        } else {
+                            format!("/entries/{index}/{rest}")
                         })
                     })
                     .unwrap_or(pointer);
@@ -204,6 +244,86 @@ fn key_conflict(key: &str) -> ApiError {
     .with_meta(Map::from_iter([("group".to_owned(), json!(key))]))
 }
 
+/// A posting's operations, ready to run: one `add` per entry, and the stamps that make them a group.
+#[derive(Debug)]
+pub struct Prepared {
+    /// One `add` per entry, in line order, each carrying the posting key.
+    pub operations: Vec<Operation>,
+    /// The ledger stamp of each operation, by index (R10).
+    pub stamps: BTreeMap<usize, core_metadata::EntryStamp>,
+    /// The posting's content hash (R14).
+    pub hash: String,
+    /// The new group's id.
+    pub group: String,
+}
+
+/// The atomic request for `entries` of `collection` under `key` (R10): the operations, the new
+/// group's stamps and the content hash a replay compares.
+#[must_use]
+pub fn prepare(
+    collection: &str,
+    key: &str,
+    entries: &[Entry],
+    session: &core_metadata::extensions::WriteSession,
+) -> Prepared {
+    let operations: Vec<Operation> = entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| Operation {
+            index,
+            kind: Kind::Add,
+            collection: collection.to_owned(),
+            target: None,
+            by_ref: false,
+            declares: None,
+            attributes: Some(entry.attributes.clone()),
+            relationships: entry.relationships.clone(),
+            if_match: None,
+            posting_key: Some(key.to_owned()),
+            reverses: entry.reverses,
+            uses: Vec::new(),
+        })
+        .collect();
+    let stamps = posting_stamps(&operations, session);
+    let hash = stamps.get(&0).map(|s| s.hash.clone()).unwrap_or_default();
+    let group = stamps.get(&0).map(|s| s.group.to_string()).unwrap_or_default();
+    Prepared {
+        operations,
+        stamps,
+        hash,
+        group,
+    }
+}
+
+/// A group as stored: its id and its entries' ids in line order.
+#[derive(Debug)]
+pub struct Posted {
+    /// The `entryGroup`.
+    pub group: String,
+    /// The entry ids, in line order.
+    pub ids: Vec<String>,
+}
+
+/// The group already posted under `key` at the caller's node, when it holds `hash` (R14: a replay
+/// answers it and emits nothing).
+///
+/// # Errors
+/// `409 LEDGER_KEY_CONFLICT` when the key holds a group with other content.
+pub async fn replay(
+    tx: &mut kn_db::TenantTx<'_>,
+    collection: &core_model::Collection,
+    key: &str,
+    hash: &str,
+) -> Result<Option<Posted>, ApiError> {
+    let Some((group, stored, ids)) = existing(tx, collection, key).await? else {
+        return Ok(None);
+    };
+    if stored != hash {
+        return Err(key_conflict(key));
+    }
+    Ok(Some(Posted { group, ids }))
+}
+
 /// Posts `entries` of `collection` as one group under `key` (R10, R14); `kind` names the resource.
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)] // the request's steps in order, as the atomic route's
 async fn post<G: Gate>(
@@ -236,26 +356,12 @@ async fn post<G: Gate>(
     }
     let ready = records::tool_ready(state, &identity).await?;
     let session = core_metadata::extensions::WriteSession::new();
-    let operations: Vec<Operation> = entries
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| Operation {
-            index,
-            kind: Kind::Add,
-            collection: collection.to_owned(),
-            target: None,
-            by_ref: false,
-            declares: None,
-            attributes: Some(entry.attributes.clone()),
-            relationships: entry.relationships.clone(),
-            if_match: None,
-            posting_key: Some(key.to_owned()),
-            reverses: entry.reverses,
-            uses: Vec::new(),
-        })
-        .collect();
-    let stamps = posting_stamps(&operations, &session);
-    let hash = stamps.get(&0).map(|s| s.hash.clone()).unwrap_or_default();
+    let Prepared {
+        operations,
+        stamps,
+        hash,
+        ..
+    } = prepare(collection, key, entries, &session);
     let mut tx = state
         .db
         .begin_tenant(&scope, state.gate.binding(&identity))
@@ -275,12 +381,9 @@ async fn post<G: Gate>(
         ));
     }
     // R14: the key's rows at the caller's node.
-    if let Some((group, stored, ids)) = existing(&mut tx, &resolved.collection, key).await? {
+    if let Some(posted) = replay(&mut tx, &resolved.collection, key, &hash).await? {
         tx.rollback().await.ok();
-        if stored != hash {
-            return Err(key_conflict(key));
-        }
-        let document = json!({ "data": resource(kind, &group, key, &ids) });
+        let document = json!({ "data": resource(kind, &posted.group, key, &posted.ids) });
         return Ok(ctx.document(StatusCode::OK, &document));
     }
     let mut runner = RouteRunner {
@@ -366,6 +469,52 @@ fn finish(ctx: &Context, mut response: Response) -> Response {
     response
 }
 
+/// The entries of a posting's `entries` attribute (R10): each an object of attributes, or a
+/// resource-shaped `{attributes, relationships}`.
+///
+/// # Errors
+/// `400` for a missing, empty or malformed list.
+pub fn entries_of(attributes: &Map<String, Value>) -> Result<Vec<Entry>, ApiError> {
+    let entries = attributes
+        .get("entries")
+        .and_then(Value::as_array)
+        .ok_or_else(|| required("required", "A posting has entries", "/data/attributes/entries"))?
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            let object = entry
+                .as_object()
+                .ok_or_else(|| payload("An entry is an object", &format!("/data/attributes/entries/{i}")))?;
+            // An entry is its attributes, or a resource-shaped {attributes, relationships}.
+            let resourced = object.get("attributes").is_some_and(Value::is_object)
+                && object
+                    .keys()
+                    .all(|k| matches!(k.as_str(), "attributes" | "relationships"));
+            Ok(if resourced {
+                Entry {
+                    attributes: object.get("attributes").cloned().unwrap_or(Value::Null),
+                    relationships: object.get("relationships").and_then(Value::as_object).cloned(),
+                    reverses: None,
+                }
+            } else {
+                Entry {
+                    attributes: entry.clone(),
+                    relationships: None,
+                    reverses: None,
+                }
+            })
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    if entries.is_empty() {
+        return Err(required(
+            "minItems",
+            "A posting has entries",
+            "/data/attributes/entries",
+        ));
+    }
+    Ok(entries)
+}
+
 /// `POST /{slug}/api/{collection}/_postings` (R10).
 pub async fn postings<G: Gate>(
     State(state): State<RecordsState<G>>,
@@ -378,43 +527,7 @@ pub async fn postings<G: Gate>(
     let outcome = async {
         let attributes = attributes_of(&bytes, "ledger-postings")?;
         let key = posting_key(&attributes)?;
-        let entries = attributes
-            .get("entries")
-            .and_then(Value::as_array)
-            .ok_or_else(|| required("required", "A posting has entries", "/data/attributes/entries"))?
-            .iter()
-            .enumerate()
-            .map(|(i, entry)| {
-                let object = entry
-                    .as_object()
-                    .ok_or_else(|| payload("An entry is an object", &format!("/data/attributes/entries/{i}")))?;
-                // An entry is its attributes, or a resource-shaped {attributes, relationships}.
-                let resourced = object.get("attributes").is_some_and(Value::is_object)
-                    && object
-                        .keys()
-                        .all(|k| matches!(k.as_str(), "attributes" | "relationships"));
-                Ok(if resourced {
-                    Entry {
-                        attributes: object.get("attributes").cloned().unwrap_or(Value::Null),
-                        relationships: object.get("relationships").and_then(Value::as_object).cloned(),
-                        reverses: None,
-                    }
-                } else {
-                    Entry {
-                        attributes: entry.clone(),
-                        relationships: None,
-                        reverses: None,
-                    }
-                })
-            })
-            .collect::<Result<Vec<_>, ApiError>>()?;
-        if entries.is_empty() {
-            return Err(required(
-                "minItems",
-                "A posting has entries",
-                "/data/attributes/entries",
-            ));
-        }
+        let entries = entries_of(&attributes)?;
         let kind = Kind2 {
             resource: "ledger-postings",
             reversed: None,
@@ -503,6 +616,36 @@ fn contra(
             .and_then(Value::as_str)
             .and_then(|id| Uuid::parse_str(id).ok()),
     })
+}
+
+/// The `409 LEDGER_ALREADY_REVERSED` for a group whose first entry `found` (a contra entry as
+/// served) already reverses (R17); `meta.group` names the reversing group.
+#[must_use]
+pub fn already_reversed(found: &Value) -> ApiError {
+    let by = found
+        .pointer(&format!("/attributes/{}", names::ENTRY_GROUP))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    ApiError::new(StatusCode::CONFLICT, ALREADY_REVERSED, "The group was reversed already")
+        .with_meta(Map::from_iter([("group".to_owned(), json!(by))]))
+}
+
+/// The contra entries of the served entries `originals` of one group, in order (R16).
+///
+/// # Errors
+/// `500` when an entry cannot be negated (a ledger without an amount).
+pub fn contra_entries(
+    collection: &core_model::Collection,
+    originals: &[Value],
+    date: Option<&str>,
+    reason: Option<&str>,
+) -> Result<Vec<Entry>, ApiError> {
+    originals
+        .iter()
+        .map(|o| contra(collection, o, date, reason))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| ApiError::internal(&"a ledger entry could not be reversed"))
 }
 
 /// `POST /{slug}/api/{collection}/_reversals` (R16-R18): the whole group, once, as contra entries.
@@ -620,23 +763,11 @@ pub async fn reversals<G: Gate>(
                 .unwrap_or(None);
             if let Some(found) = found {
                 tx.rollback().await.ok();
-                let by = found
-                    .pointer(&format!("/attributes/{}", names::ENTRY_GROUP))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                return Err(
-                    ApiError::new(StatusCode::CONFLICT, ALREADY_REVERSED, "The group was reversed already")
-                        .with_meta(Map::from_iter([("group".to_owned(), json!(by))])),
-                );
+                return Err(already_reversed(&found));
             }
         }
         tx.rollback().await.ok();
-        let entries = originals
-            .iter()
-            .map(|o| contra(&resolved.collection, o, date.as_deref(), reason.as_deref()))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| ApiError::internal(&"a ledger entry could not be reversed"))?;
+        let entries = contra_entries(&resolved.collection, &originals, date.as_deref(), reason.as_deref())?;
         let kind = Kind2 {
             resource: "ledger-reversals",
             reversed: Some(&group),

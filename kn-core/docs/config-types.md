@@ -46,6 +46,10 @@ by-id reference (`LOOKUP`, `MASTER_DETAIL`) as its target's natural key.
   embedded by `core_model::protocol`) carries that schema's `x-kn-ref`s: `ui-routes.target`
   (`ui-route-target.v1`: a redirect's `ref`), `collections.uniqueConstraints`, `collections.rangeKeys`
   (`unique-constraints.v1`: each `fields[]` name, `within: "self"`).
+  `collections.ledger` (`ledger.v1`, kn-dev spec p10/04 R1) names its `account`, `amount`, `effectiveDate` and
+  `dimensions` fields the same way (`within: "self"`, `onDelete: restrict`: `409 IN_USE` while the ledger names them);
+  a config plan that sets it adds the six system fields and `DdlOp::CreateLedgerGuards` (append-only and balance
+  triggers), and a plan that deletes a ledger collection is a destructive step.
   The walker also follows `x-kn-ref` under `propertyNames`: each object key is a reference value
   (kn-dev spec p8/09 R6: the field names of a metric's `filter`, `metric-definition.v1`).
 - A `JSON` field with `schemaFrom` validates against the schema in the row its sibling reference

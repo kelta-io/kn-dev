@@ -79,4 +79,23 @@ test.describe('P10.03 money', forSlice('p10/03'), () => {
     expect(cleared.status, show(cleared)).toBe(200);
     expect((cleared.body.data as { attributes: { price: unknown } }).attributes.price).toBeNull();
   });
+  test('_aggregate: a sum is a money object per currency group, an open one is moneyCurrencyOpen, a bare groupBy is refused', async ({ request }) => {
+    const c = await priced(request);
+    for (const [amount, currency] of [['10.00', 'USD'], ['20.50', 'USD'], ['300', 'JPY']]) {
+      const made = await postRecord(request, tenantA, c.name, { price: { amount, currency } });
+      expect(made.status, show(made)).toBe(201);
+    }
+    const grouped = await call(request, tenantA, 'GET', `/api/${c.name}/_aggregate?groupBy=price.currency&sumOf=price.amount`);
+    expect(grouped.status, show(grouped)).toBe(200);
+    const groups = (grouped.body.data as { attributes: { groups: { key: Record<string, string>; sum: Record<string, unknown> }[] } }).attributes.groups;
+    const by = Object.fromEntries(groups.map((g) => [g.key['price.currency'], g.sum['price.amount']]));
+    expect(by.USD, 'exact, with the exponent digits').toEqual({ amount: '30.50', currency: 'USD' });
+    expect(by.JPY).toEqual({ amount: '300', currency: 'JPY' });
+    const open = await call(request, tenantA, 'GET', `/api/${c.name}/_aggregate?sumOf=price.amount`);
+    expect(open.status, show(open)).toBe(400);
+    for (const bare of ['groupBy=price&sumOf=price.amount', 'groupBy=price.amount']) {
+      const refused = await call(request, tenantA, 'GET', `/api/${c.name}/_aggregate?${bare}`);
+      expect(refused.status, show(refused)).toBe(400);
+    }
+  });
 });

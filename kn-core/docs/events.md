@@ -29,6 +29,8 @@ id), `userId` (the acting principal, `null` when none acts), `timestamp` (RFC 33
 `data` and `previousData` removed, `payloadOmitted: true`; consumers re-read the record. Any
 other event over the limit, or a slim one still over it, fails the write (`500 INTERNAL_ERROR`).
 
+A ledger entry (kn-dev spec p10/04 R19) emits `record.created` in its posting's transaction, entries of a group in `line` order; a replay emits nothing and no other ledger event type exists. A `MONEY` value is the object `{amount, currency}` in `data`, `previousData` and `changedFields` (one entry, a change of currency alone included; kn-dev spec p10/03 R31).
+
 A rollup write (spec p2/27) emits `record.updated` for the parent, in the child's transaction, and
 only when the value changed. It makes no record version, and `updatedAt` stays.
 

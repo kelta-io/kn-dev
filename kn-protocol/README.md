@@ -252,6 +252,19 @@ is stored on the parent and served, filtered and sorted as an ordinary field. It
 the `childCollection` member), so the config graph orders them before the rollup and refuses
 their delete while it names them (kn-dev spec p2/27 §9).
 
+`autoNumber` also takes `scope` (`{field}` or `{node}`: one counter per value), `assignWhen` (a boolean
+condition: the number is taken by the first write that makes it true) and `gapless` (kn-dev spec p10/04
+R24-R27).
+
+## Ledger contracts (P10.04)
+
+`schemas/metadata/ledger.v1.schema.json` is the closed `ledger` attribute of a collection (`account`,
+`amount`, `effectiveDate`, `dimensions`). `openapi/core/records.yaml` has `POST /api/{collection}/_postings`
+and `_reversals` (the `ledger-postings` and `ledger-reversals` documents), the `runningBalance` query
+parameter and the money-shaped `_aggregate` answer; `schemas/flows/tools/ledger.post.v1.schema.json` and
+`ledger.reverse.v1.schema.json` are the flow tools' input and output (`$defs/input`, `$defs/output`, the
+`flow-tools` rows of kn-core's package). `@kn/sdk` has `ledgerPosting` and `ledgerReversal` builders.
+
 ## Formula contracts (P2.16)
 
 `schemas/metadata/formula.v1.schema.json` is the closed expression/immutable result-type
