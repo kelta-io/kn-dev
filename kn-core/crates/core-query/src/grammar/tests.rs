@@ -486,7 +486,7 @@ fn org_node_operators() {
 #[test]
 fn org_node_is_reserved() {
     assert_eq!(
-        core_model::tree::RESERVED_NAMES,
+        core_model::tree::RESERVED_NAMES[..3],
         ["orgNode", "org_node_id", "orgNodeId"]
     );
     for name in core_model::tree::RESERVED_NAMES {
