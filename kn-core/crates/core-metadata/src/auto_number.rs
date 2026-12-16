@@ -188,8 +188,7 @@ pub async fn assign(
             let settings = settings
                 .ok_or_else(|| WriteError::Internal("an assignWhen series needs the pipeline's settings".into()))?;
             let due =
-                crate::rules::evaluate_conditions(settings, tx.tenant(), collection, &merged, &[expression.as_str()])
-                    .await?;
+                crate::rules::evaluate_conditions(settings, tx, collection, &merged, &[expression.as_str()]).await?;
             if due.first().copied().flatten() != Some(true) {
                 continue;
             }

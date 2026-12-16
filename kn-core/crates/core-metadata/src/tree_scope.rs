@@ -248,6 +248,8 @@ mod tests {
             "approval-requests",
             "bulk-job-results",
             "bulk-jobs",
+            // Spec p10/07: a snapshot is written at the node that took it.
+            "data-snapshots",
             "flow-run-steps",
             "flow-runs",
             "flow-signals",
