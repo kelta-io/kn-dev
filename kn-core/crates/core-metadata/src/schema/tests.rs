@@ -50,6 +50,7 @@ fn phase1_types_snapshot() {
             "collections",
             "components",
             "connected-apps",
+            "connectors",
             "credential-types",
             "credentials",
             "currencies",
