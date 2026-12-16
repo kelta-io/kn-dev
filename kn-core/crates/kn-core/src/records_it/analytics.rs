@@ -320,3 +320,190 @@ async fn definer_function_runs_under_a_bypassrls_owner(pool: PgPoolOptions, conn
     assert!(x.chars().all(|c| c.is_ascii_hexdigit()));
     h.stop().await;
 }
+
+// --- R20, R34-R38, R36: the jobs ---
+
+/// One run of `handler` for the harness's tenant with `parameters`.
+async fn run_job(
+    h: &Harness,
+    handler: &dyn core_jobs::run::TypeHandler,
+    parameters: Value,
+) -> core_jobs::run::TypeOutput {
+    let run = core_jobs::run::TypeRun {
+        tenant: &h.scope,
+        run_id: Uuid::now_v7(),
+        parameters: &parameters,
+        run_as: None,
+        fan_out: None,
+        due_at: jiff::Timestamp::now(),
+        deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(120),
+        attempt: 1,
+    };
+    match handler.run(run).await {
+        Ok(out) => out,
+        Err(e) => panic!("the job failed: {e:?}"),
+    }
+}
+
+async fn status_of(h: &Harness, name: &str) -> (String, Option<String>) {
+    let r = rows(
+        h,
+        &format!("SELECT status, drift FROM analytics_schema WHERE name = '{name}'"),
+    )
+    .await;
+    (r[0][0].clone().unwrap(), r[0][1].clone())
+}
+
+fn health(h: &Harness) -> Arc<crate::analytics::health::Health> {
+    crate::analytics::health::Health::new(
+        h.db.clone(),
+        h.settings.clone(),
+        h.emitter.clone(),
+        h.pipeline.registry_arc(),
+        None,
+    )
+}
+
+/// R20: a table over `analytics.index.sync-rows` leaves the declaration `applying`; the index job
+/// builds the cursor index without a transaction and the declaration becomes `active`.
+#[sqlx::test(migrations = false)]
+async fn large_table_index_is_built_by_the_job_and_declaration_is_applying(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::with(
+        pool,
+        connect,
+        &[
+            ("analytics.enabled", "true"),
+            ("analytics.deprecation.min-days", "0"),
+            ("analytics.index.sync-rows", "1"),
+        ],
+    )
+    .await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    for n in 0..5 {
+        h.create("gadgets", json!({"name": format!("g{n}"), "size": n})).await;
+    }
+    h.tdb.try_as_superuser("ANALYZE").await.unwrap();
+    h.create("analytics-schemas", declaration("shop", 1, gadget_views(json!([]))))
+        .await;
+    assert_eq!(status_of(&h, "shop").await.0, "applying");
+    let index = crate::analytics::index::Index::new(h.db.clone(), h.settings.clone(), h.pipeline.registry_arc());
+    let out = run_job(&h, index.as_ref(), json!({})).await;
+    assert_eq!(out.output["completed"], json!(1), "{:?}", out.output);
+    assert_eq!(status_of(&h, "shop").await.0, "active");
+    // A second run has nothing to do.
+    let again = run_job(&h, index.as_ref(), json!({})).await;
+    assert_eq!(again.output["completed"], json!(0));
+    h.stop().await;
+}
+
+/// R36, R37: the health job finds a dropped view, repairs it, and stamps the declaration's last
+/// change.
+#[sqlx::test(migrations = false)]
+async fn health_publishes_lag_freshness_and_drift(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, ENABLED).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.create("gadgets", json!({"name": "a", "size": 1})).await;
+    h.create("analytics-schemas", declaration("shop", 1, gadget_views(json!([]))))
+        .await;
+    let schema = published(&h, "shop", 1);
+    h.tdb
+        .try_as_superuser(&format!("DROP VIEW {schema}.gadgets"))
+        .await
+        .unwrap();
+    let job = health(&h);
+    let out = run_job(&h, job.as_ref(), json!({})).await;
+    assert_eq!(out.output["repaired"], json!(1), "{:?}", out.output);
+    let back = rows(&h, &format!("SELECT count(*)::text FROM {schema}.gadgets")).await;
+    assert_eq!(back[0][0].as_deref(), Some("1"));
+    assert_eq!(status_of(&h, "shop").await, ("active".into(), Some("NONE".into())));
+    let stamped = rows(
+        &h,
+        "SELECT (last_change_at IS NOT NULL)::text FROM analytics_schema WHERE name = 'shop'",
+    )
+    .await;
+    assert_eq!(stamped[0][0].as_deref(), Some("true"));
+    h.stop().await;
+}
+
+/// R38: a view of the tenant's schema that reads another tenant's data is found by the catalog
+/// self-check: the grants are revoked and the declaration is `blocked`.
+#[sqlx::test(migrations = false)]
+async fn catalog_self_check_fails_on_a_planted_cross_tenant_view(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, ENABLED).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.create("analytics-schemas", declaration("shop", 1, gadget_views(json!([]))))
+        .await;
+    let (other, _) = h.other_tenant("other").await;
+    let schema = published(&h, "shop", 1);
+    h.tdb
+        .try_as_superuser(&format!(
+            "CREATE VIEW {schema}.planted AS SELECT '{}'::text AS t",
+            other.id().as_uuid()
+        ))
+        .await
+        .unwrap();
+    let job = health(&h);
+    let out = run_job(&h, job.as_ref(), json!({})).await;
+    assert_eq!(out.output["blocked"], json!(1), "{:?}", out.output);
+    assert_eq!(status_of(&h, "shop").await.0, "blocked");
+    h.stop().await;
+}
+
+/// R5, R13: a declaration's views name only its own tenant's data schema.
+#[sqlx::test(migrations = false)]
+async fn apply_names_only_its_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, ENABLED).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.create("analytics-schemas", declaration("shop", 1, gadget_views(json!([]))))
+        .await;
+    let (other, _) = h.other_tenant("other").await;
+    let schema = published(&h, "shop", 1);
+    let bare = schema.trim_matches('"').to_owned();
+    let defs = rows(
+        &h,
+        &format!("SELECT definition FROM pg_views WHERE schemaname = '{bare}'"),
+    )
+    .await;
+    assert!(!defs.is_empty());
+    let theirs = other.data_schema().to_string();
+    for d in &defs {
+        let d = d.first().cloned().flatten().unwrap_or_default();
+        assert!(!d.contains(&theirs), "{d}");
+        assert!(!d.contains(&other.id().as_uuid().to_string()), "{d}");
+    }
+    h.stop().await;
+}
+
+/// R30, R34: `core.analytics.maintain` counts the tombstones past retention until it is armed,
+/// then prunes them.
+#[sqlx::test(migrations = false)]
+async fn maintain_dry_runs_the_prune_until_armed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, ENABLED).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let a = h.create("gadgets", json!({"name": "a"})).await;
+    let id = a["id"].as_str().unwrap().to_owned();
+    let (status, body) = h.call(Method::DELETE, &format!("gadgets/{id}"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    h.tdb
+        .try_as_superuser("UPDATE record_tombstone SET deleted_at = now() - interval '4000 days'")
+        .await
+        .unwrap();
+    let job = crate::analytics::jobs::Maintain::new(
+        h.db.clone(),
+        h.settings.clone(),
+        h.emitter.clone(),
+        h.pipeline.registry_arc(),
+    );
+    let dry = run_job(&h, job.as_ref(), json!({})).await;
+    assert_eq!(dry.output["dryRun"], json!(true), "{:?}", dry.output);
+    assert_eq!(dry.output["matchedTombstones"], json!(1));
+    assert_eq!(dry.output["prunedTombstones"], json!(0));
+    assert_eq!(tombstones(&h, "gadgets").await.len(), 1);
+    let armed = run_job(&h, job.as_ref(), json!({"armed": true})).await;
+    assert_eq!(armed.output["prunedTombstones"], json!(1), "{:?}", armed.output);
+    assert!(tombstones(&h, "gadgets").await.is_empty());
+    h.stop().await;
+}

@@ -85,11 +85,20 @@ pub fn reconcile_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
         Box::pin(async move {
             let scopes = tenant_scopes(db).await?;
             let settings = core_settings::layers::job_registry(db).await;
+            let settings = Arc::new(settings);
             let lock_timeout =
-                View::new(Arc::new(settings), None).millis_or(DDL_LOCK_TIMEOUT_KEY, DDL_LOCK_TIMEOUT_DEFAULT);
-            core_storage::reconcile::run(db, &registry, &scopes, lock_timeout, &*out)
+                View::new(settings.clone(), None).millis_or(DDL_LOCK_TIMEOUT_KEY, DDL_LOCK_TIMEOUT_DEFAULT);
+            let report = core_storage::reconcile::run(db, &registry, &scopes, lock_timeout, &*out)
                 .await
-                .map(drop)
+                .map(drop);
+            // Kn-dev spec p10/17 R36: the published analytics schemas against their contracts.
+            let platform = View::new(settings, None);
+            let limits = core_analytics::reconcile::step_limits(
+                platform.get_or("analytics.enabled", false),
+                i64::try_from(platform.u64_or("analytics.index.sync-rows", 5_000_000)).unwrap_or(i64::MAX),
+            );
+            core_analytics::reconcile::run(db, &registry, &scopes, lock_timeout, &limits, &*out).await;
+            report
         })
     })
 }

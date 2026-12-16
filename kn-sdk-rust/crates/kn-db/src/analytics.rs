@@ -761,6 +761,24 @@ pub fn render_cursor_index(data_schema: &SchemaName, table: &str) -> Result<Vec<
     )])
 }
 
+/// The statements of a concurrent cursor index build (R20): the check for an invalid leftover
+/// of an interrupted build (`$1` of the first is the qualified index name), the drop of it, and
+/// `CREATE INDEX CONCURRENTLY`. Not a transaction: the caller runs them one by one on a connection
+/// of its own ([`crate::Db::build_analytics_cursor_index`]).
+pub fn render_concurrent_cursor_index(data_schema: &SchemaName, table: &str) -> Result<(String, String, String)> {
+    check_table(table)?;
+    let index = format!("{}.{}", data_schema.quoted(), quote_identifier(&cursor_index(table)));
+    let invalid = "SELECT 1 FROM pg_index i WHERE i.indexrelid = to_regclass($1) AND NOT i.indisvalid".to_owned();
+    let drop = format!("DROP INDEX IF EXISTS {index}");
+    let create = format!(
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS {} ON {}.{} (tenant_id, updated_at, id)",
+        quote_identifier(&cursor_index(table)),
+        data_schema.quoted(),
+        quote_identifier(table)
+    );
+    Ok((invalid, drop, create))
+}
+
 /// Drops the cursor index.
 pub fn render_drop_cursor_index(data_schema: &SchemaName, table: &str) -> Result<Vec<String>> {
     check_table(table)?;
@@ -1098,6 +1116,19 @@ pub async fn published_schema_problems(
         }
     }
     Ok(problems)
+}
+
+/// [`published_schema_problems`] for the application's own session in a platform transaction
+/// (the job's catalog self-check, R38): the schemas of `expected` against the catalog.
+pub async fn platform_catalog_check(
+    tx: &mut crate::PlatformTx<'_>,
+    expected: &[ExpectedSchema],
+) -> std::result::Result<Vec<String>, sqlx::Error> {
+    let conn = tx.raw();
+    let app: String = sqlx::query_scalar("SELECT session_user::text")
+        .fetch_one(&mut *conn)
+        .await?;
+    published_schema_problems(&mut *conn, &app, expected).await
 }
 
 #[cfg(test)]

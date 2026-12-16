@@ -50,7 +50,21 @@ pub const VARS: ServiceVars = ServiceVars {
         KMS_ENDPOINT_VAR,
         KMS_TOKEN_VAR,
         KMS_CA_FILE_VAR,
+        ANALYTICS_REPLICA_URL_VAR,
     ],
+};
+
+/// `KN_ANALYTICS_REPLICA_URL` (kn-dev spec p10/17 R34): the platform's own read-only monitor login on
+/// the analytics replica.
+pub const ANALYTICS_REPLICA_URL: &str = "KN_ANALYTICS_REPLICA_URL";
+
+/// [`ANALYTICS_REPLICA_URL`]: optional; unset, the health job publishes no replica lag. A secret.
+pub const ANALYTICS_REPLICA_URL_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: ANALYTICS_REPLICA_URL,
+    required: false,
+    secret: true,
+    default: None,
+    format: "PostgreSQL connection string of the platform's read-only monitor login on the replica; it needs no tenant data",
 };
 
 /// `KN_KEY_PROVIDER` (spec p10/18 R14): `local` (the key ring wraps data keys) or `kms`.

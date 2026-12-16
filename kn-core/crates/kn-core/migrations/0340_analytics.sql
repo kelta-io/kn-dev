@@ -21,6 +21,7 @@ CREATE TABLE analytics_schema (
     drift text NOT NULL DEFAULT 'NONE' CHECK (drift IN ('NONE', 'MISSING_VIEW', 'DEFINITION_CHANGED', 'ORPHAN_OBJECT', 'BLOCKED_COLUMN')),
     created_at timestamptz NOT NULL DEFAULT now(),
     created_by uuid,
+    last_change_at timestamptz,
     updated_at timestamptz NOT NULL,
     updated_by uuid,
     UNIQUE (tenant_id, id),

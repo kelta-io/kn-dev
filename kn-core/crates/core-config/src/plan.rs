@@ -931,6 +931,43 @@ fn ddl_of(
     ops
 }
 
+/// Kn-dev spec p10/17 R32: the DDL an `analytics-schemas` item's apply runs, each view and cursor
+/// index a line (as `unique_ops` and `range_ops` list a collection's keys): the schema, one view
+/// per declared view, one cursor index per collection read. The apply itself plans the columns.
+fn analytics_lines(node: &NodeId, action: Action, form: Option<&Map<String, Value>>) -> Vec<DdlLine> {
+    if node.kind != "analytics-schemas" || matches!(action, Action::Delete | Action::Orphan) {
+        return Vec::new();
+    }
+    let Some(form) = form else { return Vec::new() };
+    let line = |op: &str, table: Option<&str>| DdlLine {
+        op: op.to_owned(),
+        table: table.map(str::to_owned),
+        column: None,
+        count: None,
+    };
+    if text(form, "status") == Some("retired") {
+        return vec![line("AnalyticsDropSchema", None)];
+    }
+    let mut lines = vec![line("AnalyticsCreateSchema", None)];
+    let views: Vec<&Map<String, Value>> = form
+        .get("views")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .collect();
+    let mut collections = BTreeSet::new();
+    for view in &views {
+        lines.push(line("AnalyticsCreateView", text(view, "name")));
+        if let Some(collection) = text(view, "collection")
+            && collections.insert(collection)
+        {
+            lines.push(line("AnalyticsCreateCursorIndex", Some(collection)));
+        }
+    }
+    lines
+}
+
 fn ddl_line(op: &DdlOp) -> DdlLine {
     let debug = format!("{op:?}");
     let name = debug.split([' ', '(', '{']).next().unwrap_or_default().to_owned();
@@ -1700,7 +1737,11 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
             blocked,
             blocked_by: None,
             shared_lock,
-            ddl: ops.iter().map(ddl_line).collect(),
+            ddl: ops
+                .iter()
+                .map(ddl_line)
+                .chain(analytics_lines(node, action, form))
+                .collect(),
             cascade,
             changes: changes(stored, form, &found),
         });

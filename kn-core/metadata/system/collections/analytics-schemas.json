@@ -105,6 +105,11 @@
       "validation": {
         "pattern": "^(NONE|MISSING_VIEW|DEFINITION_CHANGED|ORPHAN_OBJECT|BLOCKED_COLUMN)$"
       }
+    },
+    {
+      "name": "lastChangeAt",
+      "type": "DATETIME",
+      "description": "When the newest change of the declaration's tables was written: the freshness of its views (R35). Set by the health job; empty before its first run or while the tables are empty."
     }
   ]
 }

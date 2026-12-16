@@ -6,7 +6,7 @@
 //! - **expire**: a grant of this tenant past its `expiresAt` is revoked and marked `EXPIRED`, with
 //!   `analytics-grant.expired` audited (R24);
 //! - **prune**: tombstones older than `analytics.tombstone.retention-days` are deleted in batches
-//!   (R16).
+//!   (R16), once the scheduled job's `armed` parameter is true; until then only counted (dry run).
 
 use std::sync::Arc;
 
@@ -51,7 +51,7 @@ impl Maintain {
         })
     }
 
-    async fn run_tenant(&self, tenant: &TenantScope) -> Result<TypeOutput, TypeFailure> {
+    async fn run_tenant(&self, tenant: &TenantScope, armed: bool) -> Result<TypeOutput, TypeFailure> {
         let transient = |e: &dyn std::fmt::Display| TypeFailure::Transient(format!("analytics maintain: {e}"));
         let queue = self
             .emitter
@@ -62,7 +62,7 @@ impl Maintain {
             .await
             .map_err(|e| transient(&e))?;
         let label = NodeBinding::root("kn-core:analytics/jobs");
-        let (mut retired, mut expired, mut pruned) = (0_u64, 0_u64, 0_u64);
+        let (mut retired, mut expired) = (0_u64, 0_u64);
 
         // Retire at the sunset.
         let mut tx = self.db.begin_tenant(tenant, label).await.map_err(|e| transient(&e))?;
@@ -164,35 +164,60 @@ impl Maintain {
         }
         let _ = &self.registry;
 
-        // Prune tombstones.
-        for _ in 0..MAX_BATCHES {
-            let mut tx = self.db.begin_tenant(tenant, label).await.map_err(|e| transient(&e))?;
-            let gone = sqlx::query(
-                "DELETE FROM record_tombstone WHERE ctid IN (SELECT ctid FROM record_tombstone \
-                 WHERE deleted_at < now() - make_interval(days => $1::int) LIMIT $2)",
-            )
-            .bind(i32::try_from(limits.retention_days).unwrap_or(i32::MAX))
-            .bind(BATCH)
-            .execute(tx.conn())
-            .await
-            .map_err(|e| transient(&e))?
-            .rows_affected();
-            tx.commit().await.map_err(|e| transient(&e))?;
-            pruned += gone;
-            if gone < BATCH as u64 {
-                break;
+        // Prune tombstones: counted only, until the scheduled job's `armed` parameter is true
+        // (spec p3/04's dry run).
+        let mut pruned = 0_u64;
+        if armed {
+            for _ in 0..MAX_BATCHES {
+                let mut tx = self.db.begin_tenant(tenant, label).await.map_err(|e| transient(&e))?;
+                let gone = sqlx::query(
+                    "DELETE FROM record_tombstone WHERE ctid IN (SELECT ctid FROM record_tombstone \
+                     WHERE deleted_at < now() - make_interval(days => $1::int) LIMIT $2)",
+                )
+                .bind(i32::try_from(limits.retention_days).unwrap_or(i32::MAX))
+                .bind(BATCH)
+                .execute(tx.conn())
+                .await
+                .map_err(|e| transient(&e))?
+                .rows_affected();
+                tx.commit().await.map_err(|e| transient(&e))?;
+                pruned += gone;
+                if gone < BATCH as u64 {
+                    break;
+                }
             }
         }
+        let matched = if armed {
+            pruned
+        } else {
+            let mut tx = self.db.begin_tenant(tenant, label).await.map_err(|e| transient(&e))?;
+            let found: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM record_tombstone WHERE deleted_at < now() - make_interval(days => $1::int)",
+            )
+            .bind(i32::try_from(limits.retention_days).unwrap_or(i32::MAX))
+            .fetch_one(tx.conn())
+            .await
+            .map_err(|e| transient(&e))?;
+            tx.rollback().await.map_err(|e| transient(&e))?;
+            u64::try_from(found).unwrap_or(0)
+        };
         Ok(TypeOutput {
-            output: json!({"retired": retired, "expiredGrants": expired, "prunedTombstones": pruned}),
-            dry_run: Some(false),
+            output: json!({
+                "retired": retired, "expiredGrants": expired, "prunedTombstones": pruned,
+                "dryRun": !armed, "matchedTombstones": matched,
+            }),
+            dry_run: Some(!armed),
         })
     }
 }
 
 impl TypeHandler for Maintain {
     fn run<'a>(&'a self, run: TypeRun<'a>) -> BoxFuture<'a, Result<TypeOutput, TypeFailure>> {
-        async move { self.run_tenant(run.tenant).await }.boxed()
+        async move {
+            let armed = run.parameters.get("armed").and_then(Value::as_bool).unwrap_or(false);
+            self.run_tenant(run.tenant, armed).await
+        }
+        .boxed()
     }
 }
 

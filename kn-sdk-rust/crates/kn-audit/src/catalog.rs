@@ -2151,7 +2151,7 @@ mod tests {
             .into_iter()
             .filter(|e| e.triggerable && e.audit)
             .collect();
-        assert_eq!(triggerable.len(), 20);
+        assert_eq!(triggerable.len(), 21);
         for entry in triggerable {
             assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);
             // Kn-dev spec p4/04 C31: a module's health entries are read with the installs' permission.
@@ -2160,6 +2160,9 @@ mod tests {
             } else if entry.event_type.starts_with("org-node.") {
                 // Kn-dev spec p9/12 R54: a purge is read with the tree's permission.
                 "MANAGE_ORG_TREE"
+            } else if entry.event_type.starts_with("analytics-schema.") {
+                // Kn-dev spec p10/17 R33: a declaration's changes are read with the analytics view.
+                "VIEW_ANALYTICS"
             } else {
                 "MANAGE_USERS"
             };

@@ -14,6 +14,14 @@ pub const TOMBSTONES_TOTAL: &str = "kn_analytics_tombstones_total";
 /// Role checks by outcome.
 pub const ROLE_CHECK: &str = "kn_analytics_role_check";
 
+/// Counts one apply by `outcome` (`ok` or `error`).
+pub fn applied(outcome: &'static str) {
+    opentelemetry::global::meter("kn-core")
+        .u64_counter(APPLY_TOTAL)
+        .build()
+        .add(1, &[opentelemetry::KeyValue::new("outcome", outcome)]);
+}
+
 /// Every metric with its only labels.
 pub const METRICS: [(&str, &[&str]); 6] = [
     (REPLICA_LAG_SECONDS, &[]),

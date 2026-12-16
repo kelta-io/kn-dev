@@ -406,6 +406,39 @@ impl Db {
         self.begin_platform_mode(label, false, Location::caller())
     }
 
+    /// Builds the extraction cursor index of `table` for `scope`'s tenant with
+    /// `CREATE INDEX CONCURRENTLY` (kn-dev spec p10/17 R20): the job `analytics.index`'s one
+    /// statement that cannot run in a transaction. It runs on a connection of its own, as
+    /// `kn_platform` (the tables' owner) with no statement timeout, and the connection is closed
+    /// after, never returned to the pool with that role. A leftover invalid index of an
+    /// interrupted build is dropped first. Writers are not blocked.
+    pub async fn build_analytics_cursor_index(&self, scope: &TenantScope, table: &str) -> Result<()> {
+        let (invalid, drop, create) = crate::analytics::render_concurrent_cursor_index(scope.data_schema(), table)?;
+        let index = format!(
+            "{}.{}",
+            scope.data_schema().quoted(),
+            crate::tenant::quote_identifier(&crate::analytics::cursor_index(table))
+        );
+        let mut conn = self.pool.acquire().await?.detach();
+        let built: std::result::Result<(), sqlx::Error> = async {
+            conn.execute(AssertSqlSafe(format!("SET ROLE {PLATFORM_ROLE}"))).await?;
+            conn.execute("SET statement_timeout = 0").await?;
+            conn.execute("SET lock_timeout = '10s'").await?;
+            let broken: Option<i32> = sqlx::query_scalar(AssertSqlSafe(invalid))
+                .bind(&index)
+                .fetch_optional(&mut conn)
+                .await?;
+            if broken.is_some() {
+                conn.execute(AssertSqlSafe(drop)).await?;
+            }
+            conn.execute(AssertSqlSafe(create)).await?;
+            Ok(())
+        }
+        .await;
+        let _ = sqlx::Connection::close(conn).await;
+        Ok(built?)
+    }
+
     /// A labelled administrative observation on one READ COMMITTED READ ONLY transaction.
     /// Access mode and isolation are installed by BEGIN, before role/timeout setup SELECTs.
     /// Uses the same pool/live timeouts as begin_platform; no new privilege is granted.

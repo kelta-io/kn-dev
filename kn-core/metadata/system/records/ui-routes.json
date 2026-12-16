@@ -2286,6 +2286,57 @@
       "enabled": true,
       "sortOrder": 0,
       "nodeAdmin": true
+    },
+    {
+      "name": "core.analytics",
+      "path": "/analytics",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.analytics"
+      },
+      "title": "Analytics extraction",
+      "permissions": [
+        "VIEW_ANALYTICS"
+      ],
+      "enabled": true,
+      "sortOrder": 40,
+      "description": "Declared views a replication tool may read, with drift and freshness",
+      "icon": "database",
+      "setupCategory": "dataModel"
+    },
+    {
+      "name": "core.analytics.new",
+      "path": "/analytics/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.analytics.new"
+      },
+      "title": "New declaration",
+      "permissions": [
+        "MANAGE_ANALYTICS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.analytics.edit",
+      "path": "/analytics/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.analytics.edit"
+      },
+      "title": "Declaration",
+      "permissions": [
+        "VIEW_ANALYTICS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

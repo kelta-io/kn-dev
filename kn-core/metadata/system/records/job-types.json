@@ -695,7 +695,7 @@
     {
       "key": "core.analytics.maintain",
       "displayName": "Analytics maintenance",
-      "description": "Retires deprecated analytics declarations at their sunset, revokes expired analytics grants, and prunes tombstones past analytics.tombstone.retention-days (kn-dev spec p10/17 R16, R24, R30).",
+      "description": "Retires deprecated analytics declarations at their sunset, revokes expired analytics grants, and prunes tombstones past analytics.tombstone.retention-days. The tombstone prune only counts (dryRun true) until the scheduled job's armed parameter is true (kn-dev spec p10/17 R16, R24, R30).",
       "owner": "core",
       "scopes": [
         "tenant"
@@ -703,7 +703,13 @@
       "runsAs": "system",
       "parametersSchema": {
         "type": "object",
-        "additionalProperties": false
+        "additionalProperties": false,
+        "properties": {
+          "armed": {
+            "type": "boolean",
+            "default": false
+          }
+        }
       },
       "outputSchema": {
         "type": "object",
@@ -711,7 +717,9 @@
         "required": [
           "retired",
           "expiredGrants",
-          "prunedTombstones"
+          "prunedTombstones",
+          "dryRun",
+          "matchedTombstones"
         ],
         "properties": {
           "retired": {
@@ -725,6 +733,13 @@
           "prunedTombstones": {
             "type": "integer",
             "minimum": 0
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "matchedTombstones": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -732,6 +747,102 @@
       "retry": {
         "maxAttempts": 3,
         "backoffSeconds": 60
+      },
+      "since": "p10/17"
+    },
+    {
+      "key": "core.analytics.index",
+      "displayName": "Analytics cursor index",
+      "description": "Builds, with CREATE INDEX CONCURRENTLY and without blocking writers, the extraction cursor index of a table over analytics.index.sync-rows rows, then applies the declaration that waited (status applying) again so it returns to active or deprecated (kn-dev spec p10/17 R20).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "indexed",
+          "completed"
+        ],
+        "properties": {
+          "indexed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "completed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 3600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 300
+      },
+      "since": "p10/17"
+    },
+    {
+      "key": "core.analytics.health",
+      "displayName": "Analytics health",
+      "description": "Every analytics.health.interval-seconds: the catalog self-check of the published schemas (an unsafe one is revoked and its declaration blocked), drift against the stored contract with the repair of a missing view, freshness, and the replica lag when KN_ANALYTICS_REPLICA_URL is set. The metrics carry no tenant, view or column label (kn-dev spec p10/17 R34-R38).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "checked",
+          "blocked",
+          "reapplied",
+          "repaired",
+          "stale",
+          "drifted"
+        ],
+        "properties": {
+          "checked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blocked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reapplied": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "repaired": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stale": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "drifted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 300,
+      "retry": {
+        "maxAttempts": 2,
+        "backoffSeconds": 30
       },
       "since": "p10/17"
     },

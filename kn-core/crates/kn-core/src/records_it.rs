@@ -469,6 +469,7 @@ struct Harness {
     http: reqwest::Client,
     provisioner: Provisioner,
     tenants: TenantRegistry,
+    settings: kn_settings::Settings,
 }
 
 impl Harness {
@@ -543,7 +544,7 @@ impl Harness {
         };
         let state = RecordsState::new(gate, engine.clone(), db.clone(), settings.clone(), dispatcher.clone());
         let limit = crate::settings::body_limit(&settings, &tenants);
-        let server = Server::start(state, settings, limit).await;
+        let server = Server::start(state, settings.clone(), limit).await;
         Self {
             tdb,
             db,
@@ -558,6 +559,7 @@ impl Harness {
             http: reqwest::Client::new(),
             provisioner,
             tenants,
+            settings,
         }
     }
 

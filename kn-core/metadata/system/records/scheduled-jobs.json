@@ -146,10 +146,34 @@
     },
     {
       "name": "analytics-maintain",
-      "description": "Retires analytics declarations at their sunset, expires grants and prunes tombstones (kn-dev spec p10/17 R16, R24, R30).",
+      "description": "Retires analytics declarations at their sunset, expires grants and prunes tombstones; the prune is a dry run until armed (kn-dev spec p10/17 R16, R24, R30).",
       "jobType": "core.analytics.maintain",
-      "parameters": {},
+      "parameters": {
+        "armed": false
+      },
       "cron": "11 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "analytics-index",
+      "description": "Builds the extraction cursor index of a large table concurrently and finishes the declaration that waited for it (kn-dev spec p10/17 R20).",
+      "jobType": "core.analytics.index",
+      "parameters": {},
+      "cron": "*/5 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "analytics-health",
+      "description": "Checks the published analytics schemas: catalog self-check, drift, freshness, replica lag (kn-dev spec p10/17 R34-R38).",
+      "jobType": "core.analytics.health",
+      "parameters": {},
+      "cron": "* * * * *",
       "timeZone": "UTC",
       "active": true,
       "overlap": "skip",

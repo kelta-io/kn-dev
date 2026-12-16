@@ -6783,6 +6783,136 @@
         ]
       },
       "systemView": true
+    },
+    {
+      "name": "core.analytics",
+      "displayName": "Analytics extraction",
+      "description": "The declared views a replication tool may read: each declaration's version, status, drift and freshness (kn-dev spec p10/17 R43).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "declarations",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "analytics-schemas",
+              "routes": {
+                "list": "core.analytics",
+                "detail": "core.analytics.edit",
+                "new": "core.analytics.new",
+                "edit": "core.analytics.edit"
+              },
+              "columnLayout": [
+                {
+                  "field": "name"
+                },
+                {
+                  "field": "version"
+                },
+                {
+                  "field": "displayName"
+                },
+                {
+                  "field": "status"
+                },
+                {
+                  "field": "drift"
+                },
+                {
+                  "field": "lastChangeAt"
+                },
+                {
+                  "field": "sunsetAt"
+                },
+                {
+                  "field": "updatedAt"
+                }
+              ],
+              "defaultSort": "name",
+              "rowActions": [
+                "edit"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.analytics.new",
+      "displayName": "New declaration",
+      "description": "The declaration form: its views, columns, filter and redactions (kn-dev spec p10/17 R1, R43).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "analytics-schemas",
+              "mode": "new",
+              "listRoute": "core.analytics",
+              "recordRoute": "core.analytics.edit",
+              "newRoute": "core.analytics.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.analytics.edit",
+      "displayName": "Declaration",
+      "description": "One declaration: its views and policy, its status and its sunset. Deprecate it here by setting status and sunsetAt (kn-dev spec p10/17 R30, R43).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "analytics-schemas",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.analytics",
+              "recordRoute": "core.analytics.edit",
+              "newRoute": "core.analytics.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
     }
   ]
 }

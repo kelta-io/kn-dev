@@ -243,6 +243,9 @@ impl ValidatorHook for Rules {
                     {
                         return Err(error);
                     }
+                    if let Actor::User { user_id, .. } = context.actor {
+                        errors.extend(unreadable(tx, *user_id, &planned.contract).await?);
+                    }
                 }
                 Err(PlanFailure::Problems(problems)) => errors.extend(problems.iter().map(field_error)),
                 Err(PlanFailure::Write(e)) => return Err(e),
@@ -259,6 +262,68 @@ impl ValidatorHook for Rules {
             &["name", "version", "status", "sunsetAt", "views", "policy", "supersedes"],
         )
     }
+}
+
+/// R42: the columns of `contract` that publish a `pii` or `sensitive` field (redacted or not, but
+/// not forced to null) whose field or collection the writer's profile cannot read (field security,
+/// spec p2/24): a writer cannot publish what they cannot see.
+async fn unreadable(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    contract: &crate::contract::Contract,
+) -> Result<Vec<FieldError>, WriteError> {
+    let mut wanted: Vec<(&str, &str, &str)> = Vec::new();
+    for view in &contract.views {
+        for column in &view.columns {
+            if matches!(column.classification.as_str(), "pii" | "sensitive") && column.redaction != "null" {
+                wanted.push((&view.collection, &column.source_field, &column.name));
+            }
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let collections: Vec<String> = wanted.iter().map(|(c, _, _)| (*c).to_owned()).collect();
+    let hidden: Vec<(String, String)> = sqlx::query_as(
+        "SELECT c.name, f.name FROM platform_user u \
+         JOIN profile_field_permission g ON g.tenant_id = u.tenant_id AND g.profile_id = u.profile_id \
+         JOIN field f ON f.tenant_id = g.tenant_id AND f.id = g.field_id \
+         JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+         WHERE u.tenant_id = $1 AND u.id = $2 AND g.visibility = 'HIDDEN' AND c.name = ANY($3)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(user)
+    .bind(&collections)
+    .fetch_all(tx.conn())
+    .await
+    .map_err(WriteError::Database)?;
+    let closed: Vec<String> = sqlx::query_scalar(
+        "SELECT c.name FROM platform_user u \
+         JOIN profile_object_permission o ON o.tenant_id = u.tenant_id AND o.profile_id = u.profile_id \
+         JOIN collection c ON c.tenant_id = o.tenant_id AND c.id = o.collection_id \
+         WHERE u.tenant_id = $1 AND u.id = $2 AND NOT coalesce(o.can_read, false) AND c.name = ANY($3)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(user)
+    .bind(&collections)
+    .fetch_all(tx.conn())
+    .await
+    .map_err(WriteError::Database)?;
+    Ok(wanted
+        .into_iter()
+        .filter(|(collection, field, _)| {
+            closed.iter().any(|c| c == collection) || hidden.iter().any(|(c, f)| c == collection && f == field)
+        })
+        .map(|(collection, field, column)| {
+            let mut error = FieldError::new(
+                "views",
+                "columnNotReadable",
+                format!("The column {column} publishes {collection}.{field}, which the writer cannot read"),
+            );
+            error.meta.insert("column".into(), json!(column));
+            error
+        })
+        .collect())
 }
 
 impl Rules {
@@ -357,7 +422,9 @@ impl EffectHook for Rules {
                         apply::retire(tenant, lock, &item).await?
                     }
                     "active" | "deprecated" => {
-                        apply::apply(tenant, context.registry, lock, &limits, &item, old.as_ref()).await?
+                        let applied = apply::apply(tenant, context.registry, lock, &limits, &item, old.as_ref()).await;
+                        crate::metrics::applied(if applied.is_ok() { "ok" } else { "error" });
+                        applied?
                     }
                     _ => return Ok(Vec::new()),
                 }

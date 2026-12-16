@@ -294,6 +294,11 @@ pub(crate) struct Observed {
 
 /// [`service_on`], and what a test observes of the running service.
 pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) -> Result<(Service, Observed), BoxError> {
+    // Kn-dev spec p10/17 R34: the platform's monitor login on the analytics replica (a secret,
+    // never logged); unset, the replica is not watched.
+    let analytics_replica =
+        analytics::health::replica_options(std::env::var(config::ANALYTICS_REPLICA_URL).ok().as_deref())
+            .map_err(|why| format!("{} {why}", config::ANALYTICS_REPLICA_URL))?;
     // Kn-dev spec p9/04 R9: the embedded tree table; a binary that cannot read it never serves.
     core_authz::tree_gate::table()?;
     let Wiring {
@@ -946,6 +951,26 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                             records.settings().clone(),
                             documents_emitter.clone(),
                             records.engine().pipeline().registry_arc(),
+                        ),
+                    ),
+                    // R20: the concurrent cursor index; R34-R38: replica lag, freshness, drift, the
+                    // catalog self-check.
+                    (
+                        analytics::index::INDEX_TYPE,
+                        analytics::index::Index::new(
+                            records.db().clone(),
+                            records.settings().clone(),
+                            records.engine().pipeline().registry_arc(),
+                        ),
+                    ),
+                    (
+                        analytics::health::HEALTH_TYPE,
+                        analytics::health::Health::new(
+                            records.db().clone(),
+                            records.settings().clone(),
+                            documents_emitter.clone(),
+                            records.engine().pipeline().registry_arc(),
+                            analytics_replica,
                         ),
                     ),
                     (

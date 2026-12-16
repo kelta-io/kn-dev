@@ -416,6 +416,20 @@ async fn estimated_rows(tx: &mut TenantTx<'_>, table: &str) -> Result<i64, Write
     Ok(rows.unwrap_or(0))
 }
 
+/// Whether the cursor index of `table` exists and is valid (R20): a later apply of a large table
+/// whose index the job built does not defer again.
+pub async fn cursor_index_ready(tx: &mut TenantTx<'_>, table: &str) -> Result<bool, WriteError> {
+    let name = kn_db::analytics::cursor_index(table).replace('"', "\"\"");
+    let qualified = format!("{}.\"{name}\"", tx.data_schema().quoted());
+    let valid: Option<bool> =
+        sqlx::query_scalar("SELECT i.indisvalid FROM pg_index i WHERE i.indexrelid = to_regclass($1)")
+            .bind(qualified)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(sql)?;
+    Ok(valid.unwrap_or(false))
+}
+
 async fn record_change(tx: &mut TenantTx<'_>, schema: &str, notice: &Notice) -> Result<(), WriteError> {
     sqlx::query(
         "INSERT INTO analytics_schema_change (id, tenant_id, schema_name, at, kind, view_name, column_name, detail, updated_at) \
@@ -506,7 +520,7 @@ pub async fn apply(
         tables.insert(view.table.clone());
     }
     for table in &tables {
-        if estimated_rows(tx, table).await? > limits.sync_rows {
+        if estimated_rows(tx, table).await? > limits.sync_rows && !cursor_index_ready(tx, table).await? {
             outcome.deferred_indexes.push(table.clone());
         } else {
             ops.push(DdlOp::Analytics(AnalyticsOp::CreateCursorIndex {
@@ -658,10 +672,31 @@ pub async fn retire(tx: &mut TenantTx<'_>, lock_timeout: Duration, item: &Item) 
 
 /// The declarations of the tenant whose schema is published: `active`, `deprecated` or `applying`.
 pub async fn published_items(tx: &mut TenantTx<'_>) -> Result<Vec<Item>, WriteError> {
+    items_where(tx, false).await
+}
+
+/// [`published_items`] and the `blocked` ones, whose schema may still exist (the catalog self-check
+/// reads them, R38).
+pub async fn checked_items(tx: &mut TenantTx<'_>) -> Result<Vec<Item>, WriteError> {
+    items_where(tx, true).await
+}
+
+/// The status a declaration returns to after the job that held it `applying` or `blocked`: a
+/// declaration with a sunset date is `deprecated` (R30), else `active`.
+pub fn resting_status(item: &Item) -> &'static str {
+    if item.sunset_at.is_some() {
+        "deprecated"
+    } else {
+        "active"
+    }
+}
+
+async fn items_where(tx: &mut TenantTx<'_>, blocked: bool) -> Result<Vec<Item>, WriteError> {
     let rows: Vec<(String, i32, String, Option<String>, Value, Value)> = sqlx::query_as(
         "SELECT name, version, status, to_char(sunset_at, 'YYYY-MM-DD'), views, policy FROM analytics_schema \
-         WHERE status IN ('active', 'deprecated', 'applying') ORDER BY name, version",
+         WHERE status IN ('active', 'deprecated', 'applying') OR ($1 AND status = 'blocked') ORDER BY name, version",
     )
+    .bind(blocked)
     .fetch_all(tx.conn())
     .await
     .map_err(sql)?;
@@ -729,4 +764,76 @@ pub async fn ungrant(tx: &mut TenantTx<'_>, lock_timeout: Duration, grant: &Gran
         }
     }
     engine::apply(tx, lock_timeout, &ops).await.map_err(storage_error)
+}
+
+/// Blocks `item` (R38): every login that holds one of its schemas loses it at once, and the
+/// declaration is `blocked` until the catalog is clean again (the health job re-applies it then).
+pub async fn block(
+    tx: &mut TenantTx<'_>,
+    lock_timeout: Duration,
+    item: &Item,
+    grants: &[GrantRow],
+) -> Result<(), WriteError> {
+    let mut ops = Vec::new();
+    for (schema, node) in schemas_of(tx, &item.name, item.version, grants)? {
+        for grant in grants
+            .iter()
+            .filter(|g| names_declaration(g, &item.name) && g.org_node == node)
+        {
+            ops.push(DdlOp::Analytics(AnalyticsOp::Revoke {
+                schema: schema.clone(),
+                role: grant.role.clone(),
+            }));
+        }
+    }
+    engine::apply(tx, lock_timeout, &ops).await.map_err(storage_error)?;
+    sqlx::query("UPDATE analytics_schema SET status = 'blocked', updated_at = clock_timestamp() WHERE name = $1 AND version = $2")
+        .bind(&item.name)
+        .bind(i32::try_from(item.version).unwrap_or(i32::MAX))
+        .execute(tx.conn())
+        .await
+        .map_err(sql)?;
+    Ok(())
+}
+
+/// Stores the drift of `(name, version)` (R36).
+pub async fn set_drift(tx: &mut TenantTx<'_>, item: &Item, drift: &str) -> Result<(), WriteError> {
+    sqlx::query(
+        "UPDATE analytics_schema SET drift = $3, updated_at = clock_timestamp() WHERE name = $1 AND version = $2",
+    )
+    .bind(&item.name)
+    .bind(i32::try_from(item.version).unwrap_or(i32::MAX))
+    .bind(drift)
+    .execute(tx.conn())
+    .await
+    .map_err(sql)?;
+    Ok(())
+}
+
+/// The stored drift of `(name, version)`.
+pub async fn stored_drift(tx: &mut TenantTx<'_>, item: &Item) -> Result<Option<String>, WriteError> {
+    let found: Option<Option<String>> =
+        sqlx::query_scalar("SELECT drift FROM analytics_schema WHERE name = $1 AND version = $2")
+            .bind(&item.name)
+            .bind(i32::try_from(item.version).unwrap_or(i32::MAX))
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(sql)?;
+    Ok(found.flatten())
+}
+
+/// Stores when the newest change of `item`'s tables happened (R35), as Unix seconds; written only
+/// when it moved.
+pub async fn set_last_change(tx: &mut TenantTx<'_>, item: &Item, newest: Option<f64>) -> Result<(), WriteError> {
+    sqlx::query(
+        "UPDATE analytics_schema SET last_change_at = to_timestamp($3::float8) \
+         WHERE name = $1 AND version = $2 AND last_change_at IS DISTINCT FROM to_timestamp($3::float8)",
+    )
+    .bind(&item.name)
+    .bind(i32::try_from(item.version).unwrap_or(i32::MAX))
+    .bind(newest)
+    .execute(tx.conn())
+    .await
+    .map_err(sql)?;
+    Ok(())
 }

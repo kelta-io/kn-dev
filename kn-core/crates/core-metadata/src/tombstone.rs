@@ -51,5 +51,10 @@ pub async fn write(
         Tx::PlatformFor(tx, _) | Tx::Platform(tx) => query.execute(tx.conn()).await,
     }
     .map_err(|e| WriteError::Internal(format!("tombstone: {e}")))?;
+    // R37: `kn_analytics_tombstones_total`, no tenant, collection or record label.
+    opentelemetry::global::meter("kn-core")
+        .u64_counter("kn_analytics_tombstones_total")
+        .build()
+        .add(1, &[]);
     Ok(())
 }

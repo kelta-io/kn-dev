@@ -7,6 +7,7 @@
 //! - [`source`]: what the planner needs to know of a collection and its fields.
 //! - [`plan`]: the refusals (R5-R7, R11, R15) and the contract and view shapes of a declaration.
 //! - [`contract`]: the applied contract, its hash and the compatibility diff (R19, R28).
+//! - [`health`]: drift against the stored contract, freshness and the catalog self-check (R35, R36, R38).
 //! - [`hash`]: the padded keys of the `hash` redaction (R10).
 //! - [`metrics`]: the metric names, which carry no tenant, view or column label (R37).
 
@@ -14,8 +15,10 @@ pub mod apply;
 pub mod contract;
 pub mod declaration;
 pub mod hash;
+pub mod health;
 pub mod metrics;
 pub mod plan;
+pub mod reconcile;
 pub mod rules;
 pub mod source;
 pub mod types;
