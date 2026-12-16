@@ -42,7 +42,7 @@
  * ui-setup-categories: 9cc30e627bab06c0f171255909a89ccb3c56b3813ef3225659a40a652910a0c4
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: 26876940be20b14b848e3fb110371ad6ca27c1a11a464bffd1b9b7d7c72830ec
- * ui-views: e2635bc5769c484be8e04b669d535a2406c96ac527b118881191d8b189b43be8
+ * ui-views: cf4d48c803514fec5a07f18114650314047c0661eae537d9031154d810eaa4fd
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
 import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FieldDisplay, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens, ViewDefinition } from '@kn/sdk';
@@ -7521,6 +7521,13 @@ export interface UiViewsAttributes {
    * @default false
    */
   readonly offeredToAgents: boolean | null;
+  /**
+   * systemView
+   * True for a view the platform's package ships; false for a view a tenant or another package made. Setup's view list hides the true rows until its "Show system views" toggle is on. Only the package loader sets it.
+   * @readOnly true
+   * @default false
+   */
+  readonly systemView: boolean | null;
   /**
    * definition
    * The view: kn-protocol ui/view.v1, embedded here so a reader of this type reads the language (kn-dev spec p8/17 R1). Descriptive only: a hook validates it, so a diagnostic names the exact JSON pointer.
