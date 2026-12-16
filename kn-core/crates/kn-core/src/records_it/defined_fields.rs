@@ -526,5 +526,73 @@ async fn revalidation_moves_passes_and_lists_failures(pool: PgPoolOptions, conne
     assert_eq!(got["data"]["attributes"]["details"]["set"], v2.to_string());
     let (_, got) = h.call(Method::GET, &format!("workers/{bad}"), None).await;
     assert_eq!(got["data"]["attributes"]["details"]["set"], v1.to_string());
+    // R39: the real run stored the failure (the dry run stored none); the API only reads the log.
+    let (status, body) = h.call(Method::GET, "defined-value-revalidation-results", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let rows = body["data"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{body}");
+    assert_eq!(rows[0]["attributes"]["record"], bad.to_string(), "{body}");
+    assert_eq!(rows[0]["attributes"]["fromSet"], v1.to_string(), "{body}");
+    assert_eq!(rows[0]["attributes"]["errors"][0]["status"], "400", "{body}");
+    let (status, _) = h
+        .call(
+            Method::POST,
+            "defined-value-revalidation-results",
+            Some(json!({"data": {"type": "defined-value-revalidation-results", "attributes": {"run": "x"}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    h.stop().await;
+}
+
+/// R40: `revalidate: onPublish` runs a real re-validation after a set is published; the default
+/// `manual` moves nothing (R14).
+#[sqlx::test(migrations = false)]
+async fn on_publish_revalidates_the_records(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    workers(&h, json!({"revalidate": "onPublish"})).await;
+    let field = field_id(&h, "workers", "details").await;
+    let v1 = publish(
+        &h,
+        field,
+        json!({"country": "DE"}),
+        "2020-01-01",
+        &[("taxId", "STRING", true)],
+    )
+    .await;
+    let worker = id(&h
+        .create(
+            "workers",
+            json!({"name": "a", "country": "DE", "details": {"values": {"taxId": "X1"}}}),
+        )
+        .await);
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("field-definition-sets/{v1}"),
+            Some(json!({"data": {"type": SETS, "id": v1.to_string(), "attributes": {"effectiveTo": "2022-01-01"}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v2 = draft(
+        &h,
+        field,
+        json!({"country": "DE"}),
+        "2022-01-02",
+        &[("taxId", "STRING", true), ("vat", "STRING", false)],
+    )
+    .await;
+    let (_, got) = h.call(Method::GET, &format!("workers/{worker}"), None).await;
+    assert_eq!(got["data"]["attributes"]["details"]["set"], v1.to_string());
+    let (status, body) = h
+        .call(Method::POST, &format!("{SETS}/{v2}/_publish"), Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, got) = h.call(Method::GET, &format!("workers/{worker}"), None).await;
+    assert_eq!(
+        got["data"]["attributes"]["details"]["set"],
+        v2.to_string(),
+        "the publish moved the record"
+    );
     h.stop().await;
 }

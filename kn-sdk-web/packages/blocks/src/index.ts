@@ -177,6 +177,7 @@ export {
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
 export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';
 export { SignatureInput, type SignatureInputProps } from './signature/SignatureInput.tsx';
+export { DefinedValuesNode as DefinedValues } from './defined/DefinedValues.tsx';
 export { SliderInputNode as SliderInput } from './slider/SliderInput.tsx';
 export { SplitViewNode as SplitView } from './split-view/SplitView.tsx';
 export { StagePathNode as StagePath } from './stage-path/StagePath.tsx';

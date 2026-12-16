@@ -152,6 +152,15 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   (`record_form::control`) and its `change` goes to the form (`control_event`), so the host draws
   only the picker and the form holds, checks and sends the JSON text it writes. Test:
   `record_form::tests::a_file_input_is_its_forms_control`.
+- **Defined values** (kn-dev spec p10/11 R36, `models/defined_values.rs`): `kn.defined-values` is a
+  block (`blocks::has_reads`, `block_model`, `block_event`) over a resolved definition set: its
+  `definition` prop is the `GET /api/<collection>/_defined-fields/<field>` document (a view source; null
+  is `status: noSet`), its `state` prop names an object state entry that gets the whole `values` on each
+  `change {key, value}`, never the pin. The module is also the client's copy of the server's rules
+  (`Condition::holds`, `Item::visible`/`is_required`, `check`, `applying`): a key whose `visibleWhen` is
+  false is not drawn and is dropped from the written object; with `showErrors` each visible item shows its
+  advisory error. Keep it in step with `core_metadata::defined`. Only the state mode exists; the form
+  field mode (a `field` prop in `kn.record-form`) is not built. Messages `kn.defined-values.*`.
 - **Relative values** (kn-dev spec p8/18 R13–R16, `relative.rs`): the one binder of
   `{"$user": "id"}`, `{"$user": "orgNode"}` (kn-dev spec p9/13 R5), `{"$today": …}` and
   `{"$now": …}`. `bind` takes the token, the field's kind (`relative::kind_named`: the field `id`

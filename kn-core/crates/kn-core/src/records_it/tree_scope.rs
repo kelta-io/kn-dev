@@ -55,6 +55,9 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
             | "approval-requests"
             | "bulk-job-results"
             | "bulk-jobs"
+            | "defined-value-revalidation-results"
+            | "field-definition-sets"
+            | "field-definitions"
             | "flow-run-steps"
             | "flow-runs"
             | "flow-signals" => ("node", Some("down")),

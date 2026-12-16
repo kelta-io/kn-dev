@@ -363,6 +363,25 @@ kelta config <type> delete <keys> [options]
   kelta config <type> delete <key> --yes
   ```
 
+#### kelta config seed
+
+Write the published rows of a collection as seed files (bundle seed/).
+
+```text
+kelta config seed <verb> <collection> [options]
+```
+
+| Option | Description |
+|---|---|
+| `--filter <name=value>` | only rows whose attribute has the value (repeats) (repeats) |
+| `--out <dir>` | the directory that gets seed/<collection>/<key>.json (default .) |
+
+- the published definition sets as seed files:
+
+  ```bash
+  kelta config seed pull field-definition-sets --out <dir>
+  ```
+
 ### kelta approve
 
 Carry out an agent's operation plan as you, or approve a config plan's digest for a personal access token.

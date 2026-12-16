@@ -150,6 +150,7 @@ describe('examples (kn-dev spec p5/22 C2, C3)', () => {
       'kelta config <type> schema',
       'kelta config <type> apply',
       'kelta config <type> delete',
+      'kelta config seed',
     ]);
     expect(verbs('kelta records')).toEqual([
       'kelta records list',

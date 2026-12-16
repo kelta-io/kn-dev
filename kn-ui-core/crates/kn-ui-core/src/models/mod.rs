@@ -7,6 +7,7 @@ pub(crate) mod chart_axes;
 pub(crate) mod dashboard;
 pub(crate) mod data_table;
 pub(crate) mod date_range;
+pub(crate) mod defined_values;
 pub(crate) mod favorites;
 pub(crate) mod html_document;
 pub(crate) mod image;

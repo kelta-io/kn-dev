@@ -2150,6 +2150,114 @@
     "a11y": {
       "keyboard": [
         {
+          "action": "Moves between the values.",
+          "keys": "Tab"
+        }
+      ],
+      "notes": "Each value is a labelled control; the help text and the error are its accessible description, a required value is marked, and a group is a fieldset named by its heading.",
+      "pattern": "form"
+    },
+    "category": "data",
+    "codeExport": {
+      "module": "@kn/blocks",
+      "name": "DefinedValues"
+    },
+    "description": "The form of a defined-values field: its items drawn from the resolved definition set, each as the control its type uses, in group and order, with required markers, help text and the item's label. It writes the whole values object to an object view state entry and never the pin; a key whose visibleWhen is false is not drawn and is dropped.",
+    "displayName": "Defined values",
+    "events": [],
+    "icon": "list-checks",
+    "key": "kn.defined-values",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "definition": {
+          "description": "The resolved set: the document GET /api/<collection>/_defined-fields/<field> answers (or a pinned set read with its items). Null shows that no set applies.",
+          "title": "Definition",
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-kn-bindable": true,
+          "x-kn-order": 1
+        },
+        "disabled": {
+          "default": false,
+          "title": "Disabled",
+          "type": "boolean",
+          "x-kn-bindable": true,
+          "x-kn-order": 3
+        },
+        "label": {
+          "description": "The visible label of the group of values.",
+          "maxLength": 200,
+          "title": "Label",
+          "type": "string",
+          "x-kn-bindable": true,
+          "x-kn-order": 2
+        },
+        "readOnly": {
+          "default": false,
+          "description": "Shows the values without a way to change them.",
+          "title": "Read only",
+          "type": "boolean",
+          "x-kn-bindable": true,
+          "x-kn-order": 4
+        },
+        "showErrors": {
+          "default": false,
+          "description": "Shows the client checks (required, pattern, range, options) under each value. The server decides on save.",
+          "title": "Show errors",
+          "type": "boolean",
+          "x-kn-bindable": true,
+          "x-kn-order": 5
+        },
+        "state": {
+          "description": "The object view state entry the values are written to: the field’s values, not its pin.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "title": "State entry",
+          "type": "string",
+          "x-kn-order": 0,
+          "x-kn-state": "object"
+        }
+      },
+      "required": [
+        "state",
+        "definition"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "testIds": {
+      "parts": [
+        {
+          "description": "One group of items; data-group holds its heading.",
+          "id": "kn-defined-values-group"
+        },
+        {
+          "description": "One item; data-key holds its key.",
+          "id": "kn-defined-values-item"
+        },
+        {
+          "description": "An item's control.",
+          "id": "kn-defined-values-control"
+        }
+      ],
+      "root": "kn-defined-values"
+    },
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "keyboard": [
+        {
           "action": "Adds or removes the favorite.",
           "keys": "Enter, Space"
         }

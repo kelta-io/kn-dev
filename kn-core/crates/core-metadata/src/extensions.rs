@@ -430,7 +430,8 @@ pub fn runs_bindings(actor: &Actor, source: ChangeSource) -> bool {
         | ChangeSource::Workflow
         | ChangeSource::Approval
         | ChangeSource::Bulk
-        | ChangeSource::Calculation => true,
+        | ChangeSource::Calculation
+        | ChangeSource::Revalidation => true,
         ChangeSource::System | ChangeSource::Import | ChangeSource::Apply | ChangeSource::Erasure => false,
     };
     let by_actor = match actor {

@@ -70,6 +70,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`cutoff-rules`](#cutoff-rules) | `cutoff_rule` | core package | `data` |
 | [`snapshot-specs`](#snapshot-specs) | `snapshot_spec` | core package | `config` |
 | [`calculation-runs`](#calculation-runs) | `calculation_run` | core package | `log` |
+| [`defined-value-revalidation-results`](#defined-value-revalidation-results) | `defined_value_revalidation_result` | core package | `log` |
 | [`llm-models`](#llm-models) | `llm_model` | core package | `config` |
 | [`llm-prompts`](#llm-prompts) | `llm_prompt` | core package | `config` |
 | [`llm-calls`](#llm-calls) | `llm_call` | core package | `log` |
@@ -1639,6 +1640,27 @@ Calculation runs · table `calculation_run` · core package · kind `log` · ten
 | `supersedes` | `LOOKUP` → `calculation-runs` | `supersedes_id` | system-maintained | The previous version of the key. |
 | `verifies` | `LOOKUP` → `calculation-runs` | `verifies_id` | system-maintained | VERIFY only: the run being replayed. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the run was created at. |
+
+## `defined-value-revalidation-results`
+
+One record a re-validation run could not move to the set it resolves now (kn-dev spec p10/11 R39): the run, the record, the set it stayed on, the set it failed against and the errors, in the write's error shape. Written by the run of a real (not dry) re-validation; the API only reads them.
+
+Defined value re-validation results · table `defined_value_revalidation_result` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | system-maintained | The org node of the record that failed. |
+| `run` | `STRING` | `run` | required, system-maintained, ≤ 100 chars | The run: the request id of the re-validation call. |
+| `recordCollection` | `STRING` | `record_collection` | required, system-maintained, ≤ 100 chars | The collection of the record that failed. |
+| `record` | `STRING` | `record_id` | required, system-maintained | The id of the record that failed (with recordCollection, a polymorphic reference). |
+| `field` | `STRING` | `field` | required, system-maintained, ≤ 100 chars | The DEFINED_VALUES field of the record. |
+| `fromSet` | `STRING` | `from_set_id` | system-maintained | The set the record is pinned to. |
+| `toSet` | `STRING` | `to_set_id` | system-maintained | The set the run resolved now, when it resolved one. |
+| `errors` | `JSON` | `errors` | system-maintained | The refusal, in the write's error shape: an array of error objects. |
 
 ## `llm-models`
 

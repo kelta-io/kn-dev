@@ -302,6 +302,13 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     expect(JSON.stringify((real.body as { meta: unknown }).meta)).toContain(bad.id);
     expect((await show_one(api, admin, scratch, ok.id)).set).toBe(v2);
     expect((await show_one(api, admin, scratch, bad.id)).set).toBe(v1);
+    // The real run stored the failure; the dry run stored none; the API only reads the log.
+    const log = await call(api, admin, 'GET', '/api/defined-value-revalidation-results');
+    const rows = (log.body as { data: Array<{ attributes: Record<string, unknown> }> }).data;
+    expect(rows.map((r) => r.attributes.record)).toEqual([bad.id]);
+    expect(rows[0]?.attributes.fromSet).toBe(v1);
+    const written = await create(api, admin, '/api/defined-value-revalidation-results', 'defined-value-revalidation-results', { run: 'x' });
+    expect(written.status, show(written)).toBe(403);
   });
 
   test('R40 revalidate onPublish re-pins after the publish', async ({ request: api }) => {

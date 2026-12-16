@@ -361,3 +361,17 @@ fn change_source_calculation_is_allowed() {
     };
     assert!(crate::extensions::runs_bindings(&owner, ChangeSource::Calculation));
 }
+
+#[test]
+fn change_source_revalidation_is_allowed() {
+    // Kn-dev spec p10/11 R39: a re-validation's re-pin is `REVALIDATION` in history, and the
+    // caller's bindings and rules run for it as for an API write.
+    assert_eq!(ChangeSource::Revalidation.as_str(), "REVALIDATION");
+    let caller = Actor::User {
+        user_id: Uuid::now_v7(),
+        tenant_id: kn_db::TenantId::from_uuid(Uuid::now_v7()).unwrap(),
+        via: None,
+        credential: None,
+    };
+    assert!(crate::extensions::runs_bindings(&caller, ChangeSource::Revalidation));
+}

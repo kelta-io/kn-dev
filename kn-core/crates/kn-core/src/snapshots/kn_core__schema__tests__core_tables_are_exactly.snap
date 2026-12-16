@@ -42,6 +42,7 @@ calculation_subject_input
 calendar
 calendar_day
 calendar_rule
+channel_provider
 collection
 component
 config_apply
@@ -75,6 +76,7 @@ data_record_version
 data_snapshot
 data_snapshot_item
 decision_table
+defined_value_revalidation_result
 document
 document_asset
 document_attempt
@@ -121,6 +123,12 @@ kn_export_catalog_guard
 legal_hold
 lifecycle
 list_view
+llm_call
+llm_call_budget
+llm_model
+llm_prompt
+llm_protocol
+llm_recording
 member_quota
 member_quota_usage
 message_template
@@ -136,6 +144,11 @@ module_version_file
 module_wasm_binding
 node_entitlement
 node_quota
+notification
+notification_category
+notification_channel
+notification_destination
+notification_preference
 oidc_provider
 oidc_provider_state
 operation_plan

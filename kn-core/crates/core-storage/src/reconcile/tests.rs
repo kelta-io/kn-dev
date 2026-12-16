@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use core_model::SystemCollectionRegistry;
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
-use kn_db::ddl::{CatalogColumn, CatalogConstraint, CatalogIndex, CatalogTable, ConstraintKind, names};
+use kn_db::ddl::{CatalogColumn, CatalogConstraint, CatalogIndex, CatalogTable, ConstraintKind, ExpressionPart, names};
 use kn_db::{DataCatalog, DdlOp, SchemaName};
 use uuid::Uuid;
 
@@ -523,4 +523,84 @@ fn report_lines() {
         },
     };
     insta::assert_snapshot!(report.lines().join("\n"));
+}
+
+/// Kn-dev spec p10/11 R34: a `filterKeys` entry added to an existing `DEFINED_VALUES` field makes
+/// reconcile create that key's expression index (and only it: the pin's index is there already);
+/// a second run over the result finds nothing to create.
+#[test]
+fn a_filter_key_added_to_an_existing_field_creates_its_index() {
+    let mut with_keys = projects();
+    let mut details = field("details", "details", "DEFINED_VALUES");
+    details.attributes.type_config = Some(
+        serde_json::from_value(serde_json::json!({
+            "select": {"country": "title"},
+            "filterKeys": [{"key": "age", "type": "INTEGER"}],
+        }))
+        .unwrap(),
+    );
+    with_keys.fields.push(details);
+    let mut without_keys = with_keys.clone();
+    without_keys.fields.last_mut().unwrap().attributes.type_config =
+        Some(serde_json::from_value(serde_json::json!({"select": {"country": "title"}})).unwrap());
+    let creates = |diff: &Diff| -> Vec<ExpressionPart> {
+        diff.ops
+            .iter()
+            .filter_map(|(_, op)| match op {
+                DdlOp::CreateExpressionIndex { part, .. } => Some(part.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    // The field as it was: the pin's index only.
+    let first = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[without_keys],
+        &DataCatalog::default(),
+    );
+    assert_eq!(creates(&first), [ExpressionPart::Set]);
+    // The table as that left it, then the config gains a key.
+    let index = |name: String| CatalogIndex {
+        name,
+        unique: false,
+        columns: Vec::new(),
+        backs_constraint: false,
+    };
+    let table = CatalogTable {
+        columns: ["created_at", "title", "details"]
+            .iter()
+            .map(|name| CatalogColumn {
+                name: (*name).into(),
+                data_type: if *name == "details" { "jsonb" } else { "text" }.into(),
+                not_null: false,
+                default: None,
+            })
+            .collect(),
+        indexes: vec![index(names::expression_index(
+            "projects",
+            "details",
+            &ExpressionPart::Set,
+        ))],
+        ..CatalogTable::default()
+    };
+    let mut tables = BTreeMap::new();
+    tables.insert("projects".to_owned(), table);
+    let actual = DataCatalog {
+        schema_exists: true,
+        tables,
+    };
+    let second = diff(Uuid::nil(), &schema(), &registry(), &[with_keys.clone()], &actual);
+    let created = creates(&second);
+    assert_eq!(created.len(), 1, "{created:?}");
+    assert!(matches!(&created[0], ExpressionPart::Key { key, .. } if key == "age"));
+    // With the key's index there too, nothing is left to create.
+    let mut done = actual.clone();
+    done.tables
+        .get_mut("projects")
+        .unwrap()
+        .indexes
+        .push(index(names::expression_index("projects", "details", &created[0])));
+    assert!(creates(&diff(Uuid::nil(), &schema(), &registry(), &[with_keys], &done)).is_empty());
 }

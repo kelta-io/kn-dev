@@ -18,6 +18,7 @@ import { confirmDialogDescriptor } from './confirm-dialog.ts';
 import { dashboardDescriptor, dashboardTileDescriptor } from './dashboard.ts';
 import { dataTableDescriptor } from './data-table.ts';
 import { dateRangeInputDescriptor } from './date-range-input.ts';
+import { definedValuesDescriptor } from './defined-values.ts';
 import { favoriteToggleDescriptor } from './favorite-toggle.ts';
 import { fieldControlDescriptor } from './field-control.ts';
 import { fieldDisplayEditorDescriptor } from './field-display-editor.ts';
@@ -116,6 +117,7 @@ export {
   scanInputDescriptor,
   searchBoxDescriptor,
   signatureInputDescriptor,
+  definedValuesDescriptor,
   sliderInputDescriptor,
   splitViewDescriptor,
   stagePathDescriptor,
@@ -184,6 +186,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   tagInputDescriptor,
   scanInputDescriptor,
   signatureInputDescriptor,
+  definedValuesDescriptor,
   // kn-dev spec p2/45 D, E.
   imageDescriptor,
   mapDescriptor,

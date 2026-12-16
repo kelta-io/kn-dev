@@ -51,6 +51,7 @@ import { RecordHeaderNode } from '../../blocks/src/RecordHeader.tsx';
 import { RecordInputNode } from '../../blocks/src/RecordInput.tsx';
 import { RecordSectionNode } from '../../blocks/src/RecordSection.tsx';
 import { RelatedListNode } from '../../blocks/src/RelatedList.tsx';
+import { DefinedValuesNode } from '../../blocks/src/defined/DefinedValues.tsx';
 import { SliderInputNode } from '../../blocks/src/slider/SliderInput.tsx';
 import { SplitViewNode } from '../../blocks/src/split-view/SplitView.tsx';
 import { StatNode } from '../../blocks/src/stat/Stat.tsx';
@@ -203,6 +204,7 @@ export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
   'kn.date-range-input': DateRangeInputNode as never,
   'kn.toggle-input': ToggleInputNode as never,
   'kn.slider-input': SliderInputNode as never,
+  'kn.defined-values': DefinedValuesNode as never,
   'kn.tag-input': TagInputNode as never,
   'kn.wizard': WizardNode as never,
   'kn.wizard-step': WizardStepNode as never,

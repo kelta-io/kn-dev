@@ -1,6 +1,6 @@
 # P10.11 — Schema-driven dynamic fields: fields defined as data, validated and rendered from a definition
 
-> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules, the type and `behavior`, migration 0330, the two collections with the seal and publish (R1-R7), the write stage and per-key gates (R11-R26), reads omitting unreadable keys (R25, R32), the `_publish` and `_defined-fields` routes (R6, R35), the six audit events (R29), search text (R33), filter and sort on declared keys with the kn-db expression-index op (R34), pin dependants and the field delete guard (R16, R41), the `defined-fields.*` settings. Built too: the re-validation run and `onPublish` (R39, R40, simplified: see Implementation outcomes). Not built: the control (R36), seeds and `kn config seed pull` (R8, R38). Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
+> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules, the type and `behavior`, migration 0330, the two collections with the seal and publish (R1-R7), the write stage and per-key gates (R11-R26), reads omitting unreadable keys (R25, R32), the `_publish` and `_defined-fields` routes (R6, R35), the six audit events (R29), search text (R33), filter and sort on declared keys with the kn-db expression-index op (R34), pin dependants and the field delete guard (R16, R41), the `defined-fields.*` settings, the re-validation run with its stored failures (`defined-value-revalidation-results`, migration 0380, the `REVALIDATION` history source) and `onPublish` (R39, R40, simplified: see Implementation outcomes), the `kn.defined-values` control in its state mode (R36: kn-ui-core, `@kn/blocks`, the view app) and `kelta config seed pull` (R8, the export half). Not built: the control's form-field mode, the seed install of published sets (R38) and the queued job form of the re-validation. Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
 > record values and a validator in the write pipeline (`kn-core/crates/core-authz/`,
 > `core-query/src/{grammar,engine}.rs`, `core-metadata/src/store.rs`) and a DDL operation in
 > `kn-sdk-rust/crates/kn-db/src/ddl.rs` (`.github/security-paths.yaml`). Craig reviews the spec;
@@ -323,3 +323,42 @@ only, declared filter keys):
   resource and resume, the `revalidation` history source, and the per-record node transaction (the run uses the
   caller's bound node). `onPublish` runs one real bounded run after the publish route's write has committed
   (`revalidate::after_publish`), not from the outbox event; a failure there is logged.
+- **R39 (stored failures, built 2026-12-16).** A real run writes one row of `defined-value-revalidation-results`
+  (migration 0380: `run` is the request id, `recordCollection`, `record`, `field`, `fromSet`, `errors` in the
+  write's error shape; `toSet` is not filled, the stage's refusal names no set) per failed record, after the
+  record's savepoint rolled back, in the call's transaction at the record's own node (`org_node_id` read with the
+  id). A dry run stores nothing. The collection is a read-only log (`readOnly`, `403 READ_ONLY_COLLECTION`),
+  node-scoped like its records. A re-pin is `ChangeSource::Revalidation` (`REVALIDATION` in `changeSource`, the
+  caller's bindings and rules still run), set by `Request::revalidating`. Still not built: the job-queue resource
+  and its resume, and the per-record `TenantTx` at each record's node (the run uses the caller's bound node).
+- **R40.** `onPublish` is tested end to end (`records_it::defined_fields::on_publish_revalidates_the_records`).
+- **R34 (index on an existing field).** Adding a `filterKeys` entry to an existing field creates its expression
+  index by reconcile: `core_storage::reconcile::tests::a_filter_key_added_to_an_existing_field_creates_its_index`.
+- **R35 (`select[<key>]`).** The family is tested in kn-jsonapi
+  (`negotiate::tests::select_is_a_family_one_parameter_per_key`).
+- **R36 (control, state mode, built 2026-12-16).** `kn.defined-values` (kn-ui-core `models/defined_values.rs`,
+  descriptor and `DefinedValues` in `@kn/blocks`, drawn by the view app too) takes the resolved set as its
+  `definition` prop (the `_defined-fields` document, from a view source; null: "no set applies") and writes the
+  whole `values` to the object state entry its `state` prop names, never the pin. It draws each visible item as
+  the control its type uses (`text`, `textarea`, `integer`, `number`, `toggle`, `date`, `datetime`, `select`,
+  `multiselect`) in `group`, `order`, `key`; evaluates `visibleWhen` and `requiredWhen` on every change and drops
+  a key that stops applying; with `showErrors` it shows the client's copy of R17's checks (required, type,
+  length, pattern, range, options), advisory. The client rules are a small Rust copy in kn-ui-core: core-metadata
+  is not a dependency of the wasm core (p2/46 R48 keeps the rules in one core, which for this control means one
+  copy in kn-ui-core, tested against the same cases as the server's). Tests:
+  `defined_values::tests::{render_tree_per_type_group_order, conditions_hide_drop_and_require,
+  rules_are_checked_per_type}`, `DefinedValues.test.tsx`. Not built: the form-field mode (a `field` prop inside
+  `kn.record-form`, which asks the resolution route by the record's selector fields and re-asks on a change) and
+  the read-only display of a record page; both need a read the form owns.
+- **R8 (`kelta config seed pull`, built 2026-12-16).** `kelta config seed pull <collection> [--filter n=v]
+  [--out dir]` (kn-cli, read-only, never overwrites) writes the published and retired rows of
+  `field-definition-sets` and their items as `seed/<collection>/<key>.json` (`{key, attributes, relationships}`).
+  A seed key is `[a-z0-9][a-z0-9_-]*` (p2/36 R13), so the spec's `<field>/<selector-hash>/<version>` is
+  `<collection>-<field>-<selector-hash>-v<version>` with an upper-case letter written `_x` and `_` written `__`;
+  an item's key is `<set key>-<item key>`. The set's `field` relationship names the `fields` row as
+  `<collection>.<field>`. Test: `kn-cli/src/commands/config/seed.test.ts`.
+- **R38 (not built).** Installing such a seed needs the seed path to create a set as a draft, its items, then
+  publish it (the set's own hook refuses a set created as `published`, R6), and a seed key for a `fields` row.
+  Open: the bundle's seed record has no way to say "publish after the items"; the recommendation is a seed
+  attribute `meta.after: {status: published}` for a collection that declares a publish step, which needs p2/36's
+  agreement. Until then a pulled seed documents the definitions but does not install them.

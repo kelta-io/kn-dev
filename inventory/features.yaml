@@ -9972,6 +9972,8 @@
     - "system-collection:field-definitions"
     - "table:field_definition_set"
     - "table:field_definition"
+    - "system-collection:defined-value-revalidation-results"
+    - "table:defined_value_revalidation_result"
   docs:
     - "kn-dev:specs/p10/11-dynamic-fields.md"
   tests:
@@ -9985,6 +9987,11 @@
     - "kn-core:records_it::defined_fields::publish_route_and_resolution_route"
     - "kn-core:records_it::defined_fields::filter_and_sort_on_a_declared_key"
     - "kn-core:records_it::defined_fields::revalidation_moves_passes_and_lists_failures"
+    - "kn-core:records_it::defined_fields::on_publish_revalidates_the_records"
+    - "kn-core:core_storage::reconcile::tests::a_filter_key_added_to_an_existing_field_creates_its_index"
+    - "kn-core:core_metadata::history::tests::change_source_revalidation_is_allowed"
+    - "kn-sdk-rust:kn_jsonapi::negotiate::tests::select_is_a_family_one_parameter_per_key"
+    - "kn-cli:src/commands/config/seed.test.ts"
     - "kn-sdk-rust:kn_db::ddl::tests::expression_index_names_and_golden_sql"
     - "kn-dev:acceptance/automation/tests/defined-fields.spec.ts"
   notes: |
@@ -9994,8 +10001,10 @@
     audit events (R29); search text (R33); filter and sort on declared keys and the kn-db expression-index
     op (R34); pin dependants and the field delete guard (R16, R41); the `defined-fields.*` settings; the
     kn-protocol schemas and `openapi/core/defined-fields.yaml`; a simplified bounded re-validation run and
-    `onPublish` (R39, R40: no result log collection, no queued job). Not built: `kn config seed pull` and seed export (R8, R38), and the control (row
-    core.ui.defined-values-control).
+    `onPublish` (R39, R40), now with the stored failures (`defined-value-revalidation-results`, migration
+    0380) and the `REVALIDATION` history source; `kelta config seed pull` (R8, the export half). Not built:
+    the seed install of published sets (R38), the queued job form of the re-validation and its per-record
+    node transaction, the control's form-field mode (row core.ui.defined-values-control).
     See specs/p10/11 Implementation outcomes.
 
 - id: core.ui.defined-values-control
@@ -10005,12 +10014,20 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-16): slice p10/11 R36"
   target: { repo: kn-ui-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/11-dynamic-fields.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-ui-core:models::defined_values::tests::render_tree_per_type_group_order"
+    - "kn-ui-core:models::defined_values::tests::conditions_hide_drop_and_require"
+    - "kn-ui-core:models::defined_values::tests::rules_are_checked_per_type"
+    - "kn-sdk-web:packages/blocks/src/defined/DefinedValues.test.tsx"
+  notes: |
+    Built: the control in its state mode (kn-ui-core model and client rules, `@kn/blocks` descriptor and
+    component, the view app). Not built: the form-field mode inside `kn.record-form` and the read-only record
+    page display. See specs/p10/11 Implementation outcomes.
+
 - id: analytics.extraction-schemas
   name: "Declared, classified, versioned analytics schemas"
   area: analytics

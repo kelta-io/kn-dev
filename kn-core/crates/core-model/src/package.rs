@@ -587,6 +587,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/calculation-runs.json"),
     ),
     (
+        "collections/defined-value-revalidation-results.json",
+        include_str!("../../../metadata/system/collections/defined-value-revalidation-results.json"),
+    ),
+    (
         "collections/llm-models.json",
         include_str!("../../../metadata/system/collections/llm-models.json"),
     ),

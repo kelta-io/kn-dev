@@ -439,6 +439,22 @@
     },
     {
       "agent": {
+        "detail": "A re-validation run records the records it could not move.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "defined-value-revalidation-results",
+      "readOnly": true,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/defined-value-revalidation-results.json"
+    },
+    {
+      "agent": {
         "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
         "read": true,
         "write": "direct"

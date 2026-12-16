@@ -569,4 +569,27 @@ mod tests {
         assert!(admit(Some("page[size]=2"), &Policy::NONE.page()).is_ok());
         assert!(admit(Some("page[size]=2"), &Policy::NONE).is_err());
     }
+
+    /// Kn-dev spec p10/11 R35: `select[<key>]` is a family of its own, one parameter per selector
+    /// key, admitted only by `Policy::select`; a malformed member is reserved, a repeat refused.
+    #[test]
+    fn select_is_a_family_one_parameter_per_key() {
+        const RESOLVE: Policy = Policy::NONE.select().params(&["asOf", "orgNode"]);
+        let params = admit(
+            Some("select%5Bcountry%5D=DE&select[site]=a%20b&asOf=2026-01-01"),
+            &RESOLVE,
+        )
+        .unwrap();
+        assert_eq!(params.get("select[country]"), Some("DE"));
+        assert_eq!(params.get("select[site]"), Some("a b"));
+        assert_eq!(params.get("asOf"), Some("2026-01-01"));
+        let e = admit(Some("select[country]=DE"), &Policy::NONE).unwrap_err();
+        assert_eq!(e.source(), Some(&Source::Parameter("select[country]".into())));
+        for malformed in ["select[]=x", "select[a][b]=x", "select[a=x", "select=x"] {
+            let e = admit(Some(malformed), &RESOLVE).unwrap_err();
+            assert!(matches!(e.source(), Some(Source::Parameter(_))), "{malformed}");
+        }
+        let e = admit(Some("select[country]=DE&select[country]=FR"), &RESOLVE).unwrap_err();
+        assert_eq!(e.source(), Some(&Source::Parameter("select[country]".into())));
+    }
 }

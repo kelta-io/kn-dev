@@ -445,6 +445,9 @@ impl<'a> Request<'a> {
     /// A record version's `change_source`: `WORKFLOW` for a record tool's write, else the actor's
     /// (spec p2/30 C6).
     pub(crate) fn data_change_source(&self) -> history::ChangeSource {
+        if self.revalidating && self.workflow.is_none() {
+            return history::ChangeSource::Revalidation;
+        }
         match (self.workflow, self.approval, self.bulk, self.calculation) {
             (Some(_), _, _, _) => history::ChangeSource::Workflow,
             (None, Some(_), _, _) => history::ChangeSource::Approval,

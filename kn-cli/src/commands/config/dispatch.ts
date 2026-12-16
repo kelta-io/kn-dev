@@ -17,6 +17,7 @@ import { type Edits, flagsOf, type GeneratedFlag, parseFlag } from './flags.ts';
 import { runGet, runSchema } from './get.ts';
 import { runList } from './list.ts';
 import { refuseUnconfirmable } from './plan.ts';
+import { runSeedPull } from './seed.ts';
 import { type ConfigType, readSchema, readTypes, typesResult } from './types.ts';
 
 export const READ_VERBS = ['list', 'get', 'schema'] as const;
@@ -221,8 +222,47 @@ async function runVerb(
   }
 }
 
+/** `kelta config seed pull <collection>` (kn-dev spec p10/11 R8): the options, for the manifest too. */
+export function seedPullOptions(command: Command): Command {
+  return command
+    .argument('<collection>', 'the collection to export: field-definition-sets')
+    .option('--filter <name=value>', 'only rows whose attribute has the value (repeats)', collect)
+    .option('--out <dir>', 'the directory that gets seed/<collection>/<key>.json (default .)', '.');
+}
+
+async function seedCommand(ctx: Context, rest: readonly string[]): Promise<Result> {
+  const [verb, ...more] = rest;
+  if (verb === undefined || isHelp(verb)) {
+    return {
+      data: { verbs: ['pull'] },
+      text: 'Usage: kelta config seed pull <collection> [--filter <name=value>] [--out <dir>]',
+    };
+  }
+  if (verb !== 'pull') throw new CliError('INVALID_ARGUMENTS', `'${verb}' is not a seed verb; pull`);
+  const command = seedPullOptions(
+    new Command('kelta config seed pull')
+      .description('write the published rows of a collection as seed files')
+      .exitOverride()
+      .configureOutput({
+        writeOut: (text) => ctx.rt.io.out(text),
+        writeErr: (text) => ctx.rt.io.err(text),
+        outputError: () => {},
+      })
+      .showSuggestionAfterError(false)
+      .action(() => {}),
+  );
+  const { args, options } = parse(command, more);
+  const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
+  return runSeedPull(ctx, connection, {
+    collection: args[0] as string,
+    filters: listOf(options, 'filter'),
+    out: stringOf(options, 'out') ?? '.',
+  });
+}
+
 export async function dispatch(ctx: Context, args: readonly string[]): Promise<Result> {
   const [name, verb, ...rest] = args;
+  if (name === 'seed') return seedCommand(ctx, args.slice(1));
   if (name === undefined) {
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
     return typesResult(await readTypes(ctx, connection));

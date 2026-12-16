@@ -141,6 +141,39 @@ pub(crate) async fn after_publish<G: Gate>(state: &RecordsState<G>, head: &Reque
     }
 }
 
+/// R39: one row of `defined-value-revalidation-results` for a record the run could not move.
+async fn store_failure(
+    tx: &mut kn_db::TenantTx<'_>,
+    run: &str,
+    ask: &Ask,
+    record: Uuid,
+    node: Option<Uuid>,
+    from_set: Option<&str>,
+    error: &ApiError,
+) -> Result<(), ApiError> {
+    let Some(node) = node else {
+        return Ok(());
+    };
+    sqlx::query(
+        "INSERT INTO defined_value_revalidation_result \
+         (id, tenant_id, org_node_id, run, record_collection, record_id, field, from_set_id, errors) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tx.tenant().as_uuid())
+    .bind(node)
+    .bind(run)
+    .bind(&ask.collection)
+    .bind(record.to_string())
+    .bind(&ask.field)
+    .bind(from_set)
+    .bind(Value::Array(error.errors()))
+    .execute(tx.conn())
+    .await
+    .map_err(|e| ApiError::internal(&e))?;
+    Ok(())
+}
+
 /// One bounded run.
 async fn run<G: Gate>(
     state: &RecordsState<G>,
@@ -191,6 +224,7 @@ async fn run<G: Gate>(
         let mut select = Query::select();
         select
             .column(Alias::new("id"))
+            .column(Alias::new("org_node_id"))
             .from(table.table_ref())
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
             .and_where(Expr::cust(format!("(\"{}\") IS NOT NULL", column.replace('"', ""))))
@@ -205,12 +239,15 @@ async fn run<G: Gate>(
             .fetch_all(tx.conn())
             .await
             .map_err(|e| ApiError::internal(&e))?;
-        let mut ids: Vec<Uuid> = rows.iter().filter_map(|r| r.try_get::<Uuid, _>(0).ok()).collect();
-        let next = (ids.len() as u64 > batch).then(|| ids[batch as usize - 1]);
+        let mut ids: Vec<(Uuid, Option<Uuid>)> = rows
+            .iter()
+            .filter_map(|r| Some((r.try_get::<Uuid, _>(0).ok()?, r.try_get::<Uuid, _>(1).ok())))
+            .collect();
+        let next = (ids.len() as u64 > batch).then(|| ids[batch as usize - 1].0);
         ids.truncate(batch as usize);
         let (mut pass, mut unchanged, mut fail) = (0_u64, 0_u64, 0_u64);
         let mut failures: Vec<Value> = Vec::new();
-        for id in ids {
+        for (id, node) in ids {
             let Ok(before) = state.engine().get(&mut tx, &collection, &id.to_string(), &read).await else {
                 continue;
             };
@@ -261,8 +298,13 @@ async fn run<G: Gate>(
                         .await
                         .map_err(|e| ApiError::internal(&e))?;
                     fail += 1;
+                    let api = ApiError::from(error);
+                    if !ask.dry_run {
+                        // R39: a real run stores each failure (a dry run writes nothing), after
+                        // the savepoint rolled back, in the call's transaction at the record's node.
+                        store_failure(&mut tx, request_id, &ask, id, node, pinned.as_deref(), &api).await?;
+                    }
                     if failures.len() < FAILURES {
-                        let api = ApiError::from(error);
                         failures.push(json!({
                             "record": id,
                             "fromSet": pinned,

@@ -7672,6 +7672,114 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves between the values.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Each value is a labelled control; the help text and the error are its accessible description, a required value is marked, and a group is a fieldset named by its heading.",
+            "pattern": "form"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "DefinedValues"
+          },
+          "description": "The form of a defined-values field: its items drawn from the resolved definition set, each as the control its type uses, in group and order, with required markers, help text and the item's label. It writes the whole values object to an object view state entry and never the pin; a key whose visibleWhen is false is not drawn and is dropped.",
+          "displayName": "Defined values",
+          "events": [],
+          "icon": "list-checks",
+          "key": "kn.defined-values",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "definition": {
+                "description": "The resolved set: the document GET /api/<collection>/_defined-fields/<field> answers (or a pinned set read with its items). Null shows that no set applies.",
+                "title": "Definition",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "disabled": {
+                "default": false,
+                "title": "Disabled",
+                "type": "boolean",
+                "x-kn-bindable": true,
+                "x-kn-order": 3
+              },
+              "label": {
+                "description": "The visible label of the group of values.",
+                "maxLength": 200,
+                "title": "Label",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 2
+              },
+              "readOnly": {
+                "default": false,
+                "description": "Shows the values without a way to change them.",
+                "title": "Read only",
+                "type": "boolean",
+                "x-kn-bindable": true,
+                "x-kn-order": 4
+              },
+              "showErrors": {
+                "default": false,
+                "description": "Shows the client checks (required, pattern, range, options) under each value. The server decides on save.",
+                "title": "Show errors",
+                "type": "boolean",
+                "x-kn-bindable": true,
+                "x-kn-order": 5
+              },
+              "state": {
+                "description": "The object view state entry the values are written to: the field’s values, not its pin.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "State entry",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-state": "object"
+              }
+            },
+            "required": [
+              "state",
+              "definition"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "One group of items; data-group holds its heading.",
+                "id": "kn-defined-values-group"
+              },
+              {
+                "description": "One item; data-key holds its key.",
+                "id": "kn-defined-values-item"
+              },
+              {
+                "description": "An item's control.",
+                "id": "kn-defined-values-control"
+              }
+            ],
+            "root": "kn-defined-values"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "A titled list of links.",
             "pattern": "none"
@@ -53905,6 +54013,66 @@
         },
         {
           "area": "app",
+          "key": "kn.defined-values.integer",
+          "locale": "en",
+          "text": "Enter a whole number."
+        },
+        {
+          "area": "app",
+          "key": "kn.defined-values.invalid",
+          "locale": "en",
+          "text": "This value is not valid."
+        },
+        {
+          "area": "app",
+          "key": "kn.defined-values.invalid-node",
+          "locale": "en",
+          "text": "This form cannot be shown: it needs a state entry and the resolved definition set."
+        },
+        {
+          "area": "app",
+          "key": "kn.defined-values.length",
+          "locale": "en",
+          "text": "The length is outside the allowed range."
+        },
+        {
+          "area": "app",
+          "key": "kn.defined-values.no-set",
+          "locale": "en",
+          "text": "No field definitions apply to this record yet."
+        },
+        {
+          "area": "app",
+          "key": "kn.defined-values.number",
+          "locale": "en",
+          "text": "Enter a number."
+        },
+        {
+          "area": "app",
+          "key": "kn.defined-values.option",
+          "locale": "en",
+          "text": "Choose one of the offered options."
+        },
+        {
+          "area": "app",
+          "key": "kn.defined-values.pattern",
+          "locale": "en",
+          "text": "The value does not match the required format."
+        },
+        {
+          "area": "app",
+          "key": "kn.defined-values.range",
+          "locale": "en",
+          "text": "The value is outside the allowed range."
+        },
+        {
+          "area": "app",
+          "key": "kn.defined-values.required",
+          "locale": "en",
+          "text": "This value is required."
+        },
+        {
+          "area": "app",
           "key": "kn.map.locate-denied",
           "locale": "en",
           "text": "Location access was refused"
@@ -67933,6 +68101,98 @@
         "RUN_CALCULATIONS"
       ],
       "table": "calculation_run",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "agent": {
+        "detail": "A re-validation run records the records it could not move.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "One record a re-validation run could not move to the set it resolves now (kn-dev spec p10/11 R39): the run, the record, the set it stayed on, the set it failed against and the errors, in the write's error shape. Written by the run of a real (not dry) re-validation; the API only reads them.",
+      "displayName": "Defined value re-validation results",
+      "fields": [
+        {
+          "column": "org_node_id",
+          "description": "The org node of the record that failed.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The run: the request id of the re-validation call.",
+          "name": "run",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "record_collection",
+          "description": "The collection of the record that failed.",
+          "name": "recordCollection",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "record_id",
+          "description": "The id of the record that failed (with recordCollection, a polymorphic reference).",
+          "name": "record",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The DEFINED_VALUES field of the record.",
+          "name": "field",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "from_set_id",
+          "description": "The set the record is pinned to.",
+          "name": "fromSet",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "column": "to_set_id",
+          "description": "The set the run resolved now, when it resolved one.",
+          "name": "toSet",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The refusal, in the write's error shape: an array of error objects.",
+          "name": "errors",
+          "systemMaintained": true,
+          "type": "JSON"
+        }
+      ],
+      "kind": "log",
+      "name": "defined-value-revalidation-results",
+      "readOnly": true,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION",
+        "VIEW_SETUP"
+      ],
+      "table": "defined_value_revalidation_result",
       "treeReads": "down",
       "treeScope": "node"
     },

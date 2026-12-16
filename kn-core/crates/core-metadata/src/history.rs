@@ -68,6 +68,8 @@ pub enum ChangeSource {
     Calculation,
     /// An erasure's anonymizing write (kn-dev spec p10/08 R12).
     Erasure,
+    /// A re-validation run's re-pin of a record (kn-dev spec p10/11 R39), as the caller.
+    Revalidation,
 }
 
 impl ChangeSource {
@@ -83,6 +85,7 @@ impl ChangeSource {
             ChangeSource::Bulk => "BULK",
             ChangeSource::Calculation => "CALCULATION",
             ChangeSource::Erasure => "ERASURE",
+            ChangeSource::Revalidation => "REVALIDATION",
         }
     }
 }

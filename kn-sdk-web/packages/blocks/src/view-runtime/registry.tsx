@@ -57,6 +57,7 @@ import { RecordSectionNode } from '../RecordSection.tsx';
 import { RelatedListNode } from '../RelatedList.tsx';
 import { ScanInputNode } from '../scan/ScanInput.tsx';
 import { SliderInputNode } from '../slider/SliderInput.tsx';
+import { DefinedValuesNode } from '../defined/DefinedValues.tsx';
 import { SplitViewNode } from '../split-view/SplitView.tsx';
 import { StagePathNode } from '../stage-path/StagePath.tsx';
 import { StatNode } from '../stat/Stat.tsx';
@@ -259,6 +260,7 @@ const IMPLEMENTATIONS: Readonly<
   // The value inputs (kn-dev spec p2/45 §B, §F): a state entry or a form field, the core's model.
   'kn.toggle-input': { Component: ToggleInputNode as never },
   'kn.slider-input': { Component: SliderInputNode as never },
+  'kn.defined-values': { Component: DefinedValuesNode as never },
   'kn.tag-input': { Component: TagInputNode as never },
   'kn.scan-input': { Component: ScanInputNode as never },
   // The composites (kn-dev spec p2/45 R32–R44): they place their children; the core decides what shows.

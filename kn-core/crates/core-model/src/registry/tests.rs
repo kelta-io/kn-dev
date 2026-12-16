@@ -81,6 +81,7 @@ fn built_from_embedded_package_without_db() {
             "cutoff-rules",
             "snapshot-specs",
             "calculation-runs",
+            "defined-value-revalidation-results",
             "calculation-kinds",
             "data-snapshots",
             "validation-rules",

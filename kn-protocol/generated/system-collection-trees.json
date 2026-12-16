@@ -156,6 +156,11 @@
       "treeScope": "root"
     },
     {
+      "name": "defined-value-revalidation-results",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
       "name": "document-assets",
       "treeReads": null,
       "treeScope": "root"

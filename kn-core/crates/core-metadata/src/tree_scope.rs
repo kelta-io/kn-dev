@@ -258,6 +258,7 @@ mod tests {
             "org-assignment-nodes",
             "calculation-runs",
             "field-definition-sets",
+            "defined-value-revalidation-results",
             "field-definitions",
             // Spec p10/01: a transition is written at the node of the record it moves.
             "record-transitions",

@@ -2012,6 +2012,51 @@ export type RenderModelDateRangeInput = {
 };
 
 /**
+ * kn.defined-values render model v1
+ *
+ * The `model` of a `kn.defined-values` node (kn-dev spec p10/11 R36): the form of a `DEFINED_VALUES` field drawn from the resolved set (R35). `groups` hold the visible items in `group`, then `order`, then `key`; each item names the control its type uses elsewhere. `change {key, value}` sets (or, for null and an empty text, clears) one key and writes the whole `values` object to the node's `state` entry, never the pin; a key whose `visibleWhen` turns false is dropped from the object (R19). Errors show once the node's `showErrors` is true; they are advisory, the server decides (R17).
+ *
+ * Source: `schemas/ui/render-models/kn.defined-values.v1.schema.json`.
+ */
+export type RenderModelDefinedValues = ({
+  status: "ready";
+  label: string;
+  disabled: boolean;
+  readOnly: boolean;
+  /** The id of the set the form is drawn from. */
+  set: string | null;
+  groups: ({
+    /** The items' `group`; null for the items with none. */
+    label: string | null;
+    items: ({
+      key: string;
+      label: string;
+      control: "text" | "textarea" | "integer" | "number" | "toggle" | "date" | "datetime" | "select" | "multiselect";
+      /** The item's field type key. */
+      type: string;
+      /** `required`, or `requiredWhen` holding now. */
+      required: boolean;
+      help: string | null;
+      value: unknown;
+      /** The active options of a picklist item. */
+      options: {
+        value: string;
+        label: string;
+      }[];
+      error: string | null;
+    })[];
+  })[];
+} | {
+  status: "noSet";
+  /** No set applies yet (the resolution route answered 404). */
+  text: string;
+} | {
+  status: "invalid";
+  prop: string;
+  errorText: string;
+});
+
+/**
  * kn.favorite-toggle render model v1
  *
  * The `model` of a `kn.favorite-toggle` node (kn-dev spec p2/22 → Favorites, p2/46 R25): the block reads the caller's `ui-menus` row itself. `shown` is false without a `route` (the renderer draws nothing); `status` is the menu read's; `active` whether the row holds this route and params; `pending` while a write runs; `failed` after one failed (`blocks.favorite.failed`). The renderer sends `toggle`; the label (`blocks.favorite.add` or `.remove`) is its message.
@@ -7367,8 +7412,8 @@ export type ComponentDescriptorProp = {
   "x-kn-writes"?: "collection" | "configType";
   /** A view or route may bind the value instead of giving it literally (spec p1/11's `{"$route": …}`; slice 29 adds binding kinds). Absent: the builder offers literals only. */
   "x-kn-bindable"?: true;
-  /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
-  "x-kn-state"?: "boolean" | "integer" | "string" | "string-array";
+  /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `object` (kn-dev spec p10/11 R36), `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
+  "x-kn-state"?: "boolean" | "integer" | "object" | "string" | "string-array";
   /** The prop's value is an icon name of kn-protocol `ui/icons/icon-set.json` (kn-dev spec p8/14 R3, R5): any other string is `VIEW_PROP_INVALID` at the node, in kn-core, kn-ui-core and `@kn/blocks`' check. A string prop only. The builder edits it with `kn.icon-picker`. */
   "x-kn-icon"?: true;
   /** The builder edits the prop's text in place on its stage (kn-dev spec p2/35 R33): a double click on the node opens a text field when the value is a literal string or a `$message` binding. A string prop only. An annotation: it never changes what validates. */
