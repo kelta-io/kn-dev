@@ -426,7 +426,8 @@ async fn scheduled_jobs_round_trip_without_computed_attributes(pool: PgPoolOptio
             "timeZone",
             "active",
             "overlap",
-            "missedRuns"
+            "missedRuns",
+            "onNonWorkingDay"
         ]
     );
     h.stop().await;
