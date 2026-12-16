@@ -641,6 +641,19 @@ A provision's error from a template part carries `meta.template.member` (e.g. `/
 the pipeline's `source.pointer`. The flow tools answer `OrgNode.Forbidden`, `NotFound`,
 `Conflict`, `Invalid` and `Busy` (`docs/flows.md` → Org node tools).
 
+## Calculation runs (kn-dev spec p10/06, `crates/kn-core/src/calculations/`)
+
+| Status | Code | Meaning |
+|---|---|---|
+| 409 | `CALCULATION_RUN_ACTIVE` | A version of the key is live, or a purge of a run that is not final. |
+| 409 | `CALCULATION_RUN_CLOSED` | The run is closed: it cannot be cancelled, closed again or purged. |
+| 409 | `CALCULATION_RUN_FINAL` | The run has already ended (failed). |
+| 409 | `CALCULATION_RUN_NOT_COMPLETE` | A close of a run not `CALCULATED`, with a pending subject or an unmet failure policy; a VERIFY of a run that is not `CALCULATED` or `CLOSED`. |
+| 409 | `CALCULATION_ENGINE_UNAVAILABLE` | No engine with the digest the verified run recorded. |
+| 409 | `CALCULATION_INPUTS_PURGED` | A VERIFY needs inputs retention deleted (`calc.inputs.keep-days-after-close`). |
+
+A run's own `errorCode` (on `calculation-runs`): `OUTPUT_INVALID`, `FUNCTION_FAILED`, `NON_DETERMINISTIC` (a VERIFY found a difference), `ENGINE_UNAVAILABLE`, `OWNER_NOT_PERMITTED`, `PIN_UNREADABLE`, `MAX_SUBJECTS`, `INPUT_TOO_LARGE`, `KIND_GONE`, `INPUTS_PURGED`, `HASH_DIFFERS` (a subject of a VERIFY), `QUOTA_EXCEEDED`. The flow tools raise `Calculation.Invalid`, `Calculation.Forbidden`, `Calculation.NotFound`, `Calculation.Conflict`.
+
 ## Data snapshots (kn-dev spec p10/07, `crates/kn-core/src/data_snapshots.rs`, `data_snapshots/`)
 
 | Status | Code | When |
