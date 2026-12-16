@@ -932,6 +932,7 @@ fn stored_range_keys(text: Option<String>) -> Result<Vec<RangeItem>, DbError> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn collection(
     row: CollectionRow,
     fields: Vec<UserField>,
