@@ -41,7 +41,8 @@ var codes = /* @__PURE__ */ new Set([
 	"OVERFLOW",
 	"INVALID_REGEX",
 	"INVALID_DATE",
-	"DEPENDENCY_ERROR"
+	"DEPENDENCY_ERROR",
+	"PRIOR_VALUE_UNAVAILABLE"
 ]);
 function failure(message, code = "TYPE") {
 	return new FormulaError({

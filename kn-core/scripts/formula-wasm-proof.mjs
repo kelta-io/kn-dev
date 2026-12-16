@@ -37,7 +37,7 @@ assert.deepEqual(report.diagnostics, []);
 assert.deepEqual(report.files.map(({ file, total, passed }) => ({ file, total, passed })), [
   { file: 'java-unit.vectors.json', total: 44, passed: 44 },
   { file: 'probes.vectors.json', total: 91, passed: 91 },
-  { file: 'shared-parity.vectors.json', total: 92, passed: 92 },
+  { file: 'shared-parity.vectors.json', total: 111, passed: 111 },
   { file: 'ts-unit.vectors.json', total: 138, passed: 138 },
 ]);
 const metadata = JSON.parse(diagnostics.metadata());
@@ -127,4 +127,4 @@ await writeFile(path.join(directory, 'manifest.json'), `${JSON.stringify({
   wasmBytes: wasm.byteLength,
   totalVectors: report.files.reduce((sum, file) => sum + file.total, 0),
 }, null, 2)}\n`);
-console.log(`Verified exact WASM artifact: ${sourceCommit}, 365 vectors, ${wasm.byteLength} bytes`);
+console.log(`Verified exact WASM artifact: ${sourceCommit}, 384 vectors, ${wasm.byteLength} bytes`);

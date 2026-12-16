@@ -15,6 +15,7 @@ const CODES: Record<FormulaDiagnostic['code'], true> = {
   INVALID_REGEX: true,
   INVALID_DATE: true,
   DEPENDENCY_ERROR: true,
+  PRIOR_VALUE_UNAVAILABLE: true,
 };
 const INFERRED: Record<FormulaEnvironmentInferredType, true> = {
   TEXT: true,

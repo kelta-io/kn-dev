@@ -84,11 +84,17 @@ impl FieldAccess {
 
     /// The write admission of a caller with this access, `read` its collection READ.
     pub fn admission(&self, read: bool) -> WriteAdmission {
-        self.owned_admission(read, core_metadata::OwnerAdmission::default())
+        self.owned_admission(read, core_metadata::OwnerAdmission::default(), BTreeSet::new())
     }
 
     /// [`Self::admission`] with the caller's owner decisions (spec p2/25 → Create).
-    pub fn owned_admission(&self, read: bool, owner: core_metadata::OwnerAdmission) -> WriteAdmission {
+    /// `held` is the caller's system permission names (kn-dev spec p2/47 C3).
+    pub fn owned_admission(
+        &self,
+        read: bool,
+        owner: core_metadata::OwnerAdmission,
+        held: BTreeSet<String>,
+    ) -> WriteAdmission {
         let named = |wanted: Visibility| -> BTreeSet<String> {
             self.restricted
                 .iter()
@@ -104,6 +110,7 @@ impl FieldAccess {
             create_closed: self.create_closed,
             delete_closed: self.delete_closed,
             owner,
+            held,
         })
     }
 

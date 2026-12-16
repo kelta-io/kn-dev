@@ -923,7 +923,7 @@ codes:
     detail: "Invalid formula definition"
     source: pointer
     since: p2/16
-    description: A blank, invalid, wrongly typed or cyclic formula fails atomically at `/data/attributes/formula`; meta.diagnostics contains safe formula-diagnostic.v1 objects. Source changes must leave dependent formulas valid. (kn-dev spec p8/13 R1, R2) A field's `applicableWhen` that does not parse, does not return BOOLEAN, names a field the collection lacks, reads its own field (`SELF_REFERENCE`) or reads an encrypted field (`PROTECTED_FIELD`), at `/data/attributes/applicableWhen`. (kn-dev spec p8/16 R1, R3) A field's `derive.expression` that does not compile with the collection's schema and its lookups, whose type does not coerce to the field's storage type (`RETURN_TYPE`), that reads its own field (`SELF_REFERENCE`) or an encrypted field (`PROTECTED_FIELD`), at `/data/attributes/derive`; a change to another field that would break a derivation, at that change's attribute.
+    description: A blank, invalid, wrongly typed or cyclic formula fails atomically at `/data/attributes/formula`; meta.diagnostics contains safe formula-diagnostic.v1 objects. Source changes must leave dependent formulas valid. (kn-dev spec p8/13 R1, R2) A field's `applicableWhen` that does not parse, does not return BOOLEAN, names a field the collection lacks, reads its own field (`SELF_REFERENCE`) or reads an encrypted field (`PROTECTED_FIELD`), at `/data/attributes/applicableWhen`. (kn-dev spec p8/16 R1, R3) A field's `derive.expression` that does not compile with the collection's schema and its lookups, whose type does not coerce to the field's storage type (`RETURN_TYPE`), that reads its own field (`SELF_REFERENCE`) or an encrypted field (`PROTECTED_FIELD`), at `/data/attributes/derive`; a change to another field that would break a derivation, at that change's attribute. (kn-dev spec p2/47 R16) `PRIORVALUE` or `ISCHANGED` in any formula but a validation rule's `errorConditionFormula` (a seal rule's `condition`, an `applicableWhen`, a derivation, a formula field, a view condition, a formula check without a rule context), with the diagnostic code `PRIOR_VALUE_UNAVAILABLE`.
   - code: VALIDATION_RULE_FAILED
     status: 422
     title: Unprocessable Content
@@ -1263,6 +1263,24 @@ codes:
     detail: "The record is pending approval and is locked"
     since: p3/11
     description: "An update or delete of a record that has a `PENDING` `approval-requests` row (kn-dev spec p3/11 C11), by any actor but a platform writer: the record routes, the record tools (`Record.Conflict`, spec p3/06 C6) and cascades. It is answered after the gate and owner scope, so a caller who cannot see the record gets `404` or `403` first, and before the stale-write check. When the request's pinned process is `ADMIN_ONLY`, an update passes for a writer whose profile is owner-exempt for edit and a delete for one owner-exempt for delete (spec p2/25 R2). Nothing is written."
+  - code: RECORD_SEALED
+    status: 409
+    title: Conflict
+    detail: "The record is sealed"
+    since: p2/47
+    description: "An update or delete of a record whose stored state matches an active seal rule of its collection (`seal-rules`, kn-dev spec p2/47 R5, R6), by any actor but a platform writer other than the approvals writer, unless the caller holds every blocking rule's `overrideBy` permission (R9). It is answered after the owner scope, personal reach and placement checks and before the stale-write check, `RECORD_LOCKED` and every field stage (R13), so nothing is written. `detail` is the rule's `errorMessage`; `meta.rule` names the first blocking rule by name, `meta.collection` the collection and, on an update, `meta.fields` the changed fields the rule does not allow; never a field value."
+  - code: SEAL_RULE_ERROR
+    status: 409
+    title: Conflict
+    detail: "Seal rule '<name>' could not be evaluated"
+    since: p2/47
+    description: "A seal rule of the record's collection could not be evaluated against the stored record, so the write is refused rather than let through (kn-dev spec p2/47 R14). `meta.rule` names it and `meta.diagnostics` holds safe formula-diagnostic.v1 objects. No override reaches it."
+  - code: SEAL_RULE_LIMIT
+    status: 409
+    title: Conflict
+    detail: "A collection can hold at most <n> seal rules"
+    since: p2/47
+    description: "A create in `seal-rules` over `metadata.seal-rules.max-per-collection` (kn-dev spec p2/47 R2). `meta.limit` is the limit; inactive rules count."
   - code: APPROVAL_PENDING
     status: 409
     title: Conflict
@@ -2373,6 +2391,9 @@ constraints:
   - code: portNotAllowed
     since: p6/10
     description: "An `egress-hosts` `port` that the platform setting `net.egress.allowed-ports` does not list (kn-dev spec p6/10 C2). Pointer `/data/attributes/port`."
+  - code: systemCollection
+    since: p2/47
+    description: "A `seal-rules` write whose `collectionId` names a system collection (kn-dev spec p2/47 R2): a seal belongs to a user collection. Pointer `/data/attributes/collectionId`."
   - code: headerNotAllowed
     since: p6/10
     description: "A header name an outside call may not set (kn-dev spec p6/10 C5, C6): an `apis` operation's `parameters.headers` property on the deny list (`Authorization`, `Proxy-Authorization`, `Cookie`, `Host`, `Content-Length`, `Content-Type`, `Content-Encoding`, `Accept-Encoding`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Idempotency-Key`, `Forwarded`, `Proxy-*`, `Sec-*`, `X-Forwarded-*`, any case) or equal to the API key credential's header `name`, pointer at the property in `/data/attributes/operations/<n>/parameters/headers/properties`; or an `api-key` credential whose `properties.name` is on the deny list while `properties.in` is `header`, pointer `/data/attributes/properties/name`."
@@ -2586,7 +2607,7 @@ meta:
     description: "The reference fields a `treeScope` or `treeReads` change would break, as `<collection>.<field>` strings sorted, at most 50 (`TREE_SCOPE_IN_USE`, kn-dev spec p9/03 R17, R28, R29)."
   - key: fields
     since: p1/07
-    description: The names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26), or of a config item's natural key (`UNIQUE_VIOLATION`, kn-dev spec p2/08 K1).
+    description: The names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26), or of a config item's natural key (`UNIQUE_VIOLATION`, kn-dev spec p2/08 K1). (kn-dev spec p2/47 R6) On an update refused `RECORD_SEALED`, the changed fields the blocking rule does not allow.
   - key: dependants
     since: p2/08
     description: "The first 50 config items that keep a delete or a rename from happening, as `{type, key, path}` (`IN_USE`, kn-dev spec p2/08 G2, G4). (kn-dev spec p4/07 C5) The enabled installs that require a port of a provider an uninstall or an upgrade would remove, as `{tenantModule, moduleId, port, version}` (`MODULE_PORT_IN_USE`)."
@@ -2628,7 +2649,7 @@ meta:
     description: Safe formula-diagnostic.v1 objects on FORMULA_INVALID, ordered by UTF-16 position then code; no record/source values.
   - key: rule
     since: p2/26
-    description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR.
+    description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR. (kn-dev spec p2/47) The seal rule on RECORD_SEALED and SEAL_RULE_ERROR.
   - key: limit
     since: p3/02
     description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`. (kn-dev spec p6/04) The effective size limit of `ATTACHMENT_TOO_LARGE`, the per-record count of `ATTACHMENT_LIMIT_REACHED` and the tenant byte budget of `FILES_STORAGE_FULL`. (kn-dev spec p4/16) The byte cap of `MODULE_RESPONSE_INVALID` `TOO_LARGE`: `modules.routes.max-response-bytes`, or `modules.routes.max-stream-bytes` for a stream route. (kn-dev spec p9/11) A quota's limit (`QUOTA_EXCEEDED`), `quotas.node.max-active` (`NODE_QUOTA_LIMIT`), and the cap a node has without its override (`ORG_NODE_OVERRIDE_EXCEEDS`, `null` for no limit)."
@@ -2733,7 +2754,7 @@ meta:
     description: "The `operationId` a delegated request may not perform without a person's approval (`OPERATION_NEEDS_APPROVAL`, kn-dev spec p8/06 R8)."
   - key: collection
     since: p8/06
-    description: "The system collection whose `agent.write` is `plan`, on a delegated records write refused `OPERATION_NEEDS_APPROVAL` (kn-dev spec p8/06 R8)."
+    description: "The system collection whose `agent.write` is `plan`, on a delegated records write refused `OPERATION_NEEDS_APPROVAL` (kn-dev spec p8/06 R8). (kn-dev spec p2/47 R6) The collection a `RECORD_SEALED` or `SEAL_RULE_ERROR` write was refused in."
   - key: offboarding
     since: p9/12
     description: "The id of the offboarding that froze an overlapping subtree (`ORG_NODE_OFFBOARDING` on an offboarding start, kn-dev spec p9/12 R23)."

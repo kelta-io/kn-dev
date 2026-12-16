@@ -1,7 +1,7 @@
 //! Lifecycle-owned complete authorization bundles. Public request paths only read a usable
 //! bundle; loading and compilation are explicit startup/config operations.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use core_identity_data::me::Principal;
@@ -111,6 +111,9 @@ struct BundleAdmissions {
     /// cascade's delete of an `ADMIN_ONLY` locked child is the exempt caller's (kn-dev spec p3/11
     /// C11). No other owner decision carries into a child.
     exempt: core_metadata::OwnerAdmission,
+    /// The system permissions the request holds (kn-dev spec p2/47 C3): on a delegated request,
+    /// those both profiles hold.
+    held: BTreeSet<String>,
 }
 
 impl core_metadata::AdmissionSource for BundleAdmissions {
@@ -127,7 +130,7 @@ impl core_metadata::AdmissionSource for BundleAdmissions {
                 )
             }
         };
-        Some(access.owned_admission(reads, self.exempt))
+        Some(access.owned_admission(reads, self.exempt, self.held.clone()))
     }
 }
 
@@ -902,29 +905,53 @@ impl TenantAuthorization {
         let launch = matches!(create, Decision::Deny)
             && matches!(subject, Subject::User(_))
             && collection.name() == crate::flow_launch::FLOW_RUNS;
+        let profile = self.subject_profile(tenant, subject)?;
+        let delegation = match subject {
+            Subject::User(principal) => principal.delegation.map(|delegation| delegation.profile_id),
+            Subject::Guest => None,
+        };
+        let held = self.held_permissions(tenant, profile, delegation)?;
         let entry = if launch {
-            decided.access.launch_open().owned_admission(decided.allowed, owner)
+            decided
+                .access
+                .launch_open()
+                .owned_admission(decided.allowed, owner, held.clone())
         } else {
-            decided.access.owned_admission(decided.allowed, owner)
+            decided.access.owned_admission(decided.allowed, owner, held.clone())
         };
         let table = self.table(tenant)?;
-        let profile = self.subject_profile(tenant, subject)?;
         let exempt = core_metadata::OwnerAdmission {
             edit_exempt: owner.edit_exempt,
             delete_exempt: owner.delete_exempt,
             ..core_metadata::OwnerAdmission::default()
-        };
-        let delegation = match subject {
-            Subject::User(principal) => principal.delegation.map(|delegation| delegation.profile_id),
-            Subject::Guest => None,
         };
         let source = Arc::new(BundleAdmissions {
             table,
             profile,
             delegation,
             exempt,
+            held,
         });
         Some(core_metadata::Admissions::from_access_stage(Some(stamp), Some(source)).with(collection.name(), entry))
+    }
+
+    /// The system permissions a request holds (kn-dev spec p2/47 C3): its profile's, and on a
+    /// delegated request only those the delegation profile holds too. `None` while the bundle is
+    /// not usable.
+    fn held_permissions(
+        &self,
+        tenant: TenantId,
+        profile: Option<Uuid>,
+        delegation: Option<Uuid>,
+    ) -> Option<BTreeSet<String>> {
+        self.snapshots.with_usable(tenant, |bundle, _| {
+            let mut held = profile.map(|id| bundle.compiled.held(id)).unwrap_or_default();
+            if let Some(delegation) = delegation {
+                let side = bundle.compiled.held(delegation);
+                held.retain(|name| side.contains(name));
+            }
+            held
+        })
     }
 
     /// The profile `subject` decides with, from the usable bundle.
@@ -952,6 +979,7 @@ impl TenantAuthorization {
             profile: principal.profile_id,
             delegation: principal.delegation.map(|delegation| delegation.profile_id),
             exempt: core_metadata::OwnerAdmission::default(),
+            held: BTreeSet::new(),
         });
         let mut admissions = core_metadata::Admissions::from_access_stage(Some(stamp), Some(source));
         for collection in collections {

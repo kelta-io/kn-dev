@@ -270,6 +270,7 @@ fn public_result(result: Result<Json, crate::Diagnostic>) -> Result<Json, Formul
             "INVALID_REGEX" => crate::ErrorKind::InvalidRegex,
             "INVALID_DATE" => crate::ErrorKind::InvalidDate,
             "LIMIT" => crate::ErrorKind::Limit,
+            "PRIOR_VALUE_UNAVAILABLE" => crate::ErrorKind::PriorValueUnavailable,
             other => panic!("unexpected public diagnostic code {other}"),
         };
         FormulaError {
@@ -347,6 +348,22 @@ fn run_case(c: &Json, expect: &Json, spec: &Json) -> Result<(), String> {
                     .and_then(|compiled| engine.evaluate_boolean(&compiled, &ctx_of(c, "ctx"), &environment, limits))
                     .map(Json::Bool),
             ),
+            expect,
+        ),
+        // Kn-dev spec p2/47 R16: a validation rule's formula, with the stored record as `prior`
+        // (absent or null on a create).
+        "evalRule" => check(
+            public_result(engine.compile_rule(expr, None, limits).and_then(|compiled| {
+                let prior = match c.get("prior").map(wire) {
+                    Some(Json::Object(prior)) => Some(prior),
+                    _ => None,
+                };
+                engine.evaluate_rule(&compiled, &ctx_of(c, "ctx"), prior.as_ref(), &environment, limits)
+            })),
+            expect,
+        ),
+        "validateRule" => check(
+            public_result(engine.compile_rule(expr, None, limits).map(|_| Json::Null)),
             expect,
         ),
         "validate" => check(

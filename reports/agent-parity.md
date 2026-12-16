@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-324 operations, 74 system collections.
+324 operations, 75 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -709,6 +709,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | profiles | config | yes | plan |  | Profiles and permissions (security area): an agent drafts plans a person approves. |
 | sandboxes (read-only) | log | yes | plan |  | Read-only to the records API: written through the sandbox routes, as plans a person approves (security area). |
 | scheduled-jobs | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| seal-rules | config | yes | plan |  | A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15). |
 | setting-values | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | tenant-module-applies (read-only) | log | yes | never | platform | The module apply records it; applies are plans a person approves. |
 | tenant-module-dead-letters (read-only) | log | yes | plan |  | Read-only to the records API: replayed and discarded through their own routes, as plans a person approves (security area). |

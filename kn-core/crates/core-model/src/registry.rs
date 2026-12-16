@@ -306,6 +306,8 @@ pub struct Collection {
     pub rollups: Vec<ChildRollup>,
     /// A user collection's active validation rules, in name order (spec p2/26).
     pub rules: Vec<ValidationRule>,
+    /// A user collection's active seal rules, in name order (kn-dev spec p2/47).
+    pub seals: Vec<SealRule>,
     /// A user collection's module bindings, in run order (kn-dev spec p4/11): the wasm hooks and
     /// validators of the tenant's enabled installs. Empty on a system collection, which never
     /// binds.
@@ -398,6 +400,52 @@ pub struct ValidationRule {
     pub severity: RuleSeverity,
     /// `enforceOnClient`.
     pub enforce_on_client: bool,
+}
+
+/// The writes a seal rule refuses while its condition holds (kn-dev spec p2/47 R1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SealOperations {
+    /// Updates are refused.
+    pub update: bool,
+    /// Deletes are refused.
+    pub delete: bool,
+}
+
+impl SealOperations {
+    /// Both writes; the default.
+    pub const BOTH: Self = Self {
+        update: true,
+        delete: true,
+    };
+
+    /// The stored `operations` array; an empty or unreadable list is both (a stored rule was
+    /// checked on save to name at least one).
+    pub fn parse(values: &[String]) -> Self {
+        let update = values.iter().any(|v| v == "update");
+        let delete = values.iter().any(|v| v == "delete");
+        if update || delete {
+            Self { update, delete }
+        } else {
+            Self::BOTH
+        }
+    }
+}
+
+/// One active `seal-rules` row, as a write runs it (kn-dev spec p2/47 R1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealRule {
+    /// `name`, unique in the collection.
+    pub name: String,
+    /// `condition`: true while the stored record is sealed.
+    pub condition: String,
+    /// `operations`.
+    pub operations: SealOperations,
+    /// `allowedFields`: the fields that may still change while sealed.
+    pub allowed_fields: Vec<String>,
+    /// `overrideBy`: the permission that passes the seal.
+    pub override_by: Option<String>,
+    /// `errorMessage`, served as written.
+    pub message: String,
 }
 
 /// The rows a user collection's definition came from: record history reads no control table on
@@ -1422,6 +1470,7 @@ fn resolve(
         to_many: Vec::new(),
         rollups: Vec::new(),
         rules: Vec::new(),
+        seals: Vec::new(),
         extensions: Vec::new(),
         definition_stamp: None,
         identity: None,

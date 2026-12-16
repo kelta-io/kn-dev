@@ -167,6 +167,12 @@ impl CollectionFormulas {
         Engine::default().compile_shared(expression, Some(self.schema.clone()), limits)
     }
 
+    /// [`Self::compile_expression`] for a validation rule's formula (kn-dev spec p2/47 R16): the
+    /// prior-value functions compile here and nowhere else.
+    pub fn compile_rule_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
+        Engine::default().compile_rule_shared(expression, Some(self.schema.clone()), limits)
+    }
+
     /// This plan with `roots` as extra computed names: [`CollectionFormulas::evaluate`] answers
     /// them with lazy computed sources, each under its own budget. Their expressions were
     /// compiled first, so no expression can name one.
@@ -470,6 +476,7 @@ mod tests {
             owner_scope: None,
             owner_scope_reads: None,
             rules: Vec::new(),
+            seals: Vec::new(),
             extensions: Vec::new(),
             track_history: false,
             flow_access: core_model::FlowAccess::Write,
@@ -612,6 +619,8 @@ pub fn reference_edges(
         ],
         // Spec p2/26: a rule's reads, and the field it points at.
         core_model::VALIDATION_RULES => vec![(item.get("errorConditionFormula"), "/errorConditionFormula")],
+        // Kn-dev spec p2/47 R1: a seal rule's reads, and the fields it lets change.
+        core_model::SEAL_RULES => vec![(item.get("condition"), "/condition")],
         _ => return Vec::new(),
     };
     let target = item
@@ -619,6 +628,15 @@ pub fn reference_edges(
         .and_then(serde_json::Value::as_str)
         .filter(|_| from.kind == core_model::VALIDATION_RULES);
     let mut edges: Vec<Edge> = target.iter().map(|field| edge(field, "/errorField")).collect();
+    let allowed = item
+        .get("allowedFields")
+        .and_then(serde_json::Value::as_array)
+        .filter(|_| from.kind == core_model::SEAL_RULES);
+    for (index, field) in allowed.into_iter().flatten().enumerate() {
+        if let Some(field) = field.as_str() {
+            edges.push(edge(field, &format!("/allowedFields/{index}")));
+        }
+    }
     let lookups = item
         .get(crate::derive::ATTRIBUTE)
         .and_then(|derive| derive.get("lookups"))

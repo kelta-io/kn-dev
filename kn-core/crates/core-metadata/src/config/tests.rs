@@ -52,6 +52,7 @@ fn phase1_types() {
             "profile-system-permissions",
             "profiles",
             "scheduled-jobs",
+            "seal-rules",
             "setting-values",
             "trigger-types",
             "ui-hierarchies",

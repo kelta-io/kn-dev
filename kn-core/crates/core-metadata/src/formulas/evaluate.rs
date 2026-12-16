@@ -32,7 +32,9 @@ impl FieldValues for Snapshot<'_> {
     fn read<'a>(&'a self, name: &str, budget: ReadBudget<'_>) -> Result<Option<Cow<'a, Value>>, Diagnostic> {
         if self.formulas.get(name).is_none() {
             let value = self.record.get(name);
-            if let (Some(codec), Some(value)) = (self.formulas.codecs.get(name), value)
+            // A rule's prior value (kn-dev spec p2/47 R16) reads through its field's codec too.
+            let stored = name.strip_prefix(core_formula::PRIOR_PREFIX).unwrap_or(name);
+            if let (Some(codec), Some(value)) = (self.formulas.codecs.get(stored), value)
                 && !value.is_null()
             {
                 return Ok(Some(Cow::Owned(Value::String(codec.text(value)))));

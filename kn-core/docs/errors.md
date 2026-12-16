@@ -153,6 +153,9 @@ or deactivate an assigned view.
 | `VALIDATION_RULE_FAILED` | 422 | A true `ERROR` rule. One error object per rule, in name order, `meta.rule`, at `errorField` or `/data/attributes/_record`. An error at a field hidden from the caller is the uniform `403` |
 | `VALIDATION_RULE_ERROR` | 422 | An `ERROR` rule failed at run time; `meta.rule`, `meta.diagnostics`. A `WARNING` rule that fails reports in `meta.validationWarnings` and blocks nothing |
 | `VALIDATION_RULE_LIMIT` | 409 | A create past `metadata.validation-rules.max-per-collection`; `meta.limit`. Inactive rules count |
+| `RECORD_SEALED` | 409 | An update or delete of a record a seal rule seals (spec p2/47): `detail` is the rule's `errorMessage`, `meta.rule`, `meta.collection`, `meta.fields` (absent on delete). Answered before the stale-write check and `RECORD_LOCKED`; never names the override permission |
+| `SEAL_RULE_ERROR` | 409 | A seal rule failed to evaluate, so the write is refused; `meta.rule`, `meta.diagnostics`. No override reaches it |
+| `SEAL_RULE_LIMIT` | 409 | A create past `metadata.seal-rules.max-per-collection`; `meta.limit`. Inactive rules count |
 
 A rule that does not check answers `400 FORMULA_INVALID` at `errorConditionFormula`. A field change
 that would break a rule answers it at `fieldType` or `active`, with fixed diagnostics: a field writer

@@ -66,9 +66,24 @@ fn diagnostic(code: &str, message: &str) -> Diagnostic {
     }
 }
 
-/// `expression` compiled against `formulas`'s schema as a boolean, or why it does not check.
+/// `expression` compiled against `formulas`'s schema as a boolean, or why it does not check. The
+/// prior-value functions are refused (kn-dev spec p2/47 R16): this is every boolean condition but
+/// a validation rule's.
 pub fn compile(formulas: &CollectionFormulas, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
-    let program = formulas.compile_expression(expression, limits)?;
+    boolean(formulas.compile_expression(expression, limits)?)
+}
+
+/// [`compile`] for a validation rule's `errorConditionFormula`, where `PRIORVALUE` and `ISCHANGED`
+/// compile (kn-dev spec p2/47 R16).
+pub fn compile_rule(
+    formulas: &CollectionFormulas,
+    expression: &str,
+    limits: Limits,
+) -> Result<CompiledFormula, Diagnostic> {
+    boolean(formulas.compile_rule_expression(expression, limits)?)
+}
+
+fn boolean(program: CompiledFormula) -> Result<CompiledFormula, Diagnostic> {
     if matches!(program.inferred_type(), ValueType::Boolean | ValueType::Null) {
         Ok(program)
     } else {
@@ -163,6 +178,9 @@ struct Plan {
     formulas: CollectionFormulas,
     /// Each rule and its root, in name order.
     rules: Vec<(String, ValidationRule)>,
+    /// The fields the rules read as prior values: the stored record supplies them under
+    /// [`core_formula::PRIOR_PREFIX`] (kn-dev spec p2/47 R16).
+    priors: BTreeSet<String>,
 }
 
 impl Plan {
@@ -178,8 +196,10 @@ impl Plan {
             .map_err(|problems| defect(format!("{} formula problem(s)", problems.len())))?;
         let mut roots = Vec::new();
         let mut rules = Vec::new();
+        let mut priors = BTreeSet::new();
         for (index, rule) in collection.rules.iter().enumerate() {
-            let program = compile(&formulas, &rule.expression, limits).map_err(|e| defect(e.code))?;
+            let program = compile_rule(&formulas, &rule.expression, limits).map_err(|e| defect(e.code))?;
+            priors.extend(program.prior_refs().iter().cloned());
             let mut root = format!("_kn_rule_{index}");
             while formulas.schema().contains_key(&root) {
                 root.push('_');
@@ -190,6 +210,7 @@ impl Plan {
         Ok(Self {
             formulas: formulas.with_roots(roots),
             rules,
+            priors,
         })
     }
 }
@@ -289,6 +310,7 @@ impl RuleHook for Stage {
         context: HookContext<'a>,
         tenant: Option<TenantId>,
         create: bool,
+        before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>> {
         async move {
@@ -306,9 +328,26 @@ impl RuleHook for Stage {
                 .filter(|(_, rule)| rule.evaluate_on.runs_on(create))
                 .collect();
             let requested: BTreeSet<String> = running.iter().map(|(root, _)| root.clone()).collect();
+            // Kn-dev spec p2/47 R16, R18: the stored values a rule reads with `PRIORVALUE` and
+            // `ISCHANGED`; null on a create.
+            let with_priors;
+            let record = if plan.priors.is_empty() {
+                after
+            } else {
+                let mut merged = after.clone();
+                for field in &plan.priors {
+                    let stored = before
+                        .and_then(|before| before.get(field))
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    merged.insert(format!("{}{field}", core_formula::PRIOR_PREFIX), stored);
+                }
+                with_priors = merged;
+                &with_priors
+            };
             let results = plan
                 .formulas
-                .evaluate(after, Some(&requested), |_| true, &environment, options.limits);
+                .evaluate(record, Some(&requested), |_| true, &environment, options.limits);
             let null = Value::Null;
             decide(running.iter().map(|(root, rule)| {
                 let result = match results.errors.get(root) {
@@ -353,7 +392,7 @@ pub(crate) fn broken(formulas: &CollectionFormulas, rules: &[ValidationRule], li
     rules
         .iter()
         .filter_map(|rule| {
-            if let Err(error) = compile(formulas, &rule.expression, limits) {
+            if let Err(error) = compile_rule(formulas, &rule.expression, limits) {
                 return Some(diagnostic(&error.code, "A validation rule depends on this field"));
             }
             let gone = rule
@@ -414,7 +453,7 @@ impl ValidatorHook for Rules {
             let formulas = CollectionFormulas::compile_user(&user, context.registry, stored_limits())
                 .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
             let mut errors = Vec::new();
-            match compile(&formulas, text(after, EXPRESSION).unwrap_or_default(), options.limits) {
+            match compile_rule(&formulas, text(after, EXPRESSION).unwrap_or_default(), options.limits) {
                 Err(error) => errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error])),
                 // Spec p2/21 R7: a rule runs on the write's plain record, which holds no protected value.
                 Ok(program) => {
@@ -527,7 +566,7 @@ pub fn reads(collection: &Collection) -> Option<BTreeMap<String, BTreeSet<String
         .rules
         .iter()
         .map(|rule| {
-            let program = formulas.compile_expression(&rule.expression, limits).ok()?;
+            let program = formulas.compile_rule_expression(&rule.expression, limits).ok()?;
             Some((rule.name.clone(), formulas.closure(&program)))
         })
         .collect()

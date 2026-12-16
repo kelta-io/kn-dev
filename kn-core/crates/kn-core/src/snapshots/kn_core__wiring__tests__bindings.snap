@@ -3,6 +3,7 @@ source: kn-core/crates/kn-core/src/wiring.rs
 expression: "hooks.bindings().join(\"\\n\")"
 ---
 * access collection-permission
+* seal seal-rules
 * rules validation-rules
 * applicability conditions
 * derive derive
@@ -267,6 +268,14 @@ scheduled-jobs validator schedule-and-type
 scheduled-jobs validator flow-run-parameters
 scheduled-jobs validator reference-guard
 scheduled-jobs delete-guard reference-guard
+seal-rules access ddl-lock-first
+seal-rules validator seal-rules
+seal-rules validator reference-guard
+seal-rules effect seal-rules
+seal-rules effect seal-rule-audit
+seal-rules delete-guard reference-guard
+seal-rules delete-guard seal-rule-audit
+seal-rules delete-effect seal-rules
 setting-values validator setting-value-checks
 setting-values validator view-limit-request
 setting-values validator reference-guard

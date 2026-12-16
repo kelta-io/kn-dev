@@ -56,6 +56,7 @@ fn built_from_embedded_package_without_db() {
             "org-node-email-domain-checks",
             "ui-messages",
             "ui-slot-assignments",
+            "seal-rules",
             "validation-rules",
             "job-types",
             "scheduled-jobs",
@@ -360,6 +361,7 @@ fn service_grantable_defaults_and_seeds() {
             "MANAGE_USERS",
             "MANAGE_WORKFLOWS",
             "OFFBOARD_ORG_NODES",
+            "OVERRIDE_SEAL",
         ]
     );
     // Every other entry is grantable, by default or by an explicit `true`.
@@ -400,6 +402,7 @@ fn every_permission_declares_delegation_grantable() {
             "MANAGE_USERS",
             "MODIFY_ALL_DATA",
             "OFFBOARD_ORG_NODES",
+            "OVERRIDE_SEAL",
         ]
     );
     for record in &core.records_of(PERMISSIONS).unwrap().records {

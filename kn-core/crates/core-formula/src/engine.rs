@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
 use crate::Limits;
+use crate::ast::{Ast, Node, NodeId};
 use crate::builtins::{Builtin, RegexCache};
 use crate::context::{FieldValues, ReadBudget};
 use crate::env::{Env, parse_date_text, time_zone};
@@ -112,12 +113,123 @@ impl Resolver for Builtins {
     }
 }
 
+/// The rule-only resolver: [`Builtins`] plus the comparison `ISCHANGED` compiles to.
+struct RuleBuiltins;
+impl Resolver for RuleBuiltins {
+    fn resolve(&self, upper_name: &str) -> Option<FnRef> {
+        Builtin::lookup_rule(upper_name).map(FnRef::Builtin)
+    }
+}
+
+/// The prefix of the private field name a rule's `PRIORVALUE(x)` reads (kn-dev spec p2/47 R16):
+/// `__prior__x`. A host that evaluates a rule compiled with [`Engine::compile_rule`] supplies the
+/// stored values under these names ([`CompiledFormula::prior_refs`]), or evaluates through
+/// [`Engine::evaluate_rule`].
+pub const PRIOR_PREFIX: &str = "__prior__";
+
+fn prior_unavailable() -> FormulaError {
+    FormulaError::new(
+        ErrorKind::PriorValueUnavailable,
+        "PRIORVALUE and ISCHANGED are valid only in a validation rule",
+    )
+}
+
+/// Whether `name` is one of the two prior-value functions, as written.
+fn is_prior_function(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    upper == "PRIORVALUE" || upper == "ISCHANGED"
+}
+
+/// Outside a rule: a call of a prior-value function anywhere in the expression is refused.
+fn refuse_prior(ast: &Ast) -> crate::error::Result<()> {
+    for node in &ast.nodes {
+        if let Node::Call(name, _) = node
+            && is_prior_function(name)
+        {
+            return Err(prior_unavailable());
+        }
+    }
+    Ok(())
+}
+
+/// In a rule: `PRIORVALUE(x)` becomes a read of the private name `__prior__x`, and `ISCHANGED(x)`
+/// the comparison of `x` with it. The argument is a literal field name. Returns the new tree, the
+/// fields read as prior values and the schema extended with them (the stored value has the
+/// field's type and may be null).
+fn rewrite_prior(
+    ast: &Ast,
+    schema: Option<&Arc<FieldSchema>>,
+) -> crate::error::Result<(Ast, Vec<String>, Option<Arc<FieldSchema>>)> {
+    let mut nodes: Vec<Node> = Vec::with_capacity(ast.nodes.len());
+    let mut map: Vec<NodeId> = Vec::with_capacity(ast.nodes.len());
+    let mut priors: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for node in &ast.nodes {
+        let rewritten = match node {
+            Node::Literal(value) => Node::Literal(value.clone()),
+            Node::Field(name) => Node::Field(name.clone()),
+            Node::Binary(op, left, right) => Node::Binary(*op, map[*left as usize], map[*right as usize]),
+            Node::Unary(op, operand) => Node::Unary(*op, map[*operand as usize]),
+            Node::Call(name, args) if is_prior_function(name) => {
+                let upper = name.to_ascii_uppercase();
+                let [argument] = args.as_slice() else {
+                    return Err(FormulaError::new(
+                        ErrorKind::Arity,
+                        format!("{upper} takes one field name"),
+                    ));
+                };
+                let Node::Field(field) = &ast.nodes[*argument as usize] else {
+                    return Err(FormulaError::type_err(format!("{upper} takes a literal field name")));
+                };
+                if schema.is_some_and(|schema| !schema.contains_key(field.as_ref())) {
+                    return Err(FormulaError::new(
+                        ErrorKind::UnknownField,
+                        format!("Unknown field: {field}"),
+                    ));
+                }
+                priors.insert(field.to_string());
+                nodes.push(Node::Field(Arc::from(format!("{PRIOR_PREFIX}{field}"))));
+                let prior = (nodes.len() - 1) as NodeId;
+                if upper == "PRIORVALUE" {
+                    map.push(prior);
+                    continue;
+                }
+                Node::Call(
+                    Arc::from(Builtin::IsChanged.name()),
+                    vec![map[*argument as usize], prior],
+                )
+            }
+            Node::Call(name, args) => Node::Call(name.clone(), args.iter().map(|a| map[*a as usize]).collect()),
+        };
+        nodes.push(rewritten);
+        map.push((nodes.len() - 1) as NodeId);
+    }
+    let root = map[ast.root as usize];
+    let extended = schema.map(|schema| {
+        let mut extended = (**schema).clone();
+        for field in &priors {
+            if let Some(kind) = schema.get(field) {
+                extended.insert(
+                    format!("{PRIOR_PREFIX}{field}"),
+                    crate::FieldType {
+                        value_type: kind.value_type,
+                        nullable: true,
+                    },
+                );
+            }
+        }
+        Arc::new(extended)
+    });
+    Ok((Ast { nodes, root }, priors.into_iter().collect(), extended))
+}
+
 /// Process-local compiled handle. Its syntax tree and instructions are private.
 #[derive(Clone)]
 pub struct CompiledFormula {
     program: Arc<Program>,
     schema: Option<Arc<FieldSchema>>,
     refs: Arc<[String]>,
+    /// The fields a rule reads as prior values (`PRIORVALUE`, `ISCHANGED`); empty outside a rule.
+    priors: Arc<[String]>,
     inferred: Inferred,
 }
 
@@ -131,6 +243,12 @@ impl CompiledFormula {
     /// Unique references in first-appearance order, including all supplied arguments.
     pub fn field_refs(&self) -> &[String] {
         &self.refs
+    }
+    /// The fields this rule formula reads through `PRIORVALUE` or `ISCHANGED`: the host supplies
+    /// each one's stored value under [`PRIOR_PREFIX`] and the name (kn-dev spec p2/47 R16). Empty
+    /// for every formula compiled outside a rule.
+    pub fn prior_refs(&self) -> &[String] {
+        &self.priors
     }
     /// Statically inferred logical result type.
     pub fn inferred_type(&self) -> ValueType {
@@ -203,6 +321,38 @@ impl Engine {
         schema: Option<Arc<FieldSchema>>,
         limits: Limits,
     ) -> Result<CompiledFormula, Diagnostic> {
+        self.compile_in(expression, schema, limits, false)
+    }
+
+    /// [`Engine::compile`] for a validation rule's `errorConditionFormula` (kn-dev spec p2/47
+    /// R16): `PRIORVALUE(field)` and `ISCHANGED(field)` compile here and nowhere else. Evaluate the
+    /// handle with [`Engine::evaluate_rule`], or supply [`CompiledFormula::prior_refs`]'s values.
+    pub fn compile_rule(
+        &self,
+        expression: &str,
+        schema: Option<&FieldSchema>,
+        limits: Limits,
+    ) -> Result<CompiledFormula, Diagnostic> {
+        self.compile_in(expression, schema.cloned().map(Arc::new), limits, true)
+    }
+
+    /// [`Engine::compile_shared`] for a rule: see [`Engine::compile_rule`].
+    pub fn compile_rule_shared(
+        &self,
+        expression: &str,
+        schema: Option<Arc<FieldSchema>>,
+        limits: Limits,
+    ) -> Result<CompiledFormula, Diagnostic> {
+        self.compile_in(expression, schema, limits, true)
+    }
+
+    fn compile_in(
+        &self,
+        expression: &str,
+        schema: Option<Arc<FieldSchema>>,
+        limits: Limits,
+        rule: bool,
+    ) -> Result<CompiledFormula, Diagnostic> {
         let compile = || {
             let limits = limits.validate()?;
             if expression.len() > limits.max_expression_bytes as usize {
@@ -220,13 +370,26 @@ impl Engine {
                 }
             }
             let ast = crate::parser::parse_with_limit(expression, limits.max_nesting)?;
-            let inferred = analyze(&ast, schema.as_deref())?;
-            let refs = ast.field_refs().into();
-            let program = Arc::new(Program::compile(&ast, &Builtins)?);
+            // The references of the expression as written: naming a field in a prior-value
+            // function counts as a read of it (kn-dev spec p2/47 R17).
+            let refs: Arc<[String]> = ast.field_refs().into();
+            let (ast, priors, schema) = if rule {
+                rewrite_prior(&ast, schema.as_ref())?
+            } else {
+                refuse_prior(&ast)?;
+                (ast, Vec::new(), schema)
+            };
+            let inferred = analyze(&ast, schema.as_deref(), rule)?;
+            let program = if rule {
+                Arc::new(Program::compile(&ast, &RuleBuiltins)?)
+            } else {
+                Arc::new(Program::compile(&ast, &Builtins)?)
+            };
             Ok(CompiledFormula {
                 program,
                 schema,
                 refs,
+                priors: priors.into(),
                 inferred,
             })
         };
@@ -288,6 +451,24 @@ impl Engine {
         limits: Limits,
     ) -> Result<Json, Diagnostic> {
         self.evaluate_context(compiled, values, environment, limits)
+    }
+
+    /// Evaluate a rule compiled with [`Engine::compile_rule`]: `values` is the record as the write
+    /// would leave it and `prior` the stored record, `None` on a create (kn-dev spec p2/47 R16).
+    pub fn evaluate_rule(
+        &self,
+        compiled: &CompiledFormula,
+        values: &Map<String, Json>,
+        prior: Option<&Map<String, Json>>,
+        environment: &Environment,
+        limits: Limits,
+    ) -> Result<Json, Diagnostic> {
+        let mut merged = values.clone();
+        for field in compiled.prior_refs() {
+            let stored = prior.and_then(|prior| prior.get(field)).cloned().unwrap_or(Json::Null);
+            merged.insert(format!("{PRIOR_PREFIX}{field}"), stored);
+        }
+        self.evaluate_context(compiled, &merged, environment, limits)
     }
 
     /// Evaluate against an immutable lazy record reader with the same typed/budget rules.

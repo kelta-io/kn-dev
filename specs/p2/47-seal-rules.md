@@ -1,6 +1,6 @@
 # P2.47 — Seal rules: refuse changes to a record by its stored state, and prior-value functions in validation rules
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: it decides who may change which records, and
+> **Status:** 🟡 Built (2026-12-15), in the combined p10 PR, awaiting review. (Drafted 2026-12-15.) Security slice: it decides who may change which records, and
 > adds a permission and a pipeline stage. Craig reviews the spec; the reviewer bot reviews it too.
 > **Repos:** kn-protocol, kn-core (`core-metadata`, `core-authz`, `core-formula`, `core-model`),
 > kn-sdk-rust (`kn-audit`), kn-sdk-web (`@kn/formula`, `@kn/blocks` client rules), kn-shell
@@ -130,7 +130,7 @@ For Craig. Each has my recommendation.
 | R5, R6 | `seal-rules.spec.ts › the write that makes the condition true passes, the next write is refused` | black-box |
 | R7, R8 | `seal-rules.spec.ts › allowed fields pass, others and delete are refused with the conflict` | black-box |
 | R9, R10 | `seal-rules.spec.ts › an override passes and is audited; a caller without it is refused` | black-box |
-| R11 | `seal-rules.spec.ts › a flow, an approval, a bulk job and a cascade are refused`; `records_it::seal::platform_infrastructure_is_exempt` | black-box; kn-core DB test |
+| R11 | `seal-rules.spec.ts › a flow, an approval, a bulk job and a cascade are refused`; `records_it::seal::platform_infrastructure_is_exempt` (and `…::a_sealed_record_refuses_update_and_delete`) | black-box; kn-core DB test |
 | R12 | `seal-rules.spec.ts › a system-maintained flag is writable by a flow alone` | black-box |
 | R13 | `core_metadata::pipeline::tests::seal_check_order` | kn-core unit |
 | R14 | `core_metadata::seal::tests::unreadable_field_is_judged_stored`, `…::evaluation_error_fails_closed` | kn-core unit |
@@ -139,7 +139,7 @@ For Craig. Each has my recommendation.
 | R18, R19 | `core_metadata::rules::tests::rule_sees_the_before_image`, `…::platform_actor_skips_prior_value_rules` | kn-core unit |
 | R20 | `clientRules.test.ts › a prior-value rule is skipped` | kn-sdk-web unit |
 | R21 | `core-formula` shared vectors (`shared-parity.vectors.json`) run by Rust, wasm and TypeScript | unit, three runtimes |
-| C1–C3 | `errors.yaml` check; `core_authz::compiler::tests::bundle_is_unchanged` (snapshot); `core_authz::admission::tests::held_permissions_are_a_fact` | kn-protocol, kn-core |
+| C1–C3 | `errors.yaml` check; `core_authz::compiler::tests::bundle_is_unchanged` (snapshot, unchanged); `core_authz::compiler::tests::held_permissions_are_a_fact` and `core_metadata::admission::tests::held_permissions_are_a_fact` | kn-protocol, kn-core |
 
 Every rule in §2 and every change in §3 has a test above before the slice is built.
 
@@ -160,3 +160,40 @@ version` bump on a rule write (as `validation-rules`).
 `system-collections.md`, `kn-sdk-web` formula docs, `inventory/features.yaml` (two rows), the
 specs index in `specs/p2/README.md`, this status line. A **security PR**: it changes `core-authz`
 (listed in `.github/security-paths.yaml`) and the write pipeline, so it waits for Craig's review.
+
+## 9. Implementation notes (2026-12-15)
+
+Where the build settled what the draft left open; none changes a rule's meaning.
+
+- **R9, which rules need the override.** The caller needs the `overrideBy` permission of every
+  *blocking* matched rule: a matched rule whose `allowedFields` cover every field the write changes
+  does not block, so it asks for no override. A matched rule with no `overrideBy` blocks for
+  everyone.
+- **R5, a write with no body.** An admission with no body (`Pipeline::admit_update`, a credential
+  test that writes a record's state as an update would) cannot say which fields it changes, so it
+  counts as changing every field, and it cannot be audited as an override: a sealed record answers
+  `409 RECORD_SEALED` to it whoever asks.
+- **R7, "changes".** A field counts as changed when its body value differs from the stored JSON
+  value; an unequal spelling of an equal value (`1` and `1.0`) counts as a change, which fails
+  closed.
+- **R2.** `400 systemCollection` is the code of the `collectionId` field error; the limit is
+  `409 SEAL_RULE_LIMIT` (`meta.limit`), both in `errors.yaml`.
+- **R4.** `allowedFields` names an active, served field of the collection; the audit stamps are
+  such fields. `overrideBy` is checked for the shape of a permission name only: a name no profile
+  holds overrides for nobody.
+- **R9, who holds `OVERRIDE_SEAL`.** The core seed grants it to System Administrator, as
+  `MANAGE_EGRESS` is; it is `serviceGrantable: false` and `delegationGrantable: false`, so a
+  module or a delegated token never carries it.
+- **R15, the access class.** `active`, `condition`, `operations`, `allowedFields` and `overrideBy`
+  are `"access": true` attributes of the type, so a plan that creates or changes one is
+  destructive; a delete always is.
+- **R20.** The form skips a rule whose formula names `PRIORVALUE` or `ISCHANGED` before it
+  compiles it.
+- **R21.** `Engine::compile_rule` rewrites the two functions at compile time to reads of the
+  private names `__prior__<field>` and an internal comparison (not in the public function list),
+  so the evaluator, the shared vectors' `evalRule` and `validateRule` ops and the wasm run the same
+  code. The vector count goes 365 to 384; the wasm package and its manifest are rebuilt by the CI
+  `Formula WASM` job.
+- **Not built here:** a setup page of kn-shell for seal rules (the API and the config tree carry
+  the type; the page is a follow-up). A module package may ship seal rules like validation rules:
+  `plan::packaged_rules` covers both types.

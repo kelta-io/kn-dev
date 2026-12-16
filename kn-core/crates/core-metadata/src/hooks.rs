@@ -243,14 +243,40 @@ pub struct RuleWarning {
 /// the rules themselves, data the bundle compile reads from the definitions (spec p2/24 §1).
 pub trait RuleHook: Send + Sync {
     /// The warnings for `after` (the record about to be stored), or a refusal. `create` says
-    /// which write it is.
+    /// which write it is; `before` is the stored record of an update, `None` on a create (kn-dev
+    /// spec p2/47 R18).
     fn check<'a>(
         &'a self,
         context: HookContext<'a>,
         tenant: Option<kn_db::TenantId>,
         create: bool,
+        before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>>;
+}
+
+/// What a seal rule judges (kn-dev spec p2/47 R5): the stored record, and the write against it.
+#[derive(Clone, Copy, Debug)]
+pub struct SealedWrite<'a> {
+    /// The stored record, loaded under its row lock.
+    pub before: &'a Record,
+    /// The body of an update, as sent; `None` for a delete and for an admission with no body.
+    pub body: Option<&'a Record>,
+    /// Whether the write is a delete.
+    pub delete: bool,
+}
+
+/// The seal admission (kn-dev spec p2/47 R5): after the row is loaded under its lock, before the
+/// stale-write check and the field stages. A refusal changes nothing; a used override returns the
+/// audit event to commit with the write.
+pub trait SealHook: Send + Sync {
+    /// `Ok` when the write is not sealed, or the caller overrides every seal that refuses it.
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        write: SealedWrite<'a>,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>>;
 }
 
 /// What stage 8a′ (kn-dev spec p8/13) judges: the write about to be stored.
@@ -425,6 +451,8 @@ pub struct Hooks {
     every: Vec<(String, Arc<dyn AccessHook>)>,
     /// Stage 8a hooks of every collection (spec p2/26), so a new write path cannot miss them.
     every_rules: Vec<(String, Arc<dyn RuleHook>)>,
+    /// The seal admission of every collection (kn-dev spec p2/47).
+    every_seal: Vec<(String, Arc<dyn SealHook>)>,
     /// Stage 8a′ hooks of every collection (kn-dev spec p8/13), after the rules.
     every_applicability: Vec<(String, Arc<dyn ApplicabilityHook>)>,
     /// Stage 6c hooks of every collection (kn-dev spec p8/16).
@@ -459,6 +487,11 @@ impl Hooks {
     /// The stage 8a hooks bound to every collection, in registration order.
     pub fn every_rules(&self) -> &[(String, Arc<dyn RuleHook>)] {
         &self.every_rules
+    }
+
+    /// The seal admission hooks bound to every collection, in registration order.
+    pub fn every_seal(&self) -> &[(String, Arc<dyn SealHook>)] {
+        &self.every_seal
     }
 
     /// The stage 8a′ hooks bound to every collection, in registration order.
@@ -515,6 +548,7 @@ impl Hooks {
     /// startup snapshot of C21).
     pub fn bindings(&self) -> Vec<String> {
         let mut lines: Vec<String> = self.every.iter().map(|(n, _)| format!("* access {n}")).collect();
+        lines.extend(self.every_seal.iter().map(|(n, _)| format!("* seal {n}")));
         lines.extend(self.every_rules.iter().map(|(n, _)| format!("* rules {n}")));
         lines.extend(
             self.every_applicability
@@ -579,6 +613,13 @@ impl HooksBuilder {
     #[must_use]
     pub fn access_every(mut self, name: &str, hook: Arc<dyn AccessHook>) -> Self {
         self.hooks.every.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a seal admission hook named `name` to every collection (kn-dev spec p2/47).
+    #[must_use]
+    pub fn seal_every(mut self, name: &str, hook: Arc<dyn SealHook>) -> Self {
+        self.hooks.every_seal.push((name.to_owned(), hook));
         self
     }
 

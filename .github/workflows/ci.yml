@@ -1069,7 +1069,7 @@ jobs:
           wasm-bindgen target/wasm32-unknown-unknown/release/core_formula_wasm.wasm \
             --target web --out-dir "$OUT" --out-name core_formula_wasm
           printf '{"type":"module","private":true}\n' > "$OUT/package.json"
-      - name: Verify the built files (365 vectors)
+      - name: Verify the built files (384 vectors)
         timeout-minutes: 5
         run: node kn-core/scripts/formula-wasm-proof.mjs "$OUT" "$(git rev-parse HEAD)"
       - name: They are the committed asset

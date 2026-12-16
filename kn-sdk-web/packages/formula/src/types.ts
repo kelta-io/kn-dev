@@ -36,7 +36,8 @@ export type FormulaDiagnosticCode =
   | 'OVERFLOW'
   | 'INVALID_REGEX'
   | 'INVALID_DATE'
-  | 'DEPENDENCY_ERROR';
+  | 'DEPENDENCY_ERROR'
+  | 'PRIOR_VALUE_UNAVAILABLE';
 export interface FormulaDiagnostic {
   readonly code: FormulaDiagnosticCode;
   readonly message: string;

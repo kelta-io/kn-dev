@@ -18,6 +18,7 @@
     {"profileId": "System Administrator", "permissionName": "MANAGE_SANDBOXES"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_ORG_TREE"},
     {"profileId": "System Administrator", "permissionName": "OFFBOARD_ORG_NODES"},
+    {"profileId": "System Administrator", "permissionName": "OVERRIDE_SEAL"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_DOMAINS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_SHARING"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_USERS"},

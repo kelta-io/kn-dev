@@ -36,6 +36,9 @@ pub(crate) enum Builtin {
     Min,
     Regex,
     DateDiff,
+    /// The rule-only comparison `ISCHANGED(field)` compiles to: the new value, then the stored one
+    /// (kn-dev spec p2/47 R16). Not in [`ALL`]: no expression names it outside a rule.
+    IsChanged,
 }
 
 pub(crate) const ALL: [Builtin; 21] = [
@@ -86,6 +89,7 @@ impl Builtin {
             Builtin::Min => "MIN",
             Builtin::Regex => "REGEX",
             Builtin::DateDiff => "DATEDIFF",
+            Builtin::IsChanged => "__ISCHANGED",
         }
     }
 
@@ -111,13 +115,23 @@ impl Builtin {
             | Builtin::Max
             | Builtin::Min
             | Builtin::Regex
-            | Builtin::DateDiff => 2,
+            | Builtin::DateDiff
+            | Builtin::IsChanged => 2,
             Builtin::If => 3,
         }
     }
 
     pub(crate) fn lookup(upper_name: &str) -> Option<Builtin> {
         ALL.iter().copied().find(|b| b.name() == upper_name)
+    }
+
+    /// [`Self::lookup`] inside a validation rule, where the prior-value comparison resolves too.
+    pub(crate) fn lookup_rule(upper_name: &str) -> Option<Builtin> {
+        if upper_name == Builtin::IsChanged.name() {
+            Some(Builtin::IsChanged)
+        } else {
+            Self::lookup(upper_name)
+        }
     }
 
     pub(crate) fn arity_error(self) -> FormulaError {
@@ -254,6 +268,7 @@ impl Builtin {
                 let pattern = text_or_empty(&args[1]);
                 Value::Bool(regexes.get(&pattern)?.is_match(&text))
             }
+            Builtin::IsChanged => Value::Bool(!crate::coerce::equals(a0, &args[1], env)),
             Builtin::DateDiff => {
                 let d1 = to_date(a0, env)?;
                 let d2 = to_date(&args[1], env)?;

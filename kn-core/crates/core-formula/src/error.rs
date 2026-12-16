@@ -35,6 +35,8 @@ pub(crate) enum ErrorKind {
     NotBoolean,
     /// Nesting depth or another hard limit exceeded.
     Limit,
+    /// `PRIORVALUE` or `ISCHANGED` outside a validation rule (kn-dev spec p2/47 R16).
+    PriorValueUnavailable,
     /// Registering a function whose name is reserved (a built-in).
     #[cfg(any(test, feature = "conformance"))]
     Registration,
@@ -55,6 +57,7 @@ impl ErrorKind {
             ErrorKind::InvalidDate => "invalid_date",
             ErrorKind::NotBoolean => "not_boolean",
             ErrorKind::Limit => "limit",
+            ErrorKind::PriorValueUnavailable => "prior_value_unavailable",
             #[cfg(any(test, feature = "conformance"))]
             ErrorKind::Registration => "registration",
         }

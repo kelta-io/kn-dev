@@ -33,6 +33,7 @@
  * profile-system-permissions: a7b80c11c8a4702ddf232b911119bb3eeb86ee477f05c4a87b907e9a207db4d5
  * profiles: 5b90496a8b5834521bb32d5aac3858286c780ac85eebe3eb7b90020e4d04d605
  * scheduled-jobs: a81f5e889d1950d33d7578d3ba59a7d45f081270a3f8db46f010b638c81019ec
+ * seal-rules: 0bfbf8d644414f4f0dfd248dfbe52e0f31b5ded9d553fbd7cb8368fdc423f2ca
  * setting-values: 917034cd7c0154591839ce56c7c834cf0c4dd102da06a874c1fa766f13f4a094
  * trigger-types: 389373f7e8c5d469378c8b481b64a9661ad3162e01b8cd336f785b5b68dcee6c
  * ui-hierarchies: 213405785759a297a17f6424f1bda76698375ca2b2cf5fad5cce76c6ad52b9bf
@@ -6205,6 +6206,181 @@ export interface ScheduledJobsUpdate {
   readonly relationships?: Readonly<Record<string, never>>;
 }
 
+export interface SealRulesAttributes {
+  /**
+   * name
+   * Unique in the collection.
+   * @maxLength 100
+   */
+  readonly name: string;
+  /**
+   * description
+   * @maxLength 500
+   */
+  readonly description: string | null;
+  /**
+   * active
+   * An inactive rule is skipped everywhere.
+   * @default true
+   */
+  readonly active: boolean | null;
+  /**
+   * condition
+   * A boolean formula over the collection's own fields, judged on the stored record: while it is true the record is sealed. Null is not sealed. PRIORVALUE and ISCHANGED are refused here.
+   */
+  readonly condition: string;
+  /**
+   * operations
+   * A non-empty list of the writes the seal refuses: update, delete.
+   * @default ["update","delete"]
+   */
+  readonly operations: NonNullable<JsonValue> | null;
+  /**
+   * allowedFields
+   * Field names of the collection that may still change while sealed. Each is a field of the same collection and a field a rule names cannot be deleted.
+   * @default []
+   */
+  readonly allowedFields: NonNullable<JsonValue> | null;
+  /**
+   * overrideBy
+   * A permission name from the permissions catalog. A caller whose profile holds it passes the seal, and the use is audited. Blank: nobody overrides.
+   * @maxLength 100
+   */
+  readonly overrideBy: string | null;
+  /**
+   * errorMessage
+   * Served as written, with no interpolation.
+   * @maxLength 1000
+   */
+  readonly errorMessage: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface SealRulesRelationships {
+  /**
+   * collectionId
+   * The user collection the rule belongs to. Immutable.
+   * @x-kn-immutable true
+   */
+  readonly collectionId: ToOne<"collections">;
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type SealRulesRecord = ResourceObject<"seal-rules", SealRulesAttributes, SealRulesRelationships>;
+
+export interface SealRulesCreate {
+  readonly attributes: {
+  /**
+   * name
+   * Unique in the collection.
+   * @maxLength 100
+   */
+    readonly name: string;
+  /**
+   * description
+   * @maxLength 500
+   */
+    readonly description?: string | null;
+  /**
+   * active
+   * An inactive rule is skipped everywhere.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  /**
+   * condition
+   * A boolean formula over the collection's own fields, judged on the stored record: while it is true the record is sealed. Null is not sealed. PRIORVALUE and ISCHANGED are refused here.
+   */
+    readonly condition: string;
+  /**
+   * operations
+   * A non-empty list of the writes the seal refuses: update, delete.
+   * @default ["update","delete"]
+   */
+    readonly operations?: NonNullable<JsonValue> | null;
+  /**
+   * allowedFields
+   * Field names of the collection that may still change while sealed. Each is a field of the same collection and a field a rule names cannot be deleted.
+   * @default []
+   */
+    readonly allowedFields?: NonNullable<JsonValue> | null;
+  /**
+   * overrideBy
+   * A permission name from the permissions catalog. A caller whose profile holds it passes the seal, and the use is audited. Blank: nobody overrides.
+   * @maxLength 100
+   */
+    readonly overrideBy?: string | null;
+  /**
+   * errorMessage
+   * Served as written, with no interpolation.
+   * @maxLength 1000
+   */
+    readonly errorMessage: string;
+  };
+  readonly relationships: {
+  /**
+   * collectionId
+   * The user collection the rule belongs to. Immutable.
+   * @x-kn-immutable true
+   */
+    readonly collectionId: Identifier<"collections">;
+  };
+}
+
+export interface SealRulesUpdate {
+  readonly attributes?: {
+  /**
+   * name
+   * Unique in the collection.
+   * @maxLength 100
+   */
+    readonly name?: string;
+  /**
+   * description
+   * @maxLength 500
+   */
+    readonly description?: string | null;
+  /**
+   * active
+   * An inactive rule is skipped everywhere.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  /**
+   * condition
+   * A boolean formula over the collection's own fields, judged on the stored record: while it is true the record is sealed. Null is not sealed. PRIORVALUE and ISCHANGED are refused here.
+   */
+    readonly condition?: string;
+  /**
+   * operations
+   * A non-empty list of the writes the seal refuses: update, delete.
+   * @default ["update","delete"]
+   */
+    readonly operations?: NonNullable<JsonValue> | null;
+  /**
+   * allowedFields
+   * Field names of the collection that may still change while sealed. Each is a field of the same collection and a field a rule names cannot be deleted.
+   * @default []
+   */
+    readonly allowedFields?: NonNullable<JsonValue> | null;
+  /**
+   * overrideBy
+   * A permission name from the permissions catalog. A caller whose profile holds it passes the seal, and the use is audited. Blank: nobody overrides.
+   * @maxLength 100
+   */
+    readonly overrideBy?: string | null;
+  /**
+   * errorMessage
+   * Served as written, with no interpolation.
+   * @maxLength 1000
+   */
+    readonly errorMessage?: string;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
 export interface SettingValuesAttributes {
   /**
    * scope
@@ -7899,6 +8075,7 @@ declare module '@kn/sdk' {
     "profile-system-permissions": { record: ProfileSystemPermissionsRecord; create: ProfileSystemPermissionsCreate; update: ProfileSystemPermissionsUpdate };
     "profiles": { record: ProfilesRecord; create: ProfilesCreate; update: ProfilesUpdate };
     "scheduled-jobs": { record: ScheduledJobsRecord; create: ScheduledJobsCreate; update: ScheduledJobsUpdate };
+    "seal-rules": { record: SealRulesRecord; create: SealRulesCreate; update: SealRulesUpdate };
     "setting-values": { record: SettingValuesRecord; create: SettingValuesCreate; update: SettingValuesUpdate };
     "trigger-types": { record: TriggerTypesRecord; create: TriggerTypesCreate; update: TriggerTypesUpdate };
     "ui-hierarchies": { record: UiHierarchiesRecord; create: UiHierarchiesCreate; update: UiHierarchiesUpdate };
@@ -7913,4 +8090,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

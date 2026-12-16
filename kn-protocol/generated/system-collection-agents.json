@@ -817,6 +817,20 @@
     },
     {
       "agent": {
+        "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "seal-rules",
+      "readOnly": false,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "source": "collections/seal-rules.json"
+    },
+    {
+      "agent": {
         "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
         "read": true,
         "write": "plan"

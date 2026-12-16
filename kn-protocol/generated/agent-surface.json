@@ -4074,6 +4074,14 @@
       "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
     },
     {
+      "name": "seal-rules",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15)."
+    },
+    {
       "name": "setting-values",
       "kind": "config",
       "readOnly": false,

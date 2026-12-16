@@ -286,6 +286,11 @@
       "treeScope": "root"
     },
     {
+      "name": "seal-rules",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "setting-values",
       "treeReads": null,
       "treeScope": "root"

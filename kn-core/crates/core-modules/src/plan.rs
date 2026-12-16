@@ -465,6 +465,9 @@ pub fn items(files: &[TreeFile], module_id: &str, types: &ConfigTypes) -> Items 
 /// The config type of a validation rule (spec p2/26).
 pub const VALIDATION_RULES: &str = "validation-rules";
 
+/// The config type of a seal rule (spec p2/47).
+pub const SEAL_RULES: &str = "seal-rules";
+
 /// The blocker of a packaged validation rule on a collection the package does not create.
 pub const COLLECTION_NOT_OWN: &str = "MODULE_COLLECTION_NOT_OWN";
 
@@ -483,7 +486,8 @@ pub fn packaged_rules(items: &Items) -> Vec<Finding> {
     items
         .items
         .iter()
-        .filter(|(node, _)| node.kind == VALIDATION_RULES)
+        // Kn-dev spec p2/47: a seal rule is a rule on its collection's writes as well.
+        .filter(|(node, _)| node.kind == VALIDATION_RULES || node.kind == SEAL_RULES)
         .filter_map(|(node, row)| {
             let collection = row.get("collectionId").and_then(Value::as_str).unwrap_or_default();
             if own.contains(collection) {
@@ -494,8 +498,8 @@ pub fn packaged_rules(items: &Items) -> Vec<Finding> {
                 Finding::new(
                     COLLECTION_NOT_OWN,
                     format!(
-                        "Validation rule {} names {collection}, which this package does not create",
-                        node.key
+                        "Rule {} of type {} names {collection}, which this package does not create",
+                        node.key, node.kind
                     ),
                 )
                 .with_meta(json!({"type": node.kind, "key": node.key, "file": file, "collection": collection})),

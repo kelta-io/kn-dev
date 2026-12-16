@@ -59,6 +59,7 @@ const codes = new Set<FormulaDiagnosticCode>([
   'INVALID_REGEX',
   'INVALID_DATE',
   'DEPENDENCY_ERROR',
+  'PRIOR_VALUE_UNAVAILABLE',
 ]);
 export function failure(message: string, code: FormulaDiagnosticCode = 'TYPE'): FormulaError {
   return new FormulaError({ code, message });

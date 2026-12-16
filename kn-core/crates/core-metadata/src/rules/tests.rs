@@ -31,10 +31,11 @@ fn tools(f: &Fixture) -> Collection {
     tools
 }
 
-/// Records whether each write it sees is a create.
+/// Records whether each write it sees is a create, and the stored record it was given.
 #[derive(Default)]
 struct Counting {
     seen: Mutex<Vec<bool>>,
+    befores: Mutex<Vec<Option<Record>>>,
 }
 
 impl RuleHook for Counting {
@@ -43,9 +44,11 @@ impl RuleHook for Counting {
         _context: HookContext<'a>,
         _tenant: Option<TenantId>,
         create: bool,
+        before: Option<&'a Record>,
         _after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>> {
         self.seen.lock().unwrap().push(create);
+        self.befores.lock().unwrap().push(before.cloned());
         Box::pin(async { Ok(Vec::new()) })
     }
 }
@@ -211,4 +214,111 @@ fn a_rule_must_be_boolean() {
         "RETURN_TYPE"
     );
     assert!(compile(&formulas, "size > 1", stored_limits()).is_ok());
+}
+
+/// Kn-dev spec p2/47 R18: the rule hook gets the stored record of an update, and none on a create.
+#[sqlx::test(migrations = false)]
+async fn rule_sees_the_before_image(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (f, hook) = counted(pool, connect).await;
+    let tools = tools(&f);
+    let user = f.user();
+    let written = create(&f, &user, &tools, json!({"name": "a", "size": 1})).await;
+    update(&f, &user, &tools, id_of(&written), json!({"size": 2})).await;
+    let befores = hook.befores.lock().unwrap();
+    assert_eq!(befores.len(), 2);
+    assert!(befores[0].is_none());
+    assert_eq!(befores[1].as_ref().unwrap()["size"], json!(1));
+}
+
+/// Kn-dev spec p2/47 R19: a rule that reads a prior value follows the same skip as every rule: a
+/// platform writer's create and update run none.
+#[sqlx::test(migrations = false)]
+async fn platform_actor_skips_prior_value_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (f, hook) = counted(pool, connect).await;
+    let mut tools = f.collection("tools").clone();
+    tools.rules = vec![rule("never_shrinks", "size < PRIORVALUE(size)", RuleSeverity::Error)];
+    let written = create(&f, &Actor::MIGRATE, &tools, json!({"name": "a", "size": 5})).await;
+    update(&f, &Actor::MIGRATE, &tools, id_of(&written), json!({"size": 1})).await;
+    assert!(hook.seen.lock().unwrap().is_empty());
+}
+
+/// Evaluates `rule` the way [`Stage`] does, with the stored record's prior values.
+fn run_prior(rule: ValidationRule, after: &Value, before: Option<&Value>) -> Result<Vec<RuleWarning>, WriteError> {
+    let mut collection = crate::testing::registry_with(crate::testing::TEST_FILES, Vec::new())
+        .get("tools")
+        .unwrap()
+        .clone();
+    collection.rules = vec![rule];
+    let plan = Plan::compile(&collection).unwrap();
+    let mut record = after.as_object().unwrap().clone();
+    for field in &plan.priors {
+        let stored = before.and_then(|b| b.get(field)).cloned().unwrap_or(Value::Null);
+        record.insert(format!("{}{field}", core_formula::PRIOR_PREFIX), stored);
+    }
+    let environment = Environment::new("2026-11-06T00:00:00Z", "UTC").unwrap();
+    let results = plan.formulas.evaluate(
+        &record,
+        Some(&plan.rules.iter().map(|(root, _)| root.clone()).collect()),
+        |_| true,
+        &environment,
+        Limits::default(),
+    );
+    let null = Value::Null;
+    decide(plan.rules.iter().map(|(root, rule)| {
+        let result = match results.errors.get(root) {
+            Some(error) => Err(error),
+            None => Ok(results.values.get(root).unwrap_or(&null)),
+        };
+        (rule, result)
+    }))
+}
+
+/// Kn-dev spec p2/47 R16: `PRIORVALUE` and `ISCHANGED` compare the write with the stored record.
+#[test]
+fn prior_value_functions_compare_with_the_stored_record() {
+    let never_shrinks = || rule("never_shrinks", "size < PRIORVALUE(size)", RuleSeverity::Error);
+    assert!(
+        run_prior(never_shrinks(), &json!({"size": 7}), Some(&json!({"size": 5})))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        run_prior(never_shrinks(), &json!({"size": 3}), Some(&json!({"size": 5}))),
+        Err(WriteError::Rule(_))
+    ));
+    // On a create the stored value is null: the comparison is blank, which passes.
+    assert!(
+        run_prior(never_shrinks(), &json!({"size": 3}), None)
+            .unwrap()
+            .is_empty()
+    );
+    let frozen_name = || rule("frozen_name", "ISCHANGED(name)", RuleSeverity::Error);
+    assert!(
+        run_prior(frozen_name(), &json!({"name": "a"}), Some(&json!({"name": "a"})))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        run_prior(frozen_name(), &json!({"name": "b"}), Some(&json!({"name": "a"}))),
+        Err(WriteError::Rule(_))
+    ));
+    // On a create, ISCHANGED is true for a field that has a value.
+    assert!(matches!(
+        run_prior(frozen_name(), &json!({"name": "a"}), None),
+        Err(WriteError::Rule(_))
+    ));
+}
+
+/// Kn-dev spec p2/47 R16: every other boolean condition refuses the prior-value functions.
+#[test]
+fn prior_value_is_refused_outside_a_rule() {
+    let collection = crate::testing::registry_with(crate::testing::TEST_FILES, Vec::new())
+        .get("tools")
+        .unwrap()
+        .clone();
+    let error = check_condition(&collection, "ISCHANGED(size)", Limits::default()).unwrap_err();
+    assert_eq!(error.code, "PRIOR_VALUE_UNAVAILABLE");
+    let formulas = CollectionFormulas::compile(&collection, stored_limits()).unwrap();
+    assert!(compile(&formulas, "size < PRIORVALUE(size)", Limits::default()).is_err());
+    assert!(compile_rule(&formulas, "size < PRIORVALUE(size)", Limits::default()).is_ok());
 }

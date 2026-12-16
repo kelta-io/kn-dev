@@ -425,6 +425,12 @@
 /kn-core/crates/kn-core/src/api_calls/ @cklinker
 # spec p6/10: the apis checks: approved host, credential binding equality, denied headers and the derived tool rows
 /kn-core/crates/core-metadata/src/apis.rs @cklinker
+# spec p2/47: the seal admission: which stored records refuse an update or a delete, who overrides, and the audit of each override and rule change
+/kn-core/crates/core-metadata/src/seal.rs @cklinker
+# spec p2/47: the seal admission's tests
+/kn-core/crates/core-metadata/src/seal/ @cklinker
+# spec p2/47: the seal-rules collection: its access, its attributes' access class and its natural key
+/kn-core/metadata/system/collections/seal-rules.json @cklinker
 # spec p6/10: the egress-hosts checks: which outside hosts a tenant's flows may call, and their audit
 /kn-core/crates/core-metadata/src/egress_hosts.rs @cklinker
 # spec p6/10: the credential types and their binding properties: a change widens what a secret may be sent to

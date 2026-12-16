@@ -10,8 +10,8 @@
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
 use core_model::{
     Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleBinding, OwnerScope, OwnerSpec,
-    ReferenceSpec, RuleEvent, RuleSeverity, SystemCollectionRegistry, Tenancy, Tree, UniqueItem, UniqueScope,
-    ValidationRule,
+    ReferenceSpec, RuleEvent, RuleSeverity, SealOperations, SealRule, SystemCollectionRegistry, Tenancy, Tree,
+    UniqueItem, UniqueScope, ValidationRule,
 };
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
@@ -188,6 +188,9 @@ pub struct UserCollection {
     /// Its active validation rules, in name order (spec p2/26), read with the definition, so a
     /// rule write's version bump makes a stale pod retry (spec p1/08 C21).
     pub rules: Vec<ValidationRule>,
+    /// Its active seal rules, in name order (kn-dev spec p2/47), read with the definition like the
+    /// rules, so a seal rule write's version bump makes a stale pod retry.
+    pub seals: Vec<SealRule>,
     /// Its module bindings, in run order (kn-dev spec p4/11), read with the definition like the
     /// rules: the rows of `module_wasm_binding` that name it or `*`.
     pub extensions: Vec<ModuleBinding>,
@@ -261,6 +264,7 @@ impl UserCollection {
             .collect();
         collection.tree = self.tree;
         collection.rules = self.rules.clone();
+        collection.seals = self.seals.clone();
         collection.extensions = self.extensions.clone();
         collection.definition_stamp = Some((self.id, self.version));
         // Spec p2/21 Annex A: the identities a sealed value binds.
@@ -534,6 +538,59 @@ pub async fn stored_rules(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Vec<Validat
     rows.iter().map(|r| rule(r).map(|(_, rule)| rule)).collect()
 }
 
+/// The columns of a `seal_rule` row, in [`seal`]'s order.
+macro_rules! seal_select {
+    ($from:literal) => {
+        concat!(
+            "SELECT collection_id, name, condition, operations, allowed_fields, override_by, error_message ",
+            $from
+        )
+    };
+}
+
+const SEALS: &str = seal_select!("FROM seal_rule WHERE tenant_id = $1 AND active ORDER BY collection_id, name");
+const SELECTED_SEALS: &str = seal_select!(
+    "FROM seal_rule WHERE tenant_id = $1 AND collection_id = ANY($2) AND active ORDER BY collection_id, name"
+);
+const COLLECTION_SEALS: &str =
+    seal_select!("FROM seal_rule WHERE tenant_id = $1 AND collection_id = $2 AND active ORDER BY name");
+/// Every seal rule of collection `$2`, active or not.
+const STORED_SEALS: &str = seal_select!("FROM seal_rule WHERE tenant_id = $1 AND collection_id = $2 ORDER BY name");
+
+fn strings_of(value: Value) -> Vec<String> {
+    match value {
+        Value::Array(items) => items
+            .into_iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn seal(row: &PgRow) -> Result<(Uuid, SealRule), DbError> {
+    let operations: Value = row.try_get(3)?;
+    let allowed: Value = row.try_get(4)?;
+    let rule = SealRule {
+        name: row.try_get(1)?,
+        condition: row.try_get(2)?,
+        operations: SealOperations::parse(&strings_of(operations)),
+        allowed_fields: strings_of(allowed),
+        override_by: row.try_get::<Option<String>, _>(5)?.filter(|p| !p.is_empty()),
+        message: row.try_get(6)?,
+    };
+    Ok((row.try_get(0)?, rule))
+}
+
+/// Every seal rule of collection `id`, active or not, in name order.
+pub async fn stored_seals(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Vec<SealRule>, DbError> {
+    let rows = sqlx::query(STORED_SEALS)
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await?;
+    rows.iter().map(|r| seal(r).map(|(_, rule)| rule)).collect()
+}
+
 /// The columns of a `module_wasm_binding` row, in [`binding`]'s order.
 macro_rules! binding_select {
     ($from:literal) => {
@@ -710,6 +767,7 @@ fn collection(
     fields: Vec<UserField>,
     types: &[FieldTypeEntry],
     rules: Vec<ValidationRule>,
+    seals: Vec<SealRule>,
     bindings: &[(String, ModuleBinding)],
 ) -> Result<UserCollection, DbError> {
     let (
@@ -750,6 +808,7 @@ fn collection(
         owner_scope,
         owner_scope_reads: reads,
         rules,
+        seals,
         extensions,
         track_history,
         flow_access: FlowAccess::parse(&flow_access),
@@ -876,6 +935,21 @@ async fn load_definitions(
         let (collection_id, rule) = rule(row)?;
         rules_of.entry(collection_id).or_default().push(rule);
     }
+    let seals = match selected {
+        Some(ids) => {
+            sqlx::query(SELECTED_SEALS)
+                .bind(tenant)
+                .bind(ids)
+                .fetch_all(tx.conn())
+                .await?
+        }
+        None => sqlx::query(SEALS).bind(tenant).fetch_all(tx.conn()).await?,
+    };
+    let mut seals_of: std::collections::BTreeMap<Uuid, Vec<SealRule>> = Default::default();
+    for row in &seals {
+        let (collection_id, rule) = seal(row)?;
+        seals_of.entry(collection_id).or_default().push(rule);
+    }
     let bindings = sqlx::query(BINDINGS)
         .bind(tenant)
         .fetch_all(tx.conn())
@@ -887,7 +961,8 @@ async fn load_definitions(
         .map(|row| {
             let fields = by_collection.remove(&row.0).unwrap_or_default();
             let rules = rules_of.remove(&row.0).unwrap_or_default();
-            collection(row, fields, &types, rules, &bindings)
+            let seals = seals_of.remove(&row.0).unwrap_or_default();
+            collection(row, fields, &types, rules, seals, &bindings)
         })
         .collect()
 }
@@ -928,6 +1003,14 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
         .iter()
         .map(|r| rule(r).map(|(_, rule)| rule))
         .collect::<Result<Vec<_>, _>>()?;
+    let seals = sqlx::query(COLLECTION_SEALS)
+        .bind(tx.tenant().as_uuid())
+        .bind(row.0)
+        .fetch_all(tx.conn())
+        .await?
+        .iter()
+        .map(|r| seal(r).map(|(_, rule)| rule))
+        .collect::<Result<Vec<_>, _>>()?;
     let bindings = sqlx::query(COLLECTION_BINDINGS)
         .bind(tx.tenant().as_uuid())
         .bind(&row.1)
@@ -936,7 +1019,7 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
         .iter()
         .map(binding)
         .collect::<Result<Vec<_>, _>>()?;
-    collection(row, fields, &types, rules, &bindings)
+    collection(row, fields, &types, rules, seals, &bindings)
 }
 
 /// The user collection named `name`, read in `tx` (spec p1/08 C21: a registry miss and a stale

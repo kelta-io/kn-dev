@@ -983,6 +983,23 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    // Kn-dev spec p2/47 R10, R15: a used seal override, and a seal rule's write.
+    CatalogEntry {
+        name: "record.seal-overridden",
+        category: "record",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "seal-rule.changed",
+        category: "config",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
     // Kn-dev spec p9/01 R22: a tenant's org tree, one event per changed facet.
     CatalogEntry {
         name: "org-node.created",

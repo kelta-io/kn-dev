@@ -677,6 +677,8 @@ mod tests {
             "admin",
             false,
         ),
+        // Kn-dev spec p2/47 R2.
+        ("metadata.seal-rules.max-per-collection", r#"10"#, "N", "admin", false),
         ("ui.menus.max-items", r#"100"#, "P T N", "admin", false),
         // Kn-dev spec p3/12 C14.
         ("ui.menus.max-counts", r#"5"#, "P T N", "client", false),

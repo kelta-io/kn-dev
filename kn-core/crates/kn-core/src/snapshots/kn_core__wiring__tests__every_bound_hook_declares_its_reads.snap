@@ -148,6 +148,7 @@ collections on Delete: org-node-templates.name
 collections on Delete: org-node-templates.seed
 collections on Delete: profile-field-permissions.fieldId
 collections on Delete: profile-object-permissions.collectionId
+collections on Delete: seal-rules.collectionId
 collections on Delete: ui-hierarchies.levels
 collections on Delete: ui-hierarchies.name
 collections on Delete: ui-menus.items
@@ -815,6 +816,39 @@ ui-slot-assignments on AnyUpdate: ui-views.definition
 ui-slot-assignments on AnyUpdate: ui-views.name
 ui-slot-assignments on AnyUpdate: ui-views.published
 ui-slot-assignments on Delete: ui-slot-assignments.name
+seal-rules on write collectionId: collections.name
+seal-rules on write collectionId: seal-rules.collectionId
+seal-rules on write collectionId: seal-rules.name
+seal-rules on write name: collections.name
+seal-rules on write name: seal-rules.collectionId
+seal-rules on write name: seal-rules.name
+seal-rules on AnyCreate: collections.name
+seal-rules on AnyCreate: field-types.companions
+seal-rules on AnyCreate: field-types.computed
+seal-rules on AnyCreate: field-types.key
+seal-rules on AnyCreate: field-types.storageType
+seal-rules on AnyCreate: fields.active
+seal-rules on AnyCreate: fields.columnName
+seal-rules on AnyCreate: fields.fieldType
+seal-rules on AnyCreate: fields.formula
+seal-rules on AnyCreate: fields.name
+seal-rules on AnyCreate: fields.referenceTarget
+seal-rules on AnyCreate: seal-rules.collectionId
+seal-rules on AnyUpdate: collections.name
+seal-rules on AnyUpdate: field-types.companions
+seal-rules on AnyUpdate: field-types.computed
+seal-rules on AnyUpdate: field-types.key
+seal-rules on AnyUpdate: field-types.storageType
+seal-rules on AnyUpdate: fields.active
+seal-rules on AnyUpdate: fields.columnName
+seal-rules on AnyUpdate: fields.fieldType
+seal-rules on AnyUpdate: fields.formula
+seal-rules on AnyUpdate: fields.name
+seal-rules on AnyUpdate: fields.referenceTarget
+seal-rules on AnyUpdate: seal-rules.collectionId
+seal-rules on Delete: collections.name
+seal-rules on Delete: seal-rules.collectionId
+seal-rules on Delete: seal-rules.name
 validation-rules on write collectionId: collections.name
 validation-rules on write collectionId: validation-rules.collectionId
 validation-rules on write collectionId: validation-rules.name

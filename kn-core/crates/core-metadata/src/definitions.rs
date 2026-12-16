@@ -95,7 +95,10 @@ impl AccessHook for DdlLockFirst {
                 // Spec p2/32 §9.5: the collection row first, `NO KEY`, bounded.
                 lock_collection(tenant, self.config.lock_timeout.get(), parent).await?;
             } else if matches!(access, Access::Create)
-                && context.collection.name() == core_model::VALIDATION_RULES
+                && matches!(
+                    context.collection.name(),
+                    core_model::VALIDATION_RULES | core_model::SEAL_RULES
+                )
                 && let Some(parent) = body.and_then(|b| uuid(b, "collectionId"))
             {
                 let collections = context
@@ -196,7 +199,9 @@ pub fn bind(builder: HooksBuilder, config: Config) -> HooksBuilder {
     .access(FIELDS, DDL_LOCK_FIRST, first.clone())
     .access("global-picklists", DDL_LOCK_FIRST, first.clone())
     // Spec p2/26: a rule's save reads the definition, and the limit counts under this lock.
-    .access(core_model::VALIDATION_RULES, DDL_LOCK_FIRST, first)
+    .access(core_model::VALIDATION_RULES, DDL_LOCK_FIRST, first.clone())
+    // Kn-dev spec p2/47: a seal rule's save reads the definition and counts under this lock too.
+    .access(core_model::SEAL_RULES, DDL_LOCK_FIRST, first)
     .normalize(COLLECTIONS, NAME, collections.clone())
     .validator(COLLECTIONS, NAME, collections.clone())
     .effect(COLLECTIONS, NAME, collections.clone())

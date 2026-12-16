@@ -423,6 +423,8 @@ fn dispatcher_on(
         FIELD_TYPES,
         "global-picklists",
         core_model::VALIDATION_RULES,
+        // Kn-dev spec p2/47: a seal rule belongs to its collection's definition too.
+        core_model::SEAL_RULES,
         // Kn-dev spec p4/11: a collection's definition carries its module bindings.
         core_model::module_bindings::TENANT_MODULES,
     ] {

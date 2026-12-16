@@ -292,6 +292,7 @@ fn config_types_opened_by_kn_mcps_grants() {
                     "message-templates",
                     "metrics",
                     "node-quotas",
+                    "seal-rules",
                     "ui-hierarchies",
                     "ui-menus",
                     "ui-messages",

@@ -956,6 +956,7 @@ async fn rules_run_between_validators_and_quota(pool: PgPoolOptions, connect: Pg
             _context: HookContext<'a>,
             _tenant: Option<kn_db::TenantId>,
             _create: bool,
+            _before: Option<&'a Record>,
             _after: &'a Record,
         ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>> {
             self.0.lock().unwrap().push("rules");
@@ -1003,6 +1004,123 @@ async fn rules_run_between_validators_and_quota(pool: PgPoolOptions, connect: Pg
         .await;
     f.finish(tx, written).await.unwrap();
     assert_eq!(*log.lock().unwrap(), ["validator", "rules", "quota"]);
+}
+
+/// Kn-dev spec p2/47 R13, R7: the seal admission runs on the locked record before the stale-write
+/// precondition and before every field stage, binds every writer but a platform one, and a refusal
+/// stores nothing.
+#[sqlx::test(migrations = false)]
+async fn seal_check_order(pool: PgPoolOptions, connect: PgConnectOptions) {
+    type Log = Arc<Mutex<Vec<String>>>;
+    struct Sealing(Log);
+    impl crate::hooks::SealHook for Sealing {
+        fn check<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tx: &'a mut Tx<'_, '_>,
+            write: crate::hooks::SealedWrite<'a>,
+        ) -> BoxFuture<'a, Result<Vec<kn_outbox::PendingReceipt>, WriteError>> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("seal {}", if write.delete { "delete" } else { "update" }));
+            Box::pin(async {
+                Err(WriteError::Conflict {
+                    code: crate::seal::RECORD_SEALED,
+                    detail: "sealed".to_owned(),
+                    meta: serde_json::Map::new(),
+                })
+            })
+        }
+    }
+    struct Validating(Log);
+    impl crate::hooks::ValidatorHook for Validating {
+        fn validate<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tx: &'a mut Tx<'_, '_>,
+            _before: Option<&'a Record>,
+            _after: &'a Record,
+        ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+            self.0.lock().unwrap().push("validator".to_owned());
+            Box::pin(async { Ok(Vec::new()) })
+        }
+        fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+            Vec::new()
+        }
+    }
+    let log: Log = Log::default();
+    let hooks = crate::guards::SystemDefinitionGuard::bind(Hooks::builder())
+        .validator("tools", "validating", Arc::new(Validating(log.clone())))
+        .seal_every("sealing", Arc::new(Sealing(log.clone())));
+    let f = Fixture::with_hooks(pool, connect, hooks).await;
+    let written = f
+        .create(&Actor::MIGRATE, "tools", json!({"name": "a", "size": 1}))
+        .await
+        .unwrap();
+    let id = Uuid::parse_str(written.record["id"].as_str().unwrap()).unwrap();
+    log.lock().unwrap().clear();
+    // The collection carries a seal rule, so the pipeline asks the hook.
+    let mut tools = f.collection("tools").clone();
+    tools.seals = vec![core_model::SealRule {
+        name: "sealed".to_owned(),
+        condition: "true".to_owned(),
+        operations: core_model::SealOperations::BOTH,
+        allowed_fields: Vec::new(),
+        override_by: None,
+        message: "sealed".to_owned(),
+    }];
+    let user = f.user();
+    let stale: &(dyn Fn(&Record) -> Result<(), WriteError> + Send + Sync) =
+        &|_| Err(WriteError::Internal("the precondition ran".to_owned()));
+    // An update and a delete: the seal answers first, the precondition and validators never run.
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let request = Request::testing(&user, None, None);
+    let refused = f
+        .pipeline
+        .update_if(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            &tools,
+            id,
+            body(json!({"size": 2})),
+            crate::pipeline::Protected::default(),
+            stale,
+        )
+        .await;
+    assert!(matches!(
+        refused,
+        Err(WriteError::Conflict {
+            code: crate::seal::RECORD_SEALED,
+            ..
+        })
+    ));
+    drop(tx);
+    let mut tx = begin(&db, f.tenant).await;
+    let refused = f
+        .pipeline
+        .delete_if(&mut Tx::Tenant(&mut tx), &request, &tools, id, true, stale)
+        .await;
+    assert!(matches!(
+        refused,
+        Err(WriteError::Conflict {
+            code: crate::seal::RECORD_SEALED,
+            ..
+        })
+    ));
+    drop(tx);
+    assert_eq!(*log.lock().unwrap(), ["seal update", "seal delete"]);
+    // A platform writer is not bound (R7).
+    log.lock().unwrap().clear();
+    let mut tx = begin(&db, f.tenant).await;
+    let request = Request::testing(&Actor::MIGRATE, None, None);
+    let updated = f
+        .pipeline
+        .update(&mut Tx::Tenant(&mut tx), &request, &tools, id, body(json!({"size": 3})))
+        .await;
+    f.finish(tx, updated).await.unwrap();
+    assert_eq!(*log.lock().unwrap(), ["validator"]);
 }
 
 /// Spec p2/21 R5: a package server-only field is not protected: a platform writer's value stays
@@ -1270,6 +1388,7 @@ async fn applicability_errors_follow_field_and_rule_errors(pool: PgPoolOptions, 
             _context: HookContext<'a>,
             _tenant: Option<kn_db::TenantId>,
             _create: bool,
+            _before: Option<&'a Record>,
             after: &'a Record,
         ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>> {
             let refused = after.get("name") == Some(&json!("rule"));

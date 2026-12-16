@@ -45,6 +45,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`org-node-email-domain-checks`](#org-node-email-domain-checks) | `org_node_email_domain_check` | core package | `log` |
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
+| [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
 | [`job-types`](#job-types) | `job_type` | core package | `config` |
 | [`scheduled-jobs`](#scheduled-jobs) | `scheduled_job` | core package | `config` |
@@ -969,6 +970,30 @@ Immutable: `name`.
 | `title` | `STRING` | `title` | ≤ 100 chars | The tab's label; `detail.tab` needs one. |
 | `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The order within a slot, then name. |
 | `active` | `BOOLEAN` | `active` | required, default `true` | False keeps the row without applying it. |
+
+## `seal-rules`
+
+Rules that refuse an update or a delete of a user collection's record while the stored record satisfies a condition (kn-dev spec p2/47). The condition is judged on the stored record, so the write that makes it true is not refused. Rules belong to their collection's definition and go with it.
+
+Seal rules · table `seal_rule` · core package · kind `config` · tenancy `tenant` · natural key `collectionId`, `name`
+
+Immutable: `collectionId`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The user collection the rule belongs to. Immutable. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars | Unique in the collection. |
+| `description` | `STRING` | `description` | ≤ 500 chars |  |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive rule is skipped everywhere. |
+| `condition` | `TEXT` | `condition` | required | A boolean formula over the collection's own fields, judged on the stored record: while it is true the record is sealed. Null is not sealed. PRIORVALUE and ISCHANGED are refused here. |
+| `operations` | `JSON` | `operations` | required, default `["update","delete"]` | A non-empty list of the writes the seal refuses: update, delete. |
+| `allowedFields` | `JSON` | `allowed_fields` | required, default `[]` | Field names of the collection that may still change while sealed. Each is a field of the same collection and a field a rule names cannot be deleted. |
+| `overrideBy` | `STRING` | `override_by` | ≤ 100 chars | A permission name from the permissions catalog. A caller whose profile holds it passes the seal, and the use is audited. Blank: nobody overrides. |
+| `errorMessage` | `STRING` | `error_message` | required, ≤ 1000 chars | Served as written, with no interpolation. |
 
 ## `validation-rules`
 

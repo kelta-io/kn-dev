@@ -22,7 +22,7 @@ Compiled handles belong to one engine instance and cannot be serialized or reuse
 
 The browser requires the approved shell CSP `script-src 'self' 'wasm-unsafe-eval'`, with Trusted Types retained. JavaScript `unsafe-eval` is not required. Bundlers must preserve the adjacent WASM asset. Node uses the committed JavaScript entry and adjacent exact WASM bytes; its public declarations compile without DOM or React types.
 
-`runFormulaDiagnostics()` is an explicitly callable, bounded diagnostic over 365 fixed embedded vectors on independent runtime state. It accepts no user program, AST, bytecode, function registration or compiled handles. It is not a security-private export.
+`runFormulaDiagnostics()` is an explicitly callable, bounded diagnostic over 384 fixed embedded vectors on independent runtime state. It accepts no user program, AST, bytecode, function registration or compiled handles. It is not a security-private export.
 
 `wasm/manifest.json` records the exact Core source, toolchain, engine/tzdb versions and asset hashes; `conformance.json` records that artifact's Core workflow WASM proof. The external candidate verifier compares these Git blobs to the trusted Core main-push artifact. SDK tests independently run the shipped bytes through Node and the browser under CSP. Do not regenerate or strip assets after proving them.
 
@@ -33,7 +33,7 @@ The committed WASM cohort comes from coherent Core main
 (successful) and WASM main workflow `42523637924`,
 artifact `13634388116`. The strict candidate reader
 verified exact main ancestry, actual checkout and successful attempt, artifact origin and
-timestamps, the closed seven-file producer bundle, hashes and all 365 fixed vectors before
+timestamps, the closed seven-file producer bundle, hashes and all 384 fixed vectors before
 copying its six package assets/proofs. The private producer `package.json` is excluded.
 The fresh producer emitted identical glue and conformance bytes and a new engine binary for
 this Core release; the new source manifest is copied from that producer, never hand-relabeled.

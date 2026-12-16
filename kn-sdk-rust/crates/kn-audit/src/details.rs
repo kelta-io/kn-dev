@@ -336,6 +336,11 @@ details! {
     "egress-host.approved" => EgressHostApproved { host: String, port: u16 }
     /// `egress-host.removed`: the host and port no longer approved.
     "egress-host.removed" => EgressHostRemoved { host: String, port: u16 }
+    /// `record.seal-overridden` (kn-dev spec p2/47 R10): the collection, the rules overridden, the
+    /// write (`update` or `delete`) and the fields it changed (none for a delete).
+    "record.seal-overridden" => RecordSealOverridden { collection: String, rules: Vec<String>, operation: String, fields: Vec<String> }
+    /// `seal-rule.changed` (kn-dev spec p2/47 R15): the rule's collection and name, and how it changed.
+    "seal-rule.changed" => SealRuleChanged { collection_id: Uuid, rule: String, change: String }
     /// `org-node.created` (kn-dev spec p9/01 R22): the new node's parent (`None` for the root) and
     /// type. Never its name or `externalKey`.
     "org-node.created" => OrgNodeCreated { parent_id: Option<Uuid>, node_type: String }

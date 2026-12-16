@@ -27944,6 +27944,106 @@
         },
         {
           "audit": true,
+          "category": "record",
+          "description": "A write to a sealed record passed because the caller holds the permission the blocking seal rules name in `overrideBy` (kn-dev spec p2/47 R9, R10). The target is the record; details hold the collection, the rules overridden, the operation and the fields it changed (none for a delete). Written in the write's own transaction. A refused write is not audited.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "fields": {
+                "items": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "operation": {
+                "enum": [
+                  "update",
+                  "delete"
+                ]
+              },
+              "rules": {
+                "items": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "collection",
+              "rules",
+              "operation",
+              "fields"
+            ],
+            "type": "object"
+          },
+          "displayName": "Seal overridden",
+          "lane": "ordinary",
+          "name": "record.seal-overridden",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p2/47",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.record.seal-overridden"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A seal rule was created, changed in what it seals (its condition, operations, allowed fields, override permission, message or active flag) or deleted (kn-dev spec p2/47 R15). The target is the seal-rules row; details hold the collection id, the rule name and how it changed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "enum": [
+                  "created",
+                  "updated",
+                  "deleted"
+                ]
+              },
+              "collectionId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "rule": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "collectionId",
+              "rule",
+              "change"
+            ],
+            "type": "object"
+          },
+          "displayName": "Seal rule changed",
+          "lane": "ordinary",
+          "name": "seal-rule.changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p2/47",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.seal-rule.changed"
+        },
+        {
+          "audit": true,
           "category": "config",
           "description": "A node was created in the tenant's org tree, by a node write or, for the root, at provisioning (kn-dev spec p9/01 R7, R22). The target is the org-nodes row; details hold its parent (null for the root) and its type, never its name or externalKey.",
           "detailsSchema": {
@@ -35762,6 +35862,18 @@
           "sortOrder": 70
         },
         {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Change or delete a record that a seal rule seals, when the rule names this permission in overrideBy (kn-dev spec p2/47 R9). Every use is audited. Admin-grade: it lifts a lock the tenant put on its own records.",
+          "displayName": "Override Record Seals",
+          "name": "OVERRIDE_SEAL",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 80
+        },
+        {
           "category": "Integration & API",
           "dataActions": [],
           "delegationGrantable": false,
@@ -36010,6 +36122,10 @@
         },
         {
           "permissionName": "OFFBOARD_ORG_NODES",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "OVERRIDE_SEAL",
           "profileId": "System Administrator"
         },
         {
@@ -58332,6 +58448,115 @@
     },
     {
       "agent": {
+        "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "Rules that refuse an update or a delete of a user collection's record while the stored record satisfies a condition (kn-dev spec p2/47). The condition is judged on the stored record, so the write that makes it true is not refused. Rules belong to their collection's definition and go with it.",
+      "displayField": "name",
+      "displayName": "Seal rules",
+      "fields": [
+        {
+          "description": "The user collection the rule belongs to. Immutable.",
+          "name": "collectionId",
+          "reference": {
+            "collection": "collections",
+            "inverseName": "sealRules",
+            "relationshipName": "Seal Rules"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "Unique in the collection.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "access": true,
+          "default": true,
+          "description": "An inactive rule is skipped everywhere.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "description": "A boolean formula over the collection's own fields, judged on the stored record: while it is true the record is sealed. Null is not sealed. PRIORVALUE and ISCHANGED are refused here.",
+          "name": "condition",
+          "required": true,
+          "type": "TEXT",
+          "widget": "formula.boolean"
+        },
+        {
+          "access": true,
+          "default": [
+            "update",
+            "delete"
+          ],
+          "description": "A non-empty list of the writes the seal refuses: update, delete.",
+          "name": "operations",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "default": [],
+          "description": "Field names of the collection that may still change while sealed. Each is a field of the same collection and a field a rule names cannot be deleted.",
+          "name": "allowedFields",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "description": "A permission name from the permissions catalog. A caller whose profile holds it passes the seal, and the use is audited. Blank: nobody overrides.",
+          "name": "overrideBy",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Served as written, with no interpolation.",
+          "name": "errorMessage",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        }
+      ],
+      "immutableFields": [
+        "collectionId"
+      ],
+      "moduleWrite": "user",
+      "name": "seal-rules",
+      "naturalKey": [
+        "collectionId",
+        "name"
+      ],
+      "naturalKeySeparator": ":",
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "table": "seal_rule",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
         "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
         "read": true,
         "write": "direct"
@@ -68551,6 +68776,22 @@
           "label": "Validation rules per collection",
           "schema": {
             "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "metadata",
+          "default": 10,
+          "description": "How many seal rules one collection can hold. Every update and delete of a record runs every active seal rule of its collection that names the write.",
+          "exposure": "admin",
+          "key": "metadata.seal-rules.max-per-collection",
+          "label": "Seal rules per collection",
+          "schema": {
+            "maximum": 100,
             "minimum": 1,
             "type": "integer"
           }

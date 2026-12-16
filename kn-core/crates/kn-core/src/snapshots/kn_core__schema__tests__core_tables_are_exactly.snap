@@ -153,6 +153,7 @@ rate_tenant_receipt
 record_version
 sandbox
 scheduled_job
+seal_rule
 search_coverage
 search_reindex
 search_retry

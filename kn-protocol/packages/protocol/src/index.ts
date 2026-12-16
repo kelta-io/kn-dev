@@ -1105,7 +1105,7 @@ export type AutoNumberDefinition = {
  * Source: `schemas/metadata/formula-diagnostic.v1.schema.json`.
  */
 export type FormulaDiagnostic = {
-  code: "SYNTAX" | "UNKNOWN_FIELD" | "UNKNOWN_FUNCTION" | "ARITY" | "TYPE" | "RETURN_TYPE" | "CYCLE" | "LIMIT" | "DIVISION_BY_ZERO" | "OVERFLOW" | "INVALID_REGEX" | "INVALID_DATE" | "DEPENDENCY_ERROR";
+  code: "SYNTAX" | "UNKNOWN_FIELD" | "UNKNOWN_FUNCTION" | "ARITY" | "TYPE" | "RETURN_TYPE" | "CYCLE" | "LIMIT" | "DIVISION_BY_ZERO" | "OVERFLOW" | "INVALID_REGEX" | "INVALID_DATE" | "DEPENDENCY_ERROR" | "PRIOR_VALUE_UNAVAILABLE";
   /** A safe diagnostic with no record/source values. */
   message: string;
   /** Zero-based UTF-16 code-unit offset, when known. */

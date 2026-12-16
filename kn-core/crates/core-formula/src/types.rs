@@ -86,7 +86,7 @@ fn branches(a: Inferred, b: Inferred, strict: bool) -> Result<Inferred> {
     Ok(inferred(kind, a.nullable || b.nullable))
 }
 
-pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferred> {
+pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>, rule: bool) -> Result<Inferred> {
     use ValueType as T;
     let strict = schema.is_some();
     let mut types: Vec<Inferred> = Vec::with_capacity(ast.nodes.len());
@@ -152,7 +152,13 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
                 }
             }
             Node::Call(name, args) => {
-                let builtin = Builtin::lookup(&name.to_ascii_uppercase()).ok_or_else(|| {
+                let upper = name.to_ascii_uppercase();
+                let found = if rule {
+                    Builtin::lookup_rule(&upper)
+                } else {
+                    Builtin::lookup(&upper)
+                };
+                let builtin = found.ok_or_else(|| {
                     FormulaError::new(ErrorKind::UnknownFunction, format!("Unknown function: {name}"))
                 })?;
                 if args.len() < builtin.min_args() {

@@ -20,7 +20,7 @@ export interface FormulaLimits {
     readonly maxEvaluationSteps: number;
     readonly maxOutputBytes: number;
 }
-export type FormulaDiagnosticCode = 'SYNTAX' | 'UNKNOWN_FIELD' | 'UNKNOWN_FUNCTION' | 'ARITY' | 'TYPE' | 'RETURN_TYPE' | 'CYCLE' | 'LIMIT' | 'DIVISION_BY_ZERO' | 'OVERFLOW' | 'INVALID_REGEX' | 'INVALID_DATE' | 'DEPENDENCY_ERROR';
+export type FormulaDiagnosticCode = 'SYNTAX' | 'UNKNOWN_FIELD' | 'UNKNOWN_FUNCTION' | 'ARITY' | 'TYPE' | 'RETURN_TYPE' | 'CYCLE' | 'LIMIT' | 'DIVISION_BY_ZERO' | 'OVERFLOW' | 'INVALID_REGEX' | 'INVALID_DATE' | 'DEPENDENCY_ERROR' | 'PRIOR_VALUE_UNAVAILABLE';
 export interface FormulaDiagnostic {
     readonly code: FormulaDiagnosticCode;
     readonly message: string;

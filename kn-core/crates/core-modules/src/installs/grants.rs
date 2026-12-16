@@ -1162,6 +1162,7 @@ mod tests {
                 "MODIFY_ALL_DATA",
                 // Kn-dev spec p9/12 R22: offboarding is never delegated.
                 "OFFBOARD_ORG_NODES",
+                "OVERRIDE_SEAL",
             ]
         );
         for row in seed["records"].as_array().unwrap() {

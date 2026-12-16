@@ -2235,6 +2235,22 @@
       "exposure": "admin"
     },
     {
+      "key": "metadata.seal-rules.max-per-collection",
+      "label": "Seal rules per collection",
+      "description": "How many seal rules one collection can hold. Every update and delete of a record runs every active seal rule of its collection that names the write.",
+      "category": "metadata",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "metadata.ddl.lock-timeout-ms",
       "label": "DDL lock timeout",
       "description": "How long a collection or field change waits for the tenant's DDL lock and its table locks before it answers 503 SCHEMA_BUSY.",

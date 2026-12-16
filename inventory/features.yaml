@@ -8781,11 +8781,19 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): a record can stop changing once its stored state matches a tenant's condition, with allowed fields, an audited override permission and a 409 RECORD_SEALED; validation rules had no stored-state access (slice p2/47)"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "system-collection:seal-rules"
+    - "table:seal_rule"
   docs:
     - "kn-dev:specs/p2/47-seal-rules.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/api/tests/seal-rules.spec.ts"
+    - "kn-core:core_metadata::pipeline::tests::seal_check_order"
+    - "kn-core:core_metadata::seal::tests::unreadable_field_is_judged_stored"
+    - "kn-core:core_metadata::seal::tests::evaluation_error_fails_closed"
+    - "kn-core:records_it::seal::platform_infrastructure_is_exempt"
+    - "kn-core:core_metadata::admission::tests::held_permissions_are_a_fact"
   notes: ""
 
 - id: core.formula.prior-value
@@ -8795,11 +8803,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): a rule reads the stored value beside the new one (slice p2/47)"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p2/47-seal-rules.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/api/tests/validation-rules.spec.ts"
+    - "kn-core:core_formula::tests::prior_value_only_in_rules"
+    - "kn-core:core_metadata::rules::tests::rule_sees_the_before_image"
+    - "kn-core:core_metadata::rules::tests::platform_actor_skips_prior_value_rules"
+    - "kn-sdk-web:clientRules.test.ts › a prior-value rule is skipped"
   notes: ""
 
 - id: core.metadata.range-keys

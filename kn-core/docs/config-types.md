@@ -289,6 +289,30 @@ p2/19 annex §5, option A): otherwise `403 FORBIDDEN`, detail "Reading the confi
 VIEW_SETUP permission". Config edits go through the generic record API, which validates,
 authorizes and versions every write.
 
+## Seal rules (p2/47)
+
+`seal-rules` is a config type of `MASTER_DETAIL` rows under a user collection, keyed
+`<collection>:<name>` (as `validation-rules`). A rule is a boolean `condition` over the collection's
+own fields, judged on the **stored** record: while it is true, an update (unless every changed field
+is in `allowedFields`) or a delete is refused `409 RECORD_SEALED`. The check is `SealHook`
+(`core_metadata::seal`), run by the pipeline's `update_admission` and `delete_if` on the locked
+row, after the owner scope, personal reach and placement and before the precondition and the
+approval lock (R13). `overrideBy` names a permission (`OVERRIDE_SEAL` in the core catalog) that
+passes the rule; a used override writes the audit event `record.seal-overridden` in the write's
+transaction, and every rule write writes `seal-rule.changed`. A platform writer other than the
+approvals writer is exempt; every other actor is bound. The attributes `active`, `condition`,
+`operations`, `allowedFields` and `overrideBy` are access attributes (`"access": true`): a plan
+that changes one is a destructive step, so a git apply needs the signed approval. Its graph edges
+name the fields the condition reads and `allowedFields`. A rule write bumps the collection's
+definition version, as a validation rule's does. The limit is
+`metadata.seal-rules.max-per-collection` (default 10).
+
+`PRIORVALUE(field)` and `ISCHANGED(field)` compile only in a validation rule
+(`Engine::compile_rule`): the engine rewrites them to reads of the private name `__prior__<field>`,
+which the rule stage fills from the stored record (`RuleHook::check` receives `before`). Every
+other surface, a seal condition included, answers `FORMULA_INVALID` with the diagnostic
+`PRIOR_VALUE_UNAVAILABLE`.
+
 ## Validation rules (p2/26)
 
 `validation-rules` is a config type of `MASTER_DETAIL` rows under a user collection, keyed

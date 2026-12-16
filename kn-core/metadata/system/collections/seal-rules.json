@@ -1,0 +1,109 @@
+{
+  "name": "seal-rules",
+  "displayName": "Seal rules",
+  "description": "Rules that refuse an update or a delete of a user collection's record while the stored record satisfies a condition (kn-dev spec p2/47). The condition is judged on the stored record, so the write that makes it true is not refused. Rules belong to their collection's definition and go with it.",
+  "table": "seal_rule",
+  "naturalKey": [
+    "collectionId",
+    "name"
+  ],
+  "naturalKeySeparator": ":",
+  "moduleWrite": "user",
+  "displayField": "name",
+  "immutableFields": [
+    "collectionId"
+  ],
+  "readPermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15)."
+  },
+  "fields": [
+    {
+      "name": "collectionId",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "reference": {
+        "collection": "collections",
+        "relationshipName": "Seal Rules",
+        "inverseName": "sealRules"
+      },
+      "description": "The user collection the rule belongs to. Immutable."
+    },
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "Unique in the collection."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      }
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "access": true,
+      "description": "An inactive rule is skipped everywhere."
+    },
+    {
+      "name": "condition",
+      "type": "TEXT",
+      "widget": "formula.boolean",
+      "required": true,
+      "access": true,
+      "description": "A boolean formula over the collection's own fields, judged on the stored record: while it is true the record is sealed. Null is not sealed. PRIORVALUE and ISCHANGED are refused here."
+    },
+    {
+      "name": "operations",
+      "type": "JSON",
+      "required": true,
+      "default": [
+        "update",
+        "delete"
+      ],
+      "access": true,
+      "description": "A non-empty list of the writes the seal refuses: update, delete."
+    },
+    {
+      "name": "allowedFields",
+      "type": "JSON",
+      "required": true,
+      "default": [],
+      "access": true,
+      "description": "Field names of the collection that may still change while sealed. Each is a field of the same collection and a field a rule names cannot be deleted."
+    },
+    {
+      "name": "overrideBy",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "access": true,
+      "description": "A permission name from the permissions catalog. A caller whose profile holds it passes the seal, and the use is audited. Blank: nobody overrides."
+    },
+    {
+      "name": "errorMessage",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "Served as written, with no interpolation."
+    }
+  ]
+}

@@ -35,6 +35,38 @@ describe('failedClientRules', () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it('a prior-value rule is skipped', async () => {
+    const compile = vi.fn().mockReturnValue({ dispose: vi.fn() });
+    const evaluate = vi.fn().mockReturnValue(true);
+    const prior = (errorConditionFormula: string) => ({ ...RULE, name: errorConditionFormula, errorConditionFormula });
+    const failed = await failedClientRules({
+      schema: {
+        ...schema,
+        validationRules: [
+          prior('estimate < PRIORVALUE(estimate)'),
+          prior('ischanged (title)'),
+          prior('NOT(ISCHANGED(title))'),
+        ],
+      },
+      values: {},
+      create: false,
+      storageTypeOf: () => 'text',
+      load: async () => ({ compile, evaluate }) as never,
+    });
+    // The server judges every one of them; the form never compiles them.
+    expect(failed).toEqual([]);
+    expect(compile).not.toHaveBeenCalled();
+    // A rule beside them still runs.
+    const beside = await failedClientRules({
+      schema: { ...schema, validationRules: [prior('estimate < PRIORVALUE(estimate)'), { ...RULE, name: 'plain' }] },
+      values: {},
+      create: false,
+      storageTypeOf: () => 'text',
+      load: async () => ({ compile, evaluate }) as never,
+    });
+    expect(beside.map((failure) => failure.rule)).toEqual(['plain']);
+  });
+
   it('evaluates with the browser clock, the tenant zone and typed fields, and a blank result passes', async () => {
     const dispose = vi.fn();
     const compile = vi.fn().mockReturnValue({ dispose });

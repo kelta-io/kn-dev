@@ -221,6 +221,8 @@ pub struct Compiled {
     /// p3/11 C11, D2).
     edit_exempt: BTreeSet<Uuid>,
     delete_exempt: BTreeSet<Uuid>,
+    /// The system permission names each profile holds (kn-dev spec p2/47 C3).
+    held: BTreeMap<Uuid, BTreeSet<String>>,
     /// The tenant's Guest profile.
     guest: Option<Uuid>,
     guest_grants: bool,
@@ -952,6 +954,11 @@ impl Compiled {
                 .filter(|(_, profile)| owner_exempt(profile, &input.catalog, Action::Delete))
                 .map(|(id, _)| *id)
                 .collect(),
+            held: input
+                .profiles
+                .iter()
+                .map(|(id, profile)| (*id, profile.permissions.clone()))
+                .collect(),
             guest: input.guest_profile,
             guest_grants: input
                 .guest_profile
@@ -1321,6 +1328,12 @@ impl Compiled {
                 .get(&collection)
                 .is_some_and(|rule| rule.custodians.contains(&id))
         })
+    }
+
+    /// The system permission names `profile` holds (kn-dev spec p2/47 C3); none for a profile the
+    /// bundle does not know.
+    pub fn held(&self, profile: Uuid) -> BTreeSet<String> {
+        self.held.get(&profile).cloned().unwrap_or_default()
     }
 
     /// Whether `subject`'s profile is owner-exempt for `action` (spec p2/25 R2): a catalog
@@ -2024,6 +2037,44 @@ mod tests {
     }
 
     /// C20: an absent permission list does not reach a portal caller.
+    /// Kn-dev spec p2/47 C3: the system permissions a profile holds are a fact of the compiled
+    /// bundle, read for the seal override. Another profile, and none, hold nothing; a held
+    /// permission is exactly the profile's own (no `MODIFY_ALL_DATA` reach).
+    #[test]
+    fn held_permissions_are_a_fact() {
+        let mut input = basic();
+        input.profiles.clear();
+        input.catalog = ["VIEW_ALL_DATA", "MODIFY_ALL_DATA"]
+            .into_iter()
+            .map(|name| CatalogEntry {
+                name: name.into(),
+                platform_only: false,
+                data_actions: BTreeSet::new(),
+                copies: Vec::new(),
+            })
+            .collect();
+        let (overrider, plain) = (Uuid::now_v7(), Uuid::now_v7());
+        input.profiles.insert(
+            overrider,
+            ProfileInput {
+                permissions: ["VIEW_ALL_DATA".to_owned()].into_iter().collect(),
+                ..ProfileInput::default()
+            },
+        );
+        input.profiles.insert(
+            plain,
+            ProfileInput {
+                permissions: ["MODIFY_ALL_DATA".to_owned()].into_iter().collect(),
+                ..ProfileInput::default()
+            },
+        );
+        let compiled = Compiled::compile(&input).unwrap();
+        assert!(compiled.held(overrider).contains("VIEW_ALL_DATA"));
+        assert!(!compiled.held(overrider).contains("MODIFY_ALL_DATA"));
+        assert!(!compiled.held(plain).contains("VIEW_ALL_DATA"));
+        assert!(compiled.held(Uuid::now_v7()).is_empty());
+    }
+
     #[test]
     fn portal_gets_no_absent_list_access() {
         let mut input = basic();

@@ -926,6 +926,35 @@ impl Pipeline {
         self
     }
 
+    /// The seal admission (kn-dev spec p2/47 R5, R13): the stored record `before`, loaded under its
+    /// row lock, against the active seal rules of `collection`, for an update with `body` or a
+    /// delete. Every writer is bound but a platform writer other than the approvals writer (R7):
+    /// platform infrastructure loads and repairs records whatever a tenant's rules say. The
+    /// receipts of a used override's audit event.
+    async fn seal(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: &Record,
+        body: Option<&Record>,
+        delete: bool,
+    ) -> Result<Vec<PendingReceipt>, WriteError> {
+        let platform = matches!(request.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS);
+        if collection.seals.is_empty() || platform {
+            return Ok(Vec::new());
+        }
+        let mut receipts = Vec::new();
+        for (_, hook) in self.hooks.every_seal() {
+            let context = self.context(collection, request);
+            receipts.extend(
+                hook.check(context, tx, crate::hooks::SealedWrite { before, body, delete })
+                    .await?,
+            );
+        }
+        Ok(receipts)
+    }
+
     /// Stage 8a (spec p2/26): the rules of `collection` over the final merged record. A warning
     /// names a field only if the caller may see it.
     async fn rules(
@@ -946,7 +975,10 @@ impl Pipeline {
         let mut warnings = Vec::new();
         for (_, hook) in self.hooks.every_rules() {
             let context = self.context(collection, request);
-            warnings.extend(hook.check(context, tx.tenant(), before.is_none(), &after).await?);
+            warnings.extend(
+                hook.check(context, tx.tenant(), before.is_none(), before, &after)
+                    .await?,
+            );
         }
         for warning in &mut warnings {
             if warning
@@ -1871,6 +1903,7 @@ impl Pipeline {
     ) -> Result<Record, WriteError> {
         self.update_admission(tx, request, collection, id, precondition, None)
             .await
+            .map(|(before, _)| before)
     }
 
     /// The steps of an update before its stages: see [`Pipeline::admit_update`].
@@ -1882,7 +1915,7 @@ impl Pipeline {
         id: Uuid,
         precondition: Precondition<'_>,
         body: Option<&Record>,
-    ) -> Result<Record, WriteError> {
+    ) -> Result<(Record, Vec<PendingReceipt>), WriteError> {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
@@ -1896,8 +1929,18 @@ impl Pipeline {
             .ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
-        // Kn-dev spec p3/11 C11: after the owner scope's `404`, before the stale write.
         let checked = precondition(&before);
+        // Kn-dev spec p2/47 R13: after the owner scope's `404`, the personal reach and the
+        // placement, before the stale write and the approval lock. An admission with no body can
+        // not be audited as an override, so it overrides nothing.
+        let mut overrides = Vec::new();
+        if !matches!(checked, Err(WriteError::NotFound)) {
+            overrides = self.seal(tx, request, collection, &before, body, false).await?;
+            if body.is_none() && !overrides.is_empty() {
+                return Err(crate::seal::refuse_unbodied(collection, &before));
+            }
+        }
+        // Kn-dev spec p3/11 C11: after the owner scope's `404`, before the stale write.
         if !matches!(checked, Err(WriteError::NotFound)) {
             self.lock_check(tx, request, collection, id, Access::Update).await?;
         }
@@ -1906,7 +1949,7 @@ impl Pipeline {
         // 1a.
         self.access(tx, request, collection, Access::Update, Some(&before), body)
             .await?;
-        Ok(before)
+        Ok((before, overrides))
     }
 
     /// [`Pipeline::update`] with `precondition` checked on the locked record before stage 1a
@@ -1931,7 +1974,7 @@ impl Pipeline {
                 &own_session
             }
         };
-        let before = self
+        let (before, overrides) = self
             .update_admission(tx, request, collection, id, precondition, Some(&body))
             .await?;
         personal::refuse_named_owner(collection, &body)?;
@@ -1991,7 +2034,7 @@ impl Pipeline {
         // 8b.
         self.quota(tx, request, collection, Some(&before), &body).await?;
         // 9a.
-        let mut stored_first = Vec::new();
+        let mut stored_first = overrides;
         for (_, hook) in &self.hooks.of(collection.name()).pre_store {
             let context = self.context(collection, request);
             stored_first.extend(hook.before_store(context, tx, Some(&before), &mut body).await?);
@@ -2116,6 +2159,11 @@ impl Pipeline {
         // Kn-dev spec p9/12 R25: a record at a frozen node is not deleted (but by the purge).
         crate::placement::stored_frozen(tx, collection, &before, true).await?;
         let checked = precondition(&before);
+        // Kn-dev spec p2/47 R13: before the stale write and the approval lock.
+        let overrides = match checked {
+            Err(WriteError::NotFound) => Vec::new(),
+            _ => self.seal(tx, request, collection, &before, None, true).await?,
+        };
         let locked = match checked {
             Err(WriteError::NotFound) => false,
             _ => self.lock_check(tx, request, collection, id, Access::Delete).await?,
@@ -2146,7 +2194,7 @@ impl Pipeline {
         if let Some((runtime, call)) = self.stage(request, collection, session) {
             runtime.before_delete(call, tx, &before).await?;
         }
-        let mut prepared = Vec::new();
+        let mut prepared = overrides;
         for (_, guard) in self.hooks.every_delete_guards().iter().chain(&hooks.delete_guards) {
             let context = self.context(collection, request);
             prepared.extend(guard.prepare(context, tx, &before).await?);

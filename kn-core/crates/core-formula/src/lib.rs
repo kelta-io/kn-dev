@@ -36,9 +36,12 @@ pub(crate) use value::Value;
 mod test_java_port;
 #[cfg(any(test, feature = "conformance"))]
 mod test_vectors;
+#[cfg(test)]
+mod tests;
 
 pub use engine::{
-    CheckReport, CompiledFormula, Diagnostic, ENGINE_VERSION, Engine, Environment, EvaluationBudget, tzdb_version,
+    CheckReport, CompiledFormula, Diagnostic, ENGINE_VERSION, Engine, Environment, EvaluationBudget, PRIOR_PREFIX,
+    tzdb_version,
 };
 pub use limits::Limits;
 pub use types::{FieldSchema, FieldType, ValueType};

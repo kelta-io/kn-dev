@@ -37,12 +37,14 @@ pub use package::{Apply, Manifest, Package, PackageDocument, PlatformFile, Recor
 pub use platform::{PlatformLookup, PlatformResource};
 pub use registry::{
     AuthorizationVersion, ChildRollup, Collection, CollectionIdentity, Field, Origin, Pattern, RuleEvent, RuleSeverity,
-    SystemCollectionRegistry, ToMany, UniqueKey, ValidationRule, to_many_of,
+    SealOperations, SealRule, SystemCollectionRegistry, ToMany, UniqueKey, ValidationRule, to_many_of,
 };
 pub use tree::{Tree, TreeReads, TreeScope, UniqueItem, UniqueScope};
 
 /// The name of the `validation-rules` collection (spec p2/26).
 pub const VALIDATION_RULES: &str = "validation-rules";
+/// The name of the `seal-rules` collection (kn-dev spec p2/47).
+pub const SEAL_RULES: &str = "seal-rules";
 pub use spec::{
     Access, AccessWhen, AgentAccess, AgentReason, AgentWrite, AutoNumberSpec, Classification, CollectionSpec,
     DeriveLookup, DeriveSpec, FieldSpec, FlowAccess, FormulaReturnType, FormulaSpec, Kind, ModuleWrite, NativeWrite,
