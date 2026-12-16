@@ -34,7 +34,7 @@
  * profile-object-permissions: 8bf476a63e0246ab3826a67ffd8cbd22510888c8d17e7d833969f376383ea0c5
  * profile-system-permissions: a7b80c11c8a4702ddf232b911119bb3eeb86ee477f05c4a87b907e9a207db4d5
  * profiles: 5b90496a8b5834521bb32d5aac3858286c780ac85eebe3eb7b90020e4d04d605
- * scheduled-jobs: a81f5e889d1950d33d7578d3ba59a7d45f081270a3f8db46f010b638c81019ec
+ * scheduled-jobs: b8e3a54e58fe9be5155f4ba40f1f60e006bc6edf15a56d149bcd92ddee1d9d33
  * seal-rules: 0bfbf8d644414f4f0dfd248dfbe52e0f31b5ded9d553fbd7cb8368fdc423f2ca
  * setting-values: 917034cd7c0154591839ce56c7c834cf0c4dd102da06a874c1fa766f13f4a094
  * trigger-types: 389373f7e8c5d469378c8b481b64a9661ad3162e01b8cd336f785b5b68dcee6c
@@ -6349,6 +6349,19 @@ export interface ScheduledJobsAttributes {
    */
   readonly fanOut: NonNullable<JsonValue> | null;
   /**
+   * calendar
+   * The key of a calendar the schedule reads for working days (kn-dev spec p10/20 R21). Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE.
+   * @maxLength 63
+   */
+  readonly calendar: string | null;
+  /**
+   * onNonWorkingDay
+   * What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`).
+   * @default "run"
+   * @maxLength 8
+   */
+  readonly onNonWorkingDay: string | null;
+  /**
    * nextRunAt
    * The next slot; empty when inactive.
    * @readOnly true
@@ -6457,6 +6470,19 @@ export interface ScheduledJobsCreate {
    * null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).
    */
     readonly fanOut?: NonNullable<JsonValue> | null;
+  /**
+   * calendar
+   * The key of a calendar the schedule reads for working days (kn-dev spec p10/20 R21). Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE.
+   * @maxLength 63
+   */
+    readonly calendar?: string | null;
+  /**
+   * onNonWorkingDay
+   * What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`).
+   * @default "run"
+   * @maxLength 8
+   */
+    readonly onNonWorkingDay?: string | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -6538,6 +6564,19 @@ export interface ScheduledJobsUpdate {
    * null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).
    */
     readonly fanOut?: NonNullable<JsonValue> | null;
+  /**
+   * calendar
+   * The key of a calendar the schedule reads for working days (kn-dev spec p10/20 R21). Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE.
+   * @maxLength 63
+   */
+    readonly calendar?: string | null;
+  /**
+   * onNonWorkingDay
+   * What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`).
+   * @default "run"
+   * @maxLength 8
+   */
+    readonly onNonWorkingDay?: string | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }

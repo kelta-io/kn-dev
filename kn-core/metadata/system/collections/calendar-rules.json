@@ -29,7 +29,8 @@
         "calendar"
       ],
       "from": "effectiveFrom",
-      "to": "effectiveTo"
+      "to": "effectiveTo",
+      "scope": "tenant"
     }
   ],
   "fields": [

@@ -39,6 +39,7 @@ credential_state
 credential_test
 credential_test_budget
 credential_type
+currency
 custom_host
 custom_host_certificate
 custom_host_key
@@ -70,6 +71,7 @@ flow_run
 flow_run_step
 flow_signal
 flow_tool
+fx_rate
 global_picklist
 idempotency_key
 identity_creation_receipt
@@ -81,6 +83,7 @@ job_queue_dead
 job_run
 job_type
 kn_export_catalog_guard
+lifecycle
 list_view
 member_quota
 member_quota_usage
@@ -156,6 +159,7 @@ rate_ip_receipt
 rate_tenant_head
 rate_tenant_realm
 rate_tenant_receipt
+record_transition
 record_version
 sandbox
 scheduled_job

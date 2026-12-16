@@ -35944,6 +35944,18 @@
           "sortOrder": 20
         },
         {
+          "category": "Automation & Workflows",
+          "dataActions": [],
+          "delegationGrantable": true,
+          "description": "Edit working calendars, holidays and cutoffs. Admin-grade: they decide when scheduled work runs and when records stop changing (kn-dev spec p10/20 R4)",
+          "displayName": "Manage Calendars",
+          "name": "MANAGE_CALENDARS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 30
+        },
+        {
           "category": "Data & Reporting",
           "dataActions": [],
           "delegationGrantable": true,
@@ -36247,6 +36259,10 @@
         },
         {
           "permissionName": "MANAGE_APPROVALS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "MANAGE_CALENDARS",
           "profileId": "System Administrator"
         },
         {
@@ -60143,6 +60159,508 @@
     },
     {
       "agent": {
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A named working calendar (kn-dev spec p10/20 R1): a time zone and an optional parent whose rules and days it inherits. Shared reference data, written at the root and read at every node. The platform ships no calendar content; a tenant or a module package loads its own.",
+      "displayField": "displayName",
+      "displayName": "Calendars",
+      "fields": [
+        {
+          "description": "The reference every other surface uses. Unique per tenant. Immutable.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "The calendar's title.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the calendar is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "An IANA time zone name (`400 timeZoneUnknown` otherwise). Cutoff times are wall-clock times in it; it is not inherited.",
+          "name": "timeZone",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "ISO 3166-1 alpha-2. Informational: nothing in code reads it.",
+          "name": "countryCode",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2,
+            "pattern": "^[A-Z]{2}$"
+          }
+        },
+        {
+          "description": "ISO 3166-2. Informational.",
+          "name": "subdivision",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 6,
+            "pattern": "^[A-Z]{2}-[A-Z0-9]{1,3}$"
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive calendar cannot be evaluated (`400 reference`).",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "column": "parent_id",
+          "description": "The calendar whose day rows and work weeks this one falls back to. A cycle is `409 CALENDAR_CYCLE`; the chain is at most `calendar.max-depth` long.",
+          "name": "parent",
+          "reference": {
+            "collection": "calendars",
+            "inverseName": "children",
+            "onDelete": "restrict",
+            "relationshipName": "Parent"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "kind": "data",
+      "moduleWrite": "user",
+      "name": "calendars",
+      "naturalKey": [
+        "key"
+      ],
+      "naturalKeySeparator": ":",
+      "table": "calendar",
+      "treeScope": "root-write",
+      "writePermission": [
+        "MANAGE_CALENDARS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "The work week of a calendar, effective-dated (kn-dev spec p10/20 R5). Two rules of one calendar never overlap: a range key the database enforces (`409 RANGE_OVERLAP`).",
+      "displayField": "effectiveFrom",
+      "displayName": "Calendar rules",
+      "fields": [
+        {
+          "column": "calendar_id",
+          "description": "The calendar the row belongs to. Immutable.",
+          "name": "calendar",
+          "reference": {
+            "collection": "calendars",
+            "onDelete": "restrict",
+            "relationshipName": "Rules"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "effective_from",
+          "description": "The first date the rule covers.",
+          "name": "effectiveFrom",
+          "required": true,
+          "type": "DATE"
+        },
+        {
+          "column": "effective_to",
+          "description": "The last date the rule covers; empty is open-ended.",
+          "name": "effectiveTo",
+          "type": "DATE"
+        },
+        {
+          "column": "work_days",
+          "description": "ISO weekdays that are working days, 1 (Monday) to 7 (Sunday): `[1,2,3,4,5]`, or `[7,1,2,3,4]` where the week is Sunday to Thursday. Non-empty, no repeats.",
+          "name": "workDays",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "Why the rule changed.",
+          "name": "note",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        }
+      ],
+      "immutableFields": [
+        "calendar"
+      ],
+      "kind": "data",
+      "moduleWrite": "user",
+      "name": "calendar-rules",
+      "naturalKey": [
+        "calendar",
+        "effectiveFrom"
+      ],
+      "naturalKeySeparator": ":",
+      "rangeKeys": [
+        {
+          "from": "effectiveFrom",
+          "key": [
+            "calendar"
+          ],
+          "scope": "tenant",
+          "to": "effectiveTo"
+        }
+      ],
+      "table": "calendar_rule",
+      "treeScope": "root-write",
+      "writePermission": [
+        "MANAGE_CALENDARS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "An exception to the work week, one per date (kn-dev spec p10/20 R6): a holiday, or an extra working day. A correction is an edit or a delete of the row.",
+      "displayField": "name",
+      "displayName": "Calendar days",
+      "fields": [
+        {
+          "column": "calendar_id",
+          "description": "The calendar the row belongs to. Immutable.",
+          "name": "calendar",
+          "reference": {
+            "collection": "calendars",
+            "onDelete": "restrict",
+            "relationshipName": "Days"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "calendar_date",
+          "description": "The civil date the exception is for.",
+          "name": "date",
+          "required": true,
+          "type": "DATE"
+        },
+        {
+          "description": "HOLIDAY: not a working day. WORKING: a working day even if the work week says no.",
+          "name": "kind",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 7,
+            "pattern": "^(HOLIDAY|WORKING)$"
+          }
+        },
+        {
+          "description": "What the day is called.",
+          "name": "name",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Free text.",
+          "name": "note",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        }
+      ],
+      "immutableFields": [
+        "calendar"
+      ],
+      "kind": "data",
+      "moduleWrite": "user",
+      "name": "calendar-days",
+      "naturalKey": [
+        "calendar",
+        "date"
+      ],
+      "naturalKeySeparator": ":",
+      "table": "calendar_day",
+      "treeScope": "root-write",
+      "writePermission": [
+        "MANAGE_CALENDARS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "How periods repeat, effective-dated (kn-dev spec p10/20 R8): a unit, a multiple, an anchor date and, for months, the days periods start on.",
+      "displayField": "key",
+      "displayName": "Period schedules",
+      "fields": [
+        {
+          "column": "calendar_id",
+          "description": "The calendar the row belongs to. Immutable.",
+          "name": "calendar",
+          "reference": {
+            "collection": "calendars",
+            "onDelete": "restrict",
+            "relationshipName": "Period Schedules"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The name a cutoff rule and `period` name. Unique per calendar and effective range.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "column": "effective_from",
+          "description": "The first date the schedule covers.",
+          "name": "effectiveFrom",
+          "required": true,
+          "type": "DATE"
+        },
+        {
+          "column": "effective_to",
+          "description": "The last date the schedule covers; empty is open-ended.",
+          "name": "effectiveTo",
+          "type": "DATE"
+        },
+        {
+          "description": "day, week, month or year. A fortnight is week/2, a quarter month/3.",
+          "name": "unit",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 5,
+            "pattern": "^(day|week|month|year)$"
+          }
+        },
+        {
+          "default": 1,
+          "description": "The multiple of the unit.",
+          "name": "every",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 3660.0,
+            "minValue": 1.0
+          }
+        },
+        {
+          "column": "anchor_date",
+          "description": "The first day of one period: it fixes the phase. `400 anchorInvalid` when the pattern cannot generate it.",
+          "name": "anchorDate",
+          "required": true,
+          "type": "DATE"
+        },
+        {
+          "column": "days_of_month",
+          "default": [],
+          "description": "With unit month: the days periods start on, 1 to 31 ascending (`[1, 16]` is two a month); 31 and 30 mean the last day when the month is shorter.",
+          "name": "daysOfMonth",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "calendar",
+        "key"
+      ],
+      "kind": "data",
+      "moduleWrite": "user",
+      "name": "period-schedules",
+      "naturalKey": [
+        "calendar",
+        "key",
+        "effectiveFrom"
+      ],
+      "naturalKeySeparator": ":",
+      "rangeKeys": [
+        {
+          "from": "effectiveFrom",
+          "key": [
+            "calendar",
+            "key"
+          ],
+          "scope": "tenant",
+          "to": "effectiveTo"
+        }
+      ],
+      "table": "period_schedule",
+      "treeScope": "root-write",
+      "writePermission": [
+        "MANAGE_CALENDARS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "When a period's cutoff is, effective-dated (kn-dev spec p10/20 R9): a number of working days from a period boundary, at a local time of the calendar's zone.",
+      "displayField": "key",
+      "displayName": "Cutoff rules",
+      "fields": [
+        {
+          "column": "calendar_id",
+          "description": "The calendar the row belongs to. Immutable.",
+          "name": "calendar",
+          "reference": {
+            "collection": "calendars",
+            "onDelete": "restrict",
+            "relationshipName": "Cutoff Rules"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The name `cutoff`, `calendar.cutoff` and `CUTOFFREACHED` take. Unique per calendar and effective range.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "column": "effective_from",
+          "description": "The first reference date the rule covers.",
+          "name": "effectiveFrom",
+          "required": true,
+          "type": "DATE"
+        },
+        {
+          "column": "effective_to",
+          "description": "The last reference date the rule covers; empty is open-ended.",
+          "name": "effectiveTo",
+          "type": "DATE"
+        },
+        {
+          "description": "A period schedule key of the same calendar or its chain. Without one the anchor is the reference date.",
+          "name": "schedule",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "period-start or period-end with a schedule; reference-date without one (`400 anchorInvalid` otherwise).",
+          "name": "anchor",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 14,
+            "pattern": "^(period-start|period-end|reference-date)$"
+          }
+        },
+        {
+          "column": "offset_working_days",
+          "default": 0,
+          "description": "Working days from the rolled anchor; negative is before it.",
+          "name": "offsetWorkingDays",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 370.0,
+            "minValue": -370.0
+          }
+        },
+        {
+          "default": "following",
+          "description": "How a non-working anchor moves to a working day.",
+          "name": "roll",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 18,
+            "pattern": "^(following|preceding|modified-following)$"
+          }
+        },
+        {
+          "column": "local_time",
+          "default": "23:59:59",
+          "description": "HH:MM[:SS], a wall-clock time in the calendar's zone. A time a DST change skips is the first instant after the gap; one it repeats is its first occurrence.",
+          "name": "localTime",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 8,
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$"
+          }
+        },
+        {
+          "description": "What the cutoff is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        }
+      ],
+      "immutableFields": [
+        "calendar",
+        "key"
+      ],
+      "kind": "data",
+      "moduleWrite": "user",
+      "name": "cutoff-rules",
+      "naturalKey": [
+        "calendar",
+        "key",
+        "effectiveFrom"
+      ],
+      "naturalKeySeparator": ":",
+      "rangeKeys": [
+        {
+          "from": "effectiveFrom",
+          "key": [
+            "calendar",
+            "key"
+          ],
+          "scope": "tenant",
+          "to": "effectiveTo"
+        }
+      ],
+      "table": "cutoff_rule",
+      "treeScope": "root-write",
+      "writePermission": [
+        "MANAGE_CALENDARS"
+      ]
+    },
+    {
+      "agent": {
         "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
         "read": true,
         "write": "direct"
@@ -61441,6 +61959,27 @@
           "description": "null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot).",
           "name": "fanOut",
           "type": "JSON"
+        },
+        {
+          "description": "The key of a calendar the schedule reads for working days (kn-dev spec p10/20 R21). Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE.",
+          "name": "calendar",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "column": "on_non_working_day",
+          "default": "run",
+          "description": "What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`).",
+          "name": "onNonWorkingDay",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 8,
+            "pattern": "^(run|skip|next|previous)$"
+          }
         },
         {
           "description": "The next slot; empty when inactive.",
@@ -63975,6 +64514,328 @@
           ],
           "since": "p9/12",
           "timeoutSeconds": 30
+        },
+        {
+          "category": "calendars",
+          "description": "Whether a date is a working day of a calendar (kn-dev spec p10/20 R10). Reads as the run's identity at the run's node and writes nothing.",
+          "displayName": "Is a working day",
+          "errors": [
+            "Calendar.NotDefined",
+            "Calendar.NoWorkingDay",
+            "Calendar.RangeTooLarge",
+            "Calendar.Unknown"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "calendar": {
+                "description": "A calendar key; without one, `calendar.default` at the run's node.",
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "date": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "date"
+            ],
+            "type": "object"
+          },
+          "key": "calendar.is-working-day",
+          "kind": "core",
+          "maxTimeoutSeconds": 10,
+          "outputSchema": {
+            "type": "boolean"
+          },
+          "owner": "core",
+          "since": "p10/20",
+          "timeoutSeconds": 10
+        },
+        {
+          "category": "calendars",
+          "description": "Rolls a date to a working day by a convention; a working day is returned as it is (R10). Reads as the run's identity at the run's node and writes nothing.",
+          "displayName": "Roll a date",
+          "errors": [
+            "Calendar.NotDefined",
+            "Calendar.NoWorkingDay",
+            "Calendar.RangeTooLarge",
+            "Calendar.Unknown"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "calendar": {
+                "description": "A calendar key; without one, `calendar.default` at the run's node.",
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "convention": {
+                "enum": [
+                  "following",
+                  "preceding",
+                  "modified-following"
+                ],
+                "type": "string"
+              },
+              "date": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "date"
+            ],
+            "type": "object"
+          },
+          "key": "calendar.roll",
+          "kind": "core",
+          "maxTimeoutSeconds": 10,
+          "outputSchema": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "owner": "core",
+          "since": "p10/20",
+          "timeoutSeconds": 10
+        },
+        {
+          "category": "calendars",
+          "description": "The n-th working day after (or before, for a negative n) a date (R10). Reads as the run's identity at the run's node and writes nothing.",
+          "displayName": "Add working days",
+          "errors": [
+            "Calendar.NotDefined",
+            "Calendar.NoWorkingDay",
+            "Calendar.RangeTooLarge",
+            "Calendar.Unknown"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "calendar": {
+                "description": "A calendar key; without one, `calendar.default` at the run's node.",
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "convention": {
+                "enum": [
+                  "following",
+                  "preceding",
+                  "modified-following"
+                ],
+                "type": "string"
+              },
+              "date": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "days": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "date",
+              "days"
+            ],
+            "type": "object"
+          },
+          "key": "calendar.add-working-days",
+          "kind": "core",
+          "maxTimeoutSeconds": 10,
+          "outputSchema": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "owner": "core",
+          "since": "p10/20",
+          "timeoutSeconds": 10
+        },
+        {
+          "category": "calendars",
+          "description": "The count of working days d with from < d <= to (R10). Reads as the run's identity at the run's node and writes nothing.",
+          "displayName": "Working days between",
+          "errors": [
+            "Calendar.NotDefined",
+            "Calendar.NoWorkingDay",
+            "Calendar.RangeTooLarge",
+            "Calendar.Unknown"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "calendar": {
+                "description": "A calendar key; without one, `calendar.default` at the run's node.",
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "from": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "to": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          "key": "calendar.working-days-between",
+          "kind": "core",
+          "maxTimeoutSeconds": 10,
+          "outputSchema": {
+            "type": "integer"
+          },
+          "owner": "core",
+          "since": "p10/20",
+          "timeoutSeconds": 10
+        },
+        {
+          "category": "calendars",
+          "description": "The period of a schedule that contains a date (R10). Reads as the run's identity at the run's node and writes nothing.",
+          "displayName": "Period of a date",
+          "errors": [
+            "Calendar.NotDefined",
+            "Calendar.NoWorkingDay",
+            "Calendar.RangeTooLarge",
+            "Calendar.Unknown"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "calendar": {
+                "description": "A calendar key; without one, `calendar.default` at the run's node.",
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "date": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "schedule": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "schedule",
+              "date"
+            ],
+            "type": "object"
+          },
+          "key": "calendar.period",
+          "kind": "core",
+          "maxTimeoutSeconds": 10,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "end": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "start": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "since": "p10/20",
+          "timeoutSeconds": 10
+        },
+        {
+          "category": "calendars",
+          "description": "The cutoff instant of a rule for a reference date, whether it is reached at `at` (the step's start by default) and its period (R10, R19). `utc` is an RFC 3339 instant a `wait` state's `timestampPath` takes (R20). Reads as the run's identity at the run's node and writes nothing.",
+          "displayName": "Cutoff of a period",
+          "errors": [
+            "Calendar.NotDefined",
+            "Calendar.NoWorkingDay",
+            "Calendar.RangeTooLarge",
+            "Calendar.Unknown"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "calendar": {
+                "description": "A calendar key; without one, `calendar.default` at the run's node.",
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "referenceDate": {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              "rule": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "rule",
+              "referenceDate"
+            ],
+            "type": "object"
+          },
+          "key": "calendar.cutoff",
+          "kind": "core",
+          "maxTimeoutSeconds": 10,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "instant": {
+                "type": "string"
+              },
+              "period": {
+                "description": "The period of the cutoff's schedule that holds the reference date: `{start, end}`, or null for a rule with no schedule.",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "reached": {
+                "type": "boolean"
+              },
+              "utc": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "instant",
+              "utc",
+              "reached",
+              "period"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "since": "p10/20",
+          "timeoutSeconds": 10
         }
       ]
     },
@@ -68949,6 +69810,246 @@
             "maximum": 7,
             "minimum": 1,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant",
+            "org-node"
+          ],
+          "category": "calendar",
+          "default": null,
+          "description": "The key of the calendar every surface that takes a `calendar` and gets none uses (kn-dev spec p10/20 R2): the nearest org node's value wins. Null: such a call is `400 calendarNotSpecified`. A calendar a value names cannot be deleted.",
+          "exposure": "client",
+          "key": "calendar.default",
+          "label": "Default calendar",
+          "schema": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "calendar",
+          "default": 5,
+          "description": "The longest chain of a calendar and its parents (kn-dev spec p10/20 R3).",
+          "exposure": "platform",
+          "key": "calendar.max-depth",
+          "label": "Calendar chain depth",
+          "schema": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calendar",
+          "default": 3660,
+          "description": "The most days one evaluation walks from its start (kn-dev spec p10/20 R11): past it `400 calendarRangeTooLarge`. A tenant or tier value may only lower the inherited one.",
+          "exposure": "admin",
+          "key": "calendar.max-range-days",
+          "label": "Calendar range",
+          "schema": {
+            "maximum": 36600,
+            "minimum": 31,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calendar",
+          "default": 31,
+          "description": "The most consecutive non-working days one step of a search crosses before `422 CALENDAR_NO_WORKING_DAY` (kn-dev spec p10/20 R11).",
+          "exposure": "admin",
+          "key": "calendar.max-shift-days",
+          "label": "Calendar shift",
+          "schema": {
+            "maximum": 366,
+            "minimum": 7,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calendar",
+          "default": 366,
+          "description": "The most periods one `periods` evaluation returns (kn-dev spec p10/20 R10).",
+          "exposure": "admin",
+          "key": "calendar.max-list",
+          "label": "Calendar list size",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "calendar",
+          "default": 200,
+          "description": "The most dates one evaluation request that lists answers (kn-dev spec p10/20 R28).",
+          "exposure": "admin",
+          "key": "calendar.max-batch",
+          "label": "Calendar batch size",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 200,
+          "description": "Calendars the tenant keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.calendars",
+          "label": "Calendars",
+          "protected": true,
+          "quota": {
+            "collection": "calendars",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 500,
+          "description": "Work-week rules one calendar keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.calendar-rules-per-calendar",
+          "label": "Calendar rules per calendar",
+          "protected": true,
+          "quota": {
+            "collection": "calendar-rules",
+            "counter": "count",
+            "per": "calendar"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 5000,
+          "description": "Holiday and extra-working-day rows one calendar keeps (kn-dev spec p10/20 R6, R28). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.calendar-days-per-calendar",
+          "label": "Calendar days per calendar",
+          "protected": true,
+          "quota": {
+            "collection": "calendar-days",
+            "counter": "count",
+            "per": "calendar"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 50,
+          "description": "Period schedules one calendar keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.schedules-per-calendar",
+          "label": "Period schedules per calendar",
+          "protected": true,
+          "quota": {
+            "collection": "period-schedules",
+            "counter": "count",
+            "per": "calendar"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 100,
+          "description": "Cutoff rules one calendar keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.cutoff-rules-per-calendar",
+          "label": "Cutoff rules per calendar",
+          "protected": true,
+          "quota": {
+            "collection": "cutoff-rules",
+            "counter": "count",
+            "per": "calendar"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         {

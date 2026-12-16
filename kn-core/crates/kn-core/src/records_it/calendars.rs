@@ -37,7 +37,7 @@ async fn scheduler(h: &Harness) -> Scheduler {
 /// The migration hardcodes each range key's constraint name; they are the names the DDL computes.
 #[test]
 fn migration_range_key_names_are_the_computed_ones() {
-    let sql = include_str!("../../migrations/0260_calendars.sql");
+    let sql = include_str!("../../migrations/0280_calendars.sql");
     for (table, key) in [
         ("calendar_rule", vec!["calendar"]),
         ("period_schedule", vec!["calendar", "key"]),

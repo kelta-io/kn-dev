@@ -1,4 +1,4 @@
--- Kelta Next core schema 0260 (kn-dev spec p10/20 R1, R5, R6, R8, R9): the five tables of the
+-- Kelta Next core schema 0280 (kn-dev spec p10/20 R1, R5, R6, R8, R9): the five tables of the
 -- calendar collections. Calendars are shared reference data of the tenant: `treeScope: root-write`
 -- (every binding reads, only a root binding writes, spec p9/05 R26), so each table carries the
 -- three restrictive write policies of a `root-write` table with no personal column (the rule is

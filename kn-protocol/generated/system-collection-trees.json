@@ -46,6 +46,21 @@
       "treeScope": "node"
     },
     {
+      "name": "calendar-days",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "calendar-rules",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "calendars",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
       "name": "collections",
       "treeReads": null,
       "treeScope": "root"
@@ -87,6 +102,11 @@
     },
     {
       "name": "currencies",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "cutoff-rules",
       "treeReads": null,
       "treeScope": "root-write"
     },
@@ -264,6 +284,11 @@
       "name": "org-nodes",
       "treeReads": null,
       "treeScope": "root"
+    },
+    {
+      "name": "period-schedules",
+      "treeReads": null,
+      "treeScope": "root-write"
     },
     {
       "name": "permissions",

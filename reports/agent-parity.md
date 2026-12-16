@@ -10,11 +10,11 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-326 operations, 79 system collections.
+327 operations, 79 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 94 |
+| tool read | 95 |
 | never (refused) | 48 |
 | never (platform) | 41 |
 | tool plan | 34 |
@@ -66,6 +66,12 @@ tool serves it.
 | GET | `/api/bulk-jobs` | listBulkJobs | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 | POST | `/api/bulk-jobs` | createBulkJob | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 | GET | `/api/bulk-jobs/{id}/results` | listBulkJobResults | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
+
+### core/calendars
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/calendar-evaluations` | createCalendarEvaluation | tool read | checks | Evaluates a calendar operation; stores nothing. |
 
 ### core/collections
 

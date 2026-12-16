@@ -164,7 +164,6 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         tree_scope: None,
         range_keys: Vec::new(),
         tree_reads: None,
-        range_keys: Vec::new(),
         name: name.to_owned(),
         display_name: display_name.to_owned(),
         description: None,

@@ -264,6 +264,7 @@ DELETE /{slug}/modules/{*rest}
 POST /{slug}/api/formula-checks
 POST /{slug}/api/record-transitions
 GET /{slug}/api/record-transitions
+POST /{slug}/api/calendar-evaluations
 POST /{slug}/api/operations
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}
