@@ -70,8 +70,17 @@ impl Default for BreakerSettings {
 impl Breakers {
     /// Whether the provider may carry an attempt at `now`: closed, or open for longer than
     /// `open_for` (half-open: the next attempt is the probe).
-    pub fn allows(&self, tenant: uuid::Uuid, provider: &str, settings: BreakerSettings, now: Instant) -> bool {
-        let states = self.states.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    pub fn allows(
+        &self,
+        tenant: uuid::Uuid,
+        provider: &str,
+        settings: BreakerSettings,
+        now: Instant,
+    ) -> bool {
+        let states = self
+            .states
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match states.get(&(tenant, provider.to_owned())) {
             Some(State {
                 opened_at: Some(opened),
@@ -82,8 +91,18 @@ impl Breakers {
     }
 
     /// Records the outcome of one attempt.
-    pub fn record(&self, tenant: uuid::Uuid, provider: &str, outcome: Outcome, settings: BreakerSettings, now: Instant) {
-        let mut states = self.states.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    pub fn record(
+        &self,
+        tenant: uuid::Uuid,
+        provider: &str,
+        outcome: Outcome,
+        settings: BreakerSettings,
+        now: Instant,
+    ) {
+        let mut states = self
+            .states
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let state = states.entry((tenant, provider.to_owned())).or_default();
         match outcome {
             Outcome::ProviderFailure => {
@@ -100,10 +119,16 @@ impl Breakers {
 
     /// The channels' open breakers, for the gauge `notify_provider_breaker_open{channel}` (R57).
     pub fn open_count(&self, settings: BreakerSettings, now: Instant) -> usize {
-        let states = self.states.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let states = self
+            .states
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         states
             .values()
-            .filter(|s| s.opened_at.is_some_and(|at| now.saturating_duration_since(at) < settings.open_for))
+            .filter(|s| {
+                s.opened_at
+                    .is_some_and(|at| now.saturating_duration_since(at) < settings.open_for)
+            })
             .count()
     }
 }
@@ -134,7 +159,15 @@ mod tests {
     const TENANT: uuid::Uuid = uuid::Uuid::nil();
 
     fn name(config: &Config, breakers: &Breakers, now: Instant) -> Option<String> {
-        choose(config, "sms", TENANT, breakers, BreakerSettings::default(), now).map(|p| p.name.clone())
+        choose(
+            config,
+            "sms",
+            TENANT,
+            breakers,
+            BreakerSettings::default(),
+            now,
+        )
+        .map(|p| p.name.clone())
     }
 
     /// R4, R7: the first provider whose breaker is closed carries the attempt.
@@ -163,14 +196,20 @@ mod tests {
             breakers.record(TENANT, "first", Outcome::RecipientRejected, settings, now);
         }
         assert!(breakers.allows(TENANT, "first", settings, now));
-        assert_eq!(Outcome::RecipientRejected.terminal_code(), Some("RECIPIENT_REJECTED"));
+        assert_eq!(
+            Outcome::RecipientRejected.terminal_code(),
+            Some("RECIPIENT_REJECTED")
+        );
         assert_eq!(Outcome::ProviderFailure.terminal_code(), None);
         for _ in 0..4 {
             breakers.record(TENANT, "first", Outcome::ProviderFailure, settings, now);
         }
         breakers.record(TENANT, "first", Outcome::Accepted, settings, now);
         breakers.record(TENANT, "first", Outcome::ProviderFailure, settings, now);
-        assert!(breakers.allows(TENANT, "first", settings, now), "success reset the count");
+        assert!(
+            breakers.allows(TENANT, "first", settings, now),
+            "success reset the count"
+        );
     }
 
     /// R7: open, then half-open after the window, and a failed probe re-opens at once.
@@ -189,7 +228,10 @@ mod tests {
         assert!(breakers.allows(TENANT, "first", settings, later));
         breakers.record(TENANT, "first", Outcome::ProviderFailure, settings, later);
         assert!(!breakers.allows(TENANT, "first", settings, later + Duration::from_secs(1)));
-        assert_eq!(breakers.open_count(settings, later + Duration::from_secs(1)), 1);
+        assert_eq!(
+            breakers.open_count(settings, later + Duration::from_secs(1)),
+            1
+        );
     }
 
     /// R3, R7: no provider row, or every breaker open, is no choice.
@@ -197,6 +239,16 @@ mod tests {
     fn no_choice_without_a_closed_provider() {
         let config = config();
         let breakers = Breakers::default();
-        assert!(choose(&config, "push", TENANT, &breakers, BreakerSettings::default(), Instant::now()).is_none());
+        assert!(
+            choose(
+                &config,
+                "push",
+                TENANT,
+                &breakers,
+                BreakerSettings::default(),
+                Instant::now()
+            )
+            .is_none()
+        );
     }
 }

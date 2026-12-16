@@ -32,17 +32,28 @@ pub struct Pace {
 impl Pace {
     /// Takes one token of the provider's bucket at `now`; the bucket holds at most
     /// `per_minute` tokens and refills at `per_minute / 60` per second. `None` pace is unlimited.
-    pub fn take(&self, tenant: uuid::Uuid, provider: &str, per_minute: Option<u32>, now: Instant) -> Take {
+    pub fn take(
+        &self,
+        tenant: uuid::Uuid,
+        provider: &str,
+        per_minute: Option<u32>,
+        now: Instant,
+    ) -> Take {
         let Some(per_minute) = per_minute.filter(|n| *n > 0) else {
             return Take::Go;
         };
         let capacity = f64::from(per_minute);
         let rate = capacity / 60.0;
-        let mut buckets = self.buckets.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let bucket = buckets.entry((tenant, provider.to_owned())).or_insert(Bucket {
-            tokens: capacity,
-            at: now,
-        });
+        let mut buckets = self
+            .buckets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bucket = buckets
+            .entry((tenant, provider.to_owned()))
+            .or_insert(Bucket {
+                tokens: capacity,
+                at: now,
+            });
         let elapsed = now.saturating_duration_since(bucket.at).as_secs_f64();
         bucket.tokens = (bucket.tokens + elapsed * rate).min(capacity);
         bucket.at = now;
@@ -72,11 +83,20 @@ mod tests {
         let Take::Wait(wait) = pace.take(tenant, "sms", Some(60), start) else {
             panic!("the 61st take in a second is over the pace");
         };
-        assert!(wait > Duration::ZERO && wait <= Duration::from_secs(2), "{wait:?}");
-        assert_eq!(pace.take(tenant, "sms", Some(60), start + Duration::from_secs(2)), Take::Go);
+        assert!(
+            wait > Duration::ZERO && wait <= Duration::from_secs(2),
+            "{wait:?}"
+        );
+        assert_eq!(
+            pace.take(tenant, "sms", Some(60), start + Duration::from_secs(2)),
+            Take::Go
+        );
         // Another provider, another tenant and an unset pace are not held back.
         assert_eq!(pace.take(tenant, "other", Some(60), start), Take::Go);
-        assert_eq!(pace.take(uuid::Uuid::from_u128(7), "sms", Some(60), start), Take::Go);
+        assert_eq!(
+            pace.take(uuid::Uuid::from_u128(7), "sms", Some(60), start),
+            Take::Go
+        );
         assert_eq!(pace.take(tenant, "sms", None, start), Take::Go);
     }
 }

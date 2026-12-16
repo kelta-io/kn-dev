@@ -291,7 +291,11 @@ pub struct PartContext<'a> {
 
 /// Renders one channel part (`sms` `text`, `push` `title`, ...) as text: no HTML escaping, within
 /// `max_bytes` and `fuel`. The failed part is the caller's to name (R25).
-pub fn render_channel_part(source: &str, context: &PartContext<'_>, limits: Limits) -> Result<Secret<String>, Error> {
+pub fn render_channel_part(
+    source: &str,
+    context: &PartContext<'_>,
+    limits: Limits,
+) -> Result<Secret<String>, Error> {
     if limits.fuel == 0 || limits.max_bytes == 0 {
         return Err(Error::Limits);
     }
@@ -307,12 +311,18 @@ pub fn render_channel_part(source: &str, context: &PartContext<'_>, limits: Limi
             "name": context.tenant_name,
             "slug": context.tenant_slug,
             "appUrl": context.tenant_app_url,
-            "brand": {"name": context.tenant_brand.name},
+            "brand": {"name": context.tenant_brand.name, "logoUrl": null, "primaryColor": null},
         }),
     );
     variables.insert("recipient".into(), json!({}));
     let mut remaining = limits.max_bytes;
-    part(source, Part::Text, &Value::Object(variables), limits.fuel, &mut remaining)
+    part(
+        source,
+        Part::Text,
+        &Value::Object(variables),
+        limits.fuel,
+        &mut remaining,
+    )
 }
 
 #[cfg(test)]

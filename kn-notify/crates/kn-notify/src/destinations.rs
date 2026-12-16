@@ -188,7 +188,11 @@ pub async fn start(
 }
 
 /// Loads the caller's own verification (another user's is absent: `404`).
-pub async fn load(tx: &mut TenantTx<'_>, user: Uuid, id: Uuid) -> Result<Option<(Pending, Uuid)>, Error> {
+pub async fn load(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    id: Uuid,
+) -> Result<Option<(Pending, Uuid)>, Error> {
     let tenant = tx.tenant().as_uuid();
     let row = sqlx::query(
         "SELECT code_hash, attempts, status, destination_id, extract(epoch from expires_at)::bigint AS expires FROM notify.destination_verification WHERE tenant_id=$1 AND id=$2 AND user_id=$3 FOR UPDATE",
@@ -209,7 +213,8 @@ pub async fn load(tx: &mut TenantTx<'_>, user: Uuid, id: Uuid) -> Result<Option<
             code_hash,
             attempts: row.try_get("attempts")?,
             status: row.try_get("status")?,
-            expires_at: jiff::Timestamp::from_second(row.try_get("expires")?).unwrap_or(jiff::Timestamp::MIN),
+            expires_at: jiff::Timestamp::from_second(row.try_get("expires")?)
+                .unwrap_or(jiff::Timestamp::MIN),
         },
         row.try_get("destination_id")?,
     )))
@@ -218,7 +223,12 @@ pub async fn load(tx: &mut TenantTx<'_>, user: Uuid, id: Uuid) -> Result<Option<
 /// Applies a verdict: the new attempt count and status, and `verified_at` of the destination on
 /// success. A wrong code's attempt is stored even though the answer is an error, so the caller
 /// commits the transaction before answering.
-pub async fn apply(tx: &mut TenantTx<'_>, pending: &Pending, destination: Uuid, verdict: Verdict) -> Result<(), Error> {
+pub async fn apply(
+    tx: &mut TenantTx<'_>,
+    pending: &Pending,
+    destination: Uuid,
+    verdict: Verdict,
+) -> Result<(), Error> {
     let tenant = tx.tenant().as_uuid();
     let (attempts, status) = match verdict {
         Verdict::Verified => (pending.attempts, "VERIFIED"),
@@ -257,7 +267,10 @@ pub fn pick<'a>(verified: &'a [(String, bool, jiff::Timestamp)]) -> Option<&'a s
 }
 
 /// The destinations of `user` on `sms` that are verified: address, primary, verified at (R17).
-pub async fn verified(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<(String, bool, jiff::Timestamp)>, Error> {
+pub async fn verified(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+) -> Result<Vec<(String, bool, jiff::Timestamp)>, Error> {
     let tenant = tx.tenant().as_uuid();
     let rows = sqlx::query(
         "SELECT address, \"primary\", extract(epoch from verified_at)::bigint AS at FROM public.notification_destination WHERE tenant_id=$1 AND user_id=$2 AND channel='sms' AND verified_at IS NOT NULL",
@@ -307,9 +320,16 @@ mod tests {
         let code = generate_code().unwrap();
         assert_eq!(code.expose().len(), CODE_DIGITS);
         assert!(code.expose().bytes().all(|b| b.is_ascii_digit()));
-        assert!(!format!("{code:?}").contains(code.expose()), "a Secret has no readable Debug");
+        assert!(
+            !format!("{code:?}").contains(code.expose()),
+            "a Secret has no readable Debug"
+        );
         let id = Uuid::now_v7();
-        assert_ne!(hash(id, "123456"), hash(Uuid::now_v7(), "123456"), "the id salts the hash");
+        assert_ne!(
+            hash(id, "123456"),
+            hash(Uuid::now_v7(), "123456"),
+            "the id salts the hash"
+        );
         assert_ne!(&hash(id, "123456")[..], "123456".as_bytes());
     }
 
@@ -325,9 +345,16 @@ mod tests {
         }
         assert_eq!(check(&p, "000000", now), Verdict::Exhausted);
         p.attempts += 1;
-        assert_eq!(check(&p, "123456", now), Verdict::Closed, "a fifth wrong code closes it for the right one too");
+        assert_eq!(
+            check(&p, "123456", now),
+            Verdict::Closed,
+            "a fifth wrong code closes it for the right one too"
+        );
         let old = pending("123456", 0, 600);
-        assert_eq!(check(&old, "123456", now + std::time::Duration::from_secs(601)), Verdict::Expired);
+        assert_eq!(
+            check(&old, "123456", now + std::time::Duration::from_secs(601)),
+            Verdict::Expired
+        );
         let mut done = pending("123456", 0, 600);
         done.status = "VERIFIED".into();
         assert_eq!(check(&done, "123456", now), Verdict::Closed);

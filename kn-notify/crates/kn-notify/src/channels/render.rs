@@ -69,7 +69,10 @@ pub fn sources_of(
         found.insert("body".into(), text.to_owned());
     }
     // Every part of the catalog row is required except `route` (R1).
-    let complete = channel.parts.iter().all(|part| part == "route" || found.contains_key(part));
+    let complete = channel
+        .parts
+        .iter()
+        .all(|part| part == "route" || found.contains_key(part));
     (complete && !found.is_empty()).then_some(found)
 }
 
@@ -144,7 +147,10 @@ mod tests {
         assert!(sources_of(&sms, None, "Hi", Some("Body")).is_none());
         // R9, R11: an explicit `channels.push` wins, and a missing required part is no template.
         let channels = json!({"push": {"title": "T", "body": "B"}, "sms": {}});
-        assert_eq!(sources_of(&push, Some(&channels), "Hi", Some("x")).unwrap()["title"], "T");
+        assert_eq!(
+            sources_of(&push, Some(&channels), "Hi", Some("x")).unwrap()["title"],
+            "T"
+        );
         assert!(sources_of(&sms, Some(&channels), "Hi", Some("x")).is_none());
     }
 
@@ -164,7 +170,10 @@ mod tests {
             tenant_app_url: "",
             variables: &variables,
         };
-        let sources = Sources::from([("text".to_owned(), "{{ tenant.brand.name }} {% if tenant.brand.logoUrl %}LOGO{% endif %}".to_owned())]);
+        let sources = Sources::from([(
+            "text".to_owned(),
+            "{{ tenant.brand.name }} {% if tenant.brand.logoUrl %}LOGO{% endif %}".to_owned(),
+        )]);
         let rendered = render("sms", &sources, &context, limits(), 1600).unwrap();
         assert_eq!(rendered["text"].trim(), "Acme");
     }
@@ -181,12 +190,24 @@ mod tests {
             tenant_app_url: "",
             variables: &variables,
         };
-        let title = Sources::from([("title".to_owned(), "{{ x }}".to_owned()), ("body".to_owned(), "{{ x }}".to_owned())]);
-        assert!(matches!(render("push", &title, &context, limits(), 10), Err(Error::Refused { .. })));
+        let title = Sources::from([
+            ("title".to_owned(), "{{ x }}".to_owned()),
+            ("body".to_owned(), "{{ x }}".to_owned()),
+        ]);
+        assert!(matches!(
+            render("push", &title, &context, limits(), 10),
+            Err(Error::Refused { .. })
+        ));
         let body = Sources::from([("body".to_owned(), "{{ x }}".to_owned())]);
-        assert_eq!(render("push", &body, &context, limits(), 10).unwrap()["body"], "a\nb");
+        assert_eq!(
+            render("push", &body, &context, limits(), 10).unwrap()["body"],
+            "a\nb"
+        );
         let sms = Sources::from([("text".to_owned(), "0123456789ab".to_owned())]);
-        assert!(matches!(render("sms", &sms, &context, limits(), 10), Err(Error::Refused { .. })));
+        assert!(matches!(
+            render("sms", &sms, &context, limits(), 10),
+            Err(Error::Refused { .. })
+        ));
         // A syntax error is a part failure, naming the part and not its source.
         let bad = Sources::from([("text".to_owned(), "{{ ".to_owned())]);
         assert_eq!(
