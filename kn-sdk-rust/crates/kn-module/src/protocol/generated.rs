@@ -1176,6 +1176,9 @@ pub mod manifest {
     pub struct Manifest {
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         pub actions: ::std::vec::Vec<Action>,
+        ///(kn-dev spec p10/19 R3) What kind of actor this module is when it acts for a person: `integration` (the default) or `agent` (an AI agent: kn-mcp). Core copies it into `actor.via.kind` of every audit event a delegated request of the install causes, and such an event reads `actor.kind` `agent` instead of `delegated`. It is the distribution version's: an install cannot change it at run time.
+        #[serde(rename = "actorKind", default = "defaults::manifest_actor_kind")]
+        pub actor_kind: ManifestActorKind,
         ///Display only.
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub author: ::std::option::Option<ManifestAuthor>,
@@ -1234,6 +1237,66 @@ pub mod manifest {
             skip_serializing_if = "::std::vec::Vec::is_empty"
         )]
         pub wasm_components: ::std::vec::Vec<WasmComponent>,
+    }
+    ///(kn-dev spec p10/19 R3) What kind of actor this module is when it acts for a person: `integration` (the default) or `agent` (an AI agent: kn-mcp). Core copies it into `actor.via.kind` of every audit event a delegated request of the install causes, and such an event reads `actor.kind` `agent` instead of `delegated`. It is the distribution version's: an install cannot change it at run time.
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum ManifestActorKind {
+        #[serde(rename = "integration")]
+        Integration,
+        #[serde(rename = "agent")]
+        Agent,
+    }
+    impl ::std::fmt::Display for ManifestActorKind {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Integration => f.write_str("integration"),
+                Self::Agent => f.write_str("agent"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for ManifestActorKind {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "integration" => Ok(Self::Integration),
+                "agent" => Ok(Self::Agent),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for ManifestActorKind {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for ManifestActorKind {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::default::Default for ManifestActorKind {
+        fn default() -> Self {
+            ManifestActorKind::Integration
+        }
     }
     ///Display only.
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -2757,6 +2820,9 @@ pub mod manifest {
         }
         pub(super) fn hook_writes() -> ::std::vec::Vec<super::FieldName> {
             vec![]
+        }
+        pub(super) fn manifest_actor_kind() -> super::ManifestActorKind {
+            super::ManifestActorKind::Integration
         }
         pub(super) fn manifest_tier() -> super::ManifestTier {
             super::ManifestTier::Tenant
