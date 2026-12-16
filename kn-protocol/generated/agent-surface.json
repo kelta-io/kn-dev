@@ -3999,6 +3999,32 @@
       "detail": "RFC 9728 discovery an MCP client reads before it signs in; no agent needs it."
     },
     {
+      "area": "notify/deliveries",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries",
+      "operationId": "listDeliveries",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_NOTIFICATION_LOG"
+      },
+      "toolset": "admin"
+    },
+    {
+      "area": "notify/deliveries",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries/{id}",
+      "operationId": "getDelivery",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_NOTIFICATION_LOG"
+      },
+      "toolset": "admin"
+    },
+    {
       "area": "notify/email-messages",
       "server": "/{tenantSlug}",
       "method": "GET",
@@ -4036,6 +4062,61 @@
         "system": "VIEW_EMAIL_LOG"
       },
       "toolset": "admin"
+    },
+    {
+      "area": "notify/inbox",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/channel-usage",
+      "operationId": "listChannelUsage",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_NOTIFICATION_LOG"
+      },
+      "toolset": "admin"
+    },
+    {
+      "area": "notify/inbox",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/destination-verifications",
+      "operationId": "startDestinationVerification",
+      "expose": "never",
+      "reason": "caller-credential",
+      "detail": "A person's own contact number: only the person writes it."
+    },
+    {
+      "area": "notify/inbox",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/notify/destination-verifications/{id}",
+      "operationId": "confirmDestinationVerification",
+      "expose": "never",
+      "reason": "caller-credential",
+      "detail": "A person's own contact number: only the person writes it."
+    },
+    {
+      "area": "notify/inbox",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/inbox-reads",
+      "operationId": "markInboxRead",
+      "expose": "never",
+      "reason": "caller-credential",
+      "detail": "The caller's own inbox."
+    },
+    {
+      "area": "notify/notifications",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/notifications",
+      "operationId": "sendNotification",
+      "expose": "tool",
+      "tier": "plan",
+      "gate": {
+        "system": "SEND_NOTIFICATIONS"
+      }
     },
     {
       "area": "notify/push",

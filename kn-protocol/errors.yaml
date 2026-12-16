@@ -932,6 +932,36 @@ codes:
     detail: Push notifications are turned off for this workspace
     since: p8/02
     description: "kn-notify's push send (`openapi/notify/push.yaml`): the tenant setting `notify.push.enabled` is false (kn-dev spec p8/02 R53). Nothing is stored or sent; the in-app jobs are unaffected."
+  - code: CHANNEL_LIMIT_EXCEEDED
+    status: 429
+    title: Too Many Requests
+    detail: "The tenant's <window> limit of <channel> is reached"
+    since: p10/13
+    description: "kn-notify's notification send (`openapi/notify/notifications.yaml`): a send that names only one channel, and that channel is at `notify.channels.<channel>.max-per-hour`, `.max-per-day` or `.max-cost-per-day` (kn-dev spec p10/13 R49, R50). `meta.channel`, `meta.window`; `Retry-After` is the seconds to the window's end. A send on several channels never answers this: that channel's delivery is `FAILED` `LIMIT_EXCEEDED` and the others go."
+  - code: CHANNEL_DISABLED
+    status: 409
+    title: Conflict
+    detail: "The channel is turned off for this workspace"
+    since: p10/13
+    description: "kn-notify's notification send: a send that names only a channel the tenant switched off with `notify.channels.<channel>.enabled` (kn-dev spec p10/13 R21). Nothing is stored or sent; `PUSH_DISABLED` stays the push route's answer."
+  - code: TARGET_UNKNOWN
+    status: 422
+    title: Unprocessable Entity
+    detail: "The chat target is not configured"
+    since: p10/13
+    description: "kn-notify's notification send: `target` is not a key of the chat provider's `targets` (kn-dev spec p10/13 R15). Pointer `/data/attributes/target`. Nothing is stored."
+  - code: RECIPIENT_INACTIVE
+    status: 409
+    title: Conflict
+    detail: "The recipient is not an active user"
+    since: p10/13
+    description: "kn-notify's notification send and the port `kn-notify.send` `notify` (`Notify.RecipientInactive`): the recipient is inactive or suspended (kn-dev spec p10/13 R17). No delivery is written on any channel."
+  - code: CODE_ATTEMPTS_EXHAUSTED
+    status: 409
+    title: Conflict
+    detail: "The verification code was wrong too many times"
+    since: p10/13
+    description: "kn-notify's destination verification (`openapi/notify/inbox.yaml`): five wrong codes ended the verification (kn-dev spec p10/13 R16). The user starts a new one."
   - code: PUSH_DEVICE_LIMIT
     status: 409
     title: Conflict
@@ -2660,6 +2690,18 @@ constraints:
   - code: secretVariable
     since: p2/07
     description: "A `message-templates` subject that names a secret variable (`x-kn-secret`): `The subject cannot use the secret variable '<name>'`, pointer `/data/attributes/subject` (validator rule 4). (kn-dev spec p3/10 C7) A flow's literal `notify.email` `templateKey` whose key has a secret variable in any variant: `Template '<key>' has a secret variable and cannot be sent by a flow`, `FLOW_PARAMETERS_INVALID` at the `templateKey` parameter."
+  - code: unknownChannelPart
+    since: p10/13
+    description: "A `message-templates` `channels` member that is not a channel of the catalog, or a part the channel does not list: `Channel '<channel>' has no part '<part>'`, pointer `/data/attributes/channels/<channel>/<part>` (kn-dev spec p10/13 R9)."
+  - code: categoryNotMandatory
+    since: p10/13
+    description: "A `transactional: true` `message-templates` row whose `category` is not mandatory: `A transactional template needs a mandatory category` (kn-dev spec p10/13 R13)."
+  - code: mappingInvalid
+    since: p10/13
+    description: "A `channel-providers` connector `mapping` member that is not an input member of the named operation, or a template that does not parse: pointer `/data/attributes/mapping/<member>` (kn-dev spec p10/13 R6)."
+  - code: timezoneUnknown
+    since: p10/13
+    description: "A quiet-hours `notification-preferences` row whose IANA zone is not in the platform's zone data (kn-dev spec p10/13 R22)."
   - code: computed
     since: p2/16
     description: A caller supplied a computed formula attribute, even if equal to its computed result. Source pointer names that record attribute; no record/history/event mutation occurs. (kn-dev spec p8/16 R10) Also a value for a non-editable derived field (`A derived field's value is the server's; it cannot be supplied`) from every writer that derives; an editable one takes the caller's value.

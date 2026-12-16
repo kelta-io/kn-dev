@@ -5035,6 +5035,173 @@
       "successMediaType": null
     },
     {
+      "name": "list_channel_usage",
+      "operationId": "listChannelUsage",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/channel-usage",
+      "file": "openapi/notify/inbox.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Per channel the current hour and day count and cost and the effective limits.",
+      "description": "",
+      "parameters": [],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "list_deliveries",
+      "operationId": "listDeliveries",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries",
+      "file": "openapi/notify/deliveries.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      },
+      "summary": "The deliveries, newest first.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "filter[channel]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One channel key or a comma-separated list.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[status]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One status or a comma-separated list (R44).",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[recipient]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "A user id.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[templateKey]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One key or a comma-separated list.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[createdAt][gte]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        {
+          "name": "filter[createdAt][lt]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "family": "sort",
+          "description": "`-createdAt` (default) or `createdAt`.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        {
+          "name": "page[after]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_delivery",
+      "operationId": "getDelivery",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries/{id}",
+      "file": "openapi/notify/deliveries.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      },
+      "summary": "One delivery.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "The delivery's id. Another user's delivery for a member, or anything not a UUID, is `404`.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_email_messages",
       "operationId": "listEmailMessages",
       "server": "/{tenantSlug}",
@@ -5259,6 +5426,33 @@
       ],
       "body": null,
       "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "send_notification",
+      "operationId": "sendNotification",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/notifications",
+      "file": "openapi/notify/notifications.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "gate": {
+          "system": "SEND_NOTIFICATIONS"
+        }
+      },
+      "summary": "Sends one notification to one recipient on the allowed channels (steps 1-10 above).",
+      "description": "",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/notify/notification.v1.schema.json#/$defs/create"
+        }
+      },
+      "success": 201,
       "successMediaType": "application/vnd.api+json"
     },
     {
@@ -18181,6 +18375,134 @@
       "maxLength": 35,
       "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
       "description": "A BCP 47 language tag, the language subtag lower-case."
+    },
+    "schemas/notify/notification.v1.schema.json#/$defs/create": {
+      "description": "The send request (`POST /api/notify/notifications`, `SEND_NOTIFICATIONS`): exactly one of the `recipient` relationship or the `target` attribute (`400` otherwise). There is no `to` member (R54).",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "notifications-send"
+            },
+            "attributes": {
+              "$ref": "schemas/notify/notification.v1.schema.json#/$defs/input"
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "recipient": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "schemas/notify/notification.v1.schema.json#/$defs/userIdentifier"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/notify/notification.v1.schema.json#/$defs/input": {
+      "type": "object",
+      "required": [
+        "templateKey"
+      ],
+      "additionalProperties": false,
+      "description": "The attributes of a send; also the `notify` operation's input of the port `kn-notify.send` v4 (with `recipient` as a user id string and `target`).",
+      "properties": {
+        "templateKey": {
+          "$ref": "schemas/notify/message-template.v1.schema.json#/$defs/key"
+        },
+        "locale": {
+          "$ref": "schemas/notify/message-template.v1.schema.json#/$defs/locale"
+        },
+        "variables": {
+          "type": "object"
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$",
+            "description": "A channel key of `notification-channels` (R1)."
+          }
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "record": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "maxLength": 63
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "description": "A key of the chat provider's `targets` (R15); `422 TARGET_UNKNOWN` otherwise."
+        },
+        "collapseKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,100}$",
+          "description": "R36."
+        }
+      }
+    },
+    "schemas/notify/notification.v1.schema.json#/$defs/userIdentifier": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "users"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
     },
     "schemas/notify/push-message.v1.schema.json#/$defs/create": {
       "description": "The send request (`POST /api/notify/push-messages`, `SEND_PUSH`). `recipient` is an `ACTIVE` user of the tenant (`400` `inactive` at `/data/relationships/recipient`); `variables` is validated against the variant's schema. With `notify.push.enabled` off the answer is `409` `PUSH_DISABLED` and nothing is stored.",

@@ -473,6 +473,32 @@
         "properties": {},
         "additionalProperties": false
       }
+    },
+    {
+      "key": "notify.destination_code",
+      "locale": "en",
+      "name": "Destination verification code",
+      "category": "security",
+      "subject": "Verification code",
+      "text": "Your {{ tenant.brand.name }} verification code is {{ code }}.",
+      "channels": {
+        "sms": {
+          "text": "{{ tenant.brand.name }}: your verification code is {{ code }}. It expires soon."
+        }
+      },
+      "variables": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
+      }
     }
   ]
 }

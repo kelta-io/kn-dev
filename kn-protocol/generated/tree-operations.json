@@ -4703,6 +4703,66 @@
       "owner": "kn-notify",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/notify/channel-usage",
+      "method": "GET",
+      "operationId": "listChannelUsage",
+      "file": "openapi/notify/inbox.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/deliveries",
+      "method": "GET",
+      "operationId": "listDeliveries",
+      "file": "openapi/notify/deliveries.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/deliveries/{id}",
+      "method": "GET",
+      "operationId": "getDelivery",
+      "file": "openapi/notify/deliveries.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/destination-verifications",
+      "method": "POST",
+      "operationId": "startDestinationVerification",
+      "file": "openapi/notify/inbox.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/destination-verifications/{id}",
+      "method": "PATCH",
+      "operationId": "confirmDestinationVerification",
+      "file": "openapi/notify/inbox.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/notify/email-messages",
       "method": "GET",
       "operationId": "listEmailMessages",
@@ -4731,6 +4791,30 @@
       "method": "GET",
       "operationId": "getEmailMessage",
       "file": "openapi/notify/email-messages.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/inbox-reads",
+      "method": "POST",
+      "operationId": "markInboxRead",
+      "file": "openapi/notify/inbox.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "kn-notify",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/notify/notifications",
+      "method": "POST",
+      "operationId": "sendNotification",
+      "file": "openapi/notify/notifications.yaml",
       "tree": {
         "scope": "root-only"
       }

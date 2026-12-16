@@ -89,16 +89,23 @@ test('the public request, the internal request and the result (C8, C9)', () => {
 test('kn-notify provides kn-notify.send v3 (which serves v1 and v2), kn-identity requires v1 optionally (C19, C22; p6/06 C13; p6/08 C14)', () => {
   const notify = read('modules/kn-notify/kn-module.json')
   const identity = read('modules/kn-identity/kn-module.json')
-  assert.equal(notify.version, '2.15.0')
+  assert.equal(notify.version, '3.0.0')
   assert.deepEqual(notify.provides, [
     {
       port: 'kn-notify.send',
-      version: 3,
-      description: 'Sends email from your tenant with its message templates.',
+      version: 4,
+      description: 'Sends email and notifications from your tenant with its message templates.',
       operations: [
         { op: 'send', runtime: 'native', timeoutMs: 10000 },
         { op: 'statuses', runtime: 'native', timeoutMs: 10000 },
+        { op: 'notify', runtime: 'native', timeoutMs: 30000 },
       ],
+    },
+    {
+      port: 'kn-notify.deliveries',
+      version: 1,
+      description: 'Reports the later outcome of a message a connector sent.',
+      operations: [{ op: 'report', runtime: 'native', timeoutMs: 10000 }],
     },
   ])
   assert.equal(notify.baseUrl, undefined, 'a native module has no base URL')

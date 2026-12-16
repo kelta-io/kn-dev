@@ -24,7 +24,7 @@ test('notify templates use the shared collection definition and separate permiss
   assert.deepEqual(definition.readPermission, ['VIEW_SETUP'])
   assert.deepEqual(definition.writePermission, ['CUSTOMIZE_APPLICATION'])
   const permissions = read(`${root}/records/permissions.json`)
-  assert.deepEqual(permissions.records.map(record => record.name), ['SEND_EMAIL', 'VIEW_EMAIL_LOG', 'MANAGE_EMAIL_RELAY', 'SEND_PUSH'])
+  assert.deepEqual(permissions.records.map(record => record.name), ['SEND_EMAIL', 'VIEW_EMAIL_LOG', 'MANAGE_EMAIL_RELAY', 'SEND_PUSH', 'SEND_NOTIFICATIONS'])
   assert.ok(permissions.records.every(record => !record.platformOnly && record.dataActions.length === 0))
   assert.deepEqual(read(`${root}/records/profile-system-permissions.json`).records, permissions.records.map(record => ({ profileId: 'System Administrator', permissionName: record.name })))
   for (const name of ['name', 'subject', 'html']) assert.equal(definition.fields.find(field => field.name === name).validation.minLength, 1)
@@ -33,7 +33,7 @@ test('notify templates use the shared collection definition and separate permiss
 test('fourteen English identity defaults validate with optional firstName and secret action links', () => {
   const seeds = read(`${root}/records/message-templates.json`)
   assert.equal(seeds.collection, 'message-templates')
-  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'user.access_granted', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable'])
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'user.access_granted', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable', 'notify.destination_code'])
   for (const row of seeds.records.filter(record => record.key.startsWith('user.'))) {
     assert.equal(template(row), true, JSON.stringify(template.errors))
     assert.equal(row.locale, 'en')
@@ -202,16 +202,15 @@ test('published template schema resolves its embedded recursive resource and rej
 
 test('the relay page is a seeded setup view of the package (kn-dev spec p5/12 C13, Annex B)', () => {
   const routes = read(`${root}/records/ui-routes.json`).records
-  assert.equal(routes.length, 1)
-  const [route] = routes
-  assert.equal(route.name, 'kn-notify.email-relay')
+  assert.equal(routes.length, 2)
+  const route = routes.find(r => r.name === 'kn-notify.email-relay')
   assert.equal(route.path, '/m/kn-notify/email-relay')
   assert.equal(route.area, 'setup')
   assert.equal(route.setupCategory, 'administration')
   assert.equal(route.title, 'Email relay')
   assert.deepEqual(route.permissions, ['MANAGE_EMAIL_RELAY', 'VIEW_SETUP'])
   assert.deepEqual(route.target, { kind: 'view', ref: 'kn-notify.email-relay' })
-  const [view] = read(`${root}/records/ui-views.json`).records
+  const view = read(`${root}/records/ui-views.json`).records.find(v => v.name === route.target.ref)
   assert.equal(view.name, route.target.ref)
   assert.equal(view.area, 'setup')
   const nodes = []

@@ -3020,6 +3020,80 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/notify/channel-usage",
+      "operationId": "listChannelUsage",
+      "caller": "admin",
+      "file": "openapi/notify/inbox.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries",
+      "operationId": "listDeliveries",
+      "caller": "member",
+      "file": "openapi/notify/deliveries.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries/{id}",
+      "operationId": "getDelivery",
+      "caller": "member",
+      "file": "openapi/notify/deliveries.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/destination-verifications",
+      "operationId": "startDestinationVerification",
+      "caller": "member",
+      "file": "openapi/notify/inbox.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "A person's own contact number: only the person writes it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/notify/destination-verifications/{id}",
+      "operationId": "confirmDestinationVerification",
+      "caller": "member",
+      "file": "openapi/notify/inbox.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "A person's own contact number: only the person writes it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/notify/email-messages",
       "operationId": "listEmailMessages",
       "caller": "admin",
@@ -3063,6 +3137,34 @@
           "system": "VIEW_EMAIL_LOG"
         },
         "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/inbox-reads",
+      "operationId": "markInboxRead",
+      "caller": "member",
+      "file": "openapi/notify/inbox.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "The caller's own inbox."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/notifications",
+      "operationId": "sendNotification",
+      "caller": "admin",
+      "file": "openapi/notify/notifications.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "gate": {
+          "system": "SEND_NOTIFICATIONS"
+        }
       }
     },
     {

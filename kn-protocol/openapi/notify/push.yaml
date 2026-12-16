@@ -10,12 +10,14 @@ info:
     (`push-devices`); the registry holds only the caller's own devices, and a token is never
     answered. A sender with `SEND_PUSH` queues a push to one user (`push-messages`): kn-notify
     renders a stored template and delivers it to each of the recipient's devices through APNs
-    with token-based auth and the `apns` platform credential of the device's app id. A device
+    with token-based auth and the `apns` platform credential of the device's app id, or to an
+    Android device through FCM HTTP v1 with the `fcm-service-account` credential (kn-dev spec p10/13 R40, R41). A device
     APNs answers `410 Unregistered` or `400 BadDeviceToken` for is deleted.
 
     Register, in this order: (1) spec p2/40's negotiation and write rules; (2) the attributes
     (`400` per field at its pointer, with the field's code: `unknown`, `required`, `type`, `enum`, `format` or `size`, from kn-protocol `errors.yaml`); (3) an `ACTIVE` user (`403` `FORBIDDEN`) of an `ACTIVE`
-    tenant (`404` `TENANT_NOT_FOUND`); (4) `appId` in `native.apple.app-ids` (`422`
+    tenant (`404` `TENANT_NOT_FOUND`); (4) `appId` in `native.apple.app-ids`, or for `platform: android` in `native.android.app-ids` (a sandbox
+    environment is `400` there: FCM has none; kn-dev spec p10/13 R39) (`422`
     `PUSH_APP_UNKNOWN`); (5) a new token while the caller has 20 other devices (`409`
     `PUSH_DEVICE_LIMIT`); (6) `201` for a new token, `200` for a token of that app id already
     registered (to the caller or to another user: it moves to the caller, with the new
