@@ -30,7 +30,8 @@ use uuid::Uuid;
 use crate::pinned::{Outcome, Pinned};
 use crate::{
     APPROVAL_NOT_APPLICABLE, APPROVAL_NOT_PENDING, APPROVAL_PENDING, Approvals, PROCESSES, REQUESTS, acting_user,
-    apply_updates, assign, caller, cancel_pending, conflict, ending, id_of, now, steps, system, text, user_collection,
+    apply_transition, apply_updates, assign, caller, cancel_pending, conflict, ending, id_of, now, steps, system, text,
+    user_collection,
 };
 
 /// What a submit may send.
@@ -381,6 +382,7 @@ impl EffectHook for RequestHooks {
             };
             let pinned = Pinned::of_request(stored)?;
             let updates = |outcome| pinned.field_updates.of(outcome);
+            let reference = |outcome| pinned.outcome_transitions.of(outcome);
             let mut pending = Vec::new();
             match previous {
                 None => {
@@ -401,6 +403,19 @@ impl EffectHook for RequestHooks {
                         )
                         .await?,
                     );
+                    pending.extend(
+                        apply_transition(
+                            &context,
+                            tx,
+                            id,
+                            Some(user),
+                            collection,
+                            record,
+                            reference(Outcome::Submit),
+                            text(stored, "comment"),
+                        )
+                        .await?,
+                    );
                     if text(stored, "status") == Some("APPROVED") {
                         pending.extend(
                             apply_updates(
@@ -412,6 +427,19 @@ impl EffectHook for RequestHooks {
                                 record,
                                 Outcome::Approve,
                                 updates(Outcome::Approve),
+                            )
+                            .await?,
+                        );
+                        pending.extend(
+                            apply_transition(
+                                &context,
+                                tx,
+                                id,
+                                Some(user),
+                                collection,
+                                record,
+                                reference(Outcome::Approve),
+                                text(stored, "comment"),
                             )
                             .await?,
                         );
@@ -430,6 +458,19 @@ impl EffectHook for RequestHooks {
                                 record,
                                 Outcome::Recall,
                                 updates(Outcome::Recall),
+                            )
+                            .await?,
+                        );
+                        pending.extend(
+                            apply_transition(
+                                &context,
+                                tx,
+                                id,
+                                Some(user),
+                                collection,
+                                record,
+                                reference(Outcome::Recall),
+                                text(stored, "completionComment"),
                             )
                             .await?,
                         );

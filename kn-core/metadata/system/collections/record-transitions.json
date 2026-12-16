@@ -5,6 +5,7 @@
   "table": "record_transition",
   "kind": "log",
   "readOnly": true,
+  "readPermission": ["VIEW_ALL_DATA"],
   "agent": {
     "read": true,
     "write": "never",

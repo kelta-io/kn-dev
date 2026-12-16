@@ -330,6 +330,18 @@ pub trait Gate: Send + Sync + 'static {
         Box::pin(async move { Err(ApiError::forbidden(Operation::Read.action(), collection.name())) })
     }
 
+    /// The record that row `id` of `collection` is about, for a collection whose reads follow
+    /// their subject (kn-dev spec p10/01 R28): its collection's name and its id. `None`, the
+    /// default, for every other collection or a row that is none.
+    fn subject_of<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _collection: &'a Collection,
+        _id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<(String, Uuid)>, ApiError>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// The scope of the caller's own rows of `collection` (kn-dev spec p8/19 R18, R19): asked only
     /// after [`Self::access`] refused the read of one record by id, or of a create's answer.
     /// `None`, the default: the refusal stands. Never a list's scope.
@@ -1111,7 +1123,7 @@ async fn admit<G: Gate>(
     operation: Operation,
     origin: Origin<'_>,
     listing: Option<Listing<'_>>,
-    by_id: bool,
+    by_id: Option<&str>,
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
@@ -1131,11 +1143,23 @@ async fn admit<G: Gate>(
     let admitted = match admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await {
         // Kn-dev spec p8/19 R19: refused, a read of one record by id may still be of the caller's
         // own rows.
-        Err(Failure::Api(refused)) if by_id && refused.status() == StatusCode::FORBIDDEN => {
+        Err(Failure::Api(refused)) if by_id.is_some() && refused.status() == StatusCode::FORBIDDEN => {
             let resolved = engine.resolve(tx, name, fresh).await?;
             match gate.own_scope(&caller, &resolved.collection)? {
                 Some(scope) => Ok((resolved, scope)),
-                None => Err(Failure::Api(refused)),
+                None => match by_id {
+                    // Kn-dev spec p10/01 R28: a row about one record reads as that record does.
+                    Some(id) if gate.record_scope_of(name).is_some() => {
+                        match gate.subject_of(tx, &resolved.collection, id).await? {
+                            Some((subject, record)) => {
+                                let scoped = record_scope::Scoped::row(&subject, &record.to_string());
+                                through(gate, engine, tx, &caller, name, fresh, &scoped).await
+                            }
+                            None => Err(Failure::Api(refused)),
+                        }
+                    }
+                    _ => Err(Failure::Api(refused)),
+                },
             }
         }
         admitted => admitted,
@@ -1213,6 +1237,14 @@ async fn through<G: Gate>(
                     readable = Some((scope, uuid));
                 }
             }
+            Err(error) if error.is_denial() => {}
+            Err(error) => return Err(error.into()),
+        }
+    } else if let (Some(target), true) = (&target, id.is_empty()) {
+        // Kn-dev spec p10/01 R28: no record named, the collection read whole.
+        match gate.access(caller, tx, &target.collection, Operation::Read).await {
+            Ok(scope) if scope.is_all() => readable = Some((scope, Uuid::nil())),
+            Ok(_) => {}
             Err(error) if error.is_denial() => {}
             Err(error) => return Err(error.into()),
         }
@@ -1702,7 +1734,10 @@ async fn within<G: Gate>(
         operation,
         call.origin,
         listing,
-        matches!((op, call.origin), (Op::Get(_), Origin::Http)),
+        match (op, call.origin) {
+            (Op::Get(id), Origin::Http) => Some(id.as_str()),
+            _ => None,
+        },
     )
     .await;
     let Admitted {
@@ -2040,6 +2075,81 @@ async fn record_metas<G: Gate>(
     Ok(())
 }
 
+/// Kn-dev spec p10/01 R19: whether a list asks for `meta.transitions` (`withTransitions=true`).
+fn wants_transitions(params: &[(String, String)]) -> bool {
+    params
+        .iter()
+        .rev()
+        .find(|(key, _)| key == "withTransitions")
+        .is_some_and(|(_, value)| value == "true")
+}
+
+/// R19: `400 pageTooLarge` when a page that asks for transitions is past
+/// `lifecycles.max-list-transitions` rows.
+fn transitions_page(size: u64, cap: u64) -> Result<(), Failure> {
+    if size > cap {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "pageTooLarge",
+            format!("withTransitions=true serves at most {cap} rows per page"),
+        )
+        .with_source(kn_jsonapi::Source::Parameter("page[size]".to_owned()))
+        .into());
+    }
+    Ok(())
+}
+
+/// Kn-dev spec p10/01 R19: `meta.transitions` on the resources of a read of a collection with an
+/// active lifecycle: for each lifecycle, the state and the transitions the caller may fire now
+/// (the record's `edit` gate, the permission held explicitly, the guard on the stored values).
+/// `records` and `resources` are the same rows in the same order. Advisory: a firing re-checks.
+async fn transition_metas<G: Gate>(
+    call: &Call<'_, G>,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+    caller: &G::Caller,
+    records: &[core_metadata::store::Record],
+    resources: &mut [Value],
+) -> Result<(), Failure> {
+    let state = call.state;
+    if collection.lifecycles.is_empty() || collection.origin != core_model::Origin::User {
+        return Ok(());
+    }
+    let update = state.gate.access(caller, tx, collection, Operation::Update).await.ok();
+    let admissions = state.gate.admissions(caller, collection, Operation::Update).ok();
+    let holds = |permission: &str| {
+        admissions
+            .as_ref()
+            .and_then(|admissions| admissions.entry(collection.name()))
+            .is_some_and(|entry| entry.holds(permission))
+    };
+    for (record, resource) in records.iter().zip(resources.iter_mut()) {
+        let id = record
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| Uuid::parse_str(id).ok());
+        let may_edit = match (&update, id) {
+            (Some(scope), Some(id)) => state.engine.readable(tx, collection, scope, id).await?,
+            _ => false,
+        };
+        let guards = if may_edit {
+            state.engine.transition_guards(tx.tenant(), collection, record).await?
+        } else {
+            std::collections::BTreeMap::new()
+        };
+        let listed = core_metadata::lifecycles::listing(collection, record, may_edit, &holds, &guards);
+        if let Some(object) = resource.as_object_mut() {
+            let slot = object
+                .entry("meta")
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+            if let Some(meta) = slot.as_object_mut() {
+                meta.insert("transitions".into(), Value::Array(listed));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn perform<G: Gate>(
     call: &Call<'_, G>,
@@ -2183,6 +2293,9 @@ async fn perform<G: Gate>(
                     max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
                 },
             };
+            let with_transitions =
+                matches!(call.origin, Origin::Http) && wants_transitions(params) && !collection.lifecycles.is_empty();
+            let transition_cap = view.u64_or(core_metadata::lifecycles::MAX_LIST_TRANSITIONS, 100);
             if let Some(after) = query.page_after.as_deref() {
                 // Kn-dev spec ops/db-query-load C1–C4: a cursor page, HTTP only.
                 if !matches!(call.origin, Origin::Http) {
@@ -2197,6 +2310,9 @@ async fn perform<G: Gate>(
                 let position = core_query::cursor::decode(&target, &order, after).map_err(ApiError::from)?;
                 let sized = Page::parse(None, query.page_size.as_deref(), &limits);
                 let size = sized.size;
+                if with_transitions {
+                    transitions_page(u64::try_from(size).unwrap_or(u64::MAX), transition_cap)?;
+                }
                 let found = state
                     .engine
                     .list_after(tx, &target, &query, &order, position.as_ref(), size)
@@ -2216,6 +2332,9 @@ async fn perform<G: Gate>(
                     .collect::<Result<Vec<_>, _>>()?;
                 if query.fields.is_none() {
                     computed_into(state, tx, collection, caller, &mut resources).await?;
+                }
+                if with_transitions {
+                    transition_metas(call, tx, collection, caller, &found.records, &mut resources).await?;
                 }
                 state.gate.label_relationships(tx, collection, &mut resources).await?;
                 omit_listed(collection, &mut resources);
@@ -2246,6 +2365,9 @@ async fn perform<G: Gate>(
                 return Ok(Done::Read(Answer::of(document).at(rows)));
             }
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
+            if with_transitions {
+                transitions_page(u64::try_from(page.size).unwrap_or(u64::MAX), transition_cap)?;
+            }
             if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export =
                 call.origin
             {
@@ -2298,6 +2420,9 @@ async fn perform<G: Gate>(
             if query.fields.is_none() {
                 computed_into(state, tx, collection, caller, &mut resources).await?;
             }
+            if with_transitions {
+                transition_metas(call, tx, collection, caller, &listed.records, &mut resources).await?;
+            }
             state.gate.label_relationships(tx, collection, &mut resources).await?;
             omit_listed(collection, &mut resources);
             let mut document =
@@ -2340,6 +2465,17 @@ async fn perform<G: Gate>(
                 && let Ok(id) = Uuid::parse_str(id)
             {
                 record_metas(call, tx, collection, caller, id, &mut data).await?;
+            }
+            if matches!(call.origin, Origin::Http) {
+                transition_metas(
+                    call,
+                    tx,
+                    collection,
+                    caller,
+                    std::slice::from_ref(&record),
+                    std::slice::from_mut(&mut data),
+                )
+                .await?;
             }
             if matches!(call.origin, Origin::Http | Origin::Documents) {
                 state

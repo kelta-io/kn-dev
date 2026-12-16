@@ -148,6 +148,7 @@ paths:
         - $ref: '#/components/parameters/filterEquals'
         - $ref: '#/components/parameters/fieldsByType'
         - $ref: '#/components/parameters/include'
+        - $ref: '#/components/parameters/withTransitions'
       responses:
         '200': { $ref: '#/components/responses/List' }
         '400':
@@ -237,6 +238,7 @@ paths:
         - $ref: '#/components/parameters/idOrDisplayValue'
         - $ref: '#/components/parameters/fieldsByType'
         - $ref: '#/components/parameters/include'
+        - $ref: '#/components/parameters/withTransitions'
       responses:
         '200': { $ref: '#/components/responses/Single' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
@@ -853,6 +855,19 @@ components:
         `treeScope: root` collection. A record outside the caller's reach is left out of
         `included` as one the caller cannot read; the relationship's `data` keeps its id.
       schema: { type: string }
+    withTransitions:
+      name: withTransitions
+      in: query
+      required: false
+      description: |
+        Kn-dev spec p10/01 R19: `true` adds `meta.transitions` to each listed resource of a
+        collection with an active lifecycle (a single-record read always carries it): for each
+        lifecycle, `{lifecycle, field, state, available: [{name, displayName, to, reason,
+        effectiveDate, inputs, approvalOnly}]}`, the transitions the caller may fire now (the
+        record's `edit`, the permission held, the guard true on the stored record). At most
+        `lifecycles.max-list-transitions` (100) rows per page: a larger page answers `400`
+        `pageTooLarge`. Advisory: a firing checks everything again. Ignored on other collections.
+      schema: { type: string, enum: ['true', 'false'] }
     confirmDestructive:
       name: confirmDestructive
       in: query

@@ -9170,7 +9170,7 @@
     {
       "key": "lifecycles.transition-retention-days",
       "label": "Transition record retention",
-      "description": "The age in days after which transition records are deleted; 0 keeps them (kn-dev spec p10/01 R27).",
+      "description": "The age in days after which transition records are deleted by core.lifecycles.retention; 0 keeps them (kn-dev spec p10/01 R27).",
       "category": "retention",
       "schema": {
         "type": "integer",
@@ -9179,6 +9179,22 @@
       },
       "default": 0,
       "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.transition-retention.dry-run",
+      "label": "Transition retention dry run",
+      "description": "core.lifecycles.retention counts what it would delete and deletes nothing (kn-dev spec p10/01 R27).",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "platform",
         "tenant"
       ],
       "exposure": "admin"

@@ -60,9 +60,16 @@ pub fn collisions<T: Clone>(
 }
 
 /// `GET /api/{collection}`: the list grammar (spec p1/08) and `include` (spec p2/03).
-pub const LIST: Policy = Policy::new().include().fields().sort().page().cursor().filter();
+pub const LIST: Policy = Policy::new()
+    .include()
+    .fields()
+    .sort()
+    .page()
+    .cursor()
+    .filter()
+    .params(&["withTransitions"]);
 /// `GET /api/{collection}/{id}`: sparse fieldsets and `include` (spec p2/03).
-pub const GET: Policy = Policy::new().include().fields();
+pub const GET: Policy = Policy::new().include().fields().params(&["withTransitions"]);
 /// `GET /api/{collection}/_aggregate` (spec p2/03): the list's filters and the aggregate's own
 /// parameters; no `include`, `sort`, `page` or `fields`.
 pub const AGGREGATE: Policy = Policy::new().filter().params(&core_query::aggregate::ALL_PARAMETERS);

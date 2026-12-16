@@ -1,5 +1,5 @@
 ---
-source: crates/core-metadata/src/schema/tests.rs
+source: kn-core/crates/core-metadata/src/schema/tests.rs
 expression: to_canonical_pretty(schema)
 ---
 {
@@ -88,6 +88,26 @@ expression: to_canonical_pretty(schema)
           "type": "object",
           "x-kn-access": true
         },
+        "outcomeTransitions": {
+          "additionalProperties": false,
+          "description": "The lifecycle transition each outcome fires on the record (kn-dev spec p10/01 R22): the counterpart of `fieldUpdates` for a field a lifecycle binds. Fired as the approval's own write (its permission is not required, its `from` state and guard are), in the outcome's transaction; a failing check fails the decision and the request stays pending.",
+          "properties": {
+            "approve": {
+              "$ref": "#/$defs/transitionRef"
+            },
+            "recall": {
+              "$ref": "#/$defs/transitionRef"
+            },
+            "reject": {
+              "$ref": "#/$defs/transitionRef"
+            },
+            "submit": {
+              "$ref": "#/$defs/transitionRef"
+            }
+          },
+          "type": "object",
+          "x-kn-access": true
+        },
         "step": {
           "additionalProperties": false,
           "properties": {
@@ -119,6 +139,26 @@ expression: to_canonical_pretty(schema)
           "required": [
             "name",
             "approvers"
+          ],
+          "type": "object"
+        },
+        "transitionRef": {
+          "additionalProperties": false,
+          "properties": {
+            "lifecycle": {
+              "description": "A lifecycle of the process's collection, by name.",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "transition": {
+              "description": "One of the lifecycle's transitions, by name.",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          "required": [
+            "lifecycle",
+            "transition"
           ],
           "type": "object"
         },
@@ -212,6 +252,9 @@ expression: to_canonical_pretty(schema)
           "default": 0,
           "description": "Without a named process, submit takes the collection's first active process that applies, by `order`, then `name` (C3).",
           "type": "integer"
+        },
+        "outcomeTransitions": {
+          "$ref": "#/$defs/outcomeTransitions"
         },
         "recordEditability": {
           "default": "LOCKED",
@@ -355,6 +398,14 @@ expression: to_canonical_pretty(schema)
       "x-kn-field-type": "INTEGER",
       "x-kn-order": 5
     },
+    "outcomeTransitions": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/$defs/outcomeTransitions",
+      "description": "The lifecycle transition each outcome (submit, approve, reject, recall) fires on the record, as the approval's own write (kn-dev spec p10/01 R22).",
+      "title": "outcomeTransitions",
+      "x-kn-access": true,
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 12
+    },
     "recordEditability": {
       "default": "LOCKED",
       "description": "While a request is pending: LOCKED, nobody but a platform writer updates or deletes the record; ADMIN_ONLY, a writer whose profile is owner-exempt for the action may (C11, D2).",
@@ -374,7 +425,7 @@ expression: to_canonical_pretty(schema)
       "title": "steps",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
-      "x-kn-order": 12
+      "x-kn-order": 13
     },
     "submitterField": {
       "description": "A single-valued LOOKUP to users on the collection: when set, only the user it names may submit.",

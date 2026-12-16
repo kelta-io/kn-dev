@@ -71,6 +71,9 @@
     "fieldUpdates": {
       "$ref": "#/$defs/fieldUpdates"
     },
+    "outcomeTransitions": {
+      "$ref": "#/$defs/outcomeTransitions"
+    },
     "steps": {
       "type": "array",
       "minItems": 1,
@@ -161,6 +164,35 @@
         "approve": {"$ref": "#/$defs/updates"},
         "reject": {"$ref": "#/$defs/updates"},
         "recall": {"$ref": "#/$defs/updates"}
+      }
+    },
+    "outcomeTransitions": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-kn-access": true,
+      "description": "The lifecycle transition each outcome fires on the record (kn-dev spec p10/01 R22): the counterpart of `fieldUpdates` for a field a lifecycle binds. Fired as the approval's own write (its permission is not required, its `from` state and guard are), in the outcome's transaction; a failing check fails the decision and the request stays pending.",
+      "properties": {
+        "submit": {"$ref": "#/$defs/transitionRef"},
+        "approve": {"$ref": "#/$defs/transitionRef"},
+        "reject": {"$ref": "#/$defs/transitionRef"},
+        "recall": {"$ref": "#/$defs/transitionRef"}
+      }
+    },
+    "transitionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lifecycle", "transition"],
+      "properties": {
+        "lifecycle": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "A lifecycle of the process's collection, by name."
+        },
+        "transition": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "One of the lifecycle's transitions, by name."
+        }
       }
     },
     "updates": {

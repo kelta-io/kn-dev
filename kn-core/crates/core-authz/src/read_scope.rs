@@ -261,6 +261,25 @@ pub async fn run_record_scope(
     )
 }
 
+/// **The record scope of `record-transitions`** (kn-dev spec p10/01 R28): the rows about the one
+/// record the caller's read gate admitted (`through.record`), or about a whole collection they read
+/// whole; no readable record reads no row.
+///
+/// # Errors
+/// As [`crate::transition_scope::record_rows`].
+pub fn transition_record_scope(
+    caller: &RecordCaller,
+    transitions: &Collection,
+    through: &core_api::record_scope::Through<'_>,
+) -> Result<ReadScope, ApiError> {
+    let rows = crate::transition_scope::record_rows(caller, transitions, through)?;
+    Ok(ReadScope::from_access_stage(
+        Some(rows),
+        None,
+        transitions.authorization_version,
+    ))
+}
+
 /// **A launcher's own runs** (kn-dev spec p8/19 R18, R19): what a signed-in user whom the access
 /// stage refused the read of `flow-runs` reads of one run by id and of their launch's answer: the
 /// runs whose `actor` is the caller, `actorSource` `CALLER`, not `test` and with no `parentRun`,

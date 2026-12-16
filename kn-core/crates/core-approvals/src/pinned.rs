@@ -19,6 +19,9 @@ pub struct Pinned {
     /// Each outcome's field updates.
     #[serde(default)]
     pub field_updates: FieldUpdates,
+    /// The lifecycle transition each outcome fires (kn-dev spec p10/01 R22).
+    #[serde(default, skip_serializing_if = "OutcomeTransitions::is_empty")]
+    pub outcome_transitions: OutcomeTransitions,
     /// `LOCKED` or `ADMIN_ONLY`.
     pub record_editability: String,
     /// Whether the submitter recalls.
@@ -91,6 +94,50 @@ pub struct FieldUpdates {
     pub recall: Vec<Update>,
 }
 
+/// The lifecycle transition of each outcome (kn-dev spec p10/01 R22), the counterpart of
+/// [`FieldUpdates`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutcomeTransitions {
+    /// On submit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submit: Option<TransitionRef>,
+    /// When the request is approved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approve: Option<TransitionRef>,
+    /// When it is rejected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reject: Option<TransitionRef>,
+    /// When it is recalled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recall: Option<TransitionRef>,
+}
+
+/// A lifecycle's transition, by name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransitionRef {
+    /// The lifecycle.
+    pub lifecycle: String,
+    /// The transition.
+    pub transition: String,
+}
+
+impl OutcomeTransitions {
+    /// The transition of `outcome`.
+    pub fn of(&self, outcome: Outcome) -> Option<&TransitionRef> {
+        match outcome {
+            Outcome::Submit => self.submit.as_ref(),
+            Outcome::Approve => self.approve.as_ref(),
+            Outcome::Reject => self.reject.as_ref(),
+            Outcome::Recall => self.recall.as_ref(),
+        }
+    }
+
+    /// Whether no outcome fires one.
+    pub fn is_empty(&self) -> bool {
+        Outcome::ALL.into_iter().all(|outcome| self.of(outcome).is_none())
+    }
+}
+
 /// One field and its value.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Update {
@@ -161,10 +208,17 @@ impl Pinned {
             None | Some(Value::Null) => FieldUpdates::default(),
             Some(updates) => serde_json::from_value(updates.clone()).map_err(|_| corrupt("process's fieldUpdates"))?,
         };
+        let outcome_transitions = match process.get("outcomeTransitions") {
+            None | Some(Value::Null) => OutcomeTransitions::default(),
+            Some(value) => {
+                serde_json::from_value(value.clone()).map_err(|_| corrupt("process's outcomeTransitions"))?
+            }
+        };
         Ok(Self {
             process: text("name").ok_or_else(|| corrupt("process's name"))?,
             steps: serde_json::from_value(steps).map_err(|_| corrupt("process's steps"))?,
             field_updates,
+            outcome_transitions,
             record_editability: text("recordEditability").unwrap_or_else(|| "LOCKED".to_owned()),
             allow_recall: flag("allowRecall", true),
             allow_self_approval: flag("allowSelfApproval", false),

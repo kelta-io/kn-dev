@@ -364,6 +364,9 @@ fn direct_store_reads_are_the_checked_list() {
             "core-metadata/src/guards.rs",
             "core-metadata/src/guards/references.rs",
             "core-metadata/src/history.rs",
+            // Kn-dev spec p10/01 R10, R2: the in-use check counts the records that hold a state
+            // and the picklist check reads the lifecycles of a field; nothing is served.
+            "core-metadata/src/lifecycles.rs",
             "core-metadata/src/loader.rs",
             "core-metadata/src/menus.rs",
             "core-metadata/src/picklists.rs",
@@ -524,6 +527,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // user, its edition and its inherited values; nothing is served but the row.
             "core-authz/src/sandboxes.rs",
             "core-authz/src/runtime.rs",
+            // Kn-dev spec p10/01 R28: the subject of one transition row, read to decide the row's
+            // read as its record's; nothing is served.
+            "core-authz/src/transition_scope.rs",
             // Spec p2/41: the message catalog, served whole to the caller its area admits.
             "core-authz/src/ui_messages.rs",
             "core-authz/src/users.rs",

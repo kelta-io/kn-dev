@@ -37,12 +37,14 @@ use crate::hooks::{
 };
 use crate::pipeline::{Pipeline, Request, Transitioning, Written};
 use crate::rules::{compile_rule, invalid, stored_limits};
-use crate::store::{Record, Tx};
+use crate::store::{self, Record, Tx};
 
 pub use core_model::{LIFECYCLES, RECORD_TRANSITIONS};
 
 /// The hook name in the binding snapshot.
 pub const NAME: &str = "lifecycles";
+/// The option check's name in the binding snapshot.
+pub const OPTIONS_NAME: &str = "lifecycle-options";
 /// The audit hook's name in the binding snapshot.
 pub const AUDIT_NAME: &str = "lifecycle-audit";
 /// `409`: the record is not in a state the transition leaves (R18).
@@ -80,6 +82,7 @@ pub const TRANSITION_RETENTION_DAYS: &str = "lifecycles.transition-retention-day
 const DEFAULT_MAX_PER_COLLECTION: u64 = 5;
 const DEFAULT_MAX_STATES: u64 = 50;
 const DEFAULT_MAX_TRANSITIONS: u64 = 200;
+const DEFAULT_IN_USE_COUNT_CAP: u64 = 10_000;
 /// The plans a process holds before it starts over: each is one collection version.
 const MAX_PLANS: usize = 4096;
 
@@ -234,6 +237,56 @@ pub fn allowed<'l>(
         .filter(|t| t.from.iter().any(|from| from == state))
         .filter(|t| approval || !t.approval_only)
         .filter(|t| approval || t.permission.as_deref().is_none_or(holds))
+        .collect()
+}
+
+/// The `meta.transitions` of a record read (R19): for each lifecycle, the state and the
+/// transitions a caller may fire now. `may_edit` is the caller's `edit` on the record, `holds` the
+/// held-permission fact, `guards` each guard on the stored record (a guard that errors is false).
+/// An `approvalOnly` transition is listed with its flag, whatever the caller holds.
+pub fn listing(
+    collection: &Collection,
+    record: &Record,
+    may_edit: bool,
+    holds: &dyn Fn(&str) -> bool,
+    guards: &BTreeMap<(String, String), bool>,
+) -> Vec<Value> {
+    collection
+        .lifecycles
+        .iter()
+        .map(|lifecycle| {
+            let state = record.get(&lifecycle.field).and_then(Value::as_str).unwrap_or_default();
+            let available: Vec<Value> = lifecycle
+                .transitions
+                .iter()
+                .filter(|_| may_edit)
+                .filter(|t| t.from.iter().any(|from| from == state))
+                .filter(|t| t.approval_only || t.permission.as_deref().is_none_or(holds))
+                .filter(|t| {
+                    guards
+                        .get(&(lifecycle.name.clone(), t.name.clone()))
+                        .copied()
+                        .unwrap_or(true)
+                })
+                .map(|t| {
+                    json!({
+                        "name": t.name,
+                        "displayName": t.display_name,
+                        "to": t.to,
+                        "reason": t.reason.as_str(),
+                        "effectiveDate": t.effective_date.as_str(),
+                        "inputs": t.inputs,
+                        "approvalOnly": t.approval_only,
+                    })
+                })
+                .collect();
+            json!({
+                "lifecycle": lifecycle.name,
+                "field": lifecycle.field,
+                "state": state,
+                "available": available,
+            })
+        })
         .collect()
 }
 
@@ -653,6 +706,40 @@ impl Plan {
     }
 }
 
+/// What a guard's result decides (R15, R30): true passes, false or null is `422
+/// TRANSITION_GUARD_FAILED` with the author's message, and an evaluation error or a missing
+/// result fails closed as `409 TRANSITION_GUARD_ERROR`. Nothing here carries a field value.
+fn judge(
+    lifecycle: &str,
+    transition: &Transition,
+    result: Option<&Result<Value, Diagnostic>>,
+) -> Result<(), WriteError> {
+    let mut meta = Map::new();
+    meta.insert("lifecycle".into(), json!(lifecycle));
+    meta.insert("transition".into(), json!(transition.name));
+    match result {
+        Some(Ok(Value::Bool(true))) => Ok(()),
+        Some(Ok(Value::Bool(false) | Value::Null)) => Err(WriteError::Rule(vec![FieldError {
+            field: None,
+            code: Some(TRANSITION_GUARD_FAILED.to_owned()),
+            message: transition
+                .guard_message
+                .clone()
+                .unwrap_or_else(|| format!("The guard of transition '{}' is not met", transition.name)),
+            meta,
+        }])),
+        // R30: fail closed, naming the lifecycle and transition, never a value.
+        _ => Err(conflict(
+            TRANSITION_GUARD_ERROR,
+            format!(
+                "The guard of transition '{}' of lifecycle '{lifecycle}' could not be evaluated",
+                transition.name
+            ),
+            meta,
+        )),
+    }
+}
+
 /// Stage 8a's guard (R5, R16, R30), bound to every collection.
 pub struct Stage {
     settings: Settings,
@@ -757,30 +844,7 @@ impl LifecycleHook for Stage {
                     Some((write.lifecycle, write.transition)),
                 )
                 .await?;
-            let mut meta = Map::new();
-            meta.insert("lifecycle".into(), json!(write.lifecycle));
-            meta.insert("transition".into(), json!(write.transition));
-            match results.get(&key) {
-                Some(Ok(Value::Bool(true))) => Ok(()),
-                Some(Ok(Value::Bool(false) | Value::Null)) => Err(WriteError::Rule(vec![FieldError {
-                    field: None,
-                    code: Some(TRANSITION_GUARD_FAILED.to_owned()),
-                    message: transition
-                        .guard_message
-                        .clone()
-                        .unwrap_or_else(|| format!("The guard of transition '{}' is not met", transition.name)),
-                    meta,
-                }])),
-                // R30: fail closed, naming the lifecycle and transition, never a value.
-                _ => Err(conflict(
-                    TRANSITION_GUARD_ERROR,
-                    format!(
-                        "The guard of transition '{}' of lifecycle '{}' could not be evaluated",
-                        write.transition, write.lifecycle
-                    ),
-                    meta,
-                )),
-            }
+            judge(write.lifecycle, transition, results.get(&key))
         }
         .boxed()
     }
@@ -822,6 +886,10 @@ struct Rules {
     settings: Settings,
 }
 
+/// The option check of `fields` and `global-picklists` (R2): an option a state names is retired,
+/// never removed.
+struct Options;
+
 /// The audit hook of `lifecycles` (R32).
 #[derive(Debug, Default)]
 struct Audit;
@@ -832,7 +900,10 @@ pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
         settings: settings.clone(),
     });
     let audit = Arc::new(Audit);
+    let options = Arc::new(Options);
     builder
+        .validator("fields", OPTIONS_NAME, options.clone())
+        .validator("global-picklists", OPTIONS_NAME, options)
         .validator(LIFECYCLES, NAME, rules.clone())
         .effect(LIFECYCLES, NAME, rules.clone())
         .delete_effect(LIFECYCLES, NAME, rules)
@@ -898,6 +969,25 @@ pub fn unreachable(
         }
     }
     states.iter().filter(|s| !seen.contains(s.as_str())).cloned().collect()
+}
+
+/// R10: `409 IN_USE` naming the state and a bounded count of the records that hold it.
+fn in_use(state: &str, held: usize, cap: i64) -> WriteError {
+    let capped = i64::try_from(held).unwrap_or(i64::MAX) > cap;
+    let count = if capped {
+        cap
+    } else {
+        i64::try_from(held).unwrap_or(cap)
+    };
+    let mut meta = Map::new();
+    meta.insert("state".into(), json!(state));
+    meta.insert("count".into(), json!(count));
+    meta.insert("countCapped".into(), json!(capped));
+    conflict(
+        crate::guards::references::IN_USE,
+        format!("{count} record(s) hold the state '{state}'"),
+        meta,
+    )
 }
 
 fn at(pointer: &str, code: &str, detail: impl Into<String>) -> FieldError {
@@ -1226,6 +1316,43 @@ impl ValidatorHook for Rules {
                     );
                 }
             }
+            // R10: records that already use the lifecycle's states.
+            if errors.is_empty()
+                && active
+                && let (Some(field), Some(resolved)) = (picklist, resolved.as_ref())
+            {
+                let cap =
+                    i64::try_from(view.u64_or(IN_USE_COUNT_CAP, DEFAULT_IN_USE_COUNT_CAP)).unwrap_or(i64::MAX - 1);
+                let was_bound = before.is_some_and(|b| b.get("active") != Some(&Value::Bool(false)));
+                let (states, within, used): (Vec<String>, bool, Vec<String>) = if was_bound {
+                    let kept = state_names.clone();
+                    let removed = before
+                        .and_then(|b| objects(b, "states"))
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned))
+                        .filter(|name| !kept.contains(name))
+                        .collect::<Vec<_>>();
+                    (removed.clone(), true, removed)
+                } else {
+                    (state_names.clone(), false, Vec::new())
+                };
+                if within {
+                    for state in used {
+                        let held =
+                            store::held_values(tx, resolved, field, &[state.clone()], true, cap.saturating_add(1))
+                                .await?;
+                        if !held.is_empty() {
+                            return Err(in_use(&state, held.len(), cap));
+                        }
+                    }
+                } else {
+                    let held = store::held_values(tx, resolved, field, &states, false, cap.saturating_add(1)).await?;
+                    if let Some(first) = held.first() {
+                        return Err(in_use(first.as_deref().unwrap_or_default(), held.len(), cap));
+                    }
+                }
+            }
             Ok(errors)
         }
         .boxed()
@@ -1259,6 +1386,124 @@ impl ValidatorHook for Rules {
                     trigger,
                     "field-types",
                     &["key", "computed", "storageType", "companions"],
+                ));
+                reads.push(StoredRead::new(trigger.clone(), "collections", "name"));
+                reads
+            })
+            .collect()
+    }
+}
+
+/// The option values of a picklist spec, retired or not.
+fn option_values(picklist: Option<&Value>) -> BTreeSet<String> {
+    options(picklist).into_iter().map(|(value, _)| value).collect()
+}
+
+impl ValidatorHook for Options {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let Some(before) = before else {
+                return Ok(Vec::new());
+            };
+            if !matches!(tx, Tx::Tenant(_)) {
+                return Ok(Vec::new());
+            }
+            let global = context.collection.name() == "global-picklists";
+            let attribute = if global { "values" } else { "picklist" };
+            let holder = |record: &Record| -> Option<Value> {
+                let value = record.get(attribute).cloned()?;
+                Some(if global { json!({ "values": value }) } else { value })
+            };
+            let (old, new) = (
+                option_values(holder(before).as_ref()),
+                option_values(holder(after).as_ref()),
+            );
+            let removed: Vec<&String> = old.iter().filter(|value| !new.contains(*value)).collect();
+            let inline = |record: &Record| record.get("picklist").and_then(|p| p.get("values")).is_some();
+            if removed.is_empty() || (!global && !(inline(before) && inline(after))) {
+                return Ok(Vec::new());
+            }
+            let (Some(lifecycles), Some(collections), Some(fields)) = (
+                context.registry.get(LIFECYCLES),
+                context.registry.get("collections"),
+                context.registry.get("fields"),
+            ) else {
+                return Ok(Vec::new());
+            };
+            let active: Vec<Record> = store::list(tx, lifecycles)
+                .await?
+                .into_iter()
+                .filter(|l| l.get("active") != Some(&Value::Bool(false)))
+                .collect();
+            for lifecycle in active {
+                let (Some(collection), Some(field)) = (text(&lifecycle, "collection"), text(&lifecycle, "field"))
+                else {
+                    continue;
+                };
+                let bound = if global {
+                    let Some(parent) = store::find_by(tx, collections, "name", &json!(collection)).await?.pop() else {
+                        continue;
+                    };
+                    let parent = parent.get("id").cloned().unwrap_or(Value::Null);
+                    store::find_by(tx, fields, "collectionId", &parent)
+                        .await?
+                        .iter()
+                        .any(|f| {
+                            text(f, "name") == Some(field)
+                                && f.get("picklist").and_then(|p| p.get("global")).and_then(Value::as_str)
+                                    == text(after, "name")
+                        })
+                } else {
+                    let parent = store::find_by(tx, collections, "name", &json!(collection)).await?.pop();
+                    text(after, "name") == Some(field)
+                        && parent.is_some_and(|p| p.get("id") == after.get("collectionId"))
+                };
+                if !bound {
+                    continue;
+                }
+                let states: BTreeSet<String> = objects(&lifecycle, "states")
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned))
+                    .collect();
+                if let Some(state) = removed.iter().find(|value| states.contains(**value)) {
+                    return Err(conflict(
+                        crate::guards::references::IN_USE,
+                        format!(
+                            "Option '{state}' is a state of lifecycle '{}': retire it instead",
+                            text(&lifecycle, "name").unwrap_or_default()
+                        ),
+                        Map::from_iter([
+                            ("lifecycle".to_owned(), json!(text(&lifecycle, "name"))),
+                            ("state".to_owned(), json!(state)),
+                        ]),
+                    ));
+                }
+            }
+            Ok(Vec::new())
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &core_model::Collection) -> Vec<StoredRead> {
+        [Trigger::AnyUpdate]
+            .iter()
+            .flat_map(|trigger| {
+                let mut reads = StoredRead::each(
+                    trigger,
+                    LIFECYCLES,
+                    &["name", "collection", "field", "active", "states"],
+                );
+                reads.extend(StoredRead::each(
+                    trigger,
+                    "fields",
+                    &["name", "collectionId", "picklist"],
                 ));
                 reads.push(StoredRead::new(trigger.clone(), "collections", "name"));
                 reads

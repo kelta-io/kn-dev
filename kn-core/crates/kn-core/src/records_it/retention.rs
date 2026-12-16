@@ -13,6 +13,7 @@ use core_jobs::retention::invitations::Invitations;
 use core_jobs::retention::job_runs::JobRuns;
 use core_jobs::retention::pats::Pats;
 use core_jobs::retention::quota::QuotaUsage;
+use core_jobs::retention::transitions::Transitions;
 use core_jobs::retention::{Bounds, Extra, Log, Retention};
 
 use super::history_it::{fields, tracked};
@@ -22,7 +23,7 @@ use super::*;
 /// Every core retention type and its seeded job row (spec p3/04 §1, C2; kn-dev spec p6/09 C15's
 /// bulk jobs, kn-dev spec p6/12's documents), and kn-identity's, which the platform package
 /// installs in every tenant (kn-dev spec p5/08 C24).
-const SEEDED_ROWS: [(&str, &str); 11] = [
+const SEEDED_ROWS: [(&str, &str); 12] = [
     ("job-runs-retention", "core.job-runs.retention"),
     ("flow-runs-retention", "core.flow-runs.retention"),
     ("history-retention", "core.history.retention"),
@@ -34,6 +35,7 @@ const SEEDED_ROWS: [(&str, &str); 11] = [
     ("documents-retention", "core.documents.retention"),
     ("atomic-idempotency-retention", "core.atomic.idempotency.retention"),
     ("authorization-retention", "kn-identity.authorization.retention"),
+    ("lifecycle-transitions-retention", "core.lifecycles.retention"),
 ];
 
 fn bounds(dry_run: bool, batch_size: u64, max_batches: u64) -> Bounds {
@@ -213,6 +215,7 @@ async fn every_type(h: &Harness) -> Vec<(&'static str, Vec<&'static str>, Vec<&'
         of(h, QuotaUsage::new(Vec::new())).await,
         of(h, Invitations).await,
         of(h, Idempotency).await,
+        of(h, Transitions).await,
     ]
 }
 
@@ -245,6 +248,7 @@ fn index_of(table: &str) -> &'static str {
         "org_node_period_usage" => "org_node_period_usage_period",
         "org_node_invitation" => "org_node_invitation_created",
         "idempotency_key" => "idempotency_key_created",
+        "record_transition" => "record_transition_age",
         other => panic!("no index named for {other}"),
     }
 }
@@ -276,6 +280,7 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
         ),
         (Invitations.tables().to_vec(), Extra::None),
         (Idempotency.tables().to_vec(), Extra::None),
+        (Transitions.tables().to_vec(), Extra::None),
     ];
     for (tables, extra) in logs {
         for table in tables {
@@ -1070,5 +1075,68 @@ async fn idempotency_keys_go_after_their_window_in_hours(pool: PgPoolOptions, co
             .unwrap()
     };
     assert_eq!(keys, ["young-a", "young-b"]);
+    h.stop().await;
+}
+
+/// A transition row of the harness tenant created `days` ago (the root node, a made-up record).
+async fn transition_row(h: &Harness, days: i32) {
+    h.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO record_transition (id, tenant_id, org_node_id, collection_name, record_id, lifecycle, \
+             transition, from_state, to_state, change_source, created_at) \
+             SELECT gen_random_uuid(), '{tenant}', n.id, 'quotes', gen_random_uuid(), 'quote-flow', 'send', \
+             'draft', 'sent', 'API', now() - make_interval(days => {days}) \
+             FROM org_node n WHERE n.tenant_id = '{tenant}' AND n.parent_id IS NULL",
+            tenant = h.scope.id().as_uuid(),
+        ))
+        .await;
+}
+
+/// Kn-dev spec p10/01 R27: the seeded window `0` keeps every transition record (a run does
+/// nothing); a window deletes only the rows older than it, oldest first, and a dry run matches
+/// the same rows and deletes none. The select goes through `record_transition_age` (`each_predicate_uses_its_index`)
+/// and counts no table (`no_count_star`).
+#[sqlx::test(migrations = false)]
+async fn transition_records_are_kept_until_a_window_is_set(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    for days in [400, 200, 40, 1] {
+        transition_row(&h, days).await;
+    }
+    const ROWS: &str = "SELECT count(*) FROM record_transition";
+    let sweep = sweep_of(&h, Transitions).await;
+    assert!(sweep.kept(&h.scope).await, "the seeded window keeps every row");
+    assert_eq!(number(&h, ROWS).await, 4);
+
+    tenant_setting(&h, &h.scope, "lifecycles.transition-retention-days", "90").await;
+    let sweep = sweep_of(&h, Transitions).await;
+    assert!(!sweep.kept(&h.scope).await);
+    let (read, extra) = sweep.bounds(&h.scope).await;
+    assert_eq!((read.max_age_days, read.dry_run), (90, false));
+    let dry = sweep
+        .sweep(
+            &h.scope,
+            Bounds {
+                max_age_days: 90,
+                ..bounds(true, 100, 10)
+            },
+            &extra,
+        )
+        .await
+        .unwrap();
+    assert_eq!((dry.matched, dry.deleted), (2, 0));
+    assert_eq!(number(&h, ROWS).await, 4);
+    let out = sweep
+        .sweep(
+            &h.scope,
+            Bounds {
+                max_age_days: 90,
+                ..armed()
+            },
+            &extra,
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.deleted, 2);
+    assert_eq!(number(&h, ROWS).await, 2);
     h.stop().await;
 }

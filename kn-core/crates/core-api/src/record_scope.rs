@@ -23,6 +23,9 @@ pub struct RecordPair {
     pub collection: &'static str,
     /// The field holding the record's id.
     pub record: &'static str,
+    /// Whether a list that names the collection alone is a scope too (kn-dev spec p10/01 R28):
+    /// every row of that collection, for a caller who reads it whole.
+    pub whole: bool,
 }
 
 /// The record a record-scoped list names, as the access stage reads it.
@@ -59,6 +62,18 @@ pub(crate) struct Scoped {
 }
 
 impl Scoped {
+    /// The scope of one row's subject, named by the row itself (kn-dev spec p10/01 R28).
+    pub(crate) fn row(collection: &str, record: &str) -> Self {
+        Self {
+            request: Vec::new(),
+            consumed: vec![
+                ("filter[collection]".to_owned(), collection.to_owned()),
+                ("filter[record]".to_owned(), record.to_owned()),
+            ],
+            rest: Vec::new(),
+        }
+    }
+
     /// The collection's name and the record's id, as sent.
     pub(crate) fn named(&self) -> (&str, &str) {
         let value = |at: usize| self.consumed.get(at).map_or("", |(_, value)| value.as_str());
@@ -82,6 +97,7 @@ pub(crate) fn named(params: &[(String, String)], pair: RecordPair) -> [bool; 2] 
 /// (kn-dev spec p3/07 C8).
 pub(crate) fn unpaired(params: &[(String, String)], pair: RecordPair) -> Option<String> {
     match named(params, pair) {
+        [true, false] if pair.whole => None,
         [true, false] => Some(format!("filter[{}]", pair.record)),
         [false, true] => Some(format!("filter[{}]", pair.collection)),
         _ => None,
@@ -92,12 +108,18 @@ pub(crate) fn unpaired(params: &[(String, String)], pair: RecordPair) -> Option<
 /// (the list stays refused); else each named exactly once, by `filter[<field>]` or
 /// `filter[<field>][eq]`, with one value, or `400 INVALID_QUERY` at each parameter that is not.
 pub(crate) fn scoped(params: &[(String, String)], pair: RecordPair) -> Option<Result<Scoped, ApiError>> {
-    if named(params, pair) != [true, true] {
+    let whole = pair.whole && named(params, pair) == [true, false];
+    if named(params, pair) != [true, true] && !whole {
         return None;
     }
     let mut errors = Vec::new();
     let mut consumed = Vec::new();
-    for field in [pair.collection, pair.record] {
+    let fields: &[&str] = if whole {
+        &[pair.collection]
+    } else {
+        &[pair.collection, pair.record]
+    };
+    for field in fields.iter().copied() {
         let sent: Vec<&(String, String)> = params.iter().filter(|(key, _)| names(key, field)).collect();
         if sent.len() > 1 {
             errors.extend(sent.iter().map(|(key, _)| {
@@ -145,6 +167,7 @@ mod tests {
     use super::*;
 
     const PAIR: RecordPair = RecordPair {
+        whole: false,
         collection: "collection",
         record: "record",
     };

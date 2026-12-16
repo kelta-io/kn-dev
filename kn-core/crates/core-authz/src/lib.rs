@@ -81,6 +81,7 @@ pub mod snapshot;
 pub mod tenant_edge;
 #[cfg(test)]
 mod tests;
+pub mod transition_scope;
 pub mod tree_gate;
 pub mod trigger_permission;
 pub mod ui_messages;

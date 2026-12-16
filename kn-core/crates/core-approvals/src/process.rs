@@ -29,7 +29,7 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
-use crate::pinned::{FieldUpdates, Outcome, Pinned, Step};
+use crate::pinned::{FieldUpdates, Outcome, OutcomeTransitions, Pinned, Step};
 use crate::{
     Approvals, MAX_APPROVERS, MAX_FIELD_UPDATES, MAX_STEPS, PROCESSES, REQUESTS, id_of, store as approvals_store,
     system, text, user_collection,
@@ -94,6 +94,7 @@ fn shapes(after: &Record) -> Vec<FieldError> {
     [
         ("steps", "#/properties/steps"),
         ("fieldUpdates", "#/$defs/fieldUpdates"),
+        ("outcomeTransitions", "#/$defs/outcomeTransitions"),
     ]
     .into_iter()
     .filter_map(|(field, fragment)| after.get(field).filter(|v| !v.is_null()).map(|v| (field, fragment, v)))
@@ -211,6 +212,15 @@ impl ProcessHooks {
                     ));
                     continue;
                 };
+                if collection.lifecycles.iter().any(|l| l.field == update.field) {
+                    // Kn-dev spec p10/01 R13: a transition is the one writer of a bound field.
+                    errors.push(FieldError::new(
+                        &format!("{at}/field"),
+                        core_metadata::lifecycles::TRANSITION_MANAGED,
+                        "a lifecycle's field changes only through a transition: name it in outcomeTransitions",
+                    ));
+                    continue;
+                }
                 if is_computed(field) {
                     errors.push(FieldError::new(
                         &format!("{at}/field"),
@@ -245,6 +255,29 @@ impl ProcessHooks {
                         "the writer could not write this field",
                     ));
                 }
+            }
+        }
+        // Kn-dev spec p10/01 R22: each named transition exists on the process's collection.
+        let named: OutcomeTransitions = match after.get("outcomeTransitions") {
+            None | Some(Value::Null) => OutcomeTransitions::default(),
+            Some(value) => serde_json::from_value(value.clone()).unwrap_or_default(),
+        };
+        for outcome in Outcome::ALL {
+            let Some(reference) = named.of(outcome) else { continue };
+            let firing = core_metadata::lifecycles::Firing {
+                lifecycle: Some(reference.lifecycle.clone()),
+                transition: reference.transition.clone(),
+                ..core_metadata::lifecycles::Firing::default()
+            };
+            if core_metadata::lifecycles::resolve(&collection, &firing).is_err() {
+                errors.push(FieldError::new(
+                    &format!("outcomeTransitions/{}/transition", outcome.as_str()),
+                    "reference",
+                    format!(
+                        "collection '{name}' has no active transition '{}' in lifecycle '{}'",
+                        reference.transition, reference.lifecycle
+                    ),
+                ));
             }
         }
         Ok(errors)

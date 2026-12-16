@@ -3307,6 +3307,7 @@ mod auth_methods;
 mod bulk_jobs;
 mod cascades;
 mod connected_apps;
+mod lifecycles;
 pub(crate) mod operation_plans;
 mod request_evidence;
 

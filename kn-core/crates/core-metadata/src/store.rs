@@ -1167,6 +1167,46 @@ pub async fn count_unexpired(
     Ok(on_conn!(tx, |conn| qb.build_query_scalar().fetch_one(conn).await)?)
 }
 
+/// Up to `limit` stored values of `field` among the rows of `collection`: those in `states`
+/// (`within`), or those outside them, a null included (kn-dev spec p10/01 R10: a lifecycle's
+/// in-use counts). Each is the value as text, `None` for a null.
+pub async fn held_values(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    field: &Field,
+    states: &[String],
+    within: bool,
+    limit: i64,
+) -> Result<Vec<Option<String>>, WriteError> {
+    let column = quote(&field.column);
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT t.{column}::text FROM {} AS t",
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    if within {
+        qb.push(format!(" AND t.{column} IN ("));
+    } else {
+        qb.push(format!(" AND (t.{column} IS NULL OR t.{column} NOT IN ("));
+    }
+    for (i, state) in states.iter().enumerate() {
+        if i > 0 {
+            qb.push(", ");
+        }
+        push_value(&mut qb, field, &Value::String(state.clone()))?;
+    }
+    if states.is_empty() {
+        qb.push("NULL");
+    }
+    qb.push(if within { ")" } else { "))" });
+    qb.push(" LIMIT ");
+    qb.push_bind(limit);
+    Ok(on_conn!(tx, |conn| qb
+        .build_query_scalar::<Option<String>>()
+        .fetch_all(conn)
+        .await)?)
+}
+
 /// The value of `per` with the most rows matching `matching`, and that count (spec p2/06: the
 /// usage of a `per` quota); `None` when no row matches. Ties go to the smallest value.
 pub async fn top_group(

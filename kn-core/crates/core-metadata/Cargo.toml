@@ -54,4 +54,5 @@ uuid.features = ["v5", "v7"]
 insta.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "macros", "rt", "time"] }

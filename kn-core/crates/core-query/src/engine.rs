@@ -1162,6 +1162,20 @@ impl Engine {
         Ok(fired)
     }
 
+    /// The guards of `collection`'s lifecycles on the stored `record` (kn-dev spec p10/01 R19):
+    /// each `(lifecycle, transition)` to whether it holds, a failing evaluation counting false.
+    pub async fn transition_guards(
+        &self,
+        tenant: kn_db::TenantId,
+        collection: &Collection,
+        record: &Record,
+    ) -> Result<std::collections::BTreeMap<(String, String), bool>, EngineError> {
+        self.pipeline
+            .guards(collection, Some(tenant), record)
+            .await
+            .map_err(|e| write_error(collection, Write::Update, &Record::new(), None, e))
+    }
+
     /// The admission of a `PATCH` of `raw` with no body and no write: what [`Engine::update`]
     /// runs before its stages (the locked record, in `conditions` or a missing one, then the
     /// caller's admission and stage 1a; `Pipeline::admit_update`). The stored record.

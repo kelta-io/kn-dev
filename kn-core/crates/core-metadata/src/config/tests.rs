@@ -39,6 +39,7 @@ fn phase1_types() {
             "flows",
             "global-picklists",
             "job-types",
+            "lifecycles",
             "list-views",
             "member-quotas",
             "message-templates",

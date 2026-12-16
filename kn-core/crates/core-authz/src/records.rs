@@ -907,7 +907,20 @@ impl Gate for RecordGate {
     }
 
     fn record_scope_of(&self, name: &str) -> Option<core_api::record_scope::RecordPair> {
-        (name == crate::run_scope::FLOW_RUNS).then_some(crate::run_scope::PAIR)
+        match name {
+            crate::run_scope::FLOW_RUNS => Some(crate::run_scope::PAIR),
+            core_model::RECORD_TRANSITIONS => Some(crate::transition_scope::PAIR),
+            _ => None,
+        }
+    }
+
+    fn subject_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a Collection,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<(String, Uuid)>, ApiError>> {
+        Box::pin(crate::transition_scope::subject_of(tx, collection, id))
     }
 
     fn record_scope<'a>(
@@ -917,7 +930,11 @@ impl Gate for RecordGate {
         collection: &'a Collection,
         through: &'a core_api::record_scope::Through<'a>,
     ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
-        // Kn-dev spec p3/12 C6: the access stage's record scope of flow runs.
+        // Kn-dev spec p3/12 C6: the access stage's record scope of flow runs; kn-dev spec p10/01
+        // R28: the scope of a record's transitions.
+        if collection.name() == core_model::RECORD_TRANSITIONS {
+            return Box::pin(async move { crate::read_scope::transition_record_scope(caller, collection, through) });
+        }
         Box::pin(crate::read_scope::run_record_scope(caller, tx, collection, through))
     }
 

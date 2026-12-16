@@ -79,6 +79,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "lifecycle-transitions-retention",
+      "description": "Removes old stage-history rows when lifecycles.transition-retention-days is set (kn-dev spec p10/01 R27).",
+      "jobType": "core.lifecycles.retention",
+      "parameters": {},
+      "cron": "37 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "org-node-export-expiry",
       "description": "Cancels unconfirmed offboarding exports and erases expired ones (kn-dev spec p9/12 R37).",
       "jobType": "core.org-node.export-expiry",

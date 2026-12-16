@@ -26,8 +26,8 @@ use uuid::Uuid;
 use crate::pinned::{Outcome, Pinned};
 use crate::submit::{lock_record, only};
 use crate::{
-    APPROVAL_NOT_PENDING, ASSIGNMENTS, Approvals, REQUESTS, acting_user, apply_updates, assign, caller, cancel_pending,
-    conflict, ending, id_of, now, steps, system, text, user_collection, write_request,
+    APPROVAL_NOT_PENDING, ASSIGNMENTS, Approvals, REQUESTS, acting_user, apply_transition, apply_updates, assign,
+    caller, cancel_pending, conflict, ending, id_of, now, steps, system, text, user_collection, write_request,
 };
 
 /// What a decision may send.
@@ -114,6 +114,20 @@ impl AssignmentHooks {
             let updates = pinned.field_updates.of(Outcome::Reject);
             pending
                 .extend(apply_updates(&context, tx, id, Some(user), name, record_id, Outcome::Reject, updates).await?);
+            let reference = pinned.outcome_transitions.of(Outcome::Reject);
+            pending.extend(
+                apply_transition(
+                    &context,
+                    tx,
+                    id,
+                    Some(user),
+                    name,
+                    record_id,
+                    reference,
+                    text(decided, "comment"),
+                )
+                .await?,
+            );
             return Ok(pending);
         }
         let index = decided.get("stepIndex").and_then(Value::as_u64).unwrap_or(0);
@@ -168,6 +182,20 @@ impl AssignmentHooks {
                 let updates = pinned.field_updates.of(Outcome::Approve);
                 pending.extend(
                     apply_updates(&context, tx, id, Some(user), name, record_id, Outcome::Approve, updates).await?,
+                );
+                let reference = pinned.outcome_transitions.of(Outcome::Approve);
+                pending.extend(
+                    apply_transition(
+                        &context,
+                        tx,
+                        id,
+                        Some(user),
+                        name,
+                        record_id,
+                        reference,
+                        text(decided, "comment"),
+                    )
+                    .await?,
                 );
             }
         }

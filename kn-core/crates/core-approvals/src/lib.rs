@@ -40,7 +40,7 @@ use uuid::Uuid;
 
 pub use core_authz::approvals::{ASSIGNMENTS, MANAGE_APPROVALS, REQUESTS};
 
-use crate::pinned::{Current, Outcome, Update};
+use crate::pinned::{Current, Outcome, TransitionRef, Update};
 
 /// The processes' config type.
 pub const PROCESSES: &str = "approval-processes";
@@ -371,6 +371,45 @@ pub(crate) async fn apply_updates(
         }
         Err(error) => Err(refused(refusal_code(&error))),
     }
+}
+
+/// `outcome`'s lifecycle transition on record `record` of `collection` (kn-dev spec p10/01 R22,
+/// R23): fired as the approval's own write in the action's transaction. The transition's
+/// permission is not required, its `from` state and guard are, and `comment` is the statement
+/// when the transition takes one. A refusal answers as the transition's own (`409
+/// TRANSITION_NOT_ALLOWED`, `422 TRANSITION_GUARD_FAILED`, ...) and the action writes nothing.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn apply_transition(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    request: Uuid,
+    user: Option<Uuid>,
+    collection: &str,
+    record: Uuid,
+    reference: Option<&TransitionRef>,
+    comment: Option<&str>,
+) -> Result<Vec<PendingReceipt>, WriteError> {
+    let Some(reference) = reference else {
+        return Ok(Vec::new());
+    };
+    let Some(target) = user_collection(context, tx, collection).await? else {
+        return Err(WriteError::Internal(format!("the collection {collection} is gone")));
+    };
+    let mut firing = core_metadata::lifecycles::Firing {
+        lifecycle: Some(reference.lifecycle.clone()),
+        transition: reference.transition.clone(),
+        ..core_metadata::lifecycles::Firing::default()
+    };
+    let (_, transition) = core_metadata::lifecycles::resolve(&target, &firing)?;
+    if transition.reason != core_model::Need::None {
+        firing.reason = comment.filter(|c| !c.is_empty()).map(str::to_owned);
+    }
+    let writes = writes(context, tx.tenant(), request, user);
+    let fired = core_metadata::lifecycles::fire(context.pipeline, tx, &writes, &target, record, &firing, true, &|_| {
+        Ok(())
+    })
+    .await?;
+    Ok(fired.written.pending)
 }
 
 /// The code a refused write names: its first field error's, else its own (a refusing rule's is

@@ -68,3 +68,7 @@ CREATE POLICY org_node_root_insert ON public.record_transition AS RESTRICTIVE FO
 CREATE POLICY org_node_root_update ON public.record_transition AS RESTRICTIVE FOR UPDATE TO kn_org_root
     USING (true) WITH CHECK (EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid) AND c.descendant_id = org_node_id));
 
+
+-- Kn-dev spec p10/01 R22: the transition each outcome of an approval process fires.
+ALTER TABLE approval_process
+    ADD COLUMN outcome_transitions jsonb CHECK (outcome_transitions IS NULL OR jsonb_typeof(outcome_transitions) = 'object');

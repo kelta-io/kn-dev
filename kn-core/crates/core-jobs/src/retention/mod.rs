@@ -17,6 +17,8 @@
 //! - [`quota`]: `core.quota-usage.retention`, ended quota periods (C13).
 //! - [`invitations`]: `core.org-node-invitations.retention`, old org node invitations (kn-dev spec
 //!   p9/07 R23).
+//! - [`transitions`]: `core.lifecycles.retention`, the stage history (kn-dev spec p10/01 R27); a
+//!   window of `0` keeps every row ([`Log::keeps`]).
 //! - [`idempotency`]: `core.atomic.idempotency.retention`, expired atomic-request keys and their
 //!   stored answers (kn-dev spec p10/02 R19); its window is in hours ([`Unit`]).
 
@@ -28,6 +30,7 @@ pub mod invitations;
 pub mod job_runs;
 pub mod pats;
 pub mod quota;
+pub mod transitions;
 
 use std::sync::{Arc, OnceLock};
 
@@ -196,6 +199,10 @@ pub trait Log: Send + Sync + 'static {
     }
     /// Its tables, swept in order.
     fn tables(&self) -> &[Table];
+    /// Whether the tenant's settings keep every row, so a run does nothing (a window of `0`).
+    fn keeps(&self, _view: &View) -> bool {
+        false
+    }
     /// Its `$6`, read from the tenant's settings at the run's start.
     fn extra(&self, _view: &View) -> Extra {
         Extra::None
@@ -255,6 +262,16 @@ impl<L: Log> Retention<L> {
             max_batches: platform.u64_or(MAX_BATCHES_KEY, 20).max(1),
         };
         (bounds, self.log.extra(&view))
+    }
+
+    /// Whether `tenant`'s settings keep every row of the log (the type's [`Log::keeps`]).
+    pub async fn kept(&self, tenant: &TenantScope) -> bool {
+        let view = self
+            .settings
+            .tenant(tenant.id())
+            .await
+            .unwrap_or_else(|_| self.settings.platform().clone());
+        self.log.keeps(&view)
     }
 
     /// One sweep of `tenant`'s log under `bounds`, then the type's own step.
@@ -377,6 +394,16 @@ impl<L: Log> TypeHandler for Retention<L> {
     fn run<'a>(&'a self, run: TypeRun<'a>) -> BoxFuture<'a, Result<TypeOutput, TypeFailure>> {
         async move {
             let (bounds, extra) = self.bounds(run.tenant).await;
+            if self.kept(run.tenant).await {
+                let kept = Summary {
+                    bounds,
+                    cutoff: Timestamp::UNIX_EPOCH,
+                    matched: 0,
+                    deleted: 0,
+                    remaining: false,
+                };
+                return Ok(kept.output());
+            }
             Ok(self.sweep(run.tenant, bounds, &extra).await?.output())
         }
         .boxed()
@@ -414,5 +441,6 @@ pub fn handlers(
         of(db, settings, quota::QuotaUsage::new(monthly_quotas)),
         of(db, settings, invitations::Invitations),
         of(db, settings, idempotency::Idempotency),
+        of(db, settings, transitions::Transitions),
     ]
 }
