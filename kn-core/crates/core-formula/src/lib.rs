@@ -13,6 +13,8 @@ mod error;
 mod evaluator;
 mod json_number;
 mod limits;
+mod money;
+mod money_fns;
 mod parser;
 mod program;
 mod text;
@@ -44,11 +46,14 @@ pub use engine::{
     tzdb_version,
 };
 pub use limits::Limits;
+pub use money::{RateError, RateMatch, RateRow, resolve_rate};
 pub use types::{FieldSchema, FieldType, ValueType};
 
 #[cfg(any(test, feature = "conformance"))]
 fn builtin_names() -> Vec<&'static str> {
-    builtins::ALL.iter().map(|builtin| builtin.name()).collect()
+    // The frozen reference vectors name the 21 functions of the two references; the money
+    // functions (spec p10/03) have their own vectors.
+    builtins::ALL.iter().take(21).map(|builtin| builtin.name()).collect()
 }
 
 #[cfg(any(test, feature = "conformance"))]

@@ -9,13 +9,28 @@ export type FormulaValue =
 /** Own data properties of one immutable record snapshot. */
 export type FormulaValues = Readonly<Record<string, FormulaValue | undefined>>;
 /** Logical context type; numeric strings are numeric only when declared NUMBER. */
-export type FormulaValueType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' | 'DATETIME' | 'JSON' | 'NULL' | 'UNKNOWN';
+export type FormulaValueType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' | 'DATETIME' | 'JSON' | 'MONEY' | 'NULL' | 'UNKNOWN';
 export type FormulaFieldSchema = Readonly<
   Record<string, { readonly type: Exclude<FormulaValueType, 'NULL' | 'UNKNOWN'>; readonly nullable?: boolean }>
 >;
+/** One `fx-rates` row (kn-dev spec p10/03 R13): one unit of `base` is `rate` units of `quote`. */
+export interface FormulaRateRow {
+  readonly base: string;
+  readonly quote: string;
+  readonly rate: string;
+  readonly source: string;
+  readonly validFrom: string;
+  readonly validTo?: string;
+}
 export interface FormulaEnvironment {
   readonly now: string;
   readonly tz: string;
+  /** Currency code to ISO 4217 exponent (spec p10/03 R21): `MONEY()` and `CONVERT()` need it. */
+  readonly currencies?: Readonly<Record<string, number>>;
+  /** The rates `CONVERT` and `FXRATE` resolve against (R15). */
+  readonly rates?: readonly FormulaRateRow[];
+  /** The default rate source (the setting `money.fx.default-source`). */
+  readonly defaultSource?: string;
 }
 export interface FormulaLimits {
   readonly maxExpressionBytes: number;
@@ -37,7 +52,15 @@ export type FormulaDiagnosticCode =
   | 'INVALID_REGEX'
   | 'INVALID_DATE'
   | 'DEPENDENCY_ERROR'
-  | 'PRIOR_VALUE_UNAVAILABLE';
+  | 'PRIOR_VALUE_UNAVAILABLE'
+  | 'MONEY_ROUNDING_REQUIRED'
+  | 'MONEY_ROUNDING_MODE'
+  | 'MONEY_CURRENCIES_UNAVAILABLE'
+  | 'MONEY_CURRENCY_MISMATCH'
+  | 'MONEY_SCALE'
+  | 'MONEY_CURRENCY'
+  | 'FX_RATE_NOT_FOUND'
+  | 'FX_SOURCE_REQUIRED';
 export interface FormulaDiagnostic {
   readonly code: FormulaDiagnosticCode;
   readonly message: string;

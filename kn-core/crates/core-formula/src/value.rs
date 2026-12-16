@@ -24,6 +24,8 @@ pub(crate) enum Value {
     /// Arrays / objects from the record (multi-picklists, JSON fields, geolocation). Opaque:
     /// they can be compared for equality, blank-checked and turned into text, nothing else.
     Json(Arc<serde_json::Value>),
+    /// An amount in one currency (spec p10/03 R16).
+    Money(crate::money::Money),
 }
 
 impl Value {
@@ -44,6 +46,7 @@ impl Value {
             Value::Date(_) => "date",
             Value::DateTime(_) => "datetime",
             Value::Json(_) => "json",
+            Value::Money(_) => "money",
         }
     }
 
@@ -70,6 +73,7 @@ impl Value {
             Value::Date(d) => serde_json::Value::String(format_date(*d)),
             Value::DateTime(t) => serde_json::Value::String(format_timestamp(*t)),
             Value::Json(j) => (**j).clone(),
+            Value::Money(m) => m.to_json(),
         }
     }
 }

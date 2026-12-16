@@ -165,8 +165,13 @@ impl Program {
                 Instr::PushBool(b) => stack.push(Value::Bool(b)),
                 Instr::Neg => {
                     let v = pop(&mut stack);
-                    let n = to_number(&v)?;
-                    stack.push(Value::Number(if n.is_zero() { Decimal::ZERO } else { -n }));
+                    if let Value::Money(m) = &v {
+                        let minor = m.minor.checked_neg().ok_or_else(FormulaError::overflow)?;
+                        stack.push(Value::Money(m.with_minor(minor)));
+                    } else {
+                        let n = to_number(&v)?;
+                        stack.push(Value::Number(if n.is_zero() { Decimal::ZERO } else { -n }));
+                    }
                 }
                 Instr::Not => {
                     let v = pop(&mut stack);
@@ -243,6 +248,11 @@ fn pop(stack: &mut Vec<Value>) -> Value {
 }
 
 fn binary(op: BinOp, l: &Value, r: &Value, env: &Env, budget: &mut crate::limits::Budget) -> Result<Value> {
+    if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div)
+        && (matches!(l, Value::Money(_)) || matches!(r, Value::Money(_)))
+    {
+        return crate::money_fns::binary(op, l, r);
+    }
     let num = |f: fn(Decimal, Decimal) -> Option<Decimal>| -> Result<Value> {
         let (a, b) = (to_number(l)?, to_number(r)?);
         f(a, b).map(Value::Number).ok_or_else(FormulaError::overflow)

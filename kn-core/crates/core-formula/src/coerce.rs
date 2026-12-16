@@ -154,6 +154,7 @@ pub(crate) fn to_text(v: &Value) -> String {
         Value::Date(d) => format_date(*d),
         Value::DateTime(t) => format_timestamp(*t),
         Value::Json(j) => j.to_string(),
+        Value::Money(m) => format!("{} {}", m.amount_text(), m.code),
     }
 }
 
@@ -188,6 +189,7 @@ pub(crate) fn equals(a: &Value, b: &Value, env: &Env) -> bool {
             }
         }
         (Value::Json(x), Value::Json(y)) => x == y,
+        (Value::Money(x), Value::Money(y)) => x == y,
         // Number vs text, boolean vs number, … are never equal (both references agree).
         _ => false,
     }
@@ -206,6 +208,10 @@ pub(crate) fn compare(a: &Value, b: &Value, env: &Env) -> Result<Ordering> {
         // D-07: UTF-16 code-unit order, which is what both String.compareTo and JS `<` use.
         (Value::Text(x), Value::Text(y)) => x.encode_utf16().cmp(y.encode_utf16()),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
+        (Value::Money(x), Value::Money(y)) => {
+            x.same_currency(y)?;
+            x.minor.cmp(&y.minor)
+        }
         (Value::Date(x), Value::Date(y)) => x.cmp(y),
         // D-08: a date/instant against ISO text parses the text (TS compared strings; Java threw).
         (Value::Date(d), Value::Text(s)) if env::parse_date_text(s).is_some() => d.cmp(&text_date(s)?),

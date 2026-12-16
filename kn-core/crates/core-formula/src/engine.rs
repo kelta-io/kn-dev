@@ -49,6 +49,12 @@ impl Diagnostic {
                 ErrorKind::InvalidRegex => "Invalid regular expression",
                 ErrorKind::InvalidDate => "Invalid date value",
                 ErrorKind::Limit => "Formula resource limit exceeded",
+                ErrorKind::MoneyCurrencyMismatch => "Amounts are in different currencies",
+                ErrorKind::MoneyScale => "Amount has more digits than the currency allows",
+                ErrorKind::MoneyCurrency => "Unknown currency",
+                ErrorKind::MoneyCurrenciesUnavailable => "No currency table was supplied",
+                ErrorKind::FxRateNotFound => "No exchange rate is valid for that day",
+                ErrorKind::FxSourceRequired => "No exchange-rate source was named",
                 _ => "Formula value has an incompatible type",
             }
             .to_string()
@@ -71,6 +77,18 @@ pub struct Environment {
     pub now: String,
     /// UTC, a fixed offset, or an IANA name from the bundled database.
     pub tz: String,
+    /// The currency exponents (code to ISO 4217 exponent) the host reads: an input like the clock
+    /// (kn-dev spec p10/03 R21). `MONEY()` and `CONVERT()` need it; a host that passes none gets
+    /// `MONEY_CURRENCIES_UNAVAILABLE` there, and a money field read takes its exponent from the
+    /// amount's own digits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currencies: Option<std::collections::BTreeMap<String, u8>>,
+    /// The `fx-rates` rows `CONVERT` and `FXRATE` resolve against (R15).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rates: Vec<crate::money::RateRow>,
+    /// The setting `money.fx.default-source` (R15); the source when a call names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_source: Option<String>,
 }
 
 impl Environment {
@@ -92,6 +110,9 @@ impl Environment {
         Ok(Self {
             now: format_timestamp(timestamp),
             tz: tz.to_string(),
+            currencies: None,
+            rates: Vec::new(),
+            default_source: None,
         })
     }
 
@@ -102,7 +123,12 @@ impl Environment {
                 false,
             )
         })?;
-        Env::from_millis(now.as_millisecond(), &self.tz).map_err(|error| Diagnostic::from_error(error, false))
+        let mut env =
+            Env::from_millis(now.as_millisecond(), &self.tz).map_err(|error| Diagnostic::from_error(error, false))?;
+        env.currencies = self.currencies.clone().map(Arc::new);
+        env.rates = Arc::from(self.rates.clone());
+        env.default_source = self.default_source.as_deref().map(Arc::from);
+        Ok(env)
     }
 }
 
@@ -495,6 +521,7 @@ impl Engine {
         let fields = TypedFields {
             schema: compiled.schema.as_deref(),
             values,
+            currencies: env.currencies.as_deref(),
         };
         compiled
             .program
@@ -542,6 +569,7 @@ impl Engine {
         let fields = TypedFields {
             schema: compiled.schema.as_deref(),
             values,
+            currencies: env.currencies.as_deref(),
         };
         compiled
             .program
@@ -553,6 +581,7 @@ impl Engine {
 struct TypedFields<'a> {
     schema: Option<&'a FieldSchema>,
     values: &'a dyn FieldValues,
+    currencies: Option<&'a std::collections::BTreeMap<String, u8>>,
 }
 impl Fields for TypedFields<'_> {
     fn get_bounded(&self, name: &str, budget: &mut crate::limits::Budget) -> crate::error::Result<Value> {
@@ -611,6 +640,20 @@ impl Fields for TypedFields<'_> {
                 .map(Value::DateTime)
                 .ok_or_else(invalid),
             ValueType::Json => Ok(Value::Json(Arc::new(value.clone()))),
+            ValueType::Money => {
+                let object = value.as_object().ok_or_else(invalid)?;
+                let amount = object.get("amount").and_then(Json::as_str).ok_or_else(invalid)?;
+                let currency = object.get("currency").and_then(Json::as_str).ok_or_else(invalid)?;
+                crate::money::Money::from_wire(amount, currency, self.currencies)
+                    .map(Value::Money)
+                    .map_err(|error| {
+                        if error.kind == ErrorKind::Type {
+                            invalid()
+                        } else {
+                            error
+                        }
+                    })
+            }
             _ => Err(invalid()),
         }
     }

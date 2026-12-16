@@ -36,12 +36,28 @@ pub(crate) enum Builtin {
     Min,
     Regex,
     DateDiff,
+    /// `MONEY(amount, currency [, mode])` (spec p10/03 R20).
+    Money,
+    /// `AMOUNT(m)`: the exact amount in major units.
+    Amount,
+    /// `MINORUNITS(m)`.
+    MinorUnits,
+    /// `CURRENCYOF(m)`.
+    CurrencyOf,
+    /// `MULTIPLY(m, factor, mode)`.
+    Multiply,
+    /// `DIVIDE(m, divisor, mode)`.
+    Divide,
+    /// `CONVERT(m, to, asOf, mode [, source])`.
+    Convert,
+    /// `FXRATE(from, to, asOf [, source])`.
+    FxRate,
     /// The rule-only comparison `ISCHANGED(field)` compiles to: the new value, then the stored one
     /// (kn-dev spec p2/47 R16). Not in [`ALL`]: no expression names it outside a rule.
     IsChanged,
 }
 
-pub(crate) const ALL: [Builtin; 21] = [
+pub(crate) const ALL: [Builtin; 29] = [
     Builtin::Today,
     Builtin::Now,
     Builtin::IsBlank,
@@ -63,6 +79,14 @@ pub(crate) const ALL: [Builtin; 21] = [
     Builtin::Min,
     Builtin::Regex,
     Builtin::DateDiff,
+    Builtin::Money,
+    Builtin::Amount,
+    Builtin::MinorUnits,
+    Builtin::CurrencyOf,
+    Builtin::Multiply,
+    Builtin::Divide,
+    Builtin::Convert,
+    Builtin::FxRate,
 ];
 
 impl Builtin {
@@ -89,6 +113,14 @@ impl Builtin {
             Builtin::Min => "MIN",
             Builtin::Regex => "REGEX",
             Builtin::DateDiff => "DATEDIFF",
+            Builtin::Money => "MONEY",
+            Builtin::Amount => "AMOUNT",
+            Builtin::MinorUnits => "MINORUNITS",
+            Builtin::CurrencyOf => "CURRENCYOF",
+            Builtin::Multiply => "MULTIPLY",
+            Builtin::Divide => "DIVIDE",
+            Builtin::Convert => "CONVERT",
+            Builtin::FxRate => "FXRATE",
             Builtin::IsChanged => "__ISCHANGED",
         }
     }
@@ -108,7 +140,10 @@ impl Builtin {
             | Builtin::Trim
             | Builtin::Text
             | Builtin::Value => 0,
-            Builtin::Not | Builtin::Abs => 1,
+            Builtin::Not | Builtin::Abs | Builtin::Amount | Builtin::MinorUnits | Builtin::CurrencyOf => 1,
+            Builtin::Money => 2,
+            Builtin::Multiply | Builtin::Divide | Builtin::FxRate => 3,
+            Builtin::Convert => 4,
             Builtin::BlankValue
             | Builtin::Contains
             | Builtin::Round
@@ -221,6 +256,9 @@ impl Builtin {
             return Err(self.arity_error());
         }
         let a0 = args.first().unwrap_or(&Value::Null);
+        if let Some(result) = crate::money_fns::call(self, args, env) {
+            return result;
+        }
         Ok(match self {
             Builtin::Today => Value::Date(env.today()),
             Builtin::Now => Value::DateTime(env.now),
@@ -269,6 +307,14 @@ impl Builtin {
                 Value::Bool(regexes.get(&pattern)?.is_match(&text))
             }
             Builtin::IsChanged => Value::Bool(!crate::coerce::equals(a0, &args[1], env)),
+            Builtin::Money
+            | Builtin::Amount
+            | Builtin::MinorUnits
+            | Builtin::CurrencyOf
+            | Builtin::Multiply
+            | Builtin::Divide
+            | Builtin::Convert
+            | Builtin::FxRate => return Err(FormulaError::type_err("Money function misrouted")),
             Builtin::DateDiff => {
                 let d1 = to_date(a0, env)?;
                 let d2 = to_date(&args[1], env)?;

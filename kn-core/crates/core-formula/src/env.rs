@@ -16,6 +16,11 @@ use crate::value::Value;
 pub(crate) struct Env {
     pub(crate) now: Timestamp,
     pub(crate) tz: TimeZone,
+    /// The host's currency exponents, code to exponent (spec p10/03 R21); `None` when it passed none.
+    pub(crate) currencies: Option<std::sync::Arc<std::collections::BTreeMap<String, u8>>>,
+    /// The host's `fx-rates` rows (R13) and the default source setting (R15).
+    pub(crate) rates: std::sync::Arc<[crate::money::RateRow]>,
+    pub(crate) default_source: Option<std::sync::Arc<str>>,
 }
 
 impl Env {
@@ -25,6 +30,9 @@ impl Env {
         Env {
             now: Timestamp::UNIX_EPOCH,
             tz: TimeZone::UTC,
+            currencies: None,
+            rates: std::sync::Arc::from(Vec::new()),
+            default_source: None,
         }
     }
 
@@ -34,6 +42,9 @@ impl Env {
         Ok(Env {
             now,
             tz: time_zone(tz)?,
+            currencies: None,
+            rates: std::sync::Arc::from(Vec::new()),
+            default_source: None,
         })
     }
 
