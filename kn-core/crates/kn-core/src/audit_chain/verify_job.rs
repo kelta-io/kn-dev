@@ -23,7 +23,7 @@ const COMPLETED: &str = "audit-verification.completed";
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// A row's status, class and block range.
-type Pending = (String, Option<String>, Option<i64>, Option<i64>);
+type Pending = (String, Option<String>, Option<i64>, Option<i64>, Option<i32>);
 
 /// The verify job.
 #[derive(Clone)]
@@ -55,14 +55,14 @@ impl Verification {
         let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
         let tenant = tx.tenant().as_uuid();
         let row: Option<Pending> = sqlx::query_as(
-            "SELECT status, class, from_block, to_block FROM audit_verification \
+            "SELECT status, class, from_block, to_block, sample_rows FROM audit_verification \
              WHERE tenant_id = $1 AND id = $2 AND scope = 'tenant' FOR UPDATE",
         )
         .bind(tenant)
         .bind(id)
         .fetch_optional(tx.conn())
         .await?;
-        let Some((status, class, from, to)) = row else {
+        let Some((status, class, from, to, sample)) = row else {
             job.complete(&mut tx).await?;
             tx.commit().await?;
             return Ok(());
@@ -86,6 +86,7 @@ impl Verification {
         };
         // The walk reads in its own transactions; this one only holds the row's lock.
         let (mut blocks, mut rows, mut failure) = (0_u64, 0_u64, None);
+        let mut budget = sample.and_then(|n| u64::try_from(n).ok());
         for class in classes {
             let verdict = verify_tenant(
                 db,
@@ -94,10 +95,13 @@ impl Verification {
                     class,
                     from_block: from.and_then(|n| u64::try_from(n).ok()),
                     to_block: to.and_then(|n| u64::try_from(n).ok()),
+                    sample_rows: budget,
                 },
             )
             .await?;
             blocks += verdict.checked_blocks;
+            // The sample is one budget over every class of the run.
+            budget = budget.map(|left| left.saturating_sub(verdict.checked_rows));
             rows += verdict.checked_rows;
             if let Some(first) = verdict.first_failure {
                 failure = Some(first);

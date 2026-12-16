@@ -55,6 +55,7 @@ fn request() -> Request {
         class: "default".into(),
         from_block: None,
         to_block: None,
+        sample_rows: None,
     }
 }
 

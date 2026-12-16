@@ -412,6 +412,16 @@ impl Target {
             name,
         }
     }
+
+    /// A record target (spec p10/19 R10, R15): `name` is the collection, `id` the record.
+    pub fn record(collection: &str, id: impl Into<String>) -> Self {
+        Self::new("record", id, Some(collection.to_owned()))
+    }
+
+    /// A flow run target (spec p10/19 R10): `id` the run.
+    pub fn flow_run(run: impl Into<String>) -> Self {
+        Self::new("flow-run", run, None)
+    }
 }
 
 /// `client`.
@@ -1090,6 +1100,32 @@ mod tests {
             matches!(result, Err(AuditError::Invalid(_))),
             "an agent names its install"
         );
+    }
+
+    /// Kn-dev spec p10/19 R1: every `amr` of `kn-assertion.v1` has a kind, so a new method cannot
+    /// reach a producer without one.
+    #[test]
+    fn every_amr_value_has_a_kind() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../kn-protocol/schemas/internal/kn-assertion.v1.schema.json");
+        let schema: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let amrs = schema["properties"]["amr"]["enum"].as_array().unwrap();
+        assert!(amrs.len() >= 5);
+        for amr in amrs {
+            let amr = amr.as_str().unwrap();
+            assert!(ActorKind::of_amr(amr).is_some(), "amr {amr} has no actor kind");
+        }
+    }
+
+    /// Kn-dev spec p10/19 R10, R15: the touch targets.
+    #[test]
+    fn target_record_and_flow_run() {
+        let target = Target::record("orders", "r1");
+        assert_eq!(
+            (target.target_type.as_str(), target.name.as_deref()),
+            ("record", Some("orders"))
+        );
+        assert_eq!(Target::flow_run("run-1").target_type, "flow-run");
     }
 
     #[test]

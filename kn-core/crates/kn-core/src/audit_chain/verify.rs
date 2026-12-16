@@ -30,6 +30,8 @@ pub struct Request {
     pub from_block: Option<u64>,
     /// The last block (default: the chain's last).
     pub to_block: Option<u64>,
+    /// The most rows whose leaves are recomputed over the whole run (R34 `sampleRows`); `None` is all.
+    pub sample_rows: Option<u64>,
 }
 
 /// Why a verification could not run (not a failed verdict).
@@ -118,6 +120,9 @@ pub async fn verify_tenant(db: &Db, tenant: &TenantScope, request: &Request) -> 
         statement: STATEMENT.to_owned(),
     };
     let mut walker = Walker::new(&manifest);
+    if let Some(rows) = request.sample_rows {
+        walker = walker.sample_rows(rows);
+    }
     let blocks = sqlx::query(BLOCKS)
         .bind(tenant_id)
         .bind(&request.class)

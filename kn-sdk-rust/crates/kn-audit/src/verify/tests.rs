@@ -304,3 +304,33 @@ fn verifies_an_export_with_no_database() {
     files.remove("events-2.ndjson.gz");
     assert!(verify_export(&manifest, &files).is_err());
 }
+
+/// Kn-dev spec p10/19 R34: `sampleRows` bounds the leaves recomputed over the whole run; the
+/// block checks still cover every block.
+#[test]
+fn sample_rows_bounds_the_leaf_checks() {
+    let mut c = chain(2, 3);
+    // An edit to a row of block 2 (rows 3..6): outside a sample of the first three rows.
+    c.rows[4]["eventType"] = json!("pat.created");
+    let walk = |sample: Option<u64>| {
+        let mut walker = Walker::new(&c.manifest);
+        if let Some(n) = sample {
+            walker = walker.sample_rows(n);
+        }
+        for block in &c.blocks {
+            let members: Vec<Value> = c
+                .rows
+                .iter()
+                .filter(|r| r.get("blockNo").and_then(Value::as_u64) == Some(block.block_no))
+                .cloned()
+                .collect();
+            if let Err(failure) = walker.block(block, &members) {
+                return Some(failure.kind);
+            }
+        }
+        None
+    };
+    assert_eq!(walk(None), Some(FailureKind::LeafMismatch));
+    assert_eq!(walk(Some(3)), None, "the edited row is outside the sample");
+    assert_eq!(walk(Some(6)), Some(FailureKind::LeafMismatch));
+}

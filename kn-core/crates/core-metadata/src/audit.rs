@@ -154,3 +154,36 @@ pub fn queue<'a>(context: &HookContext<'a>) -> Result<&'a AuditQueue, WriteError
         .audit()
         .ok_or_else(|| WriteError::Internal("this write needs the audit queue".to_owned()))
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use kn_audit::{ActorKind, ViaKind};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::Amr;
+
+    /// Kn-dev spec p10/19 R3: a delegated actor names its install's principal, and the install's
+    /// module and kind (an `agent` reads as one) are what the writer attaches to it.
+    #[test]
+    fn via_carries_module_and_kind() {
+        let (user, principal) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let actor = user_actor(user, Some(principal), Some(Amr::Delegated));
+        assert_eq!(actor.kind, ActorKind::Delegated);
+        assert_eq!(actor.via.as_ref().map(|v| v.user_id), Some(principal));
+        let agent = actor.clone().through("kn-mcp", ViaKind::Agent);
+        assert_eq!(agent.kind, ActorKind::Agent);
+        let via = agent.via.unwrap();
+        assert_eq!(
+            (via.module.as_deref(), via.kind),
+            (Some("kn-mcp"), Some(ViaKind::Agent))
+        );
+        let integration = actor.through("acme-sync", ViaKind::Integration);
+        assert_eq!(integration.kind, ActorKind::Delegated);
+        // A PAT run a delegated request started keeps the token kind and its install.
+        let run = user_actor(user, Some(principal), Some(Amr::Pat));
+        assert_eq!((run.kind, run.via.is_some()), (ActorKind::Token, true));
+    }
+}

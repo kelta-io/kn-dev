@@ -324,6 +324,7 @@ pub struct Walker {
     previous: Option<(u64, Hash)>,
     started: bool,
     checked: (u64, u64),
+    leaf_budget: Option<u64>,
 }
 
 impl Walker {
@@ -345,7 +346,16 @@ impl Walker {
                 .and_then(|a| hash_of(&a.through_block_hash).map(|h| (a.through_block_no, h))),
             started: false,
             checked: (0, 0),
+            leaf_budget: None,
         }
+    }
+
+    /// Recompute the leaves of at most `rows` rows in all (spec p10/19 R34 `sampleRows`): the
+    /// first rows of each block in walk order; every other check still covers every block.
+    #[must_use]
+    pub fn sample_rows(mut self, rows: u64) -> Self {
+        self.leaf_budget = Some(rows);
+        self
     }
 
     /// What has passed so far.
@@ -420,7 +430,15 @@ impl Walker {
             return Err(self.fail(no, FailureKind::CountMismatch, None));
         }
         // (5) each leaf recomputes.
-        if let Some(bad) = members.iter().find(|m| !m.leaf_ok) {
+        let take = match &mut self.leaf_budget {
+            Some(budget) => {
+                let take = (*budget).min(members.len() as u64);
+                *budget -= take;
+                usize::try_from(take).unwrap_or(usize::MAX)
+            }
+            None => members.len(),
+        };
+        if let Some(bad) = members.iter().take(take).find(|m| !m.leaf_ok) {
             return Err(self.fail(no, FailureKind::LeafMismatch, Some(bad.id)));
         }
         if let Some(id) = unreadable {
