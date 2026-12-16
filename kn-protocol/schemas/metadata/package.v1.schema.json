@@ -21906,6 +21906,13 @@
           "type": "LONG"
         },
         {
+          "column": "redacted_any",
+          "description": "Whether a personal member of the row (login, address, user agent, name, or a marked details path) was redacted for an erasure; the row still verifies (R41).",
+          "name": "redacted",
+          "required": false,
+          "type": "BOOLEAN"
+        },
+        {
           "column": "actor_id",
           "description": "The acting user; null unless actorType is user.",
           "name": "actor",
@@ -65782,6 +65789,95 @@
             }
           ],
           "since": "p10/04",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "records",
+          "description": "Records one audit row of the tenant's own custom.* type as the run's actor, with the checks of POST /api/audit-records (kn-dev spec p10/19 R17): the actor needs WRITE_AUDIT, the details fit the type's schema. The row commits with the step, so a retried or resumed step never records a second one.",
+          "displayName": "Record an audit entry",
+          "errors": [
+            "Record.Invalid",
+            "Record.Forbidden",
+            "Record.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "details": {
+                "description": "At most 8 KiB, checked against the type's `detailsSchema`.",
+                "type": "object"
+              },
+              "eventType": {
+                "description": "The tenant's own audit type (`audit-custom-types`), `custom.<segment>`.",
+                "maxLength": 120,
+                "pattern": "^custom(\\.[a-z][a-z0-9-]{0,31})+$",
+                "type": "string"
+              },
+              "occurredAt": {
+                "description": "Within `audit.record.max-skew-seconds` of now; default now.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 256,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "id"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "eventType"
+            ],
+            "type": "object"
+          },
+          "key": "audit.record",
+          "kind": "core",
+          "maxTimeoutSeconds": 60,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "retry": [
+            {
+              "errorEquals": [
+                "Record.Busy"
+              ],
+              "maxRetries": 2
+            }
+          ],
+          "since": "p10/19",
           "timeoutSeconds": 30
         },
         {

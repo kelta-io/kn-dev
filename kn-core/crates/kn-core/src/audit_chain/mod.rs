@@ -17,6 +17,7 @@ pub mod api;
 pub mod cli;
 pub mod export;
 pub mod keys;
+pub mod metrics;
 pub mod platform;
 pub mod record;
 pub mod retention;

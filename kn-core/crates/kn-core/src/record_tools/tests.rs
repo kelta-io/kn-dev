@@ -223,6 +223,10 @@ fn the_catalog_entries_are_the_protocols() {
             posting::REVERSE,
             include_str!("../../../../schemas/flows/tools/ledger.reverse.v1.schema.json"),
         ),
+        (
+            audit_record::KEY,
+            include_str!("../../../../schemas/flows/tools/audit.record.v1.schema.json"),
+        ),
     ];
     for (key, schema) in vendored {
         let schema: Value = serde_json::from_str(schema).unwrap();

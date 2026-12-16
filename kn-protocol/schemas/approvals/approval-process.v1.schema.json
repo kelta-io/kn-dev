@@ -109,6 +109,11 @@
           "type": "boolean",
           "default": false,
           "description": "True: every entry must resolve to a distinct available approver, and every one must approve. False: the first approval completes the step (R3, C5, C7)."
+        },
+        "touch": {
+          "type": "boolean",
+          "default": false,
+          "description": "True: a decision on this step is always one `touch.flow-step` audit entry, whatever the approver's profile (kn-dev spec p10/19 R13)."
         }
       }
     },

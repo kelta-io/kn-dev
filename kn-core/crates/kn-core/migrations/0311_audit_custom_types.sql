@@ -24,3 +24,10 @@ CREATE POLICY tenant_isolation ON audit_custom_type FOR ALL
         NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
     WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
         NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
+
+-- R11 (a): `profiles.touchMode` marks every record write by the profile's holders as a touch.
+ALTER TABLE profile ADD COLUMN touch_mode text NOT NULL DEFAULT 'none'
+    CHECK (touch_mode IN ('none', 'writes', 'reads-and-writes'));
+
+-- R20: `audit-events.redacted`, the flag a reader sees; the members are `redacted`.
+ALTER TABLE audit_event ADD COLUMN redacted_any boolean GENERATED ALWAYS AS (cardinality(redacted) > 0) STORED;

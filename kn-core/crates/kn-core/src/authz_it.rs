@@ -3317,6 +3317,7 @@ mod connectors;
 mod lifecycles;
 pub(crate) mod operation_plans;
 mod request_evidence;
+mod touch;
 
 mod event_triggers;
 mod field_security;

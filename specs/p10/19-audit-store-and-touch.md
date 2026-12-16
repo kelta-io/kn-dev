@@ -1,6 +1,6 @@
 # P10.19 — The audit store and the touch SDK: tamper-evident audit, actor kinds, one way to record and read
 
-> **Status:** 🟡 Partly built (2026-12-16, third piece): everything of the second piece, plus the tenant chain's online verification (`POST /api/audit-verifications`), the export (`POST /api/audit-exports`, its parts, erasure and expiry), the public signing keys (`GET /api/audit-signing-keys`) and the `audit-row.redacted` and `audit-chain.truncated` entries (see Implementation outcomes). Not built: the platform chain's admin routes and export (R40; its seal and verify are built), the `audit-events` `redacted` attribute and a record's trail (R20), touch (R10-R14), the recording surface (R15-R19: `POST /api/audit-records`, the `kn-core.audit` port, the `audit.record` tool, `custom.*` types), the `ERASURE` write source and `erasureDeleteAllowed`, the `kn_audit_*` metrics, and a run of the acceptance specs. Draft of 2026-12-15. Security slice: it changes the audit writer, the audit table's
+> **Status:** 🟡 Partly built (2026-12-16, fourth piece): everything of the third piece, plus touch for record writes and approval decisions (R10, R11, R13, R14), the recording surface for tenants and flows (`POST /api/audit-records`, tenant `custom.*` types, the `audit.record` tool: R15, R17-R19), the `audit-events` `redacted` attribute (R20), `sampleRows`, and the `kn_audit_*` metrics. Not built: read touches (R12), the `kn-core.audit` native port and module client (R16), a record's trail's record-read check (R20), the platform chain's `/{slug}/api/admin/audit-*` routes and export (R40), and the `ERASURE` write source with `erasureDeleteAllowed` (they belong to p10/08, which is not built). Draft of 2026-12-15. Security slice: it changes the audit writer, the audit table's
 > privileges, the audit event contract and what is signed, and adds a signing key. Craig reviews
 > the spec; the reviewer bot reviews it too.
 > **Repos:** kn-core (`kn-core` `audit_writer`, `core-jobs`, `core-metadata`, `core-authz`),
@@ -394,3 +394,48 @@ Decisions and spec changes:
   recommended design is a separate tenant table `audit_custom_type` read in the write's own transaction (a
   `custom.*` name never reaches the static catalog; `audit-records` resolves the entry by `(tenant, name)` and
   validates `details` against the row's schema), with a `ConfigChanged` handler for any cache.
+
+
+## Implementation outcomes (fourth piece, 2026-12-16)
+
+Built: `Target::record` and `Target::flow_run` (R10, R15); `sampleRows` applied by `Walker::sample_rows` over one
+budget across classes (R34); the touch hook `core_metadata::touch::Touch` (R10, R11, R14), `profiles.touchMode`
+(`profile.touch_mode`), `touch.flow-step` from an approval decision and the approval step's `touch` option (R13);
+`POST /api/audit-records`, `/api/audit-custom-types` and the flow tool `audit.record` (R17, R18); the `redacted`
+attribute of `audit-events` (R20); the `kn_audit_*` metrics (R43). Tests: `via_carries_module_and_kind`,
+`every_amr_value_has_a_kind`, `a_touch_rolls_back_with_its_write` and the others of the inventory rows;
+acceptance `audit-touch.spec.ts` and two cases of `audit-events.spec.ts` (written, not run).
+
+Decisions and spec changes:
+
+- **Tenant types are a tenant table, not `event-types` rows.** `audit_custom_type` (migration `0311`), managed by
+  `/api/audit-custom-types` (`CUSTOMIZE_APPLICATION`), as the third piece recommended. A `custom.*` name resolves
+  to the template entry `kn_audit::catalog::CUSTOM`; the audit writer reads the row by `(tenant, name)` in the
+  transaction that stores the event, for its category, severity and chain class, and refuses an event whose type
+  is gone for good. `AuditEvent` carries its own `event_type`; the entry's `name` is `custom.*` for these.
+  There is no rename and no narrowing (a type is created or deleted): `409 IN_USE` while rows of the type exist.
+- **A type's `detailsSchema` subset** is checked at save (`record::schema_problem`): `type` (object, string,
+  integer, number, boolean), `properties`, `required`, `additionalProperties`, `enum`, `maxLength`,
+  `maximum`, `minimum`, `format` (`uuid`, `date-time`), `description`, `title`; the root is an object. `details`
+  are validated by the route (and the tool) against it; the writer holds the 8 KiB bound.
+- **Touch is an every-collection effect hook** bound after the collection's own effects, plus a delete guard
+  (`prepare` enqueues the delete's touch). It acts on user collections, for a `User` actor, never inside a
+  cascade. The marked profile is read from the actor's active assignment at the bound node (the strongest
+  `touchMode` among them). `run` of the details is not set: the pipeline's request does not carry the run id.
+  A flow's `record.*` tool writes as the run's actor, so (c) is the same check.
+- **The approval decision's touch** names the process id as `flow`, the request id as `run` and the step name;
+  the `touch` option is a property of the approval process step (`approval-process.v1`), not of every flow
+  state kind: the approval step is the one step that waits for a person today.
+- **`audit.record`** is a `StepTool` in `record_tools/audit_record.rs` (the one module that builds a run
+  identity): the run's actor needs `WRITE_AUDIT` in the step's transaction; output `{id}`.
+- **`audit-events.redacted` is a boolean** over the generated column `audit_event.redacted_any`
+  (`cardinality(redacted) > 0`): the redacted members stay in `redacted` (not served).
+- **Metrics** are OpenTelemetry instruments of `audit_chain::metrics`: `kn.audit.blocks`, `kn.audit.seal_failures`,
+  `kn.audit.seal_seconds`, `kn.audit.chain_failures`, `kn.audit.redactions` (exported as `kn_audit_*`).
+- **The `ERASURE` write source and `erasureDeleteAllowed`** are p10/08's (no write-source concept exists in the
+  pipeline until it is built); nothing here changes them.
+- **Remaining**: R12 (`touch.record-read`, with `audit_touch_window`, needs the record get path to call a hook
+  after its read); R16 (the `kn-core.audit` port schema, core's internal route and the `kn-module` client); R20's
+  trail check; R40's admin routes and export (`audit_chain::platform` already seals and verifies the chain; the
+  routes bind the platform admin's home tenant as `tenant_id` with `scope = 'platform'`).
+

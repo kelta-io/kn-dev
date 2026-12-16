@@ -8,8 +8,10 @@ expression: "hooks.bindings().join(\"\\n\")"
 * lifecycle lifecycles
 * applicability conditions
 * derive derive
+* effect audit-touch
 * delete-guard org-node-setting-references
 * delete-guard document-record-delete
+* delete-guard audit-touch
 activity-sources validator reference-guard
 activity-sources delete-guard reference-guard
 apis normalize api-rules

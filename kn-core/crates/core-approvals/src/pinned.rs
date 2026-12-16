@@ -60,6 +60,9 @@ pub struct Step {
     /// Every entry must resolve and approve.
     #[serde(default)]
     pub require_all: bool,
+    /// A decision on this step is always a touch (kn-dev spec p10/19 R13).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub touch: bool,
 }
 
 /// One approver entry: exactly one member is set.

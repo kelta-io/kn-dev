@@ -127,11 +127,15 @@ impl Sealer {
         if classes.is_empty() {
             return Ok(sealed);
         }
-        let key = keys::active(&self.db, &self.keys).await?;
+        let key = keys::active(&self.db, &self.keys).await.inspect_err(|e| {
+            super::metrics::seal_failed(if matches!(e, KeyError::Open(_)) { "key" } else { "db" });
+        })?;
         for class in classes {
             for _ in 0..max_blocks {
+                let started = std::time::Instant::now();
                 match self.seal_block(tenant, &class, &key, max_rows, seal_seconds).await? {
                     Some(rows) => {
+                        super::metrics::block_sealed(&class, started.elapsed().as_secs_f64());
                         sealed.blocks += 1;
                         sealed.rows += rows;
                     }

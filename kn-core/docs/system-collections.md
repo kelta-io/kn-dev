@@ -168,6 +168,7 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 | `delegatedDirectActions` | `BOOLEAN` | `delegated_direct_actions` | system-maintained, default `false` | On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it. |
 | `delegatedReadOnlySystem` | `JSON` | `delegated_read_only_system` | system-maintained | On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it. |
 | `assignableProfiles` | `JSON` | `assignable_profiles` | default `[]` | The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one. |
+| `touchMode` | `STRING` | `touch_mode` | default `"none"`, one of none, writes, reads-and-writes, ≤ 20 chars | Whether the audit log records a touch for what this profile's holders do: none, their record writes, or their record reads and writes (one entry per window per record). |
 
 ## `collections`
 
@@ -337,6 +338,7 @@ Audit events · table `audit_event` · core package · kind `log` · tenancy `te
 | `actorViaKind` | `STRING` | `actor_via_kind` | ≤ 20 chars | The install's kind: integration or agent (R3). |
 | `retentionClass` | `STRING` | `retention_class` | ≤ 32 chars | The chain and retention window of the row (R22a). |
 | `blockNo` | `LONG` | `block_no` |  | The block the row was sealed into; null until sealed (R25). |
+| `redacted` | `BOOLEAN` | `redacted_any` |  | Whether a personal member of the row (login, address, user agent, name, or a marked details path) was redacted for an erasure; the row still verifies (R41). |
 | `actor` | `LOOKUP` → `users` | `actor_id` |  | The acting user; null unless actorType is user. |
 | `actorVia` | `LOOKUP` → `users` | `actor_via_id` |  | The module install's service principal the actor acted through with a delegated token (kn-dev spec p5/01 C18); null otherwise. |
 | `actorOrgNode` | `LOOKUP` → `org-nodes` | `actor_org_node_id` | required | The org node the actor acted at (kn-dev spec p9/06 R56): a user's bound node, the root for every other actor and for system work. |

@@ -9843,7 +9843,7 @@
     - "kn-db:tests::migrate::mirror_does_not_widen_audit_privileges"
     - "kn-dev:acceptance/api/tests/audit-chain.spec.ts"
   notes: |
-    Built so far: the migration (columns, blocks, anchors, signing keys, the SECURITY DEFINER retention and redaction functions), the writer's leaf, the sealer, the key ring and rotation, whole-block retention, the online verifier and `kn audit verify|redact`. The verification and export resources and the signing-keys route are built (tenant scope; `audit-chain.spec.ts` is written, not run). The platform chain's seal and verify are built (`audit_chain::platform`); its `/{slug}/api/admin/audit-*` routes and export are not (R40).
+    Built so far: the migration (columns, blocks, anchors, signing keys, the SECURITY DEFINER retention and redaction functions), the writer's leaf, the sealer, the key ring and rotation, whole-block retention, the online verifier and `kn audit verify|redact`. The verification and export resources and the signing-keys route are built (tenant scope; `audit-chain.spec.ts` is written, not run). `sampleRows` is applied (`Walker::sample_rows`); the `kn_audit_*` metrics are built (`audit_chain::metrics`). The platform chain's seal and verify are built (`audit_chain::platform`); its `/{slug}/api/admin/audit-*` routes and export are not (R40). The `ERASURE` write source and `erasureDeleteAllowed` wait for p10/08.
 
 - id: core.audit.actor-kinds
   name: "Audit actor kinds"
@@ -9860,8 +9860,10 @@
     - "kn-dev:specs/p10/19-audit-store-and-touch.md"
   tests:
     - "kn-audit:event::tests::every_amr_value_has_a_kind"
+    - "core-metadata:audit::tests::via_carries_module_and_kind"
+    - "kn-dev:acceptance/api/tests/audit-events.spec.ts"
   notes: |
-    Contract, producers and the writer's storage are built; the audit-events collection attributes and filters are not.
+    Built: the contract, the producers, the writer's storage, the `audit-events` attributes (`actorKind`, `actorViaModule`, `actorViaKind`, `retentionClass`, `blockNo`, `redacted`) and the filters the generic collection read gives them.
 
 - id: core.audit.touch
   name: "Touch events"
@@ -9870,14 +9872,17 @@
   decisionSource: reviewed
   why: "profile- and place-driven touch events for record writes, reads and flow steps (slice p10/19 R10-R14)"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns:
     - "audit-event:touch.*"
   docs:
     - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
+  tests:
+    - "kn-core:authz_it::touch::a_marked_profile_writes_touch_events_with_names_never_values"
+    - "kn-core:authz_it::touch::a_touch_rolls_back_with_its_write"
+    - "kn-dev:acceptance/api/tests/audit-touch.spec.ts"
   notes: |
-    The catalog entries and details types exist; the pipeline hook, profile touchMode and read-window coalescing are not built.
+    Built: `profiles.touchMode`, `core_metadata::touch::Touch` (an every-collection effect hook and delete guard in the write's own transaction; the ancestor-actor setting), `touch.flow-step` for an approval decision and the process step's `touch` option. Not built: `touch.record-read` and its `audit_touch_window` coalescing (R12).
 
 - id: core.audit.record-api
   name: "Audit recording and reading surface"
@@ -9886,14 +9891,21 @@
   decisionSource: reviewed
   why: "one way to record (kn_audit, the kn-core.audit port, POST /api/audit-records, the audit.record flow tool) and read (audit-events filters, a record's trail) (slice p10/19 R15-R21)"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns:
     - "endpoint:worker:POST /api/audit-records"
+    - "flow-tool:audit.record"
   docs:
     - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
+  tests:
+    - "kn-audit:event::tests::a_custom_type_builds_with_its_own_name"
+    - "kn-audit:event::tests::target_record_and_flow_run"
+    - "kn-core:audit_chain::record::tests::a_recording_has_no_actor_or_tenant_member"
+    - "kn-core:audit_chain::record::tests::the_details_schema_is_a_subset"
+    - "kn-core:audit_chain::it::a_custom_type_is_stored_by_its_tenant_row_and_chains_by_its_class"
+    - "kn-dev:acceptance/api/tests/audit-touch.spec.ts"
   notes: |
-    Not built beyond the Rust target constructor.
+    Built: `Target::record`, `POST /api/audit-records`, `/api/audit-custom-types` (the tenant table `audit_custom_type`, resolved by `(tenant, name)`), the `audit.record` flow tool. Not built: the `kn-core.audit` native port and its module client (R16), and a record's trail's record-read check (R20).
 
 - id: core.audit.verifiable-export
   name: "Verifiable audit export"

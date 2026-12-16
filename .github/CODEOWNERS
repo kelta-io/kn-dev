@@ -781,6 +781,12 @@
 /kn-protocol/openapi/core/audit-chain.yaml @cklinker
 # spec p10/19: the audit tables' column privileges (append-only by privilege, R28) and the SECURITY DEFINER retention and redaction functions
 /kn-core/crates/kn-core/migrations/0310_audit_store.sql @cklinker
+# spec p10/19: the tenant's own audit types (the writer's lookup by tenant and name) and the touch mode column a profile marks writes with
+/kn-core/crates/kn-core/migrations/0311_audit_custom_types.sql @cklinker
+# spec p10/19: the touch hook: which record writes and approval decisions the audit log records as a person's touch (R10, R11, R13)
+/kn-core/crates/core-metadata/src/touch.rs @cklinker
+# spec p10/19: the flow tool that writes an audit row as the run's actor: the actor binding and WRITE_AUDIT (R17)
+/kn-core/crates/kn-core/src/record_tools/audit_record.rs @cklinker
 # spec p10/19: the verifier every audit export and the online check run: what makes a chain verified (R35)
 /kn-sdk-rust/crates/kn-audit/src/verify.rs @cklinker
 # spec p10/19: the verifier's parts: the export bundle reader and the walk

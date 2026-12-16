@@ -101,6 +101,13 @@
       "description": "The block the row was sealed into; null until sealed (R25)."
     },
     {
+      "name": "redacted",
+      "type": "BOOLEAN",
+      "column": "redacted_any",
+      "required": false,
+      "description": "Whether a personal member of the row (login, address, user agent, name, or a marked details path) was redacted for an erasure; the row still verifies (R41)."
+    },
+    {
       "name": "actor",
       "type": "LOOKUP",
       "column": "actor_id",

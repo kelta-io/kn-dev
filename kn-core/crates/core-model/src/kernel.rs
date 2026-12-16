@@ -446,6 +446,14 @@ fn profiles() -> CollectionSpec {
                     .describe(
                         "The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.",
                     ),
+                // Kn-dev spec p10/19 R11: what marks a write by this profile's holders as a touch.
+                field("touchMode", "STRING")
+                    .max(20)
+                    .one_of(&["none", "writes", "reads-and-writes"])
+                    .default_value(json!("none"))
+                    .describe(
+                        "Whether the audit log records a touch for what this profile's holders do: none, their record writes, or their record reads and writes (one entry per window per record).",
+                    ),
             ],
         )
     }

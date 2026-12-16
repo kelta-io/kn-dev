@@ -500,6 +500,7 @@ pub struct Hooks {
     /// Delete guards of every collection (kn-dev spec p6/12 C28: a record's documents go with
     /// it), run before each collection's own; a cascade's deletes run them too.
     every_delete_guards: Vec<(String, Arc<dyn DeleteGuard>)>,
+    every_effects: Vec<(String, Arc<dyn EffectHook>)>,
     /// The module-binding runtime (kn-dev spec p4/11): stages 6b and 8 and the before-delete
     /// hooks of every user collection that has bindings.
     extensions: Option<Arc<dyn crate::extensions::Extensions>>,
@@ -547,6 +548,13 @@ impl Hooks {
     /// The stage 6c hooks bound to every collection, in registration order.
     pub fn every_derive(&self) -> &[(String, Arc<dyn DeriveHook>)] {
         &self.every_derive
+    }
+
+    /// The delete guards bound to every collection, in registration order.
+    /// The effect hooks bound to every collection, in registration order (run after the
+    /// collection's own).
+    pub fn every_effects(&self) -> &[(String, Arc<dyn EffectHook>)] {
+        &self.every_effects
     }
 
     /// The delete guards bound to every collection, in registration order.
@@ -602,6 +610,7 @@ impl Hooks {
                 .map(|(n, _)| format!("* applicability {n}")),
         );
         lines.extend(self.every_derive.iter().map(|(n, _)| format!("* derive {n}")));
+        lines.extend(self.every_effects.iter().map(|(n, _)| format!("* effect {n}")));
         lines.extend(
             self.every_delete_guards
                 .iter()
@@ -743,6 +752,14 @@ impl HooksBuilder {
     #[must_use]
     pub fn effect(mut self, collection: &str, name: &str, hook: Arc<dyn EffectHook>) -> Self {
         self.entry(collection).effects.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds an effect hook named `name` to every collection: it runs after each collection's own
+    /// effect hooks, in the write's transaction.
+    #[must_use]
+    pub fn effect_every(mut self, name: &str, hook: Arc<dyn EffectHook>) -> Self {
+        self.hooks.every_effects.push((name.to_owned(), hook));
         self
     }
 

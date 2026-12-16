@@ -155,6 +155,7 @@ pub async fn redact(
         .build()?;
     let pending = kn_audit::enqueue(&queue, &mut tx, event).await?;
     queue.outbox().commit(tx, vec![pending]).await?;
+    super::metrics::redacted(u64::try_from(changed).unwrap_or(0));
     writeln!(
         out,
         "redacted {changed} of {} audit rows of user {user} in tenant {slug}",

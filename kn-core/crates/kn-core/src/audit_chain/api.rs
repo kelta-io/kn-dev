@@ -225,7 +225,7 @@ fn class_name(attrs: &Map<String, Value>) -> Result<Option<String>, ApiError> {
 }
 
 /// The tenant setting `key` as a number.
-pub(super) async fn setting(records: &RecordsState<RecordGate>, tx: &TenantTx<'_>, key: &str, default: u64) -> u64 {
+pub(crate) async fn setting(records: &RecordsState<RecordGate>, tx: &TenantTx<'_>, key: &str, default: u64) -> u64 {
     match records.settings().tenant(tx.tenant()).await {
         Ok(view) => view.u64_or(key, default),
         Err(_) => records.settings().platform().u64_or(key, default),

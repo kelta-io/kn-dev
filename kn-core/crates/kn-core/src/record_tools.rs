@@ -40,6 +40,7 @@ use core_api::RecordsState;
 
 use crate::admission::ledger::{self, Spend};
 
+pub mod audit_record;
 pub mod documents;
 pub mod literals;
 pub mod posting;
@@ -418,6 +419,12 @@ pub fn tools(records: RecordsState<RecordGate>) -> Tools {
         });
         tools.with_step(key, tool)
     })
+    .with_step(
+        audit_record::KEY,
+        Arc::new(audit_record::AuditRecord {
+            records: shared.clone(),
+        }) as Arc<dyn StepTool>,
+    )
     .with_step(
         TRANSACTION,
         Arc::new(transaction::Transaction {

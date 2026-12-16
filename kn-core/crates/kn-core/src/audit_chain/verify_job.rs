@@ -104,6 +104,7 @@ impl Verification {
             budget = budget.map(|left| left.saturating_sub(verdict.checked_rows));
             rows += verdict.checked_rows;
             if let Some(first) = verdict.first_failure {
+                super::metrics::chain_failure(first.kind.as_str());
                 failure = Some(first);
                 break;
             }

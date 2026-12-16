@@ -108,6 +108,24 @@ impl AssignmentHooks {
         };
         let mut pinned = Pinned::of_request(&request)?;
         let mut pending = Vec::new();
+        // Kn-dev spec p10/19 R13: a decision by a person under a touch profile, or on a step marked
+        // `touch`, is one `touch.flow-step`, naming that a comment was given and never its text.
+        let index_now = decided.get("stepIndex").and_then(Value::as_u64).unwrap_or(0);
+        let step_now = usize::try_from(index_now).ok().and_then(|i| pinned.steps.get(i));
+        pending.extend(
+            core_metadata::touch::flow_step(
+                &context,
+                tx,
+                user,
+                step_now.is_some_and(|step| step.touch),
+                text(&request, "process").unwrap_or_default(),
+                id,
+                step_now.map_or("", |step| step.name.as_str()),
+                text(decided, "status"),
+                text(decided, "comment").is_some_and(|c| !c.is_empty()),
+            )
+            .await?,
+        );
         if text(decided, "status") == Some("REJECTED") {
             pending.extend(cancel_pending(&context, tx, id, Some(user)).await?);
             pending.extend(write_request(&context, tx, id, Some(user), ending("REJECTED", Some(user))).await?);

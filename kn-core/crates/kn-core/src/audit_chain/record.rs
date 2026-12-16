@@ -384,8 +384,22 @@ fn target_of(value: &Value) -> Result<Target, ApiError> {
 /// Parses the attributes of `POST /api/audit-records` (R17): any member not listed is `400`.
 pub fn parse_recording(bytes: &[u8]) -> Result<Recording, ApiError> {
     let attrs = parse_body(bytes, RECORDS, &["eventType", "target", "details", "occurredAt"])?;
-    let event_type = text(&attrs, "eventType", 120)?
-        .ok_or_else(|| invalid("eventType is required", "/data/attributes/eventType"))?;
+    recording_of(&attrs)
+}
+
+/// The recording `attrs` name: the route's attributes, or the flow tool `audit.record`'s input.
+pub fn recording_of(attrs: &Map<String, Value>) -> Result<Recording, ApiError> {
+    if let Some(name) = attrs
+        .keys()
+        .find(|k| !["eventType", "target", "details", "occurredAt"].contains(&k.as_str()))
+    {
+        return Err(invalid(
+            format!("a recording has no member {name}"),
+            &format!("/data/attributes/{name}"),
+        ));
+    }
+    let event_type =
+        text(attrs, "eventType", 120)?.ok_or_else(|| invalid("eventType is required", "/data/attributes/eventType"))?;
     if !is_custom_name(&event_type) {
         return Err(invalid(
             "eventType is a custom.<segment> type of this tenant",
@@ -408,7 +422,7 @@ pub fn parse_recording(bytes: &[u8]) -> Result<Recording, ApiError> {
         event_type,
         target,
         details,
-        occurred_at: timestamp(&attrs, "occurredAt")?,
+        occurred_at: timestamp(attrs, "occurredAt")?,
     })
 }
 

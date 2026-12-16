@@ -91,8 +91,38 @@ signed-in session (`403 AUDIT_NEEDS_SESSION` otherwise) and are never an agent's
 
 Run the downloaded parts through `kn audit verify <dir>` after saving them under their names.
 
+## Recording: tenant types and `POST /api/audit-records` (R16-R19)
+
+A tenant defines its own audit types as rows of `audit_custom_type` through `/api/audit-custom-types`
+(`CUSTOMIZE_APPLICATION`): `custom.<segment>(.<segment>)*`, a `category` (`custom` or `touch`), a
+`severity`, a `retentionClass` and a `detailsSchema` (a draft 2020-12 subset: no `$ref`, no
+`x-kn-personal`). A type never joins the static `kn_audit` catalog (rule 3): a `custom.*` name resolves to
+the template entry `kn_audit::catalog::CUSTOM`, and the audit writer reads the tenant's row by
+`(tenant, name)` in the transaction that stores the event, for its category, severity and chain class. A
+type with rows cannot be deleted (`409 IN_USE`). `POST /api/audit-records` (`WRITE_AUDIT`) writes one row
+as the caller (never named in the body), checks `details` against the type's schema and
+`audit.record.max-skew-seconds`, and answers `201` with `Cache-Control: no-store`. The flow tool
+`audit.record` does the same as the run's actor, in the step's transaction.
+
+## Touch (R10-R14)
+
+A record write is a touch when the writer's profile (`touchMode` `writes` or `reads-and-writes`, at the bound
+node) says so, or when `audit.touch.ancestor-actor` is `true` and the record's node is strictly below the
+writer's bound node. `core_metadata::touch::Touch` is an every-collection effect hook (and delete guard) that
+enqueues `touch.record-written` through `kn_audit::enqueue` in the write's own transaction: it commits or
+rolls back with the write, and a closed lane refuses the write. The event names ids and field names only. An
+approval decision by a marked profile, or on a step with `touch: true`, writes `touch.flow-step` with
+`reasonPresent`, never the comment.
+
+## Metrics
+
+`kn_audit_blocks_total{class}`, `kn_audit_seal_failures_total{reason}`, `kn_audit_seal_seconds`,
+`kn_audit_chain_failures_total{kind}` and `kn_audit_redactions_total` (`audit_chain::metrics`).
+
 ## Not built yet
 
-Touch events (R10-R14), the recording surface (`POST /api/audit-records`, the `kn-core.audit` port,
-the `audit.record` tool, `custom.*` types), the platform chain's `/{slug}/api/admin/audit-*` routes and export (R40; `audit_chain::platform` seals and verifies it), the `ERASURE` write source, and the `audit-events`
-`redacted` attribute and a record's trail: see spec p10/19, Implementation outcomes.
+Read touches (`touch.record-read`, R12: `audit_touch_window` exists, no read path emits yet), the
+`kn-core.audit` native port (R16), the platform chain's `/{slug}/api/admin/audit-*` routes and export (R40;
+`audit_chain::platform` seals and verifies it), the `ERASURE` write source and `erasureDeleteAllowed` (they
+belong to p10/08, which is not built), and a record's trail's record-read check (R20): see spec p10/19,
+Implementation outcomes.

@@ -2052,6 +2052,10 @@ impl Pipeline {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
         }
+        for (_, hook) in self.hooks.every_effects() {
+            let context = self.context(collection, request);
+            effects.extend(hook.after_write(context, tx, None, &stored).await?);
+        }
         for hook in own {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
@@ -2304,6 +2308,10 @@ impl Pipeline {
         // 10b.
         let mut effects = stored_first;
         for (_, hook) in &self.hooks.of(collection.name()).effects {
+            let context = self.context(collection, request);
+            effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);
+        }
+        for (_, hook) in self.hooks.every_effects() {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);
         }

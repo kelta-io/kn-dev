@@ -1067,6 +1067,93 @@
       "since": "p10/04"
     },
     {
+      "key": "audit.record",
+      "displayName": "Record an audit entry",
+      "category": "records",
+      "description": "Records one audit row of the tenant's own custom.* type as the run's actor, with the checks of POST /api/audit-records (kn-dev spec p10/19 R17): the actor needs WRITE_AUDIT, the details fit the type's schema. The row commits with the step, so a retried or resumed step never records a second one.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventType"
+        ],
+        "properties": {
+          "eventType": {
+            "type": "string",
+            "pattern": "^custom(\\.[a-z][a-z0-9-]{0,31})+$",
+            "maxLength": 120,
+            "description": "The tenant's own audit type (`audit-custom-types`), `custom.<segment>`."
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "id"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 256
+              }
+            }
+          },
+          "details": {
+            "type": "object",
+            "description": "At most 8 KiB, checked against the type's `detailsSchema`."
+          },
+          "occurredAt": {
+            "type": "string",
+            "description": "Within `audit.record.max-skew-seconds` of now; default now."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "errors": [
+        "Record.Invalid",
+        "Record.Forbidden",
+        "Record.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 60,
+      "retry": [
+        {
+          "errorEquals": [
+            "Record.Busy"
+          ],
+          "maxRetries": 2
+        }
+      ],
+      "idempotent": true,
+      "since": "p10/19"
+    },
+    {
       "key": "approval.submit",
       "displayName": "Submit for approval",
       "category": "approvals",
