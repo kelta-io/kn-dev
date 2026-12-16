@@ -95,6 +95,24 @@
           ]
         },
         {
+          "collection": "calendar-days",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calendar-rules",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calendars",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "collections",
           "actions": [
             "read"
@@ -144,6 +162,12 @@
         },
         {
           "collection": "currencies",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "cutoff-rules",
           "actions": [
             "read"
           ]
@@ -342,6 +366,12 @@
         },
         {
           "collection": "org-nodes",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "period-schedules",
           "actions": [
             "read"
           ]

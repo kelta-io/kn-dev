@@ -25,7 +25,7 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 ## What a non-root binding reaches today
 
-56 `reach` operations (on collections whose `treeScope` is not `root`: 13 of 79 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
+56 `reach` operations (on collections whose `treeScope` is not `root`: 18 of 84 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -765,6 +765,9 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | auth-methods | root |  |
 | bulk-job-results | node | down |
 | bulk-jobs | node | down |
+| calendar-days | root-write |  |
+| calendar-rules | root-write |  |
+| calendars | root-write |  |
 | collections | root |  |
 | components | root |  |
 | config-applies | root |  |
@@ -774,6 +777,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | credential-types | root |  |
 | credentials | root |  |
 | currencies | root-write |  |
+| cutoff-rules | root-write |  |
 | document-assets | root |  |
 | document-templates | root |  |
 | egress-hosts | root |  |
@@ -809,6 +813,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | org-node-tombstones | root |  |
 | org-node-types | root |  |
 | org-nodes | root |  |
+| period-schedules | root-write |  |
 | permissions | root |  |
 | profile-field-permissions | root |  |
 | profile-object-permissions | root |  |

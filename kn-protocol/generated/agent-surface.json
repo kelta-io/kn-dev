@@ -3705,6 +3705,30 @@
       "detail": "A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass."
     },
     {
+      "name": "calendar-days",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    },
+    {
+      "name": "calendar-rules",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    },
+    {
+      "name": "calendars",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    },
+    {
       "name": "collections",
       "kind": "config",
       "readOnly": false,
@@ -3781,6 +3805,14 @@
       "read": true,
       "write": "plan",
       "detail": "A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10)."
+    },
+    {
+      "name": "cutoff-rules",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
     },
     {
       "name": "document-assets",
@@ -4071,6 +4103,14 @@
       "read": true,
       "write": "plan",
       "detail": "A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10)."
+    },
+    {
+      "name": "period-schedules",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
     },
     {
       "name": "permissions",

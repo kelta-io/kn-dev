@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-327 operations, 79 system collections.
+327 operations, 84 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -674,6 +674,9 @@ User collections are not listed: an agent reads and writes them directly, as the
 | auth-methods | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | bulk-job-results (read-only) | log | yes | never | platform | The bulk job records each row's result. |
 | bulk-jobs | log | yes | never | refused | A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass. |
+| calendar-days | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
+| calendar-rules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
+| calendars | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
 | collections | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | components (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | config-applies (read-only) | log | yes | never | platform | The config apply records it; applies are plans a person approves. |
@@ -683,6 +686,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | credential-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | credentials | config | yes | never | secret | Readable, since the secret is never served (rule 5); a write carries the secret. |
 | currencies | config | yes | plan |  | A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10). |
+| cutoff-rules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
 | document-assets | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | document-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | egress-hosts | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
@@ -718,6 +722,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | org-node-tombstones (read-only) | log | no | never | refused | What is left of a purged node; written by the purge only, read by a person (kn-dev spec p9/12 R55). |
 | org-node-types | config | yes | plan |  | MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10). |
 | org-nodes | data | yes | plan |  | A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10). |
+| period-schedules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
 | permissions (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | profile-field-permissions | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | profile-object-permissions | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
