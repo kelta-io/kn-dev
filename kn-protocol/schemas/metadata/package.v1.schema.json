@@ -35340,6 +35340,7 @@
       "formatVersion": 1,
       "id": "core",
       "settingNamespaces": [
+        "analytics",
         "api",
         "apis",
         "approvals",
@@ -36258,6 +36259,29 @@
         {
           "category": "Data & Reporting",
           "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Declare which collections and columns a replication tool may read (kn-dev spec p10/17 R26). Admin-grade: it decides which data leaves the platform; publishing reaches only a login the platform admin granted",
+          "displayName": "Manage Analytics",
+          "name": "MANAGE_ANALYTICS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 5
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": true,
+          "description": "Read analytics declarations, their status, drift and freshness (kn-dev spec p10/17 R42)",
+          "displayName": "View Analytics",
+          "name": "VIEW_ANALYTICS",
+          "platformOnly": false,
+          "setupGrade": true,
+          "sortOrder": 6
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
           "delegationGrantable": true,
           "description": "Create and manage public list views",
           "displayName": "Manage List Views",
@@ -36623,6 +36647,10 @@
           "profileId": "System Administrator"
         },
         {
+          "permissionName": "MANAGE_ANALYTICS",
+          "profileId": "System Administrator"
+        },
+        {
           "permissionName": "MANAGE_CALENDARS",
           "profileId": "System Administrator"
         },
@@ -36668,6 +36696,10 @@
         },
         {
           "permissionName": "GENERATE_DOCUMENTS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "VIEW_ANALYTICS",
           "profileId": "System Administrator"
         },
         {
@@ -61179,6 +61211,116 @@
     },
     {
       "agent": {
+        "detail": "A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A named, versioned declaration of the views a replication tool may read (kn-dev spec p10/17 R1): per view one collection, named typed classified columns, an optional row filter and a redaction per column. Saving one publishes a Postgres schema of views for the granted read-only logins; a version's contract is frozen (R28).",
+      "displayField": "name",
+      "displayName": "Analytics schemas",
+      "fields": [
+        {
+          "description": "The declaration's name. Immutable; the published schema's name carries it.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          }
+        },
+        {
+          "description": "The version, 1 or more. Immutable; a breaking change is the next version (R28).",
+          "name": "version",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "The label.",
+          "name": "displayName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What the surface is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "default": "active",
+          "description": "active, deprecated or retired (R30), or applying or blocked (set by the platform).",
+          "name": "status",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "pattern": "^(active|deprecated|retired|applying|blocked)$"
+          }
+        },
+        {
+          "description": "The version this one replaces.",
+          "name": "supersedes",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "When a deprecated version retires: at least analytics.deprecation.min-days ahead (R30).",
+          "name": "sunsetAt",
+          "type": "DATE"
+        },
+        {
+          "default": [],
+          "description": "[{name, collection, description, columns: [{name, field, type, description, classification, redaction}], filter, changeTracking}] (R2, R3).",
+          "name": "views",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "default": {},
+          "description": "{pii: exclude|allow, sensitive: exclude|allow, allowJson, filterExitMarkers} (R9).",
+          "name": "policy",
+          "type": "JSON"
+        },
+        {
+          "default": "NONE",
+          "description": "NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN (R36). Set by the platform.",
+          "name": "drift",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "pattern": "^(NONE|MISSING_VIEW|DEFINITION_CHANGED|ORPHAN_OBJECT|BLOCKED_COLUMN)$"
+          }
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "version"
+      ],
+      "moduleWrite": "user",
+      "name": "analytics-schemas",
+      "naturalKey": [
+        "name",
+        "version"
+      ],
+      "readPermission": [
+        "VIEW_ANALYTICS"
+      ],
+      "table": "analytics_schema",
+      "writePermission": [
+        "MANAGE_ANALYTICS"
+      ]
+    },
+    {
+      "agent": {
         "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
         "read": true,
         "write": "plan"
@@ -66165,7 +66307,6 @@
               },
               "occurredAt": {
                 "description": "Within `audit.record.max-skew-seconds` of now; default now.",
-                "format": "date-time",
                 "type": "string"
               },
               "target": {
@@ -66207,7 +66348,6 @@
             "additionalProperties": false,
             "properties": {
               "id": {
-                "format": "uuid",
                 "type": "string"
               }
             },
@@ -83161,7 +83301,7 @@
             "tier",
             "tenant"
           ],
-          "category": "connectors",
+          "category": "retention",
           "default": 90,
           "description": "How many days a finished connector request is kept (R19). (kn-dev spec p10/16)",
           "exposure": "admin",
@@ -83225,6 +83365,297 @@
           "protected": true,
           "quota": {
             "collection": "connectors",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "analytics",
+          "default": false,
+          "description": "Whether declarations publish schemas at all. False until the cluster provisions kn_analytics_reader and kn migrate finds it safe (kn-dev spec p10/17 C9).",
+          "exposure": "platform",
+          "key": "analytics.enabled",
+          "label": "Analytics extraction",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "analytics",
+          "default": false,
+          "description": "The operator switch of R7: a pii column with no redaction is refused unless this is true. Held by the platform operator, never a tenant admin (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "analytics.pii.allowed",
+          "label": "Analytics may publish pii unredacted",
+          "protected": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "analytics",
+          "default": false,
+          "description": "The operator switch of R7 for sensitive columns. Held by the platform operator (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "analytics.sensitive.allowed",
+          "label": "Analytics may publish sensitive columns",
+          "protected": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 90,
+          "description": "Days a hard delete's tombstone stays readable to an extraction tool (R16). Raise it above the longest pause the tool accepts (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "analytics.tombstone.retention-days",
+          "label": "Tombstone retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "analytics",
+          "default": 50,
+          "description": "The most views one declaration holds (R20) (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "analytics.max-views",
+          "label": "Views per declaration",
+          "schema": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "analytics",
+          "default": 200,
+          "description": "The most columns one view holds (R20) (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "analytics.max-columns",
+          "label": "Columns per view",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "analytics",
+          "default": 30,
+          "description": "The least days between deprecating a version and its sunset (R30) (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "analytics.deprecation.min-days",
+          "label": "Deprecation notice",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "analytics",
+          "default": 60,
+          "description": "How far behind now() the _meta watermark runs, so a late commit of a short transaction is never missed (R18) (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "analytics.watermark-lag-seconds",
+          "label": "Watermark lag",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "analytics",
+          "default": 300,
+          "description": "The statement_timeout the reader role's contract allows at most (R21) (kn-dev spec p10/17 C9).",
+          "exposure": "platform",
+          "key": "analytics.reader.max-statement-seconds",
+          "label": "Reader statement limit",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 365,
+          "description": "Days a _schema_changes row is kept (R33) (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "analytics.changes.retention-days",
+          "label": "Schema change history",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "analytics",
+          "default": 60,
+          "description": "How often the health job reads lag, freshness and drift (R34) (kn-dev spec p10/17 C9).",
+          "exposure": "platform",
+          "key": "analytics.health.interval-seconds",
+          "label": "Analytics health interval",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "analytics",
+          "default": 300,
+          "description": "The replay lag above which analytics.replica-lag is published (R34) (kn-dev spec p10/17 C9).",
+          "exposure": "platform",
+          "key": "analytics.replica.max-lag-seconds",
+          "label": "Replica lag alarm",
+          "schema": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "analytics",
+          "default": 86400,
+          "description": "A declaration whose views have no change for this long is flagged stale (informational, R35) (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "analytics.freshness.stale-seconds",
+          "label": "Stale after",
+          "schema": {
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "analytics",
+          "default": true,
+          "description": "Re-create a view that is missing from a published schema at the next reconcile (R36) (kn-dev spec p10/17 C9).",
+          "exposure": "platform",
+          "key": "analytics.drift.auto-repair",
+          "label": "Repair a missing view",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "analytics",
+          "default": 5000000,
+          "description": "A table over this many rows gets its cursor index from the analytics.index job instead of the apply (R20) (kn-dev spec p10/17 C9).",
+          "exposure": "platform",
+          "key": "analytics.index.sync-rows",
+          "label": "Cursor index built inline up to",
+          "schema": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "analytics",
+          "default": 20,
+          "description": "The most node-scoped grants a tenant holds (R25) (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "analytics.max-node-grants",
+          "label": "Node-scoped grants per tenant",
+          "schema": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 10,
+          "description": "Declarations (versions included) the tenant keeps (R20). Empty (null) is no limit (kn-dev spec p10/17 C9).",
+          "exposure": "admin",
+          "key": "quota.analytics-schemas",
+          "label": "Analytics declarations",
+          "protected": true,
+          "quota": {
+            "collection": "analytics-schemas",
             "counter": "count"
           },
           "schema": {
