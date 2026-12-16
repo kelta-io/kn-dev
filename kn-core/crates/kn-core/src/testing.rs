@@ -602,6 +602,39 @@ pub(crate) fn test_field_keys() -> Arc<core_protection::FieldKeys> {
     }
 }
 
+/// [`test_field_keys`] with the `local` key directory over `db` attached (spec p10/18): a ring a
+/// test seals and opens with outside the service, as the service's own does.
+pub(crate) fn test_field_keys_on(db: &kn_db::Db) -> Arc<core_protection::FieldKeys> {
+    let keys = test_field_keys();
+    let config = match crate::protection::keys::ProviderConfig::from(|_| None) {
+        Ok(config) => config,
+        Err(e) => panic!("the test key provider: {e:?}"),
+    };
+    if let Err(e) = crate::protection::keys::attach(&keys, db.clone(), None, config) {
+        panic!("the test key directory: {e:?}");
+    }
+    keys
+}
+
+/// Fills `keys`' cache with the platform's vault keys, as a transaction's caller does before it
+/// seals or opens (spec p10/18 R16).
+pub(crate) async fn warm_platform(keys: &core_protection::FieldKeys) {
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        keys.ensure_seal(core_protection::Owner::Platform, core_protection::PURPOSE_VAULT),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("ensure_seal hangs"))
+    .unwrap_or_else(|e| panic!("warm the platform key: {e:?}"));
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        keys.ensure_owner(core_protection::Owner::Platform),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("ensure_owner hangs"))
+    .unwrap_or_else(|e| panic!("warm the platform keys: {e:?}"));
+}
+
 /// The test-only CA of `tests/fixtures/ca.test-only.pem`: it issued
 /// `localhost.test-only.pem`, which [`https_server`] serves.
 pub(crate) const TEST_CA: &[u8] = include_bytes!("../tests/fixtures/ca.test-only.pem");
