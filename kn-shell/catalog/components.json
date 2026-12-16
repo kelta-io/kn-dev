@@ -1876,6 +1876,7 @@
             "maxLength": 200,
             "title": "Label",
             "type": "string",
+            "x-kn-inline": true,
             "x-kn-order": 0
           },
           "params": {
@@ -1916,7 +1917,7 @@
         "parts": [],
         "root": "action-button"
       },
-      "version": "1.3.0"
+      "version": "1.4.0"
     },
     {
       "a11y": {
@@ -2972,6 +2973,7 @@
             "title": "Title",
             "type": "string",
             "x-kn-bindable": true,
+            "x-kn-inline": true,
             "x-kn-order": 0
           }
         },
@@ -3012,7 +3014,7 @@
         ],
         "root": "kn-card"
       },
-      "version": "2.1.0"
+      "version": "2.2.0"
     },
     {
       "a11y": {
@@ -11333,6 +11335,7 @@
             "title": "Title",
             "type": "string",
             "x-kn-bindable": true,
+            "x-kn-inline": true,
             "x-kn-order": 0
           },
           "titleTestId": {
@@ -11368,7 +11371,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -14893,6 +14896,7 @@
             "title": "Title",
             "type": "string",
             "x-kn-bindable": true,
+            "x-kn-inline": true,
             "x-kn-order": 0
           }
         },
@@ -14919,7 +14923,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -16650,6 +16654,7 @@
             "title": "Label",
             "type": "string",
             "x-kn-bindable": true,
+            "x-kn-inline": true,
             "x-kn-order": 0
           },
           "value": {
@@ -16699,7 +16704,7 @@
         ],
         "root": "kn-stat"
       },
-      "version": "1.3.0"
+      "version": "1.4.0"
     },
     {
       "a11y": {

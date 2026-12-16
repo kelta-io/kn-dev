@@ -8,7 +8,7 @@ export const actionButtonDescriptor: ComponentDescriptor = {
     "A button that opens a route by name and does nothing else. In a record page's actions slot it joins More actions.",
   category: 'actions',
   icon: 'link',
-  version: '1.3.0',
+  version: '1.4.0',
   placements: ['view', 'slot'],
   surface: 'runtime',
   renderers: ['web', 'apple', 'watch'],
@@ -23,6 +23,7 @@ export const actionButtonDescriptor: ComponentDescriptor = {
         type: 'string',
         title: 'Label',
         maxLength: 200,
+        'x-kn-inline': true,
         'x-kn-order': 0,
       },
       icon: {

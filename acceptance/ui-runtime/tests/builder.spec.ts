@@ -100,6 +100,36 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     expect(ids).toEqual(['view-node-heading', 'view-node-second']);
   });
 
+  test('the stage selects a block and its toolbar duplicates and deletes it', async ({ page, request }) => {
+    // R29, R30: the marks sit over the runtime's own drawing; each toolbar action is one undoable edit.
+    const view = await makeView(request, owned);
+    await open(page, view.name);
+    await page.getByTestId('view-node-heading').click();
+    const toolbar = page.getByTestId('builder-node-toolbar');
+    await expect(toolbar).toBeVisible();
+    await toolbar.getByRole('button', { name: /^Duplicate / }).click();
+    await tool(page, 'Outline');
+    await expect(page.getByTestId('builder-node-heading2')).toHaveCount(1);
+    await toolbar.getByRole('button', { name: /^Delete / }).click();
+    await expect(page.getByTestId('builder-node-heading2')).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(page.getByTestId('builder-node-heading2')).toHaveCount(1);
+  });
+
+  test('a heading is edited in place on the stage', async ({ page, request }) => {
+    // R33: a double click on a literal title opens a text field; Enter commits one edit.
+    const view = await makeView(request, owned);
+    await open(page, view.name);
+    await page.getByTestId('view-node-heading').dblclick();
+    const field = page.getByRole('textbox', { name: /^Edit .* text$/ });
+    await field.fill('Renamed on the stage');
+    await field.press('Enter');
+    await expect(page.getByTestId('builder-stage')).toContainText('Renamed on the stage');
+    await save(page);
+    const nodes = (await stored(request, view.id)).definition as { nodes: { props: Json }[] };
+    expect(nodes.nodes[0].props.title).toBe('Renamed on the stage');
+  });
+
   test('a binding and an action round trip through save', async ({ page, request }) => {
     const view = await makeView(request, owned);
     await open(page, view.name);

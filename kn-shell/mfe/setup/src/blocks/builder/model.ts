@@ -200,6 +200,44 @@ export function newComponent(definition: ViewDefinition, key: string, version: s
   };
 }
 
+/**
+ * A copy of the node and everything under it, with new ids unique in the view, right after the
+ * original (R30). Answers the definition and the copy's id; the input is never changed.
+ */
+export function duplicateNode(
+  definition: ViewDefinition,
+  id: string,
+): { readonly definition: ViewDefinition; readonly id: string } | undefined {
+  const found = locate(definition, id);
+  if (found === undefined) {
+    return undefined;
+  }
+  const taken = new Set([...walk(definition)].map(({ node }) => node.id));
+  const fresh = (old: string): string => {
+    const base = old.replace(/\d+$/, '') || 'node';
+    for (let suffix = 2; ; suffix += 1) {
+      const next = `${base}${suffix}`;
+      if (!taken.has(next)) {
+        taken.add(next);
+        return next;
+      }
+    }
+  };
+  const copy = (node: BuilderNode): BuilderNode =>
+    isComponent(node)
+      ? {
+          ...node,
+          id: fresh(node.id),
+          slots: Object.fromEntries(Object.entries(node.slots).map(([name, children]) => [name, children.map(copy)])),
+        }
+      : { ...node, id: fresh(node.id) };
+  const twin = copy(found.node);
+  return {
+    definition: insertNode(definition, { parent: found.parent, slot: found.slot, index: found.index + 1 }, twin),
+    id: twin.id,
+  };
+}
+
 /** What a diagnostic's pointer names: the deepest node on its path, and the field past it. */
 export function pointerTarget(
   definition: ViewDefinition,

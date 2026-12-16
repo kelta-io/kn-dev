@@ -1,6 +1,6 @@
 # P2.35 — View builder
 
-> **Status:** ✅ Built (R25 and C9, the one design surface, are built (#1094), and so are R26's never-blank stage and R27's kept values; R26's samples (R28), R29–R36 and C10–C12 are specified and not yet built: see [35-wysiwyg-plan](35-wysiwyg-plan.md)) in kn-sdk-web (#51, #53), kn-shell (#52, #53, #59, #832) and kn-core (#122). The builder cases pass:
+> **Status:** ✅ Built (R25 and C9, the one design surface, are built (#1094), and so are R26's never-blank stage and R27's kept values; R29–R31 and R33 (the overlay, the toolbar, drag and drop on the stage, in-place text) are built; R26's samples (R28), R32 (empty-slot markers, which need the core's `designing` option), R34–R36 and C10, C12 are specified and not yet built: see [35-wysiwyg-plan](35-wysiwyg-plan.md)) in kn-sdk-web (#51, #53), kn-shell (#52, #53, #59, #832) and kn-core (#122). The builder cases pass:
 > the Phase 2 gate passed on both topologies (2026-11-11, `reports/p2-parity.md`: `core.ui-meta.page-builder` green, 14
 > cases). On 2026-11-07, 11 of the 14 `builder.spec.ts` cases passed twice on a local all-in-one stack (`KN_PHASE=2
 > KN_SLICES=p2/29,p2/35`, gate fixtures) and R24 passed on the p2/41 stack. R19's "Add a route" and R16's "Record page" step

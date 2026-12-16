@@ -11,7 +11,7 @@ export const statDescriptor: ComponentDescriptor = {
     'A KPI tile: a label, a value and its change against a comparison, as a percent or an amount, with an arrow and text, never colour alone.',
   category: 'data',
   icon: 'gauge',
-  version: '1.3.0',
+  version: '1.4.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple', 'watch'],
@@ -21,7 +21,14 @@ export const statDescriptor: ComponentDescriptor = {
     required: ['label', 'value'],
     additionalProperties: false,
     properties: {
-      label: { type: 'string', title: 'Label', maxLength: 200, 'x-kn-bindable': true, 'x-kn-order': 0 },
+      label: {
+        type: 'string',
+        title: 'Label',
+        maxLength: 200,
+        'x-kn-bindable': true,
+        'x-kn-inline': true,
+        'x-kn-order': 0,
+      },
       value: {
         ...NUMERIC,
         title: 'Value',
