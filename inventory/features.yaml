@@ -10088,3 +10088,51 @@
     - "kn-core:records_it::analytics::catalog_self_check_fails_on_a_planted_cross_tenant_view"
   notes: |
     Built: the health job (drift detect and repair, freshness, replica lag, catalog self-check), reconcile, the metrics. Deferred: the kn-observability dashboard row (its views are tenant-scoped; these metrics are platform-wide, spec p10/17 §9).
+
+- id: core.flows.llm-step
+  name: "LLM step (llm.complete)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-16): slice p10/12"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/12-llm-step.md"
+  tests:
+    - "kn-core:core_llm::template::tests::grammar_vectors"
+    - "kn-core:core_metadata::llm::tests::a_published_version_is_immutable"
+  notes: "Partly built (2026-12-16): tool, call rows, validation, cost, record and replay; not built: review gate, deferral, events, stand-in; see spec section 9."
+
+- id: core.flows.llm-models
+  name: "LLM step (models)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-16): slice p10/12"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/12-llm-step.md"
+  tests:
+    - "kn-core:core_llm::template::tests::grammar_vectors"
+    - "kn-core:core_metadata::llm::tests::a_published_version_is_immutable"
+  notes: "Built: llm-models save rules and credential binding; not built: PAT consent, in-use guards; see spec section 9."
+
+- id: core.flows.llm-prompts
+  name: "LLM step (prompts)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-16): slice p10/12"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/12-llm-step.md"
+  tests:
+    - "kn-core:core_llm::template::tests::grammar_vectors"
+    - "kn-core:core_metadata::llm::tests::a_published_version_is_immutable"
+  notes: "Built: immutable numbered versions and publish checks; not built: flow-save check of a literal reference and promptTooLarge; see spec section 9."

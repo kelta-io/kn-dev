@@ -685,6 +685,18 @@ impl Actor {
 mod tests {
     use super::*;
 
+    /// Kn-dev spec p10/12 R17: the writer is named `llm-calls` and maintains every system field
+    /// of the collection (a column the collection adds must be listed).
+    #[test]
+    fn llm_writer_is_scan_pinned() {
+        let writer = PlatformWriter::LLM_CALLS;
+        assert_eq!(writer.label(), "llm-calls");
+        assert!(writer.maintains("llm-calls", "status"));
+        assert!(!writer.maintains("llm-calls", "nothing"));
+        assert!(!writer.maintains("users", "status"));
+        assert!(!writer.runs_bindings() && !writer.runs_quota());
+    }
+
     #[test]
     fn only_a_user_of_the_tenant_is_stamped() {
         let tenant = TenantId::generate();

@@ -1,6 +1,6 @@
 # P10.12 — The LLM step: `llm.complete`, versioned models and prompts, validated output, cost records, budgets, review and replay
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: it opens a new outbound path that carries tenant data
+> **Status:** 🟡 Partly built (2026-12-16): the pure crate `core-llm`, the five collections and the migration, the settings and quotas, the model and prompt save rules, `PlatformWriter::LLM_CALLS`, the `flows.llm` capability and the flow tool `llm.complete` (render, egress, validation and repair, cost, call rows, recording and replay) are built; the review gate, the re-queued budget deferral, the events, the PAT consent, the stand-in and the DB and black-box tests are **not built** (§9). Originally ⚪ Draft (2026-12-15). Security slice: it opens a new outbound path that carries tenant data
 > to a third party (`kn-egress` and a vault read capability, `core-vault/`), adds a platform writer
 > (`core-metadata/src/actor.rs`) and a flow tool in `core-flow-runs`. Craig reviews the spec; the
 > reviewer bot reviews it too. It also **reopens a product decision**: kn-ai was dropped on 2026-11-17 (ROADMAP,
@@ -264,3 +264,13 @@ on recordings), `.claude/docs/stacks.md` (the stand-in's second host), `.github/
 entry for `core-llm/` with its spec and reason; `CODEOWNERS` regenerated, never edited by hand),
 `inventory/features.yaml` (three rows), `specs/p10/README.md` index, this status line. A **security PR**: it
 adds a vault capability, a platform writer and an outbound path, so it waits for Craig's review.
+
+## 9. Implementation outcomes (2026-12-16)
+
+**Built.** `core-llm` (templates R6-R7, cost R18, request hash R32 with the shared vectors, wire shapes R3, output check R13, error names R14); collections `llm-models`, `llm-prompts`, `llm-calls`, `llm-recordings` and the catalog `llm-protocols` with their migration `0380_llm.sql` (RLS, node reach on calls); the permission `MANAGE_LLM_MODELS` and the settings and quotas of R22-R25 (`llm_settings_and_quotas`); core-metadata `llm` (R1, R2 host and credential checks, R4-R5 numbered immutable versions, publish checks R8); `PlatformWriter::LLM_CALLS` (scan-pinned, scope: `llm-calls` and `llm-recordings` only); core-vault `flows_llm` and `Reader::open_llm` (`flows.llm`, R12); kn-core `llm` (`llm.complete`: R9-R14, R15 `STARTED` row committed before the call, R16 refusals, R17-R19 call row with content setting, R23 token quota recorded after the call and checked before, R24 per-minute window, R25 run-tree call count, R30-R32 record and replay), the `flow-tools` row `llm.complete`.
+
+**Not built.** R21 audit events `llm.call` and `llm-model.changed` (the call row's own record event is the only trail); R24's re-queue without spending an attempt (the tool raises `Llm.BudgetExceeded` with `retryAfter`; the `Tool` trait has no deferral answer, `ApiAnswer::Deferred` has no counterpart); R2's PAT session consent for `MANAGE_LLM_MODELS`; R9's flow-save check of a literal prompt reference and R28's `reviewRequired` (so R27, the review gate, is absent: `review` is not a parameter); R8's `promptTooLarge` estimate; the model's in-use guard on a host or credential delete; R35's per-node settings (the tool reads the tenant view); the OpenAPI documents and `GET /api/llm-calls` agent parity beyond the generic record routes (R34); R36 org-tree views; R38 the stand-in model host (`llm.stand-in.test`), the compose overlay and its second SAN; R39 seeded views; the retention job `core.llm-calls.retention`; the quota reservation is not made before the call (a call is checked against the used total and its tokens are recorded after).
+
+**Tests.** `core_llm::*::tests` (8), `core_metadata::llm::tests` (4), `core_metadata::actor::tests::llm_writer_is_scan_pinned`, `core_settings::seed::tests::llm_settings_and_quotas`, `core_vault::capabilities::tests::flows_llm_opens_only_the_models_credential`. The DB tests (`records_it::llm::*`) and the black-box spec `llm-step.spec.ts` are written as a skeleton only: the `authz_it` harness did not boot on 2026-12-16 (a p10/13 kn-notify package record, `message-templates` record 19, fails `html: Field is required`), so no DB test of this slice or of p10/06 ran.
+
+**Wasm artifacts:** none rebuilt; no guest, WIT or engine file changed.

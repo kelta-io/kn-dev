@@ -1506,6 +1506,25 @@ mod tests {
         }
     }
 
+    /// Kn-dev spec p10/12 R22-R25: the LLM step is off by default for a tenant, its limits are
+    /// bounded and at-most-inherited, and its token quota counts per month.
+    #[test]
+    fn llm_settings_and_quotas() {
+        let defs = embedded();
+        let enabled = find(&defs, "llm.enabled").expect("llm.enabled is seeded");
+        assert_eq!(enabled.default, json!(false));
+        let platform = find(&defs, "llm.platform-enabled").expect("llm.platform-enabled is seeded");
+        assert_eq!(platform.default, json!(true));
+        assert_eq!(find(&defs, "llm.max-calls-per-run").unwrap().default, json!(50));
+        assert_eq!(find(&defs, "llm.max-calls-per-minute").unwrap().default, json!(60));
+        let mode = find(&defs, "llm.replay.mode").expect("llm.replay.mode is seeded");
+        assert_eq!(mode.default, json!("off"));
+        assert!(!violations(mode, json!("sometimes")).is_empty());
+        for key in ["quota.llm-tokens-per-month", "quota.llm-models", "quota.llm-prompts"] {
+            assert!(find(&defs, key).is_some(), "{key} is not seeded");
+        }
+    }
+
     /// Kn-dev spec p10/20 R2, R28: the calendar knobs have their ranges and defaults, only
     /// `calendar.default` takes the `org-node` scope, and the five count quotas name their
     /// collection (and the calendar each row of a calendar's own is counted per).
