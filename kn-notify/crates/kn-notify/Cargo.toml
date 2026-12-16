@@ -55,6 +55,7 @@ kn-core.workspace = true
 core-modules.workspace = true
 kn-jose.workspace = true
 bytes.workspace = true
+rust_decimal.workspace = true
 
 kn-telemetry.workspace = true
 

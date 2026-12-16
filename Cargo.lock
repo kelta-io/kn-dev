@@ -4379,6 +4379,7 @@ dependencies = [
  "opentelemetry",
  "rcgen",
  "reqwest",
+ "rust_decimal",
  "rustls",
  "rustls-pki-types",
  "serde",
