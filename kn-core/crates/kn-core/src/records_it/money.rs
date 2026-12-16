@@ -274,6 +274,24 @@ async fn amount_filters_and_sorts_are_currency_closed(pool: PgPoolOptions, conne
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(names(&body), ["c"]);
+    // `_aggregate`: an amount is summed per currency (R28), never across them (R25).
+    let (status, body) = h.call(Method::GET, "gadgets/_aggregate?sumOf=price.amount", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["errors"][0]["meta"]["code"], "moneyCurrencyOpen", "{body}");
+    let (status, body) = h.call(Method::GET, "gadgets/_aggregate?groupBy=price", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = h
+        .call(
+            Method::GET,
+            "gadgets/_aggregate?groupBy=price.currency&sumOf=price.amount",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body.to_string().contains("1250") && body.to_string().contains("999"),
+        "{body}"
+    );
     // A sparse fieldset serves the whole money object (both columns are read).
     let (status, body) = h
         .call(Method::GET, "gadgets?fields[gadgets]=name,price&sort=name", None)

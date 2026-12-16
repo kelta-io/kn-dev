@@ -655,7 +655,7 @@ fn currency_pins(groups: &[Group<'_>], collection: &Collection) -> BTreeMap<Stri
 }
 
 /// [`currency_pins`] of the raw parameters, for a sort that has no filter groups.
-fn request_pins(params: &[(String, String)], collection: &Collection) -> BTreeMap<String, String> {
+pub(crate) fn request_pins(params: &[(String, String)], collection: &Collection) -> BTreeMap<String, String> {
     params
         .iter()
         .filter_map(|(key, value)| {

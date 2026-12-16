@@ -18,8 +18,10 @@
 > `core_query::grammar::query_field`, the currency-closed rule with `meta.code moneyCurrencyOpen`, filters in minor
 > units, a money sort by currency then amount), R30's in-memory filter (`eval.rs`), R31 (history tests), the
 > `record.query` flow tool taking the member names, and the restored C12 test. **Not built:** R9 (a MONEY display
-> field, a sort key), R26 (`ROLLUP_SUMMARY_MONEY`), R28 (`_aggregate` over money and `query.aggregate.money-rounding`
-> use), R29 (the quota meter refusal), the `metrics` rule of R28, R37 (bulk import and export), R38 (an `encrypted`
+> field, a sort key), R26 (`ROLLUP_SUMMARY_MONEY`), R28's answer shape (`_aggregate` already refuses an open
+> `sumOf=<f>.amount` with `moneyCurrencyOpen` and refuses `groupBy=<f>` and `groupBy=<f>.amount`, but a sum is still
+> a minor-unit number, not a money object, and `query.aggregate.money-rounding` is not used), R29 (a quota `where`
+> may not name a MONEY field; there is no sum meter in this codebase), the `metrics` rule of R28, R37 (bulk import and export), R38 (an `encrypted`
 > MONEY field is refused until the pair is sealed together), the `money.convert` flow tool (R22), the MONEY control
 > member of the render-model schema, the shell manifest currencies and `useCurrencies`, the mcp-view and ui-messages
 > (`blocks.check.moneyScale`) regenerations, server-side currencies and rates for live formula-field evaluation

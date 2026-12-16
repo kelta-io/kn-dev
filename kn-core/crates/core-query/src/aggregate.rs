@@ -309,7 +309,7 @@ fn field(
     admits: impl Fn(&QueryField) -> bool,
 ) -> Result<QueryField, QueryError> {
     let unknown = || format!("Field '{name}' does not exist in collection '{}'", collection.name());
-    if !scope.admits_field(name) {
+    if !scope.admits_field(grammar::base_name(collection, name)) {
         return Err(QueryError::new(parameter, unknown()).at(name));
     }
     let field =
@@ -360,8 +360,11 @@ pub fn parse(
             ));
         }
         for name in &fields {
+            // Spec p10/03 R28: a money amount is grouped only by its currency, never alone.
             group_by.push(field("groupBy", name, collection, scope, |f| {
                 Operator::Eq.applies_to(f.storage)
+                    && f.storage != core_catalogs::StorageType::Money
+                    && f.money != Some(grammar::MoneyPart::Amount)
             })?);
         }
         canonical.push(("groupBy".into(), fields.join(",")));
@@ -379,6 +382,18 @@ pub fn parse(
             })?);
         }
         canonical.push((measure.parameter().into(), fields.join(",")));
+        // Spec p10/03 R25, R28: a sum, minimum or maximum of an amount is currency-closed.
+        for measured in parsed.iter().filter(|f| f.money == Some(grammar::MoneyPart::Amount)) {
+            let base = grammar::base_name(collection, &measured.name);
+            let grouped = group_by.iter().any(|g| g.name == format!("{base}.currency"));
+            let closed = grouped
+                || collection
+                    .field(base)
+                    .is_some_and(|f| grammar::closed_currency(f, &grammar::request_pins(params, collection)).is_some());
+            if !closed {
+                return Err(grammar::currency_open(measure.parameter(), base));
+            }
+        }
         measures.push((measure, parsed));
     }
     let bucket = bucket_of(params, &filters, &group_by, limits)?;

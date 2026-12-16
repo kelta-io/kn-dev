@@ -274,7 +274,7 @@ fn scalar_kind(type_key: &str) -> Option<&'static str> {
     match type_key {
         "BOOLEAN" => Some("boolean"),
         "INTEGER" | "LONG" | "DOUBLE" | "NUMBER" | "PERCENT" => Some("number"),
-        "LOOKUP" | "MASTER_DETAIL" | "JSON" | "ARRAY" | "MULTI_PICKLIST" | "ENTITLEMENTS" => None,
+        "LOOKUP" | "MASTER_DETAIL" | "JSON" | "ARRAY" | "MULTI_PICKLIST" | "ENTITLEMENTS" | "MONEY" => None,
         _ => Some("string"),
     }
 }
