@@ -756,6 +756,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "api_call_budget",
                 "audit_block",
                 "audit_chain_anchor",
+                "audit_custom_type",
                 "audit_export",
                 "audit_export_part",
                 "audit_storage_usage",

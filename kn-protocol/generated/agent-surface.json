@@ -127,6 +127,46 @@
       "area": "core/audit-chain",
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/audit-custom-types",
+      "operationId": "listAuditCustomTypes",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-custom-types",
+      "operationId": "createAuditCustomType",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-custom-types/{id}",
+      "operationId": "getAuditCustomType",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/audit-custom-types/{id}",
+      "operationId": "deleteAuditCustomType",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/audit-exports",
       "operationId": "listAuditExports",
       "expose": "never",
@@ -162,6 +202,18 @@
       "expose": "never",
       "reason": "refused",
       "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-records",
+      "operationId": "createAuditRecord",
+      "expose": "tool",
+      "tier": "write",
+      "gate": {
+        "system": "WRITE_AUDIT"
+      }
     },
     {
       "area": "core/audit-chain",

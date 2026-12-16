@@ -74,6 +74,10 @@ const USAGE: &str = "INSERT INTO audit_storage_usage (tenant_id, stored_bytes, s
      stored_bytes = audit_storage_usage.stored_bytes + $2, \
      stored_rows = audit_storage_usage.stored_rows + 1, updated_at = now()";
 
+/// A tenant-defined type's facts (spec p10/19 R18).
+const CUSTOM_TYPE: &str =
+    "SELECT category, severity, retention_class FROM audit_custom_type WHERE tenant_id = $1 AND name = $2";
+
 /// Whether the tenant's entry is copied to `KELTA_EVENTS` (spec p3/09 C2).
 const TRIGGERABLE: &str = "SELECT triggerable FROM event_type WHERE tenant_id = $1 AND name = $2";
 
@@ -173,7 +177,13 @@ impl AuditWriter {
         .map_err(permanent)?;
         let details: Value =
             serde_json::from_str(envelope.payload.details.get()).map_err(|_| permanent("details are malformed"))?;
-        if !self.details.accepts(entry.name, &details) {
+        if entry.name == kn_audit::catalog::CUSTOM.name {
+            // A tenant-defined type: the route validated `details` against the tenant's schema
+            // (spec p10/19 R17); the writer holds the size bound (R17: at most 8 KiB).
+            if !details.is_object() || envelope.payload.details.get().len() > 8 * 1024 {
+                return Err(permanent("details of a custom type are an object of at most 8 KiB"));
+            }
+        } else if !self.details.accepts(entry.name, &details) {
             return Err(permanent("details do not fit the entry's schema"));
         }
         let (Some(producer), Some(schema_version)) = (producer, schema_version) else {
@@ -250,6 +260,25 @@ impl AuditWriter {
             .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:audit_writer"))
             .await
             .map_err(transient)?;
+        // Spec p10/19 R18: a tenant-defined type is the tenant's row, read here by `(tenant, name)`.
+        let custom = if event.entry.name == kn_audit::catalog::CUSTOM.name {
+            let found: Option<(String, String, String)> = sqlx::query_as(CUSTOM_TYPE)
+                .bind(tenant)
+                .bind(&envelope.event_type)
+                .fetch_optional(tx.conn())
+                .await
+                .map_err(transient)?;
+            match found {
+                Some((category, severity, retention_class)) => Some(audit_chain::CustomType {
+                    category,
+                    severity,
+                    retention_class,
+                }),
+                None => return Err(permanent("not a type of this tenant")),
+            }
+        } else {
+            None
+        };
         let inserted: Option<i32> = sqlx::query_scalar(INSERT_RECEIPT)
             .bind(envelope.event_id)
             .bind(tenant)
@@ -292,14 +321,19 @@ impl AuditWriter {
             event.entry,
             tenant,
             via_install.as_ref(),
+            custom.as_ref(),
         );
         sqlx::query(INSERT_EVENT)
             .bind(envelope.event_id)
             .bind(tenant)
             .bind(&sealed.occurred_at)
-            .bind(event.entry.name)
-            .bind(event.entry.category)
-            .bind(event.entry.severity.as_str())
+            .bind(&envelope.event_type)
+            .bind(custom.as_ref().map_or(event.entry.category, |c| c.category.as_str()))
+            .bind(
+                custom
+                    .as_ref()
+                    .map_or(event.entry.severity.as_str(), |c| c.severity.as_str()),
+            )
             .bind(payload.actor.actor_type.as_str())
             .bind(payload.actor.user_id)
             .bind(payload.actor.login.as_deref())
@@ -352,15 +386,16 @@ impl AuditWriter {
         let tenant = tx.tenant().as_uuid();
         let triggerable: Option<bool> = sqlx::query_scalar(TRIGGERABLE)
             .bind(tenant)
-            .bind(event.entry.name)
+            .bind(&event.envelope.event_type)
             .fetch_optional(tx.conn())
             .await
             .map_err(transient)?;
         if triggerable != Some(true) {
             return Ok(None);
         }
-        let subject = Subject::new(crate::streams::event_subject(tenant, event.entry.name)).map_err(transient)?;
-        let key = PartitionKey::new([tenant.as_bytes().as_slice(), event.entry.name.as_bytes()]);
+        let subject =
+            Subject::new(crate::streams::event_subject(tenant, &event.envelope.event_type)).map_err(transient)?;
+        let key = PartitionKey::new([tenant.as_bytes().as_slice(), event.envelope.event_type.as_bytes()]);
         // Kn-dev spec p9/06 R37: the copy keeps the node its envelope names.
         let message = OutboxMessage::new(subject, payload, key)
             .with_id(event.envelope.event_id)

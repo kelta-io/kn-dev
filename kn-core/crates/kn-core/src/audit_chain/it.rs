@@ -331,3 +331,74 @@ async fn the_platform_chain_seals_and_verifies(pool: PgPoolOptions, connect: PgC
     let bad = super::platform::verify(&f.db, &request).await.unwrap();
     assert_eq!(bad.first_failure.map(|f| f.kind), Some(FailureKind::LeafMismatch));
 }
+
+/// R17, R18, R22a: a tenant's `custom.*` type is the tenant's row, resolved by `(tenant, name)`:
+/// the writer stores the row with the type's category and class, it seals into that class's chain
+/// and verifies; an event of a type the tenant never defined is refused for good.
+#[sqlx::test(migrations = false)]
+async fn a_custom_type_is_stored_by_its_tenant_row_and_chains_by_its_class(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use kn_audit::{Actor, AuditEvent, Target};
+    let f = Fixture::new(pool, connect).await;
+    let mut admin = f.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO audit_custom_type (id, tenant_id, name, category, severity, retention_class) \
+         VALUES ($1, $2, 'custom.sla-breach', 'touch', 'warning', 'touch')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(f.a.uuid())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let event = |name: &str| {
+        AuditEvent::builder(name)
+            .actor(Actor::user(f.a.admin))
+            .target(Some(Target::new("invoice", "i-1", None)))
+            .details(&serde_json::json!({"hours": 3}))
+            .build()
+            .unwrap()
+    };
+    f.enqueue(&f.a, event("custom.sla-breach")).await;
+    f.enqueue(&f.a, event("custom.undefined")).await;
+    let messages = f.messages(&f.a).await;
+    assert_eq!(messages.len(), 2);
+    let mut stored = 0;
+    let mut refused = 0;
+    for message in &messages {
+        match f.writer.handle(message).await {
+            Ok(()) => stored += 1,
+            Err(kn_nats::work::WorkFailure::Permanent(_)) => refused += 1,
+            Err(other) => panic!("{other:?}"),
+        }
+    }
+    assert_eq!((stored, refused), (1, 1));
+    let row: (String, String, String, String) =
+        sqlx::query_as("SELECT event_type, category, severity, retention_class FROM audit_event WHERE tenant_id = $1")
+            .bind(f.a.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(
+        row,
+        (
+            "custom.sla-breach".into(),
+            "touch".into(),
+            "warning".into(),
+            "touch".into()
+        )
+    );
+    sqlx::query("UPDATE audit_event SET created_at = now() - interval '1 hour'")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    sealer(&f).seal_tenant(&f.a.scope).await.unwrap();
+    let touch = Request {
+        class: "touch".into(),
+        ..request()
+    };
+    let v = verify_tenant(&f.db, &f.a.scope, &touch).await.unwrap();
+    assert!(v.ok(), "{v:?}");
+    assert_eq!(v.checked_rows, 1);
+}

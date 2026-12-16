@@ -1677,6 +1677,42 @@ pub fn entry(name: &str) -> Option<&'static CatalogEntry> {
     ENTRIES.iter().find(|entry| entry.name == name)
 }
 
+/// The template every tenant-defined type (`custom.<segment>(.<segment>)*`, spec p10/19 R18)
+/// resolves to: the static facts of a custom entry. Its own name, category, severity and retention
+/// class are the tenant's row (`audit_custom_type`), resolved by `(tenant, name)` where it is
+/// stored; a custom type never joins [`ENTRIES`] (rule 3: no registry here).
+pub const CUSTOM: CatalogEntry = CatalogEntry {
+    name: "custom.*",
+    category: "custom",
+    severity: Severity::Info,
+    scope: Scope::Tenant,
+    lane: Some(Lane::Ordinary),
+    producers: &["kn-core"],
+};
+
+/// Whether `name` is a well-formed tenant-defined type name (R18): `custom.` and one or more
+/// dot-separated segments, each `^[a-z][a-z0-9-]{0,31}$`, at most 120 characters in all.
+pub fn is_custom_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("custom.") else {
+        return false;
+    };
+    name.len() <= 120
+        && rest.split('.').all(|segment| {
+            let bytes = segment.as_bytes();
+            (1..=32).contains(&bytes.len())
+                && bytes[0].is_ascii_lowercase()
+                && bytes
+                    .iter()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+        })
+}
+
+/// The entry an event of type `name` is checked against: the audit entry of that name, or
+/// [`CUSTOM`] for a well-formed tenant-defined name.
+pub fn resolve(name: &str) -> Option<&'static CatalogEntry> {
+    entry(name).or_else(|| is_custom_name(name).then_some(&CUSTOM))
+}
+
 /// kn-protocol's catalog, read in place.
 pub const CATALOG_YAML: &str = include_str!("../catalog/event-types.v1.yaml");
 

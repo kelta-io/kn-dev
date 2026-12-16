@@ -1889,6 +1889,33 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "create_audit_record",
+      "operationId": "createAuditRecord",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-records",
+      "file": "openapi/core/audit-chain.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "write",
+        "gate": {
+          "system": "WRITE_AUDIT"
+        }
+      },
+      "summary": "Records one audit row of the tenant's own `custom.*` type (`WRITE_AUDIT`).",
+      "description": "R17. The actor is the caller (never named in the body: any member not listed is `400`), the kind follows the credential (R1). `details` must fit the type's `detailsSchema` (`400 VALIDATION_FAILED` at `/data/attributes/details`) and be at most 8 KiB; `occurredAt` must be within `audit.record.max-skew-seconds` of now. Answers `201` with `Cache-Control: no-store`; reads go through `audit-events`.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/audit-record.v1.schema.json#/$defs/create"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_audit_signing_keys",
       "operationId": "listAuditSigningKeys",
       "server": "/{tenantSlug}",
@@ -10796,6 +10823,74 @@
                 }
               },
               "description": "Any other attribute is `400 immutable` at its pointer."
+            }
+          }
+        }
+      }
+    },
+    "schemas/core/audit-record.v1.schema.json#/$defs/create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "audit-records"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "eventType"
+              ],
+              "properties": {
+                "eventType": {
+                  "type": "string",
+                  "pattern": "^custom(\\.[a-z][a-z0-9-]{0,31})+$",
+                  "maxLength": 120
+                },
+                "target": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 256
+                    }
+                  }
+                },
+                "details": {
+                  "type": "object"
+                },
+                "occurredAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
             }
           }
         }

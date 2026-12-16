@@ -15,6 +15,8 @@ info:
       else). A range over `audit.export.max-rows` is `409 EXPORT_TOO_LARGE`. Each part fetch is audited
       `audit-export.downloaded`.
     - **Signing keys** (`audit-signing-keys`, R27): the public halves only.
+    - **Records** (`audit-records`, R17) and **custom types** (`audit-custom-types`, R18): a tenant's own
+      applications and flows write rows of their own `custom.*` types as the caller.
 servers:
   - url: /{tenantSlug}
     variables:
@@ -412,6 +414,210 @@ paths:
           $ref: ../common/jsonapi.yaml#/components/responses/Error
         "406":
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/audit-records:
+    post:
+      operationId: createAuditRecord
+      x-kn-no-location: a recording is a write-only log resource; the row is read as an audit-events record
+      x-kn-agent: {expose: tool, tier: write, gate: {system: WRITE_AUDIT}}
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Records one audit row of the tenant's own `custom.*` type (`WRITE_AUDIT`).
+      description: "R17. The actor is the caller (never named in the body: any member not listed is `400`), the kind follows the credential (R1). `details` must fit the type's `detailsSchema` (`400 VALIDATION_FAILED` at `/data/attributes/details`) and be at most 8 KiB; `occurredAt` must be within `audit.record.max-skew-seconds` of now. Answers `201` with `Cache-Control: no-store`; reads go through `audit-events`."
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/audit-record.v1.schema.json#/$defs/create
+      responses:
+        "201":
+          description: The recorded row's id, event type and time.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/audit-record.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "429":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/audit-custom-types:
+    post:
+      operationId: createAuditCustomType
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Defines a tenant audit type (`CUSTOMIZE_APPLICATION`).
+      description: R18. `name` is `custom.<segment>(.<segment>)*`; a platform name is `400 reserved`. At most `audit.custom-types.max` types (`409 AUDIT_CUSTOM_TYPES_LIMIT`).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/audit-custom-type.v1.schema.json#/$defs/create
+      responses:
+        "201":
+          description: The type.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/audit-custom-type.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    get:
+      operationId: listAuditCustomTypes
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The tenant's audit types (`CUSTOMIZE_APPLICATION`).
+      description: R18.
+      parameters:
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        "200":
+          description: One page.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: ../../schemas/core/audit-custom-type.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/audit-custom-types/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getAuditCustomType
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: One audit type.
+      description: R18.
+      responses:
+        "200":
+          description: The type.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/audit-custom-type.v1.schema.json
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    delete:
+      operationId: deleteAuditCustomType
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Deletes an audit type that has no rows.
+      description: R18. `409 IN_USE` while audit rows of the type exist.
+      responses:
+        "204":
+          $ref: ../common/jsonapi.yaml#/components/responses/Deleted
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
         "503":
           $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
 components:

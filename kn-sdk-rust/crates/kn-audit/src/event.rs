@@ -523,6 +523,8 @@ impl PlatformActor {
 #[derive(Clone, Debug)]
 pub struct AuditEvent {
     pub(crate) entry: &'static CatalogEntry,
+    /// The event type: the entry's name, or a tenant-defined `custom.*` name.
+    pub(crate) event_type: String,
     pub(crate) id: Uuid,
     pub(crate) correlation_id: Option<String>,
     pub(crate) occurred_at: Timestamp,
@@ -574,9 +576,14 @@ impl AuditEvent {
         self.id
     }
 
-    /// The catalog entry.
+    /// The catalog entry (the [`catalog::CUSTOM`] template for a tenant-defined type).
     pub fn entry(&self) -> &'static CatalogEntry {
         self.entry
+    }
+
+    /// The event type: the entry's name, or the tenant-defined `custom.*` name.
+    pub fn event_type(&self) -> &str {
+        &self.event_type
     }
 
     /// The payload.
@@ -587,7 +594,7 @@ impl AuditEvent {
     /// The safe-ID `security` line of this event, to write after its transaction commits.
     pub fn security_line(&self) -> SecurityLine {
         SecurityLine {
-            event: self.entry.name,
+            event: self.event_type.clone(),
             warning: self.entry.severity == crate::catalog::Severity::Warning,
             id: self.id,
             actor_type: self.payload.actor.actor_type,
@@ -639,7 +646,7 @@ impl AuditEvent {
         let actor = &self.payload.actor;
         let envelope = AuditEnvelope {
             event_id: self.id,
-            event_type: self.entry.name.to_owned(),
+            event_type: self.event_type.clone(),
             tenant_id: tenant,
             // Kn-dev spec p9/06 R36: an audit event names its tenant's root here; the actor's
             // own node is the payload's (R56).
@@ -655,7 +662,7 @@ impl AuditEvent {
         }
         let platform_actor = self.platform_actor.map(|actor| actor.header());
         let digest = digest(producer, SCHEMA_VERSION, platform_actor.as_deref(), &body);
-        let subject = subject_of(tenant, self.entry.name)?;
+        let subject = subject_of(tenant, &self.event_type)?;
         let mut headers = Headers::new();
         headers.insert(headers::PRODUCER, producer)?;
         headers.insert(headers::SCHEMA_VERSION, SCHEMA_VERSION)?;
@@ -792,7 +799,7 @@ impl AuditEventBuilder {
     }
 
     fn check(self) -> Result<AuditEvent> {
-        let entry = catalog::entry(&self.event_type).ok_or(AuditError::Invalid("not an audit entry"))?;
+        let entry = catalog::resolve(&self.event_type).ok_or(AuditError::Invalid("not an audit entry"))?;
         let payload = AuditPayload {
             actor: self.actor,
             user: self.user,
@@ -803,6 +810,7 @@ impl AuditEventBuilder {
         check_payload(entry, &payload, self.platform_actor.is_some()).map_err(AuditError::Invalid)?;
         Ok(AuditEvent {
             entry,
+            event_type: self.event_type,
             id: self.id.unwrap_or_else(Uuid::now_v7),
             correlation_id: self.correlation_id,
             occurred_at: self.occurred_at.unwrap_or_else(Timestamp::now),
@@ -935,7 +943,7 @@ pub fn check_received(
     if schema_version != Some(SCHEMA_VERSION) {
         return Err("missing or unsupported schema version");
     }
-    let entry = catalog::entry(&envelope.event_type).ok_or("not an audit entry")?;
+    let entry = catalog::resolve(&envelope.event_type).ok_or("not an audit entry")?;
     if !entry.produced_by(producer) {
         return Err("producer is not in the entry");
     }
@@ -988,7 +996,7 @@ pub fn check_received(
 /// link, and no login, address or user agent.
 #[derive(Clone, Debug)]
 pub struct SecurityLine {
-    event: &'static str,
+    event: String,
     warning: bool,
     id: Uuid,
     actor_type: ActorType,
@@ -1007,7 +1015,7 @@ impl SecurityLine {
             ($level:ident) => {
                 tracing::$level!(
                     target: "security",
-                    event = self.event,
+                    event = self.event.as_str(),
                     event_id = %self.id,
                     actor_type = self.actor_type.as_str(),
                     actor = actor.as_deref(),
@@ -1118,6 +1126,33 @@ mod tests {
     }
 
     /// Kn-dev spec p10/19 R10, R15: the touch targets.
+    #[test]
+    fn a_custom_type_builds_with_its_own_name() {
+        for good in ["custom.invoice-sent", "custom.a.b.c"] {
+            assert!(catalog::is_custom_name(good), "{good}");
+        }
+        for bad in [
+            "custom.",
+            "custom",
+            "custom.A",
+            "custom.1a",
+            "custom.a..b",
+            "pat.created",
+            "custom.a b",
+        ] {
+            assert!(!catalog::is_custom_name(bad), "{bad}");
+        }
+        let event = AuditEvent::builder("custom.invoice-sent")
+            .actor(Actor::user(Uuid::from_u128(1)))
+            .target(Some(Target::new("record", "r1", Some("invoices".into()))))
+            .details(&serde_json::json!({"amount": 5}))
+            .build()
+            .unwrap();
+        assert_eq!(event.event_type(), "custom.invoice-sent");
+        assert_eq!(event.entry().category, "custom");
+        assert!(AuditEvent::builder("custom.x y").build().is_err());
+    }
+
     #[test]
     fn target_record_and_flow_run() {
         let target = Target::record("orders", "r1");

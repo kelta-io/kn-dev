@@ -1109,6 +1109,54 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/audit-custom-types",
+      "method": "GET",
+      "operationId": "listAuditCustomTypes",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-custom-types",
+      "method": "POST",
+      "operationId": "createAuditCustomType",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-custom-types/{id}",
+      "method": "GET",
+      "operationId": "getAuditCustomType",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-custom-types/{id}",
+      "method": "DELETE",
+      "operationId": "deleteAuditCustomType",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/audit-exports",
       "method": "GET",
       "operationId": "listAuditExports",
@@ -1160,6 +1208,18 @@
       "pattern": "/api/audit-exports/{id}/parts/{n}",
       "method": "GET",
       "operationId": "downloadAuditExportPart",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/audit-records",
+      "method": "POST",
+      "operationId": "createAuditRecord",
       "file": "openapi/core/audit-chain.yaml",
       "tree": {
         "scope": "root-only"

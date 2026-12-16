@@ -3760,6 +3760,7 @@ dependencies = [
  "http-body",
  "insta",
  "jiff",
+ "jsonschema",
  "kn-audit",
  "kn-config",
  "kn-db",

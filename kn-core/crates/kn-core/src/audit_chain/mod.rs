@@ -18,6 +18,7 @@ pub mod cli;
 pub mod export;
 pub mod keys;
 pub mod platform;
+pub mod record;
 pub mod retention;
 pub mod rows;
 pub mod seal;
@@ -38,6 +39,18 @@ pub fn format_micros(timestamp: &str) -> String {
 /// `actor.via` as stored and hashed: `{type, userId, module, kind}`.
 pub fn via_json(user_id: Uuid, module: Option<&str>, kind: Option<&str>) -> Value {
     json!({"type": "module", "userId": user_id, "module": module, "kind": kind})
+}
+
+/// A tenant-defined type's row facts (spec p10/19 R18): what the writer reads by `(tenant, name)`
+/// for an event whose entry is `kn_audit::catalog::CUSTOM`.
+#[derive(Clone, Debug)]
+pub struct CustomType {
+    /// `custom` or `touch`.
+    pub category: String,
+    /// `info` or `warning`.
+    pub severity: String,
+    /// The chain class.
+    pub retention_class: String,
 }
 
 /// What a row is stored with beside its columns.
@@ -73,15 +86,16 @@ impl Stored {
         entry: &CatalogEntry,
         tenant: Uuid,
         via: Option<&(String, String)>,
+        custom: Option<&CustomType>,
     ) -> Self {
         let payload = &envelope.payload;
         let actor = &payload.actor;
         let occurred_at = format_micros(&envelope.timestamp);
         let facts = Facts {
             occurred_at: occurred_at.clone(),
-            event_type: entry.name.to_owned(),
-            category: entry.category.to_owned(),
-            severity: entry.severity.as_str().to_owned(),
+            event_type: envelope.event_type.clone(),
+            category: custom.map_or_else(|| entry.category.to_owned(), |c| c.category.clone()),
+            severity: custom.map_or_else(|| entry.severity.as_str().to_owned(), |c| c.severity.clone()),
             actor_type: actor.actor_type.as_str().to_owned(),
             actor_kind: actor.kind.as_str().to_owned(),
             actor_user_id: actor.user_id,
@@ -103,7 +117,8 @@ impl Stored {
             user_agent: payload.client.as_ref().and_then(|c| c.user_agent.clone()),
             target_name: payload.target.as_ref().and_then(|t| t.name.clone()),
         };
-        Self::of(tenant, envelope.event_id, entry, &facts, occurred_at)
+        let class = custom.map(|c| c.retention_class.clone());
+        Self::of(tenant, envelope.event_id, entry, &facts, occurred_at, class)
     }
 
     /// A platform row's leaf (the tenant of its leaf is the nil UUID).
@@ -141,15 +156,22 @@ impl Stored {
             user_agent: payload.client.as_ref().and_then(|c| c.user_agent.clone()),
             target_name: payload.target.as_ref().and_then(|t| t.name.clone()),
         };
-        Self::of(Uuid::nil(), envelope.event_id, entry, &facts, occurred_at)
+        Self::of(Uuid::nil(), envelope.event_id, entry, &facts, occurred_at, None)
     }
 
-    fn of(tenant: Uuid, id: Uuid, entry: &CatalogEntry, facts: &Facts, occurred_at: String) -> Self {
+    fn of(
+        tenant: Uuid,
+        id: Uuid,
+        entry: &CatalogEntry,
+        facts: &Facts,
+        occurred_at: String,
+        class: Option<String>,
+    ) -> Self {
         let salt = salt();
         let leaf = leaf::write(tenant, id, facts, &salt, &personal_pointers(entry));
         Self {
             occurred_at,
-            class: entry.retention_class().to_owned(),
+            class: class.unwrap_or_else(|| entry.retention_class().to_owned()),
             leaf: leaf.leaf,
             salt,
             commitments: json!(leaf.commitments),
@@ -175,4 +197,9 @@ where
         .get(api::PART_PATH, api::part)
         .delete(api::EXPORT_PATH, api::delete_export)
         .get_api(api::KEYS_PATH, &LIST, api::list_keys)
+        .post_api(record::RECORDS_PATH, &NONE, record::record)
+        .post_api(record::TYPES_PATH, &NONE, record::create_type)
+        .get_api(record::TYPES_PATH, &LIST, record::list_types)
+        .get_api(record::TYPE_PATH, &GET, record::one_type)
+        .delete(record::TYPE_PATH, record::delete_type)
 }

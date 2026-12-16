@@ -53,26 +53,26 @@ const KEYS: &str = "audit-signing-keys";
 const ROOT_ASSIGNMENT: &str = "SELECT id FROM org_assignment \
      WHERE tenant_id = $1 AND user_id = $2 AND org_node_id = $1 AND status = 'ACTIVE'";
 
-fn database(error: impl std::fmt::Display) -> ApiError {
+pub(super) fn database(error: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&error)
 }
 
-fn not_found() -> ApiError {
+pub(super) fn not_found() -> ApiError {
     ApiError::not_found("No such resource")
 }
 
-fn invalid(detail: impl Into<String>, pointer: &str) -> ApiError {
+pub(super) fn invalid(detail: impl Into<String>, pointer: &str) -> ApiError {
     ApiError::at(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail, pointer)
 }
 
-fn api(error: core_api::ApiError) -> ApiError {
+pub(super) fn api(error: core_api::ApiError) -> ApiError {
     let retry = error.status() == StatusCode::SERVICE_UNAVAILABLE;
     let refused = ApiError::from(error);
     if retry { refused.with_retry_after(1) } else { refused }
 }
 
 /// R34, R36: a credential whose `amr` is `oidc`, not delegated.
-fn session(identity: &core_authz::records::Identity) -> Result<(), ApiError> {
+pub(super) fn session(identity: &core_authz::records::Identity) -> Result<(), ApiError> {
     if identity.assertion_amr() != Some(kn_service::assertion::Amr::Oidc) || identity.is_delegated() {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -84,14 +84,14 @@ fn session(identity: &core_authz::records::Identity) -> Result<(), ApiError> {
 }
 
 /// What a caller of a route is: the transaction, the actor, the user and the bound assignment.
-struct Admitted<'a> {
-    tx: TenantTx<'a>,
-    actor: core_metadata::Actor,
-    user: Uuid,
-    assignment: Option<Uuid>,
+pub(super) struct Admitted<'a> {
+    pub(super) tx: TenantTx<'a>,
+    pub(super) actor: core_metadata::Actor,
+    pub(super) user: Uuid,
+    pub(super) assignment: Option<Uuid>,
 }
 
-async fn caller(
+pub(super) async fn caller(
     records: &RecordsState<RecordGate>,
     head: &RequestHead,
 ) -> Result<core_authz::records::Identity, ApiError> {
@@ -108,6 +108,16 @@ async fn admitted<'a>(
     identity: &'a core_authz::records::Identity,
     operation: Operation,
 ) -> Result<Admitted<'a>, ApiError> {
+    admitted_for(records, identity, operation, VIEW_AUDIT).await
+}
+
+/// `permission` held by a user, in the request's own transaction.
+pub(super) async fn admitted_for<'a>(
+    records: &'a RecordsState<RecordGate>,
+    identity: &'a core_authz::records::Identity,
+    operation: Operation,
+    permission: &str,
+) -> Result<Admitted<'a>, ApiError> {
     let gate = records.gate();
     let scope = gate.scope(identity);
     let (mut tx, _) = gate
@@ -115,7 +125,7 @@ async fn admitted<'a>(
         .await
         .map_err(api)?;
     let caller = gate.caller(identity, &mut tx).await.map_err(api)?;
-    if !gate.permission_result(&caller, VIEW_AUDIT).map_err(api)? {
+    if !gate.permission_result(&caller, permission).map_err(api)? {
         return Err(api(core_api::ApiError::forbidden(operation.action(), LABEL_COLLECTION)));
     }
     let actor = gate.actor(&caller).ok_or_else(ApiError::unauthorized)?;
@@ -132,7 +142,7 @@ async fn admitted<'a>(
     })
 }
 
-fn parse_body(bytes: &[u8], kind: &str, allowed: &[&str]) -> Result<Map<String, Value>, ApiError> {
+pub(super) fn parse_body(bytes: &[u8], kind: &str, allowed: &[&str]) -> Result<Map<String, Value>, ApiError> {
     let body: Value =
         serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not a JSON:API document"))?;
     let data = body
@@ -166,7 +176,7 @@ fn parse_body(bytes: &[u8], kind: &str, allowed: &[&str]) -> Result<Map<String, 
     Ok(attributes)
 }
 
-fn text(attrs: &Map<String, Value>, name: &str, max: usize) -> Result<Option<String>, ApiError> {
+pub(super) fn text(attrs: &Map<String, Value>, name: &str, max: usize) -> Result<Option<String>, ApiError> {
     match attrs.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) if !s.is_empty() && s.len() <= max => Ok(Some(s.clone())),
@@ -177,7 +187,7 @@ fn text(attrs: &Map<String, Value>, name: &str, max: usize) -> Result<Option<Str
     }
 }
 
-fn number(attrs: &Map<String, Value>, name: &str, min: u64, max: u64) -> Result<Option<u64>, ApiError> {
+pub(super) fn number(attrs: &Map<String, Value>, name: &str, min: u64, max: u64) -> Result<Option<u64>, ApiError> {
     match attrs.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v.as_u64().filter(|n| (min..=max).contains(n)).map(Some).ok_or_else(|| {
@@ -189,7 +199,7 @@ fn number(attrs: &Map<String, Value>, name: &str, min: u64, max: u64) -> Result<
     }
 }
 
-fn timestamp(attrs: &Map<String, Value>, name: &str) -> Result<Option<jiff::Timestamp>, ApiError> {
+pub(super) fn timestamp(attrs: &Map<String, Value>, name: &str) -> Result<Option<jiff::Timestamp>, ApiError> {
     text(attrs, name, 40)?
         .map(|s| {
             s.parse::<jiff::Timestamp>().map_err(|_| {
@@ -215,7 +225,7 @@ fn class_name(attrs: &Map<String, Value>) -> Result<Option<String>, ApiError> {
 }
 
 /// The tenant setting `key` as a number.
-async fn setting(records: &RecordsState<RecordGate>, tx: &TenantTx<'_>, key: &str, default: u64) -> u64 {
+pub(super) async fn setting(records: &RecordsState<RecordGate>, tx: &TenantTx<'_>, key: &str, default: u64) -> u64 {
     match records.settings().tenant(tx.tenant()).await {
         Ok(view) => view.u64_or(key, default),
         Err(_) => records.settings().platform().u64_or(key, default),
@@ -391,7 +401,7 @@ pub(crate) async fn one_verification(
     Ok(document(StatusCode::OK, json!({ "data": verification_resource(row) })))
 }
 
-fn page_size(query: &HashMap<String, String>) -> i64 {
+pub(super) fn page_size(query: &HashMap<String, String>) -> i64 {
     query
         .get("page[size]")
         .and_then(|s| s.parse::<i64>().ok())

@@ -1928,6 +1928,83 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/audit-custom-types",
+      "operationId": "listAuditCustomTypes",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "page"
+      ],
+      "familyParameters": [
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-custom-types",
+      "operationId": "createAuditCustomType",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-custom-types/{id}",
+      "operationId": "getAuditCustomType",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/audit-custom-types/{id}",
+      "operationId": "deleteAuditCustomType",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/audit-exports",
       "operationId": "listAuditExports",
       "caller": "admin",
@@ -2000,6 +2077,27 @@
         "expose": "never",
         "reason": "refused",
         "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-records",
+      "operationId": "createAuditRecord",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/audit-chain.yaml",
+      "noLocation": "a recording is a write-only log resource; the row is read as an audit-events record",
+      "agent": {
+        "expose": "tool",
+        "tier": "write",
+        "gate": {
+          "system": "WRITE_AUDIT"
+        }
       }
     },
     {
