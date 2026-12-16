@@ -16,6 +16,7 @@ kn-audit.workspace = true
 axum.workspace = true
 axum.features = ["http1", "json", "matched-path", "query", "tokio"]
 base64.workspace = true
+core-calendars.workspace = true
 core-events.workspace = true
 core-identity-data.workspace = true
 kn-nats.workspace = true

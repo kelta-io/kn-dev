@@ -79,7 +79,7 @@ impl Operation {
 }
 
 /// Every attribute a request can carry: anything else is not this resource's.
-const ALL_ATTRIBUTES: [&str; 13] = [
+pub const ALL_ATTRIBUTES: [&str; 13] = [
     "operation",
     "calendar",
     "date",

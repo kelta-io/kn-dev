@@ -2005,6 +2005,27 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calendar-evaluations",
+      "operationId": "createCalendarEvaluation",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/calendars.yaml",
+      "noLocation": "Nonpersisted evaluation; its fresh resource id has no GET, list or retained representation.",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Evaluates a calendar operation; stores nothing.",
+        "gate": "none",
+        "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/collection-definitions",
       "operationId": "listCollectionDefinitions",

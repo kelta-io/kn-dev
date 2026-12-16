@@ -1,0 +1,59 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next calendar evaluations
+  version: 1.0.0
+  description: |
+    Working days, rolls, periods and cutoffs read from the tenant's calendar rows (kn-dev spec
+    p10/20). The evaluation is a creation resource that is not stored. The calendars themselves
+    (`calendars`, `calendar-rules`, `calendar-days`, `period-schedules`, `cutoff-rules`) are system
+    collections served by the generic record routes.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/calendar-evaluations:
+    post:
+      operationId: createCalendarEvaluation
+      x-kn-agent: {expose: tool, tier: read, detail: "Evaluates a calendar operation; stores nothing.", gate: none, toolset: checks}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      x-kn-no-location: Nonpersisted evaluation; its fresh resource id has no GET, list or retained representation.
+      summary: Evaluate one calendar operation (kn-dev spec p10/20 R10, R18).
+      description: |
+        Needs `read` on `calendars`. An attribute the operation does not use is 400 `notApplicable`,
+        a missing one 400 `required`, each at `/data/attributes/<name>`. An unknown calendar,
+        schedule or rule is 400 `reference`; no calendar and no `calendar.default` is 400
+        `calendarNotSpecified`; a walk past `calendar.max-range-days` is 400 `calendarRangeTooLarge`;
+        a date no rule covers is 422 `CALENDAR_NOT_DEFINED`; a shift that finds no working day is
+        422 `CALENDAR_NO_WORKING_DAY`. Cache-Control is no-store on the response.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/core/calendar-evaluation.v1.schema.json' }
+      responses:
+        '201':
+          description: The independent calendar-evaluations resource.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/calendar-evaluation.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

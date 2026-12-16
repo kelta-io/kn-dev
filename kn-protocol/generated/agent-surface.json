@@ -154,6 +154,18 @@
       "detail": "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."
     },
     {
+      "area": "core/calendars",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calendar-evaluations",
+      "operationId": "createCalendarEvaluation",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Evaluates a calendar operation; stores nothing.",
+      "gate": "none",
+      "toolset": "checks"
+    },
+    {
       "area": "core/collections",
       "server": "/{tenantSlug}",
       "method": "GET",

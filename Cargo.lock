@@ -1015,6 +1015,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "core-calendars",
  "core-events",
  "core-formula",
  "core-identity-data",

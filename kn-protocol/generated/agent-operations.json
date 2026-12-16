@@ -1308,6 +1308,21 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calendar-evaluations",
+      "operationId": "createCalendarEvaluation",
+      "caller": "member",
+      "file": "openapi/core/calendars.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Evaluates a calendar operation; stores nothing.",
+        "gate": "none",
+        "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/collection-definitions",
       "operationId": "listCollectionDefinitions",
