@@ -67,7 +67,7 @@ impl Maintain {
         // Retire at the sunset.
         let mut tx = self
             .db
-            .begin_tenant(tenant, label.clone())
+            .begin_tenant(tenant, label)
             .await
             .map_err(|e| transient(&e))?;
         let due: Vec<(Uuid, String, i32)> = sqlx::query_as(
@@ -156,7 +156,7 @@ impl Maintain {
         if !lapsed.is_empty() {
             let mut tx = self
                 .db
-                .begin_tenant(tenant, label.clone())
+                .begin_tenant(tenant, label)
                 .await
                 .map_err(|e| transient(&e))?;
             for (_, role, declarations, org_node) in lapsed {
@@ -176,7 +176,7 @@ impl Maintain {
         for _ in 0..MAX_BATCHES {
             let mut tx = self
                 .db
-                .begin_tenant(tenant, label.clone())
+                .begin_tenant(tenant, label)
                 .await
                 .map_err(|e| transient(&e))?;
             let gone = sqlx::query(
