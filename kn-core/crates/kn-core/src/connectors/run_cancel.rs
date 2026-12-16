@@ -5,9 +5,9 @@
 //! finish does not see. The hook runs in the cancel's own transaction, so a refused cancel leaves
 //! the requests as they were.
 
+use core_metadata::WriteError;
 use core_metadata::hooks::{EffectHook, HookContext};
 use core_metadata::store::{Record, Tx};
-use core_metadata::WriteError;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_outbox::PendingReceipt;

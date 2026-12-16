@@ -81,13 +81,22 @@ async fn an_awaiting_task_parks_and_resumes_with_the_result(pool: PgPoolOptions,
         "{waiting}"
     );
 
-    let body = linked(
-        json!({"name": core_flow_runs::CONNECTOR_RESULT, "key": request.to_string(),
-               "payload": {"status": "SUCCEEDED", "output": {"score": 7}}}),
-        &[("run", "flow-runs", Some(&run_id))],
-    );
-    let (status, answer) = h.call(Method::POST, "flow-signals", Some(body)).await;
-    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    // The engine's own delivery, as `connectors::flow_tool::deliver` sends it when the request ends.
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    core_flow_runs::deliver_signal(
+        &mut tx,
+        &core_jobs::engine::queue(),
+        Uuid::parse_str(&run_id).unwrap(),
+        core_flow_runs::CONNECTOR_RESULT,
+        &request.to_string(),
+        &json!({"status": "SUCCEEDED", "output": {"score": 7}}),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     drain(&workers).await;
     let ended = run(&h, &run_id).await;
     assert_eq!(ended["status"], "SUCCEEDED", "{ended}");
@@ -99,26 +108,45 @@ async fn an_awaiting_task_parks_and_resumes_with_the_result(pool: PgPoolOptions,
     h.stop().await;
 }
 
-/// R26: a run cancelled while it waits tells the connector runtime which requests it awaited.
+/// R26: a run a user cancels while it waits cancels the `PENDING` request it awaited, and not one
+/// that already ended.
 #[sqlx::test(migrations = false)]
 async fn a_cancelled_run_cancels_the_requests_it_awaited(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     connector_tool_row(&h).await;
     let request = Uuid::new_v4();
     let slot = ConnectorSlot::new();
-    let tool = Arc::new(Awaiting {
+    assert!(slot.set(Arc::new(Awaiting {
         request,
         cancelled: Mutex::default(),
-    });
-    assert!(slot.set(tool.clone()));
+    })));
     let workers = workers(&h, Tools::new().with_connectors(slot)).await;
     let id = flow_awaiting(&h).await;
     let run_id = launch(&h, &id, json!({})).await;
     drain(&workers).await;
+    // The request the tool would have written: PENDING, awaited by this run.
+    let mut admin = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO connector_request (id, tenant_id, connector, operation, status, idempotency_key, input_hash, \
+         caller_kind, caller, awaited, expires_at, updated_at) \
+         VALUES ($1, $2, 'screening', 'check', 'PENDING', $3, repeat('a', 64), 'flow', $4, true, \
+         now() + interval '1 day', now())",
+    )
+    .bind(request)
+    .bind(h.scope.id().as_uuid())
+    .bind(request.to_string())
+    .bind(&run_id)
+    .execute(&mut admin)
+    .await
+    .unwrap();
     let (status, body) = cancel(&h, &run_id).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    drain(&workers).await;
     assert_eq!(run(&h, &run_id).await["status"], "CANCELLED");
-    assert_eq!(*tool.cancelled.lock().unwrap(), [request]);
+    let after: String = sqlx::query_scalar("SELECT status FROM connector_request WHERE id = $1")
+        .bind(request)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(after, "CANCELLED");
     h.stop().await;
 }

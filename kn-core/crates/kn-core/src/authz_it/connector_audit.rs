@@ -9,7 +9,7 @@ const CREDENTIALS: &str = "credentials";
 
 fn connector(name: &str) -> Value {
     json!({"data": {"type": CONNECTORS, "attributes": {
-        "name": name, "kind": "module", "module": "conformance-stub", "port": "conformance-stub.connector",
+        "name": name, "displayName": name, "kind": "module", "module": "conformance-stub", "port": "conformance-stub.connector",
         "operations": [{"key": "echo", "idempotent": true,
                         "double": {"examples": [], "default": {"status": 200, "body": {}}}}],
     }}})
@@ -77,7 +77,8 @@ async fn enable_disable_and_mode_changes_are_audited(pool: PgPoolOptions, connec
     ] {
         let rows = audited(&h, event, expected).await;
         assert_eq!(rows.len(), expected, "{event}: {rows:?}");
-        assert_eq!(rows[0].1.as_deref(), Some("audited"), "{rows:?}");
+        assert_eq!(rows[0].1.as_deref(), Some(id.as_str()), "{rows:?}");
+        assert_eq!(rows[0].2["connector"], json!("audited"), "{rows:?}");
     }
     let mode = audited(&h, "connector.mode-changed", 1).await;
     assert_eq!(mode[0].2["to"], json!("double"), "{mode:?}");
@@ -133,7 +134,7 @@ async fn refused_deliveries_are_coalesced_per_window(pool: PgPoolOptions, connec
     .fetch_one(&mut admin)
     .await
     .unwrap();
-    assert_eq!(repeats, 4, "five refusals: one opened the window, four repeats");
+    assert_eq!(repeats, 5, "the window counts every refusal, the first included");
     let closers: i64 = sqlx::query_scalar("SELECT count(*) FROM job_queue WHERE kind = $1 AND payload ->> 'task' = $2")
         .bind(ATTEMPT_KIND)
         .bind(refused::CLOSE_TASK)
@@ -151,7 +152,7 @@ async fn refused_deliveries_are_coalesced_per_window(pool: PgPoolOptions, connec
         .iter()
         .find(|(_, target, details)| target.as_deref() == Some("screening") && details["repeats"].is_number())
         .expect("a closed event");
-    assert_eq!(closed.2["repeats"], json!(4), "{closed:?}");
+    assert_eq!(closed.2["repeats"], json!(5), "{closed:?}");
     // The window's row is gone; closing again writes nothing.
     refused::close_in(&h.db, &h.emitter, &scope, "screening").await.unwrap();
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM connector_inbound_audit WHERE connector = 'screening'")
@@ -172,6 +173,17 @@ async fn refused_deliveries_are_coalesced_per_window(pool: PgPoolOptions, connec
 async fn a_run_as_without_call_connectors_is_forbidden(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let (status, body) = h
+        .post(&h.b, h.b.admin, "profiles", json!({"name": "Connector Caller"}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    for permission in ["API_ACCESS", "CALL_CONNECTORS"] {
+        let grant = json!({"profileId": profile, "permissionName": permission});
+        let (status, body) = h.post(&h.b, h.b.admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let caller = h.user(&h.b, "caller@tenant-b.example.com", "Connector Caller").await;
     let (records, _) = super::run_identity::state(&h).await;
     let scope = h.scope(&h.b).await;
     let mut tx =
@@ -205,8 +217,9 @@ async fn a_run_as_without_call_connectors_is_forbidden(pool: PgPoolOptions, conn
             crate::connectors::flow_tool::run_as_may_call(&records, &db, &call).await
         }
     };
-    check(Some(h.b.admin)).await.expect("the administrator holds it");
-    for actor in [Some(member), None] {
+    check(Some(caller)).await.expect("a run-as with CALL_CONNECTORS passes");
+    // The permission is granted on purpose: not even the administrator profile holds it.
+    for actor in [Some(h.b.admin), Some(member), None] {
         let error = check(actor).await.expect_err("forbidden");
         assert_eq!(error.name, "Connector.Forbidden", "{error:?}");
         assert!(error.definite, "{error:?}");
