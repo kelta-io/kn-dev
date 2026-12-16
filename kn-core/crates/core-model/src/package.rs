@@ -771,6 +771,31 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/connector-events.json",
         include_str!("../../../metadata/system/collections/connector-events.json"),
     ),
+    // Kn-dev spec p10/13: notification channels, providers, categories, destinations, preferences and the inbox.
+    (
+        "collections/notification-channels.json",
+        include_str!("../../../metadata/system/collections/notification-channels.json"),
+    ),
+    (
+        "collections/channel-providers.json",
+        include_str!("../../../metadata/system/collections/channel-providers.json"),
+    ),
+    (
+        "collections/notification-categories.json",
+        include_str!("../../../metadata/system/collections/notification-categories.json"),
+    ),
+    (
+        "collections/notification-destinations.json",
+        include_str!("../../../metadata/system/collections/notification-destinations.json"),
+    ),
+    (
+        "collections/notification-preferences.json",
+        include_str!("../../../metadata/system/collections/notification-preferences.json"),
+    ),
+    (
+        "collections/notifications.json",
+        include_str!("../../../metadata/system/collections/notifications.json"),
+    ),
     (
         "collections/bulk-jobs.json",
         include_str!("../../../metadata/system/collections/bulk-jobs.json"),

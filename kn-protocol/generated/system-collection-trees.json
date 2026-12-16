@@ -76,6 +76,11 @@
       "treeScope": "root-write"
     },
     {
+      "name": "channel-providers",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "collections",
       "treeReads": null,
       "treeScope": "root"
@@ -309,6 +314,31 @@
       "name": "node-quotas",
       "treeReads": null,
       "treeScope": "root"
+    },
+    {
+      "name": "notification-categories",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "notification-channels",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "notification-destinations",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "notification-preferences",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "notifications",
+      "treeReads": null,
+      "treeScope": "root-write"
     },
     {
       "name": "oidc-providers",

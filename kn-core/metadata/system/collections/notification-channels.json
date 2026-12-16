@@ -1,0 +1,78 @@
+{
+  "name": "notification-channels",
+  "displayName": "Notification channels",
+  "description": "The ways a person can be reached (kn-dev spec p10/13 R1): email, sms, push, in-app and chat. The platform's catalog, written by kn-notify's package only: a new transport kind is code, a tenant adds no row.",
+  "table": "notification_channel",
+  "fieldGrants": false,
+  "readOnly": true,
+  "moduleWrite": "host",
+  "naturalKey": [
+    "key"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "key"
+  ],
+  "readPermission": [
+    "VIEW_SETUP",
+    "VIEW_NOTIFICATION_LOG"
+  ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "A catalog kn-notify's package seeds; no tenant caller writes it."
+  },
+  "fields": [
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 31,
+        "pattern": "^[a-z][a-z0-9-]{0,30}$"
+      },
+      "description": "The channel's key, as channel-providers.channel and a template's channels member name it."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The label setup pages show."
+    },
+    {
+      "name": "addressing",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "user",
+        "target"
+      ],
+      "description": "user: a person's own address on the channel; target: a named room the provider row configures (R15)."
+    },
+    {
+      "name": "parts",
+      "type": "JSON",
+      "description": "The template part names the channel renders (R9)."
+    },
+    {
+      "name": "quietHours",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "Whether a person's quiet hours may defer a delivery on the channel (R22)."
+    },
+    {
+      "name": "defaultEnabled",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "The last step of the preference resolution (R20)."
+    }
+  ]
+}

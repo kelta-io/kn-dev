@@ -210,6 +210,22 @@
     },
     {
       "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "channel-providers",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_CONNECTORS",
+        "VIEW_NOTIFICATION_LOG"
+      ],
+      "source": "collections/channel-providers.json"
+    },
+    {
+      "agent": {
         "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
         "read": true,
         "write": "direct"
@@ -873,6 +889,76 @@
         "VIEW_SETUP"
       ],
       "source": "collections/node-quotas.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "notification-categories",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "VIEW_NOTIFICATION_LOG"
+      ],
+      "source": "collections/notification-categories.json"
+    },
+    {
+      "agent": {
+        "detail": "A catalog kn-notify's package seeds; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "notification-channels",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP",
+        "VIEW_NOTIFICATION_LOG"
+      ],
+      "source": "collections/notification-channels.json"
+    },
+    {
+      "agent": {
+        "detail": "A person's own contact number: only the person reads or writes it.",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "data",
+      "name": "notification-destinations",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/notification-destinations.json"
+    },
+    {
+      "agent": {
+        "detail": "A person's own preferences: the person writes them.",
+        "read": true,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "data",
+      "name": "notification-preferences",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/notification-preferences.json"
+    },
+    {
+      "agent": {
+        "detail": "kn-notify writes the inbox; a person marks their own rows read.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "notifications",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/notifications.json"
     },
     {
       "agent": {
