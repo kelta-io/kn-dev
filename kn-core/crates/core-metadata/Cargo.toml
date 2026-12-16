@@ -20,6 +20,7 @@ base64.workspace = true
 kn-audit.workspace = true
 opentelemetry.workspace = true
 core-catalogs.workspace = true
+core-llm.workspace = true
 core-connectors.workspace = true
 core-decisions.workspace = true
 core-flows.workspace = true

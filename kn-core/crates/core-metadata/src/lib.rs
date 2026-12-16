@@ -48,6 +48,7 @@ pub mod input;
 pub mod ledger;
 pub mod ledger_group;
 pub mod lifecycles;
+pub mod llm;
 pub mod loader;
 pub mod lock;
 pub mod lookup_refs;

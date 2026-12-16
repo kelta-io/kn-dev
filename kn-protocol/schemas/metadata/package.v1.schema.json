@@ -68038,6 +68038,9 @@
         {
           "description": "The default model (an llm-models name).",
           "name": "model",
+          "reference": {
+            "collection": "llm-models"
+          },
           "type": "STRING",
           "validation": {
             "maxLength": 40

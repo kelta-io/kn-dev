@@ -97,6 +97,9 @@
       "description": "The default model (an llm-models name).",
       "validation": {
         "maxLength": 40
+      },
+      "reference": {
+        "collection": "llm-models"
       }
     },
     {

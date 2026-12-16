@@ -241,10 +241,15 @@ list-views validator list-view-rules
 list-views validator icon-check
 list-views validator reference-guard
 list-views delete-guard reference-guard
+llm-models normalize llm-model-rules
+llm-models validator llm-model-rules
 llm-models validator reference-guard
 llm-models delete-guard reference-guard
+llm-prompts defaults llm-prompt-rules
+llm-prompts validator llm-prompt-rules
 llm-prompts validator reference-guard
 llm-prompts delete-guard reference-guard
+llm-prompts delete-guard llm-prompt-rules
 llm-protocols validator reference-guard
 llm-protocols delete-guard reference-guard
 llm-recordings validator reference-guard

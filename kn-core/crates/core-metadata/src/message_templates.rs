@@ -1,8 +1,9 @@
 //! The shared email-template save validator (p2/07), bound explicitly until modules can ship validators.
 
 use crate::{
-    FieldError, Record, Tx, WriteError, store,
+    FieldError, Record, Tx, WriteError,
     hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook},
+    store,
 };
 use core_catalogs::json_schema;
 use core_model::Collection;
@@ -419,7 +420,17 @@ pub async fn read(
     let locales = candidates(&locales.join(",")).ok_or_else(|| {
         WriteError::Internal("Template lookup requires one to three distinct locale candidates".into())
     })?;
-    type Row = (String, String, String, Option<String>, String, Option<i64>, bool, Option<String>, Option<String>);
+    type Row = (
+        String,
+        String,
+        String,
+        Option<String>,
+        String,
+        Option<i64>,
+        bool,
+        Option<String>,
+        Option<String>,
+    );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT m.locale, m.subject, m.html, m.text, m.variables::text, \
           (SELECT max(v.version_number)::bigint FROM record_version v \
@@ -550,7 +561,16 @@ impl ValidatorHook for Rules {
         StoredRead::each(
             &Trigger::AnyUpdate,
             COLLECTION,
-            &["key", "variables", "subject", "html", "text", "channels", "category", "transactional"],
+            &[
+                "key",
+                "variables",
+                "subject",
+                "html",
+                "text",
+                "channels",
+                "category",
+                "transactional",
+            ],
         )
     }
 }
@@ -608,7 +628,10 @@ mod tests {
     fn a_channel_part_with_a_secret_variable_is_refused() {
         let catalog: ChannelCatalog = [("sms".to_owned(), vec!["text".to_owned()])].into();
         let mut record = template();
-        record.insert("channels".into(), json!({"sms": {"text": "Code {{ actionUrl }} {{ nope }} {{ tenant.name }}"}}));
+        record.insert(
+            "channels".into(),
+            json!({"sms": {"text": "Code {{ actionUrl }} {{ nope }} {{ tenant.name }}"}}),
+        );
         let found = channel_errors(&record, &catalog)
             .into_iter()
             .map(|e| (e.field.unwrap(), e.code.unwrap()))
@@ -621,7 +644,10 @@ mod tests {
             ]
         );
         record.insert("channels".into(), json!({"sms": {"text": "{% if %}"}}));
-        assert_eq!(channel_errors(&record, &catalog)[0].code.as_deref(), Some("templateSyntax"));
+        assert_eq!(
+            channel_errors(&record, &catalog)[0].code.as_deref(),
+            Some("templateSyntax")
+        );
     }
 
     /// Kn-dev spec p10/13 R13: a transactional template that names a category names a mandatory one.
@@ -631,9 +657,15 @@ mod tests {
         let mut record = template();
         assert!(category_errors(&record, &mandatory).is_empty(), "no category: derived");
         record.insert("category".into(), json!("activity"));
-        assert_eq!(category_errors(&record, &mandatory)[0].code.as_deref(), Some("categoryNotMandatory"));
+        assert_eq!(
+            category_errors(&record, &mandatory)[0].code.as_deref(),
+            Some("categoryNotMandatory")
+        );
         record.insert("transactional".into(), json!(false));
-        assert!(category_errors(&record, &mandatory).is_empty(), "bulk mail may be optional");
+        assert!(
+            category_errors(&record, &mandatory).is_empty(),
+            "bulk mail may be optional"
+        );
         record.insert("transactional".into(), json!(true));
         record.insert("category".into(), json!("security"));
         assert!(category_errors(&record, &mandatory).is_empty());

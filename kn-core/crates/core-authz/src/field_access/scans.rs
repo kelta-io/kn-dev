@@ -214,10 +214,7 @@ fn platform_writers_are_used_only_by_their_owners() {
             ],
         ),
         // Kn-dev spec p10/08 R11: the erase operation's writer, held by the erasure jobs only.
-        (
-            concat!("PlatformWriter::", "ERASURE"),
-            &["kn-core/src/erasure_jobs.rs"],
-        ),
+        (concat!("PlatformWriter::", "ERASURE"), &["kn-core/src/erasure_jobs.rs"]),
         // Kn-dev spec p6/09 C9: a bulk record job's progress, and the guard closing its scope.
         (
             concat!("PlatformWriter::", "BULK_JOBS"),

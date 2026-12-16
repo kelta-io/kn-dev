@@ -2891,6 +2891,18 @@ constraints:
   - code: credentialBindingMismatch
     since: p6/10
     description: "An `apis` write whose `credential` names a credential whose `baseUrl` property, normalized, is not the API's `baseUrl` (kn-dev spec p6/10 C1, C6): a secret is sent only to the base URL it is bound to. A missing credential, one of another tenant or of another type is `reference` at the same pointer, checked first. Pointer `/data/attributes/credential`."
+  - code: templateInvalid
+    since: p10/12
+    description: "An `llm-prompts` `user` text that is not the substitution grammar (kn-dev spec p10/12 R6): an unclosed or stray `{{`/`}}`, or anything but `{{name}}` and `{{name.path}}` (no conditional, loop, filter or include). The detail names the line and column. Pointer `/data/attributes/user`."
+  - code: templateUnknownVariable
+    since: p10/12
+    description: "An `llm-prompts` `user` text that names a variable its `variables` schema does not declare (kn-dev spec p10/12 R6). Pointer `/data/attributes/user`."
+  - code: systemNotTemplated
+    since: p10/12
+    description: "An `llm-prompts` `system` text that holds `{{` (kn-dev spec p10/12 R7): run data goes into the user message only. Pointer `/data/attributes/system`."
+  - code: promptTooLarge
+    since: p10/12
+    description: "A prompt that cannot fit `llm.max-input-bytes` with every variable at its schema's maximum (kn-dev spec p10/12 R8). Pointer `/data/attributes/user`."
   - code: portNotAllowed
     since: p6/10
     description: "An `egress-hosts` `port` that the platform setting `net.egress.allowed-ports` does not list (kn-dev spec p6/10 C2). Pointer `/data/attributes/port`."

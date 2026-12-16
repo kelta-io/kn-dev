@@ -11,12 +11,12 @@
 //! - A run that ends while it waits cancels the request ([`ConnectorTool::cancel`]): `CANCELLED`,
 //!   the vendor is not told.
 
+use core_api::RecordsState;
+use core_authz::RecordGate;
 use core_connectors::call::{CallError, Outcome, StoreError};
 use core_connectors::config::CallerKind;
 use core_connectors::errors::ErrorName;
 use core_connectors::status::Status;
-use core_api::RecordsState;
-use core_authz::RecordGate;
 use core_flow_runs::errors::FlowError;
 use core_flow_runs::{ConnectorAnswer, ConnectorEntry, ConnectorTool, ToolCall};
 use core_outbox::{Emitter, Event};
@@ -88,8 +88,9 @@ impl FlowTool {
             .begin_tenant(call.tenant, NodeBinding::root("kn-core:connectors/flow-tool"))
             .await
             .map_err(|_| unavailable())?;
-        let held = crate::calculations::acting::permitted(&self.records, &identity, &mut tx, super::doors::CALL_PERMISSION)
-            .await;
+        let held =
+            crate::calculations::acting::permitted(&self.records, &identity, &mut tx, super::doors::CALL_PERMISSION)
+                .await;
         // Read only: nothing was written.
         let _ = tx.commit().await;
         match held {

@@ -1065,14 +1065,37 @@ snapshot-specs on write name: snapshot-specs.name
 snapshot-specs on Delete: snapshot-specs.name
 llm-models on write credential: credentials.name
 llm-models on write name: llm-models.name
+llm-models on write name: llm-prompts.model
+llm-models on write name: llm-prompts.name
+llm-models on write name: llm-prompts.version
 llm-models on AnyUpdate: credentials.name
+llm-models on AnyUpdate: llm-models.baseUrl
 llm-models on AnyUpdate: llm-models.credential
+llm-models on AnyUpdate: llm-models.defaults
+llm-models on AnyUpdate: llm-models.pricing
+llm-models on AnyUpdate: llm-models.protocol
 llm-models on Delete: llm-models.name
+llm-models on Delete: llm-prompts.model
+llm-models on Delete: llm-prompts.name
+llm-models on Delete: llm-prompts.version
+llm-prompts on write model: llm-models.name
 llm-prompts on write name: llm-prompts.name
 llm-prompts on write name: llm-prompts.version
 llm-prompts on write version: llm-prompts.name
 llm-prompts on write version: llm-prompts.version
+llm-prompts on AnyUpdate: llm-models.name
+llm-prompts on AnyUpdate: llm-prompts.changeNote
+llm-prompts on AnyUpdate: llm-prompts.description
+llm-prompts on AnyUpdate: llm-prompts.model
+llm-prompts on AnyUpdate: llm-prompts.outputSchema
+llm-prompts on AnyUpdate: llm-prompts.parameters
+llm-prompts on AnyUpdate: llm-prompts.reviewRequired
+llm-prompts on AnyUpdate: llm-prompts.status
+llm-prompts on AnyUpdate: llm-prompts.system
+llm-prompts on AnyUpdate: llm-prompts.user
+llm-prompts on AnyUpdate: llm-prompts.variables
 llm-prompts on Delete: llm-prompts.name
+llm-prompts on Delete: llm-prompts.status
 llm-prompts on Delete: llm-prompts.version
 llm-recordings on write requestHash: llm-recordings.requestHash
 llm-recordings on Delete: llm-recordings.requestHash
