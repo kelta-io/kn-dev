@@ -70,7 +70,7 @@ claims:
     statement: A caller lists, reads, changes and deletes only the records in its reach; a record outside it is not found.
     mechanisms: [rls, read-scope]
     rules: [p9/03 R19, p9/03 R21]
-    operations: [openapi/core/records.yaml]
+    operations: [openapi/core/records.yaml, createAtomicOperations, listRecordTransitions, createRecordTransition, createCalendarEvaluation]
     cases:
       - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › records: each vantage reads exactly its subtree", role: sibling-blind }
       - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › records: each vantage reads exactly its subtree", role: ancestor-sees }
@@ -193,10 +193,10 @@ claims:
   - id: jobs
     kind: surface
     item: jobs
-    statement: A bulk job sits at its caller's node, is listed only in reach, and touches no record outside it.
+    statement: A bulk job, a calculation run or a data snapshot sits at its caller's node, is listed only in reach, and touches no record outside it.
     mechanisms: [rls, read-scope]
-    rules: [p9/06 R26, p9/06 R29]
-    operations: [openapi/core/bulk-jobs.yaml]
+    rules: [p9/06 R26, p9/06 R29, p10/06 R23, p10/06 R35, p10/07 R10]
+    operations: [openapi/core/bulk-jobs.yaml, openapi/core/calculation-runs.yaml, openapi/core/data-snapshots.yaml]
     cases:
       - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › work: runs, bulk jobs and approval requests are listed in reach", role: sibling-blind }
       - { id: "acceptance/org-tree/tests/gate-matrix.spec.ts › P9.14 gate matrix › work: runs, bulk jobs and approval requests are listed in reach", role: ancestor-sees }
