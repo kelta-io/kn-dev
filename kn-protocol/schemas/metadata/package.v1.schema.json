@@ -66142,6 +66142,130 @@
           "timeoutSeconds": 10
         },
         {
+          "category": "decisions",
+          "description": "Converts a money value at the stored exchange rate of a day and answers the whole evidence a record must keep: the converted amount, the rate as stored, whether the pair was reversed, the source and the matched row's date. The formula function CONVERT's arithmetic and rate resolution (exact, rounded once by the given mode); nothing is written (spec p10/03 R22).",
+          "displayName": "Convert money",
+          "errors": [
+            "Money.RateNotFound",
+            "Money.SourceRequired",
+            "Money.Invalid"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "additionalProperties": false,
+                "description": "The amount to convert, a money value `{amount, currency}`.",
+                "properties": {
+                  "amount": {
+                    "description": "The exact decimal amount, with at most the currency's exponent digits.",
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "currency"
+                ],
+                "type": "object"
+              },
+              "asOf": {
+                "description": "The day whose rate applies.",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "type": "string"
+              },
+              "mode": {
+                "description": "How the result rounds, once: there is no default.",
+                "enum": [
+                  "HALF_EVEN",
+                  "HALF_UP",
+                  "HALF_DOWN",
+                  "UP",
+                  "DOWN",
+                  "CEILING",
+                  "FLOOR"
+                ]
+              },
+              "source": {
+                "description": "The rate source; absent takes the setting `money.fx.default-source`.",
+                "maxLength": 100,
+                "type": "string"
+              },
+              "to": {
+                "description": "The currency to convert to.",
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount",
+              "to",
+              "asOf",
+              "mode"
+            ],
+            "type": "object"
+          },
+          "key": "money.convert",
+          "kind": "core",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "description": "The converted money value `{amount, currency}`.",
+                "type": "object"
+              },
+              "base": {
+                "description": "The currency converted from.",
+                "type": "string"
+              },
+              "inverse": {
+                "description": "True when the stored pair is the reverse of the requested one: the conversion divided by the stored rate.",
+                "type": "boolean"
+              },
+              "quote": {
+                "description": "The currency converted to.",
+                "type": "string"
+              },
+              "rate": {
+                "description": "The stored rate of the matched row, as stored (`1` when the currency did not change).",
+                "type": "string"
+              },
+              "rateDate": {
+                "description": "The matched row's `validFrom`; null when the currency did not change.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rateSource": {
+                "description": "The source the match was made under; null when the currency did not change.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "amount",
+              "base",
+              "quote",
+              "rate",
+              "inverse",
+              "rateSource",
+              "rateDate"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "since": "p10/03",
+          "timeoutSeconds": 10
+        },
+        {
           "category": "snapshots",
           "description": "Captures a data snapshot of a spec as the run's identity, with the checks of POST /api/data-snapshots (kn-dev spec p10/07 R22). The snapshot commits with the step, so a retried or resumed step never makes a second one. As the first step of a flow it pins the run's inputs: later steps read them with snapshot.read.",
           "displayName": "Capture a data snapshot",
