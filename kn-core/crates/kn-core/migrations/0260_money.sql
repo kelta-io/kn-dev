@@ -25,10 +25,8 @@ CREATE TABLE currency (
 ALTER TABLE currency ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY currency FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON currency FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 CREATE POLICY org_root_write_insert ON currency AS RESTRICTIVE FOR INSERT TO SESSION_USER
     WITH CHECK (false);
 CREATE POLICY org_root_write_update ON currency AS RESTRICTIVE FOR UPDATE TO SESSION_USER
@@ -59,10 +57,8 @@ CREATE TABLE fx_rate (
 ALTER TABLE fx_rate ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ONLY fx_rate FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON fx_rate FOR ALL
-    USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-    WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                                     NULLIF(current_setting('app.current_tenant_id', true), '')::uuid));
+    USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+    WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)));
 CREATE POLICY org_root_write_insert ON fx_rate AS RESTRICTIVE FOR INSERT TO SESSION_USER
     WITH CHECK (false);
 CREATE POLICY org_root_write_update ON fx_rate AS RESTRICTIVE FOR UPDATE TO SESSION_USER

@@ -654,6 +654,7 @@ mod tests {
             "calendar_day",
             "calendar_rule",
             "cutoff_rule",
+            "decision_table",
             "period_schedule",
             "data_snapshot",
             "data_snapshot_item",
@@ -772,6 +773,8 @@ mod tests {
                 "calendar_rule",
                 "cutoff_rule",
                 "period_schedule",
+                "currency",
+                "fx_rate",
             ]
             .into_iter()
             .flat_map(|table| {
@@ -933,6 +936,7 @@ mod tests {
             "calendar_day",
             "calendar_rule",
             "cutoff_rule",
+            "decision_table",
             "period_schedule",
             "data_snapshot",
             "data_snapshot_item",
