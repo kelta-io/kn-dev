@@ -307,8 +307,6 @@ describe('kn.document-template-editor', () => {
     await pickSample();
     await waitFor(() => expect(block('/body/1')).toHaveAttribute('data-problem', 'true'), { timeout: 3000 });
     await selectBlock('/body/1');
-    expect(screen.getByTestId('document-editor-inspector')).toHaveTextContent(
-      'A currency format needs a MONEY field.',
-    );
+    expect(screen.getByTestId('document-editor-inspector')).toHaveTextContent('A currency format needs a MONEY field.');
   });
 });

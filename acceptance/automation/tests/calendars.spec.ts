@@ -17,6 +17,7 @@ import {
   create,
   expectError,
   member,
+  need,
   resourceOf,
   show,
   tenantB,
@@ -105,7 +106,7 @@ test.describe('P10.20 calendars', forSlice('p10/20'), () => {
     });
     expectError(bad, 400, 'timeZoneUnknown');
     const row = await calendar(request);
-    const other = await call(request, tenantB, 'GET', `/api/calendars/${row.id}`);
+    const other = await call(request, need(tenantB, 'TENANT_B_TOKEN'), 'GET', `/api/calendars/${row.id}`);
     expect(other.status, show(other)).toBe(404);
   });
 
@@ -125,7 +126,7 @@ test.describe('P10.20 calendars', forSlice('p10/20'), () => {
   });
 
   test('a member cannot write a calendar', async ({ request }) => {
-    const denied = await create(request, member, '/api/calendars', 'calendars', {
+    const denied = await create(request, need(member, 'MEMBER_TOKEN'), '/api/calendars', 'calendars', {
       key: unique(),
       displayName: 'x',
       timeZone: 'UTC',

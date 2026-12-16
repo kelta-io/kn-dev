@@ -2832,7 +2832,7 @@ constraints:
     description: "A `reach-relations` item whose `collection` is not `treeScope: tenant` (kn-dev spec p10/10 R2): resolution reads the relation rows as every binding does, which only a tenant-scoped collection guarantees. Pointer `/data/attributes/collection`. Nothing is written."
   - code: definedKeyUnknown
     since: p10/11
-    description: "`400` A `DEFINED_VALUES` write names a key the resolved set does not define, or one whose `visibleWhen` is false (detail "not applicable") (kn-dev spec p10/11 R15, R18, R19). Pointer `/data/attributes/<f>/values/<key>`. Nothing is written."
+    description: "`400` A `DEFINED_VALUES` write names a key the resolved set does not define, or one whose `visibleWhen` is false (detail 'not applicable') (kn-dev spec p10/11 R15, R18, R19). Pointer `/data/attributes/<f>/values/<key>`. Nothing is written."
   - code: definedNoSet
     since: p10/11
     description: "`400` No published set resolves for the record's selector inputs and date, and `values` is non-empty or the field is required (kn-dev spec p10/11 R11). Pointer `/data/attributes/<f>`; the resolution route answers `404` with this in `meta.code` (R35)."

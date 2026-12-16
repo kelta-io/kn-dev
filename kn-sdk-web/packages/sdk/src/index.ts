@@ -16,17 +16,6 @@ export {
   update as atomicUpdate,
 } from './atomic.ts';
 export {
-  LEDGER_POSTINGS,
-  LEDGER_REVERSALS,
-  type LedgerEntryWrite,
-  type LedgerGroupResource,
-  type LedgerPostingDocument,
-  type LedgerReversalDocument,
-  ledgerPosting,
-  ledgerReversal,
-  type ResourcedEntry,
-} from './ledger.ts';
-export {
   BUNDLE_MAX_FILES,
   BUNDLE_MAX_UNPACKED_BYTES,
   BundleError,
@@ -59,6 +48,17 @@ export {
   related,
   resourceBody,
 } from './jsonapi.ts';
+export {
+  LEDGER_POSTINGS,
+  LEDGER_REVERSALS,
+  type LedgerEntryWrite,
+  type LedgerGroupResource,
+  type LedgerPostingDocument,
+  type LedgerReversalDocument,
+  ledgerPosting,
+  ledgerReversal,
+  type ResourcedEntry,
+} from './ledger.ts';
 export { fetchAllByKey, fetchAllPages, MAX_PAGES } from './pages.ts';
 export {
   type CollectionField,

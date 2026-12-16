@@ -29,6 +29,10 @@ import { forSlice } from '../support/slices';
 const SPECS = '/api/snapshot-specs';
 const SNAPSHOTS = '/api/data-snapshots';
 
+const idOf = (result: { body: Record<string, unknown> }): string => (result.body.data as { id: string }).id;
+const metaOf = (result: { body: Record<string, unknown> }): Record<string, unknown> =>
+  result.body.meta as Record<string, unknown>;
+
 test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
   const specs: string[] = [];
   const snapshots: string[] = [];
@@ -52,7 +56,7 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     const result = await call(request, tenantA, 'POST', SPECS, {
       body: { data: { type: 'snapshot-specs', attributes } },
     });
-    if (result.status === 201) specs.push(result.body.data.id as string);
+    if (result.status === 201) specs.push(idOf(result));
     return result;
   }
 
@@ -60,7 +64,7 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     const result = await call(request, tenantA, 'POST', SNAPSHOTS, {
       body: { data: { type: 'data-snapshots', attributes: { spec: name, params } } },
     });
-    if (result.status === 201) snapshots.push(result.body.data.id as string);
+    if (result.status === 201) snapshots.push(idOf(result));
     return result;
   }
 
@@ -104,7 +108,7 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     await spec(request, { name, records: [{ collection: collection.name, id: record.id }] });
     const made = await capture(request, name);
     expect(made.status, show(made)).toBe(201);
-    const id = made.body.data.id as string;
+    const id = idOf(made);
     const patch = await call(request, tenantA, 'PATCH', `${SNAPSHOTS}/${id}`, {
       body: { data: { type: 'data-snapshots', id, attributes: { label: 'x' } } },
     });
@@ -117,7 +121,7 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     const name = uniqueName('acc-spec').replace(/_/g, '-');
     await spec(request, { name, records: [{ collection: collection.name, id: record.id }] });
     const first = await capture(request, name);
-    const id = first.body.data.id as string;
+    const id = idOf(first);
     const patched = await call(request, tenantA, 'PATCH', `/api/${collection.name}/${record.id}`, {
       body: { data: { type: collection.name, id: record.id, attributes: { number: '2026-2' } } },
     });
@@ -126,13 +130,13 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     expect(JSON.stringify(items.body)).toContain('2026-1');
     const verified = await call(request, tenantA, 'POST', `${SNAPSHOTS}/${id}/_verify`);
     expect(verified.status, show(verified)).toBe(200);
-    expect(verified.body.meta.matches, show(verified)).toBe(true);
+    expect(metaOf(verified).matches, show(verified)).toBe(true);
     const diff = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/_diff`);
     expect(diff.status, show(diff)).toBe(200);
-    expect(diff.body.meta.identical, show(diff)).toBe(false);
+    expect(metaOf(diff).identical, show(diff)).toBe(false);
     const second = await capture(request, name);
-    const pair = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/_diff?withSnapshot=${second.body.data.id as string}`);
-    expect(pair.body.meta.identical, show(pair)).toBe(false);
+    const pair = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/_diff?withSnapshot=${idOf(second)}`);
+    expect(metaOf(pair).identical, show(pair)).toBe(false);
   });
 
   test('the audit event names the digest and no values', async ({ request }) => {
@@ -140,7 +144,7 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     const name = uniqueName('acc-spec').replace(/_/g, '-');
     await spec(request, { name, records: [{ collection: collection.name, id: record.id }] });
     const made = await capture(request, name);
-    const id = made.body.data.id as string;
+    const id = idOf(made);
     const events = await call(request, tenantA, 'GET', '/api/audit-events?filter[eventType]=data-snapshot.captured&page[size]=20');
     expect(events.status, show(events)).toBe(200);
     const text = JSON.stringify(events.body);

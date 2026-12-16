@@ -29,7 +29,10 @@ export interface ResourcedEntry {
 export interface LedgerPostingDocument {
   readonly data: {
     readonly type: typeof LEDGER_POSTINGS;
-    readonly attributes: { readonly postingKey: string; readonly entries: readonly (LedgerEntryWrite['attributes'] | ResourcedEntry)[] };
+    readonly attributes: {
+      readonly postingKey: string;
+      readonly entries: readonly (LedgerEntryWrite['attributes'] | ResourcedEntry)[];
+    };
   };
 }
 
