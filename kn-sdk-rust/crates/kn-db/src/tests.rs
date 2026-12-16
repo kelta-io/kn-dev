@@ -1911,6 +1911,7 @@ async fn ddl_session_only_in_own_schema(pool: PgPoolOptions, connect: PgConnectO
                 ("created_by", "uuid", false),
                 ("updated_at", "timestamp with time zone", true),
                 ("updated_by", "uuid", false),
+                ("erased_at", "timestamp with time zone", false),
                 ("title", "text", false),
                 ("customer", "uuid", false),
                 ("item", "uuid", false),
