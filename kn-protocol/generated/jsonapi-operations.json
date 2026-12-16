@@ -2433,6 +2433,173 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots",
+      "operationId": "listDataSnapshots",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[digest]",
+        "filter[spec]",
+        "filter[subjectType]",
+        "filter[subject]",
+        "page[after]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/data-snapshots",
+      "operationId": "captureDataSnapshot",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "getDataSnapshot",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "patchDataSnapshot",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "deleteDataSnapshot",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/_diff",
+      "operationId": "diffDataSnapshot",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [
+        {
+          "name": "withSnapshot",
+          "required": false
+        }
+      ],
+      "success": 200,
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/_verify",
+      "operationId": "verifyDataSnapshot",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/items",
+      "operationId": "listDataSnapshotItems",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[collection]",
+        "filter[kind]",
+        "page[after]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/decision-table-evaluations",
       "operationId": "createDecisionTableEvaluation",

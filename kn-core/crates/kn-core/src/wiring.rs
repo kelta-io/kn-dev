@@ -69,6 +69,9 @@ pub fn reserved_segments() -> Vec<String> {
     // `/api/record-transitions` (`POST`, kn-dev spec p10/01 R14): the same; its reads are the generic
     // record routes.
     kernel.insert(core_model::RECORD_TRANSITIONS.to_owned());
+    // `/api/data-snapshots` and its sub-routes (kn-dev spec p10/07 R8, R15-R19): the snapshots' own
+    // routes; the collection exists so a `LOOKUP` can name it (R26).
+    kernel.insert(crate::data_snapshots::DATA_SNAPSHOTS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),
@@ -411,6 +414,24 @@ pub fn hooks_with_authorization(
 
 #[cfg(test)]
 mod tests {
+
+    /// Kn-dev spec p10/07 R30: a capture reads its spec from the database in its own transaction
+    /// and keeps no registry of specs, so no spec cache can be refreshed on one pod only.
+    #[test]
+    fn snapshot_spec_registry_mutates_only_in_config_changed() {
+        for (name, text) in [
+            ("data_snapshots.rs", include_str!("data_snapshots.rs")),
+            ("data_snapshots/capture.rs", include_str!("data_snapshots/capture.rs")),
+            ("data_snapshots/read.rs", include_str!("data_snapshots/read.rs")),
+            ("data_snapshots/store.rs", include_str!("data_snapshots/store.rs")),
+            ("data_snapshots/retention.rs", include_str!("data_snapshots/retention.rs")),
+            ("core-metadata snapshots/hooks.rs", include_str!("../../core-metadata/src/snapshots/hooks.rs")),
+        ] {
+            for banned in ["OnceLock", "RwLock", "Mutex", "ArcSwap", "lazy_static", "thread_local"] {
+                assert!(!text.contains(banned), "{name} holds shared state ({banned})");
+            }
+        }
+    }
     #![allow(clippy::unwrap_used)]
 
     use std::sync::Arc;

@@ -177,6 +177,14 @@ GET /{slug}/api/documents/{id}/file
 GET /{slug}/api/documents/{id}/pages/{n}
 GET /{slug}/api/document-template-options
 POST /{slug}/api/document-previews
+POST /{slug}/api/data-snapshots
+GET /{slug}/api/data-snapshots
+GET /{slug}/api/data-snapshots/{id}
+PATCH /{slug}/api/data-snapshots/{id}
+DELETE /{slug}/api/data-snapshots/{id}
+GET /{slug}/api/data-snapshots/{id}/items
+GET /{slug}/api/data-snapshots/{id}/_verify
+GET /{slug}/api/data-snapshots/{id}/_diff
 POST /{slug}/api/operation-plans
 GET /{slug}/api/operation-plans
 GET /{slug}/api/operation-plans/{id}

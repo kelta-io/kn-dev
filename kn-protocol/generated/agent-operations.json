@@ -1566,6 +1566,110 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots",
+      "operationId": "listDataSnapshots",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/data-snapshots",
+      "operationId": "captureDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "getDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "patchDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "deleteDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/_diff",
+      "operationId": "diffDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/_verify",
+      "operationId": "verifyDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/items",
+      "operationId": "listDataSnapshotItems",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/decision-table-evaluations",
       "operationId": "createDecisionTableEvaluation",

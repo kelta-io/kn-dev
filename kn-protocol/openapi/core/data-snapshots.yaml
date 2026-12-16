@@ -1,0 +1,338 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next data snapshots
+  version: 1.0.0
+  description: |
+    Immutable, digested copies of what a `snapshot-specs` item pins: settings, config items and
+    records, read as the capturer (kn-dev spec p10/07). The specs are a config type served by the
+    generic config routes; `data-snapshots` is a read-only system collection whose rows are made
+    only by `POST /api/data-snapshots` and the flow tool `snapshot.capture`. Every answer is
+    `Cache-Control: no-store`.
+
+    A row is visible to its capturer, to a reader of its subject record and to a holder of
+    `MANAGE_SNAPSHOTS` (R16). Its items are served only to a viewer who can still read everything
+    it holds (R17): otherwise the row is served with `meta.contentWithheld` and the items,
+    `_verify` and `_diff` are `403 SNAPSHOT_CONTENT_WITHHELD`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/data-snapshots:
+    post:
+      operationId: captureDataSnapshot
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Capture a snapshot of a spec (R8-R13).'
+      description: |
+        Checks, in order; the first failure answers and nothing is written (R9): the body (`400` at its
+        pointer; an unknown or inactive spec `400 reference` at `/data/attributes/spec`; a parameter
+        `400` at `/data/attributes/params/<name>`); the spec's `permission` and `API_ACCESS` (`403`); the
+        subject, readable (`404`); the read, as the caller, in one read-only transaction at snapshot
+        isolation (`422 SNAPSHOT_ITEM_HIDDEN` for a named record or a setting the caller cannot read);
+        the size limits (`422 SNAPSHOT_TOO_LARGE`, `meta.limit`); the tenant's byte budget (`422
+        SNAPSHOT_STORAGE_FULL`); then one write. Past `snapshots.capture-deadline-ms`, `504
+        REQUEST_TIMEOUT` and nothing is written. No `Idempotency-Key`: a repeat is a second snapshot with
+        the same digest.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/capture' }
+      responses:
+        '201':
+          description: The snapshot, captured.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '504': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+    get:
+      operationId: listDataSnapshots
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One page of the snapshots the caller may see, newest first (R15, R16).'
+      description: |
+        Filters: `filter[spec]`, `filter[digest]`, `filter[subjectType]` with `filter[subject]` (the
+        polymorphic id's two parts). A row the caller may not see is left out; no row carries `items`.
+      parameters:
+      - name: page[size]
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 500 }
+      - name: page[after]
+        in: query
+        schema: { type: string }
+      - name: filter[spec]
+        in: query
+        schema: { type: string }
+      - name: filter[digest]
+        in: query
+        schema: { type: string }
+      - name: filter[subjectType]
+        in: query
+        schema: { type: string }
+      - name: filter[subject]
+        in: query
+        schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/collection' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/data-snapshots/{id}:
+    get:
+      operationId: getDataSnapshot
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One snapshot, with its items when the viewer may read all of them (R15, R17).'
+      description: |
+        `attributes.items` is present only when the viewer can read everything the snapshot holds now;
+        otherwise `meta.contentWithheld` is `true`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+    patch:
+      operationId: patchDataSnapshot
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Refused: a snapshot never changes (R14).'
+      description: |
+        `403 FORBIDDEN` with `meta.reason` `immutable`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    delete:
+      operationId: deleteDataSnapshot
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Delete a snapshot (R14, R21).'
+      description: |
+        Needs `MANAGE_SNAPSHOTS` (a caller without it sees `404`), a snapshot older than
+        `snapshots.min-age-before-delete-days` (`403`), and no `LOOKUP` field referencing it (`409
+        IN_USE`). Audited as `data-snapshot.deleted`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Deleted.
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/data-snapshots/{id}/items:
+    get:
+      operationId: listDataSnapshotItems
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'One page of a snapshot''s items (R15, R17).'
+      description: |
+        `filter[kind]` is `setting`, `config` or `record`; `filter[collection]` limits record items.
+        `403 SNAPSHOT_CONTENT_WITHHELD` when the viewer may not read all of the content.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: page[size]
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 500 }
+      - name: page[after]
+        in: query
+        schema: { type: string }
+      - name: filter[kind]
+        in: query
+        schema: { enum: [setting, config, record] }
+      - name: filter[collection]
+        in: query
+        schema: { type: string }
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/collection' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/data-snapshots/{id}/_verify:
+    get:
+      operationId: verifyDataSnapshot
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Recompute the digests from the stored content (R18).'
+      description: |
+        `matches` is true when every item digest and the snapshot digest agree; the failing items are
+        listed. A mismatch is audited as `data-snapshot.verify-failed`. A redacted item verifies as ok.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/data-snapshots/{id}/_diff:
+    get:
+      operationId: diffDataSnapshot
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: 'Compare a snapshot with another, or with live data (R19).'
+      description: |
+        `withSnapshot` names the other snapshot; without it the same selectors are read now as the
+        caller (`meta.against: live`). Both sides need the content right of R17.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: withSnapshot
+        in: query
+        schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The answer.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '504': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    resource:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+    collection:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+    capture:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: data-snapshots }
+            attributes:
+              type: object
+              required: [spec]
+              additionalProperties: false
+              properties:
+                spec: { type: string }
+                params: { type: object }
+                label: { type: string, maxLength: 200 }
+                retainDays: { type: integer, minimum: 0 }
+            relationships:
+              type: object
+              properties:
+                subject:
+                  type: object
+                  properties:
+                    data:
+                      type: object
+                      required: [type, id]
+                      properties:
+                        type: { type: string }
+                        id: { type: string, format: uuid }

@@ -308,6 +308,11 @@ setting-values validator setting-value-checks
 setting-values validator view-limit-request
 setting-values validator reference-guard
 setting-values delete-guard reference-guard
+snapshot-specs validator snapshot-spec
+snapshot-specs validator reference-guard
+snapshot-specs effect snapshot-spec
+snapshot-specs delete-guard reference-guard
+snapshot-specs delete-guard snapshot-spec
 tenants normalize edition-code
 tenants defaults default-tier
 tenants validator edition-names-a-tier
