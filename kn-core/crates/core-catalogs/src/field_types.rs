@@ -449,6 +449,9 @@ impl FieldTypeEntry {
 pub struct FieldTypeCatalog {
     by_key: BTreeMap<String, FieldTypeEntry>,
     inputs: BTreeMap<String, String>,
+    /// The currencies of the tenant whose fields resolve against this catalog (kn-dev spec p10/03
+    /// R12), read with its definitions; `None` is the pod's packaged table.
+    currencies: Option<std::sync::Arc<crate::money::CurrencyTable>>,
 }
 
 impl FieldTypeCatalog {
@@ -521,6 +524,20 @@ impl FieldTypeCatalog {
     /// Every entry, by key.
     pub fn entries(&self) -> impl Iterator<Item = &FieldTypeEntry> {
         self.by_key.values()
+    }
+
+    /// This catalog with the tenant's currencies (kn-dev spec p10/03 R12): its MONEY fields
+    /// read their exponents from them.
+    #[must_use]
+    pub fn with_currencies(&self, table: std::sync::Arc<crate::money::CurrencyTable>) -> Self {
+        let mut catalog = self.clone();
+        catalog.currencies = Some(table);
+        catalog
+    }
+
+    /// The tenant's currencies, when this catalog carries them ([`Self::with_currencies`]).
+    pub fn currencies(&self) -> Option<std::sync::Arc<crate::money::CurrencyTable>> {
+        self.currencies.clone()
     }
 
     /// This catalog with a tenant's own entries added (spec p2/05 → Tenant field types contract:

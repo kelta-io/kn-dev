@@ -49,6 +49,7 @@ fn projects() -> UserCollection {
         unique_constraints: Vec::new(),
         range_keys: Vec::new(),
         field_types: Vec::new(),
+        currencies: None,
         owner_field: None,
         owner_scope: None,
         owner_scope_reads: None,

@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use core_catalogs::StorageType;
 use core_catalogs::filter::Operator;
 use core_metadata::flows::FLOWS;
 use core_metadata::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
@@ -112,6 +113,14 @@ async fn field_names(
             .chain(AUDIT_FIELDS)
             .chain(collection.fields.iter().map(|field| field.name()))
             .map(str::to_owned)
+            // Spec p10/03 R27: a MONEY field's two members are names too.
+            .chain(
+                collection
+                    .fields
+                    .iter()
+                    .filter(|field| field.storage() == StorageType::Money)
+                    .flat_map(|field| [format!("{}.amount", field.name()), format!("{}.currency", field.name())]),
+            )
             .collect()
     };
     if let Some(system) = context.registry.get(name) {

@@ -124,7 +124,7 @@ fn condition_in_reach(condition: &Condition, image: &Image, reach: Option<bool>)
             }
             let mut decided = true;
             for v in values {
-                match compare(field, Operator::Eq, value, v) {
+                match compare(field, Operator::Eq, &value, v) {
                     Some(true) => return Some(true),
                     Some(false) => {}
                     None => decided = false,
@@ -138,14 +138,34 @@ fn condition_in_reach(condition: &Condition, image: &Image, reach: Option<bool>)
                 // SQL: any comparison with NULL is unknown, which `WHERE` treats as false.
                 return Some(false);
             }
-            compare(field, *op, value, v)
+            compare(field, *op, &value, v)
         }
     }
 }
 
-/// The field's value in the image; `None` when the image does not hold it.
-fn value_of<'i>(field: &QueryField, image: &'i Image) -> Option<&'i Value> {
-    image.get(&field.name)
+/// The field's value in the image; `None` when the image does not hold it. A member of a `MONEY`
+/// field (kn-dev spec p10/03 R27, R30) is read from the money object: its amount in minor units
+/// (the digits of the served amount, which has exactly the exponent's), its currency code.
+fn value_of<'i>(field: &QueryField, image: &'i Image) -> Option<std::borrow::Cow<'i, Value>> {
+    use std::borrow::Cow;
+    let Some(part) = field.money else {
+        return image.get(&field.name).map(Cow::Borrowed);
+    };
+    let (base, _) = field.name.rsplit_once('.')?;
+    let object = image.get(base)?;
+    if object.is_null() {
+        return Some(Cow::Borrowed(object));
+    }
+    match part {
+        crate::grammar::MoneyPart::Currency => object.get("currency").map(Cow::Borrowed),
+        crate::grammar::MoneyPart::Amount => {
+            let text = object.get("amount")?.as_str()?;
+            let negative = text.starts_with('-');
+            let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+            let minor: i64 = digits.parse().ok()?;
+            Some(Cow::Owned(Value::from(if negative { -minor } else { minor })))
+        }
+    }
 }
 
 /// `value <op> typed` for a non-null `value`.

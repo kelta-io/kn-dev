@@ -133,6 +133,7 @@ pub fn field_format_problems(at: &str, format: &Value, field: &Field) -> Vec<Fie
         FormulaReturnType::Number => "NUMBER",
         FormulaReturnType::Text => "TEXT",
         FormulaReturnType::Boolean => "BOOLEAN",
+        FormulaReturnType::Money => "MONEY",
     });
     typed_format_problems(at, format, &field.entry, returns)
 }

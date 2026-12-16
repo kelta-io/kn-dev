@@ -228,7 +228,7 @@ mod tests {
             .collect();
         assert_eq!(
             written,
-            ["list-views", "ui-hierarchies"],
+            ["list-views", "ui-hierarchies", "currencies", "fx-rates"],
             "only the packaged rows that declare it are root-write"
         );
         // Kn-dev spec p9/07 R14: `org-assignments` is placed in the tree; kn-dev spec p9/06: so is

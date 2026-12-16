@@ -111,6 +111,7 @@ fn expected(result: FormulaReturnType) -> ValueType {
         FormulaReturnType::Text => ValueType::Text,
         FormulaReturnType::Number => ValueType::Number,
         FormulaReturnType::Boolean => ValueType::Boolean,
+        FormulaReturnType::Money => ValueType::Money,
     }
 }
 fn return_mismatch() -> Diagnostic {

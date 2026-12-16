@@ -713,6 +713,16 @@ fn is_name(name: &str) -> bool {
     chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// A field name, or a `MONEY` field's member `<name>.amount` or `<name>.currency` (spec p10/03
+/// R27); whether the name exists is the record API's to answer.
+fn is_field_name(name: &str) -> bool {
+    let base = name
+        .strip_suffix(".amount")
+        .or_else(|| name.strip_suffix(".currency"))
+        .unwrap_or(name);
+    is_name(base)
+}
+
 fn query_invalid(parameter: &str, cause: &str) -> FlowError {
     FlowError::new(QUERY_INVALID, format!("INVALID_QUERY at {parameter}: {cause}")).with_details(vec![Detail {
         code: "INVALID_QUERY".to_owned(),
@@ -732,7 +742,7 @@ fn filter_params(parameters: &Value, params: &mut Vec<(String, String)>) -> Resu
     let mut fields: Vec<_> = filter.iter().collect();
     fields.sort_by_key(|(field, _)| *field);
     for (field, conditions) in fields {
-        let Some(conditions) = conditions.as_object().filter(|_| is_name(field)) else {
+        let Some(conditions) = conditions.as_object().filter(|_| is_field_name(field)) else {
             return Err(query_invalid(
                 &format!("filter[{field}]"),
                 "a field takes an object of operators",
@@ -779,7 +789,7 @@ fn names(parameters: &Value, member: &str, parameter: &str) -> Result<Option<Str
     for item in items {
         let name = item.as_str().unwrap_or_default();
         let bare = name.strip_prefix('-').filter(|_| member == "sort").unwrap_or(name);
-        if !is_name(bare) {
+        if !is_field_name(bare) {
             return Err(query_invalid(parameter, "a name holds letters, digits and underscores"));
         }
         joined.push(name);

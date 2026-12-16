@@ -415,6 +415,9 @@ pub enum FormulaReturnType {
     Number,
     /// Boolean result.
     Boolean,
+    /// A money value (kn-dev spec p10/03 R16): `{amount, currency}`, served in the wire form of
+    /// a `MONEY` field and never stored.
+    Money,
 }
 
 /// Closed formula source configuration (spec p2/16). Save-time compilation checks semantics.

@@ -883,9 +883,54 @@ async fn literals_are_checked_on_save(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
-// C12 (a `CURRENCY` companion `<name>_currency_code` as a name of the collection) ended with
-// `CURRENCY` (p10/03): a MONEY field is addressed by `<name>.amount` and `<name>.currency` (R27,
-// not built yet); its test lands with that rule.
+/// C12 (p10/03 R27): a `MONEY` field's members `<name>.amount` and `<name>.currency` are names of
+/// the collection on save as in the record API: literal in `filter`, `sort` and `fields`; a name
+/// the field lacks is refused at its pointer.
+#[sqlx::test(migrations = false)]
+async fn money_members_are_names_on_save(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([{"name": "title", "type": "STRING"},{"name": "stage", "type": "STRING"}, {"name": "amount", "type": "MONEY"}]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("deals", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    for (stage, amount, code) in [("won", "5.00", "EUR"), ("won", "7.00", "EUR"), ("won", "3.00", "USD")] {
+        let deal = json!({"title": stage, "stage": stage, "amount": {"amount": amount, "currency": code}});
+        let (status, body) = h.post(&h.b, h.b.admin, "deals", deal).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let definition = json!({"startAt": "List", "states": {
+        "List": {"type": "task", "tool": "record.query", "parameters": {"collection": "deals",
+            "filter": {"amount.currency": {"eq": "EUR"}, "amount.amount": {"gte": "6.00"}},
+            "sort": ["-amount.amount"], "fields": ["stage", "amount"]},
+            "resultPath": "$.listed", "end": true}}});
+    let flow = flow(&h, "deals-in-euro", definition).await;
+    let run = launch(&h, &flow, h.b.admin, json!({})).await;
+    let run = ended(&h, &run).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let records = run["output"]["listed"]["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1, "{run}");
+    assert_eq!(
+        records[0]["attributes"]["amount"],
+        json!({"amount": "7.00", "currency": "EUR"}),
+        "{run}"
+    );
+
+    let unknown = json!({"name": "unknown", "displayName": "unknown",
+        "trigger": {"type": "manual", "config": {}}, "active": true,
+        "definition": task("record.query",
+            json!({"collection": "deals", "sort": ["amount.cents"]}))});
+    let (status, body) = h.post(&h.b, h.b.admin, "flows", unknown).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["errors"][0]["code"], "FLOW_PARAMETERS_INVALID", "{body}");
+}
 
 /// C12: a definition with more tasks than `flows.definition.max-states` is left to the
 /// definition rules, so a save no other check bounds reads no collection per task; each

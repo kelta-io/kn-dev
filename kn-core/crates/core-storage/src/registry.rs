@@ -20,6 +20,10 @@ use uuid::Uuid;
 
 use crate::definition::{self, UserCollection};
 
+/// The config collection whose `ConfigChanged` says a tenant's currencies changed (kn-dev spec
+/// p10/03 R12): its `MONEY` fields read them with their collection's definition.
+const CURRENCIES: &str = "currencies";
+
 /// The label-free reads the registry needs of the tenant registry.
 pub trait TenantSource: Send + Sync {
     /// Every tenant whose user collections are loaded at startup and on `reloaded`.
@@ -182,7 +186,10 @@ impl UserCollections {
         // Kn-dev spec p4/11: an install's bindings are part of every collection they bind, and a
         // `*` binding of every user collection. The whole tenant is read again, whatever the
         // authorization head says: an enable or a disable need not move it.
-        if delivery.collection() == Some(core_model::module_bindings::TENANT_MODULES) {
+        if matches!(
+            delivery.collection(),
+            Some(core_model::module_bindings::TENANT_MODULES | CURRENCIES)
+        ) {
             registry
                 .apply(delivery, |current, _| async move {
                     let mut next = (*current).clone();

@@ -22,6 +22,7 @@ fn field(name: &str, storage: StorageType) -> QueryField {
         config: StorageConfig::default(),
         type_name: storage.as_str().to_owned(),
         codec: None,
+        money: None,
     }
 }
 

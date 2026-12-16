@@ -1,7 +1,7 @@
 //! The write checks of a `MONEY` value (kn-dev spec p10/03 R4–R8): the currency, the exponent
 //! and the bounds. Pure over the pod's [`CurrencyTable`]; nothing here rounds.
 
-use core_catalogs::money::{CurrencyTable, MoneyError, parse_amount, wire_members};
+use core_catalogs::money::{MoneyError, parse_amount, wire_members};
 use core_model::{Field, MoneyCurrency};
 use serde_json::Value;
 
@@ -39,7 +39,7 @@ pub fn check(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -> bool
         (None, Some(fixed)) => fixed,
         (None, None) => return bad_currency("A currency is required", errors),
     };
-    let table = CurrencyTable::current();
+    let table = field.currency_table();
     match table.get(code) {
         Some(row) if row.active => {}
         _ => return bad_currency(&format!("{code} is not an active currency"), errors),
@@ -84,6 +84,42 @@ pub fn check(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -> bool
         return false;
     }
     true
+}
+
+/// The most `fx-rates` rows a formula evaluation reads (kn-dev spec p10/03 R22): `CONVERT` and
+/// `FXRATE` resolve against the tenant's rows read at the write; a lookup narrowed to its pair
+/// comes with spec p10/05.
+pub const MAX_RATE_ROWS: i64 = 20_000;
+
+/// The tenant's `fx-rates` rows, for a formula's `CONVERT` and `FXRATE` (R13, R15).
+pub async fn load_rates(tx: &mut kn_db::TenantTx<'_>) -> Result<Vec<core_formula::RateRow>, crate::WriteError> {
+    let rows: Vec<(String, String, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT base, quote, rate::text, source, valid_from::text, valid_to::text FROM fx_rate \
+         WHERE tenant_id = $1 ORDER BY base, quote, source, valid_from LIMIT $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(MAX_RATE_ROWS + 1)
+    .fetch_all(tx.conn())
+    .await
+    .map_err(|e| crate::WriteError::Internal(format!("fx-rates: {e}")))?;
+    if i64::try_from(rows.len()).is_ok_and(|n| n > MAX_RATE_ROWS) {
+        return Err(crate::WriteError::Internal(format!(
+            "fx-rates holds more than {MAX_RATE_ROWS} rows: a formula cannot read them all"
+        )));
+    }
+    Ok(rows
+        .into_iter()
+        .map(
+            |(base, quote, rate, source, valid_from, valid_to)| core_formula::RateRow {
+                base,
+                quote,
+                rate,
+                source,
+                valid_from,
+                valid_to,
+            },
+        )
+        .collect())
 }
 
 #[cfg(test)]

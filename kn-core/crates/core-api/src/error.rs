@@ -488,6 +488,9 @@ impl From<QueryError> for ApiError {
         if let Some(field) = error.field {
             object = object.with_meta("field", Value::String(field));
         }
+        if let Some(code) = error.code {
+            object = object.with_meta("code", Value::String(code.to_owned()));
+        }
         Self::of(object)
     }
 }

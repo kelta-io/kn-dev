@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use core_catalogs::{Codec, StorageType};
-use core_formula::{CompiledFormula, Diagnostic, Engine, FieldSchema, FieldType, Limits, ValueType};
+use core_formula::{CompiledFormula, Diagnostic, Engine, Environment, FieldSchema, FieldType, Limits, ValueType};
 use core_model::{Classification, Collection, FormulaReturnType};
 
 /// One static problem on a field, without any record values.
@@ -25,9 +25,24 @@ pub struct CollectionFormulas {
     /// The fields whose entry names a codec: a formula reads their text (kn-dev spec
     /// ops/ui-portability R29).
     codecs: Arc<BTreeMap<String, Codec>>,
+    /// The tenant's currency exponents (code to exponent), passed to the engine as an input of
+    /// every evaluation (kn-dev spec p10/03 R21); `None` when the collection holds no money.
+    currencies: Option<Arc<BTreeMap<String, u8>>>,
 }
 
 impl CollectionFormulas {
+    /// `environment` with this collection's currency exponents (R21), when it has any money.
+    pub(crate) fn environment_for(&self, environment: &Environment) -> Environment {
+        match &self.currencies {
+            Some(table) if environment.currencies.is_none() => {
+                let mut environment = environment.clone();
+                environment.currencies = Some((**table).clone());
+                environment
+            }
+            _ => environment.clone(),
+        }
+    }
+
     /// Logical types of one already-resolved definition, including only the fields its
     /// inactive-filtering builder retained. This performs no parsing or record-data reads.
     pub fn logical_schema(collection: &Collection) -> FieldSchema {
@@ -60,9 +75,9 @@ impl CollectionFormulas {
                 StorageType::Boolean => ValueType::Boolean,
                 StorageType::Date => ValueType::Date,
                 StorageType::Datetime => ValueType::Datetime,
-                // Spec p10/03 R16: the formula engine's money type is not built yet, so a money
-                // field reads as an opaque object.
-                StorageType::Json | StorageType::Bytes | StorageType::Vector | StorageType::Money => ValueType::Json,
+                // Spec p10/03 R16: a money field reads as a money value (minor units and a code).
+                StorageType::Money => ValueType::Money,
+                StorageType::Json | StorageType::Bytes | StorageType::Vector => ValueType::Json,
             }
         }
     }
@@ -108,6 +123,7 @@ impl CollectionFormulas {
                         FormulaReturnType::Text => ValueType::Text,
                         FormulaReturnType::Number => ValueType::Number,
                         FormulaReturnType::Boolean => ValueType::Boolean,
+                        FormulaReturnType::Money => ValueType::Money,
                     };
                     if !matches!(program.inferred_type(), ValueType::Null) && program.inferred_type() != expected {
                         problems.push(FormulaProblem {
@@ -154,10 +170,32 @@ impl CollectionFormulas {
                 .iter()
                 .filter_map(|field| field.entry.codec.map(|codec| (field.name().to_owned(), codec)))
                 .collect();
+            let holds_money = collection.fields.iter().any(|field| {
+                field.storage() == StorageType::Money
+                    || field
+                        .spec
+                        .formula
+                        .as_ref()
+                        .is_some_and(|formula| formula.return_type == FormulaReturnType::Money)
+            });
+            let currencies = holds_money.then(|| {
+                let table = collection
+                    .fields
+                    .iter()
+                    .find_map(|field| field.currencies.clone())
+                    .unwrap_or_else(core_catalogs::money::CurrencyTable::current);
+                Arc::new(
+                    table
+                        .iter()
+                        .map(|(code, info)| (code.clone(), info.exponent))
+                        .collect::<BTreeMap<_, _>>(),
+                )
+            });
             Ok(Self {
                 schema,
                 compiled,
                 codecs: Arc::new(codecs),
+                currencies,
             })
         } else {
             Err(problems)
@@ -475,6 +513,7 @@ mod tests {
             unique_constraints: Vec::new(),
             range_keys: Vec::new(),
             field_types: vec![computed],
+            currencies: None,
             owner_field: None,
             owner_scope: None,
             owner_scope_reads: None,

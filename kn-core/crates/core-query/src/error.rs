@@ -16,6 +16,8 @@ pub struct QueryError {
     pub field: Option<String>,
     /// Whether this is a hidden name's `403 FORBIDDEN` (spec p2/24 §7), not a `400`.
     pub forbidden: bool,
+    /// `meta.code`: the refusal a client can act on (kn-dev spec p10/03 R25 `moneyCurrencyOpen`).
+    pub code: Option<&'static str>,
 }
 
 impl QueryError {
@@ -26,7 +28,15 @@ impl QueryError {
             parameter: parameter.to_owned(),
             field: None,
             forbidden: false,
+            code: None,
         }
+    }
+
+    /// The same error with a `meta.code`.
+    #[must_use]
+    pub fn coded(mut self, code: &'static str) -> Self {
+        self.code = Some(code);
+        self
     }
 
     /// The `403` of `parameter`, which names a field hidden from the caller. It carries no name

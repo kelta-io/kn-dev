@@ -184,6 +184,9 @@ pub struct UserCollection {
     /// The tenant's own field types its fields use (spec p2/05 → Tenant field types contract),
     /// read with the definition.
     pub field_types: Vec<FieldTypeEntry>,
+    /// The tenant's currencies, read with the definition when a field is `MONEY` (kn-dev spec
+    /// p10/03 R12): the exponents its values are checked and served against.
+    pub currencies: Option<std::sync::Arc<core_catalogs::money::CurrencyTable>>,
     /// `ownerField`.
     pub owner_field: Option<String>,
     /// `ownerScope`, as stored.
@@ -240,7 +243,11 @@ impl UserCollection {
 
     /// The catalog its fields resolve against: `base` with the tenant's own entries it uses.
     pub fn catalog(&self, base: &FieldTypeCatalog) -> FieldTypeCatalog {
-        base.with_tenant_entries(self.field_types.iter().cloned())
+        let catalog = base.with_tenant_entries(self.field_types.iter().cloned());
+        match &self.currencies {
+            Some(table) => catalog.with_currencies(table.clone()),
+            None => catalog,
+        }
     }
 
     /// The collection resolved against `registry` and its tenant's field types, with its unique
@@ -929,6 +936,7 @@ fn collection(
     row: CollectionRow,
     fields: Vec<UserField>,
     types: &[FieldTypeEntry],
+    currencies: Option<std::sync::Arc<core_catalogs::money::CurrencyTable>>,
     rules: Vec<ValidationRule>,
     seals: Vec<SealRule>,
     lifecycles: Vec<Lifecycle>,
@@ -959,6 +967,7 @@ fn collection(
         .cloned()
         .collect();
     let extensions = bindings_of(bindings, &name);
+    let currencies = currencies.filter(|_| fields.iter().any(|f| f.type_key == MONEY_TYPE));
     Ok(UserCollection {
         id,
         name,
@@ -970,6 +979,7 @@ fn collection(
         unique_constraints: unique_constraints(constraints)?,
         range_keys: stored_range_keys(range_keys)?,
         field_types,
+        currencies,
         owner_field,
         owner_scope,
         owner_scope_reads: reads,
@@ -982,6 +992,32 @@ fn collection(
         icon,
         tree: Tree::stored(Some(&tree_scope), tree_reads.as_deref()),
     })
+}
+
+/// The key of the `MONEY` field type.
+const MONEY_TYPE: &str = "MONEY";
+
+const TENANT_CURRENCIES: &str = "SELECT code, exponent, name, symbol, active FROM currency WHERE tenant_id = $1";
+
+/// The transaction's tenant's currencies (kn-dev spec p10/03 R12): the packaged ISO rows it was
+/// seeded with and the rows it added, as the table its `MONEY` fields read.
+pub async fn tenant_currencies(
+    tx: &mut TenantTx<'_>,
+) -> Result<std::sync::Arc<core_catalogs::money::CurrencyTable>, DbError> {
+    let rows: Vec<(String, i32, String, Option<String>, bool)> = sqlx::query_as(TENANT_CURRENCIES)
+        .bind(tx.tenant().as_uuid())
+        .fetch_all(tx.conn())
+        .await?;
+    let records: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|(code, exponent, name, symbol, active)| {
+            serde_json::json!({"code": code, "exponent": exponent, "name": name, "symbol": symbol, "active": active})
+        })
+        .collect();
+    let own = core_catalogs::money::CurrencyTable::from_records(records.iter());
+    Ok(std::sync::Arc::new(
+        core_catalogs::money::CurrencyTable::packaged().overlaid_with(&own),
+    ))
 }
 
 /// The prefix of a tenant field type's key (spec p2/05 D7).
@@ -1087,6 +1123,11 @@ async fn load_definitions(
     } else {
         Vec::new()
     };
+    let currencies = if by_collection.values().flatten().any(|f| f.type_key == MONEY_TYPE) {
+        Some(tenant_currencies(tx).await?)
+    } else {
+        None
+    };
     let rules = match selected {
         Some(ids) => {
             sqlx::query(SELECTED_RULES)
@@ -1136,7 +1177,7 @@ async fn load_definitions(
             let rules = rules_of.remove(&row.0).unwrap_or_default();
             let seals = seals_of.remove(&row.0).unwrap_or_default();
             let lifecycles = lifecycles_of.remove(&row.1).unwrap_or_default();
-            collection(row, fields, &types, rules, seals, lifecycles, &bindings)
+            collection(row, fields, &types, currencies.clone(), rules, seals, lifecycles, &bindings)
         })
         .collect()
 }
@@ -1169,6 +1210,11 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
     } else {
         Vec::new()
     };
+    let currencies = if fields.iter().any(|f| f.type_key == MONEY_TYPE) {
+        Some(tenant_currencies(tx).await?)
+    } else {
+        None
+    };
     let rules = sqlx::query(COLLECTION_RULES)
         .bind(tx.tenant().as_uuid())
         .bind(row.0)
@@ -1194,7 +1240,7 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
         .iter()
         .map(binding)
         .collect::<Result<Vec<_>, _>>()?;
-    collection(row, fields, &types, rules, seals, lifecycles, &bindings)
+    collection(row, fields, &types, currencies, rules, seals, lifecycles, &bindings)
 }
 
 /// The user collection named `name`, read in `tx` (spec p1/08 C21: a registry miss and a stale

@@ -135,7 +135,7 @@ async fn encrypted_value_is_never_stored(pool: PgPoolOptions, connect: PgConnect
         .create(
             "gadgets",
             json!({"name": "one", "note": SENTINEL, "token": SENTINEL,
-                   "price": "12.50", "price_currency_code": "EUR"}),
+                   "price": "12.50"}),
         )
         .await;
     let record = id(&created);
@@ -160,7 +160,7 @@ async fn encrypted_value_is_never_stored(pool: PgPoolOptions, connect: PgConnect
 
 /// C8: an encrypted field is listed when the write supplied it, compared with nothing, and has no
 /// value; an update that omits it does not list it. A tenant secret is never listed, so an update
-/// of a secret alone writes no version. The currency's companion follows its parent.
+/// of a secret alone writes no version.
 #[sqlx::test(migrations = false)]
 async fn an_encrypted_field_is_listed_only_when_supplied(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -169,7 +169,7 @@ async fn an_encrypted_field_is_listed_only_when_supplied(pool: PgPoolOptions, co
         .create(
             "gadgets",
             json!({"name": "one", "note": SENTINEL, "token": SENTINEL,
-                   "price": "12.50", "price_currency_code": "EUR"}),
+                   "price": "12.50"}),
         )
         .await;
     let record = id(&created);
@@ -179,7 +179,7 @@ async fn an_encrypted_field_is_listed_only_when_supplied(pool: PgPoolOptions, co
         assert!(changed.contains(&name.to_owned()), "{name}: {changed:?}");
     }
     assert!(!changed.contains(&"token".to_owned()), "{changed:?}");
-    for name in ["note", "price", "price_currency_code", "token"] {
+    for name in ["note", "price", "token"] {
         assert!(snapshot.get(name).is_none(), "{name}: {snapshot}");
     }
     assert_eq!(snapshot["name"], "one");
@@ -859,8 +859,9 @@ async fn a_write_racing_a_collection_delete_leaves_no_version(pool: PgPoolOption
     h.stop().await;
 }
 
-/// Design → Protected fields: a field delete takes its key and its companions' from every
-/// version, tracked or not, and a new field reusing the name matches nothing.
+/// Design → Protected fields: a field delete takes its key from every version, tracked or not, and
+/// a new field reusing the name matches nothing. A money field is one key: its currency is a member
+/// of the value (kn-dev spec p10/03 R31).
 #[sqlx::test(migrations = false)]
 async fn a_field_delete_removes_its_keys_and_companions(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -868,7 +869,7 @@ async fn a_field_delete_removes_its_keys_and_companions(pool: PgPoolOptions, con
         &h,
         json!([
             {"name": "name", "type": "STRING", "required": true},
-            {"name": "price", "type": "RATE"},
+            {"name": "price", "type": "MONEY"},
             {"name": "note", "type": "STRING"},
         ]),
     )
@@ -876,21 +877,22 @@ async fn a_field_delete_removes_its_keys_and_companions(pool: PgPoolOptions, con
     let record = id(&h
         .create(
             "gadgets",
-            json!({"name": "a", "price": 5, "price_currency_code": "USD", "note": "keep"}),
+            json!({"name": "a", "price": {"amount": "5.00", "currency": "USD"}, "note": "keep"}),
         )
         .await);
     h.call(
         Method::PATCH,
         &format!("gadgets/{record}"),
-        Some(document(json!({"price_currency_code": "EUR"}))),
+        Some(document(json!({"price": {"amount": "5.00", "currency": "EUR"}}))),
     )
     .await;
     let (_, body) = h.call(Method::GET, &format!("gadgets/{record}/_history"), None).await;
+    // A change of currency alone is a change of the value (R31): one key, one object.
+    assert_eq!(body["data"][0]["attributes"]["changedFields"], json!(["price"]));
     assert_eq!(
-        body["data"][0]["attributes"]["changedFields"],
-        json!(["price_currency_code"])
+        body["data"][0]["attributes"]["snapshot"]["price"],
+        json!({"amount": "5.00", "currency": "EUR"})
     );
-    assert_eq!(body["data"][0]["attributes"]["snapshot"]["price_currency_code"], "EUR");
 
     let price = field_id(&h, collection, "price").await;
     h.system_update(COLLECTIONS, collection, json!({"trackHistory": false}), true)

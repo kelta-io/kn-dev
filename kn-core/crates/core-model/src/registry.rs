@@ -156,9 +156,21 @@ pub struct Field {
     /// stage 6c stores the field's value from. `None` on a system collection, a companion and a
     /// field without one.
     pub derive: Option<crate::spec::DeriveSpec>,
+    /// The currencies of the tenant this field was resolved for (kn-dev spec p10/03 R12): a
+    /// `MONEY` field reads its exponents here, so a currency the tenant added is valid and a
+    /// tenant's exponent is its own. `None` on a system collection and a companion: the pod's
+    /// packaged table.
+    pub currencies: Option<std::sync::Arc<core_catalogs::money::CurrencyTable>>,
 }
 
 impl Field {
+    /// The currency table this field's values are read against (spec p10/03 R12).
+    pub fn currency_table(&self) -> std::sync::Arc<core_catalogs::money::CurrencyTable> {
+        self.currencies
+            .clone()
+            .unwrap_or_else(core_catalogs::money::CurrencyTable::current)
+    }
+
     /// The field name.
     pub fn name(&self) -> &str {
         &self.spec.name
@@ -172,6 +184,8 @@ impl Field {
                 Some(crate::spec::FormulaReturnType::Text) => StorageType::Text,
                 Some(crate::spec::FormulaReturnType::Number) => StorageType::Decimal,
                 Some(crate::spec::FormulaReturnType::Boolean) => StorageType::Boolean,
+                // A computed value has no column; a money result is served as its wire object.
+                Some(crate::spec::FormulaReturnType::Money) => StorageType::Json,
                 None => StorageType::Json,
             })
     }
@@ -200,7 +214,7 @@ impl Field {
     /// is not a valid money object, or whose amount is not exact, stays as sent, and the checks
     /// refuse it: nothing is rounded here.
     fn coerce_money(&self, value: Value) -> Value {
-        use core_catalogs::money::{CurrencyTable, Money, parse_amount, to_wire};
+        use core_catalogs::money::{Money, parse_amount, to_wire};
         let Some((amount, currency)) = core_catalogs::money::wire_members(&value) else {
             return value;
         };
@@ -211,7 +225,7 @@ impl Field {
         let Some(code) = currency.or(fixed) else {
             return value;
         };
-        let table = CurrencyTable::current();
+        let table = self.currency_table();
         let Some(exponent) = table.exponent(code) else {
             return value;
         };
@@ -1600,6 +1614,7 @@ fn resolve(
                     companion_of: Some(fname.clone()),
                     applicable_when: None,
                     derive: None,
+                    currencies: None,
                 }
             })
             .collect();
@@ -1618,6 +1633,7 @@ fn resolve(
             companion_of: None,
             applicable_when: None,
             derive: None,
+            currencies: catalog.currencies(),
             entry: entry.clone(),
             spec: field.clone(),
         });

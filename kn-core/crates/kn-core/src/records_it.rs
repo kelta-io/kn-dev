@@ -50,6 +50,7 @@ mod include;
 mod jobs;
 mod list;
 mod metrics;
+mod money;
 mod protection;
 mod retention;
 mod rich_text_migration;

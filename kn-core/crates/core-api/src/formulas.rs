@@ -397,6 +397,7 @@ mod tests {
             options: FormulaOptions {
                 limits: core_formula::Limits::default(),
                 time_zone: "America/New_York".to_owned(),
+                fx_default_source: None,
             },
         }
     }

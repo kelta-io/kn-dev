@@ -31,6 +31,38 @@ pub struct QueryField {
     pub type_name: String,
     /// The entry's value codec, which narrows the operators (kn-dev spec ops/ui-portability Q2).
     pub codec: Option<Codec>,
+    /// Which member of a `MONEY` field this name addresses (kn-dev spec p10/03 R27): the amount
+    /// column in minor units, or the currency column; `None` for any other field.
+    pub money: Option<MoneyPart>,
+}
+
+/// A member of a `MONEY` field a query names (kn-dev spec p10/03 R27).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoneyPart {
+    /// `<f>.amount`: the minor-unit column (`bigint`).
+    Amount,
+    /// `<f>.currency`: the currency column (`char(3)`).
+    Currency,
+}
+
+/// The field a query name addresses: the name with a `.amount` or `.currency` member of a `MONEY`
+/// field cut off, else the name as sent. Visibility (hidden fields, a guest's readable set) is a
+/// property of the field, so every check of it reads this name.
+pub fn base_name<'a>(collection: &Collection, name: &'a str) -> &'a str {
+    money_member(collection, name).map_or(name, |(base, _)| base)
+}
+
+fn money_member<'a>(collection: &Collection, name: &'a str) -> Option<(&'a str, MoneyPart)> {
+    let (base, part) = name.rsplit_once('.')?;
+    let part = match part {
+        "amount" => MoneyPart::Amount,
+        "currency" => MoneyPart::Currency,
+        _ => return None,
+    };
+    collection
+        .field(base)
+        .is_some_and(|f| f.storage() == StorageType::Money)
+        .then_some((base, part))
 }
 
 /// Whether a sparse projection may name this served logical field, including formulas.
@@ -65,6 +97,27 @@ pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
             config: StorageConfig::default(),
             type_name: "ID".into(),
             codec: None,
+            money: None,
+        });
+    }
+    if let Some((base, part)) = money_member(collection, name) {
+        let field = collection
+            .field(base)
+            .filter(|f| !f.spec.server_only && !f.entry.computed && !f.spec.encrypted)?;
+        // Spec p10/03 R27: one chokepoint resolves the two members to the two columns, never from
+        // the request text.
+        let (column, storage, type_name) = match part {
+            MoneyPart::Amount => (field.column.clone(), StorageType::Integer, "MONEY"),
+            MoneyPart::Currency => (format!("{}_currency", field.column), StorageType::String, "MONEY"),
+        };
+        return Some(QueryField {
+            name: name.to_owned(),
+            column,
+            storage,
+            config: StorageConfig::default(),
+            type_name: type_name.into(),
+            codec: None,
+            money: Some(part),
         });
     }
     let field = collection
@@ -77,6 +130,7 @@ pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
         config: field.config(),
         type_name: field.spec.type_key.clone(),
         codec: field.entry.codec,
+        money: None,
     })
 }
 
@@ -346,6 +400,29 @@ fn sort_keys(
         if field.config.many {
             return Err(QueryError::new("sort", "A many-valued field cannot be sorted").at(name));
         }
+        // Kn-dev spec p10/03 R27: a money field orders by currency code, then minor units (a
+        // stable order that never mixes currencies); its amount alone needs a closed currency.
+        if field.storage == StorageType::Money {
+            for member in ["currency", "amount"] {
+                let field = query_field(collection, &format!("{name}.{member}"))
+                    .ok_or_else(|| QueryError::new("sort", "A MONEY field cannot be sorted").at(name))?;
+                keys.push(SortKey {
+                    field,
+                    descending,
+                    related: None,
+                });
+            }
+            continue;
+        }
+        if field.money == Some(MoneyPart::Amount) {
+            let base = base_name(collection, name);
+            let closed = collection
+                .field(base)
+                .is_some_and(|f| closed_currency(f, &request_pins(params, collection)).is_some());
+            if !closed {
+                return Err(currency_open("sort", base));
+            }
+        }
         // Kn-dev spec p9/03 R16.
         if field.name == core_model::tree::ORG_NODE_FIELD {
             return Err(QueryError::new("sort", "orgNode cannot be sorted").at(name));
@@ -450,7 +527,12 @@ struct Group<'p> {
     values: Vec<&'p str>,
 }
 
-fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Result<Condition, QueryError> {
+fn condition(
+    group: &Group<'_>,
+    collection: &Collection,
+    in_max: usize,
+    pins: &BTreeMap<String, String>,
+) -> Result<Condition, QueryError> {
     let parameter = group.parameter;
     let field = query_field(collection, group.field).ok_or_else(|| {
         refused_field(
@@ -461,6 +543,9 @@ fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Resul
         )
     })?;
     let op = group.op;
+    if field.storage == StorageType::Money || field.money.is_some() {
+        return money_condition(group, collection, field, in_max, pins);
+    }
     // Kn-dev spec p9/03 R16: `orgNode` takes `eq`, `neq` and `in` only.
     if field.name == core_model::tree::ORG_NODE_FIELD && !matches!(op, Operator::Eq | Operator::Neq | Operator::In) {
         return Err(QueryError::new(
@@ -549,6 +634,159 @@ fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Resul
             None => Err(wrong_value(parameter, &field)),
         },
     }
+}
+
+/// The currencies a request pins (kn-dev spec p10/03 R25): `filter[<f>.currency][eq]=<code>`, by
+/// the field's name.
+fn currency_pins(groups: &[Group<'_>], collection: &Collection) -> BTreeMap<String, String> {
+    groups
+        .iter()
+        .filter(|g| g.op == Operator::Eq)
+        .filter_map(|g| {
+            let (base, part) = money_member(collection, g.field)?;
+            (part == MoneyPart::Currency).then(|| {
+                (
+                    base.to_owned(),
+                    g.values.last().copied().unwrap_or_default().trim().to_owned(),
+                )
+            })
+        })
+        .collect()
+}
+
+/// [`currency_pins`] of the raw parameters, for a sort that has no filter groups.
+fn request_pins(params: &[(String, String)], collection: &Collection) -> BTreeMap<String, String> {
+    params
+        .iter()
+        .filter_map(|(key, value)| {
+            let (field, op) = filter_key(key)?;
+            if !matches!(op, None | Some("eq")) {
+                return None;
+            }
+            let (base, part) = money_member(collection, field)?;
+            (part == MoneyPart::Currency).then(|| (base.to_owned(), value.trim().to_owned()))
+        })
+        .collect()
+}
+
+/// The currency an amount of `field` is read in (kn-dev spec p10/03 R25): the fixed code, or the
+/// one the request pins. `None` is an open field: `moneyCurrencyOpen`.
+pub fn closed_currency(field: &core_model::Field, pins: &BTreeMap<String, String>) -> Option<String> {
+    match field.spec.money.as_ref().map(|m| &m.currency) {
+        Some(core_model::MoneyCurrency::Fixed { code }) => Some(code.clone()),
+        _ => pins.get(field.name()).cloned(),
+    }
+}
+
+/// The refusal of an amount operation on a field that is not currency-closed (R25).
+pub fn currency_open(parameter: &str, name: &str) -> QueryError {
+    QueryError::new(
+        parameter,
+        format!(
+            "'{name}' holds amounts in more than one currency. Make the request currency-closed: \
+             filter[{name}.currency][eq]=<code>, group by {name}.currency, or use a field fixed to one currency"
+        ),
+    )
+    .at(name)
+    .coded("moneyCurrencyOpen")
+}
+
+/// A filter on a `MONEY` field (kn-dev spec p10/03 R27): `<f>.currency` takes `eq`, `neq`, `in`
+/// and `isnull`; `<f>.amount` takes the comparisons too, in minor units, in a currency-closed
+/// request; `<f>` alone takes `isnull`.
+fn money_condition(
+    group: &Group<'_>,
+    collection: &Collection,
+    field: QueryField,
+    in_max: usize,
+    pins: &BTreeMap<String, String>,
+) -> Result<Condition, QueryError> {
+    let parameter = group.parameter;
+    let op = group.op;
+    let last = group.values.last().copied().unwrap_or_default();
+    if op == Operator::IsNull {
+        let null = isnull_value(last)
+            .ok_or_else(|| QueryError::new(parameter, "isnull takes true, false, 1 or 0").at(&field.name))?;
+        return Ok(Condition::IsNull { field, null });
+    }
+    let Some(part) = field.money else {
+        return Err(QueryError::new(
+            parameter,
+            format!(
+                "'{0}' is a MONEY field: filter {0}.amount or {0}.currency (isnull takes the whole field)",
+                field.name
+            ),
+        )
+        .at(&field.name));
+    };
+    let comparison = matches!(op, Operator::Gt | Operator::Gte | Operator::Lt | Operator::Lte);
+    let allowed = match part {
+        MoneyPart::Currency => matches!(op, Operator::Eq | Operator::Neq | Operator::In),
+        MoneyPart::Amount => comparison || matches!(op, Operator::Eq | Operator::Neq | Operator::In),
+    };
+    if !allowed {
+        return Err(QueryError::new(
+            parameter,
+            format!("operator '{}' does not apply to field '{}'", op.as_str(), field.name),
+        )
+        .at(&field.name));
+    }
+    let base = base_name(collection, &field.name);
+    let source = collection
+        .field(base)
+        .ok_or_else(|| QueryError::new(parameter, "unknown MONEY field"))?;
+    let read = |raw: &str| -> Result<Typed, QueryError> {
+        match part {
+            MoneyPart::Currency => {
+                let code = raw.trim();
+                if code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase()) {
+                    Ok(Typed::Text(code.to_owned()))
+                } else {
+                    Err(wrong_value(parameter, &field))
+                }
+            }
+            MoneyPart::Amount => {
+                let code = closed_currency(source, pins).ok_or_else(|| currency_open(parameter, base))?;
+                let exponent = source.currency_table().exponent(&code).ok_or_else(|| {
+                    QueryError::new(parameter, format!("{code} is not a known currency")).at(&field.name)
+                })?;
+                core_catalogs::money::parse_amount(raw.trim(), exponent)
+                    .map(Typed::Integer)
+                    .map_err(|_| {
+                        QueryError::new(
+                            parameter,
+                            format!(
+                                "filter value for field '{}' must be an amount with at most {exponent} digits after the point; it is never rounded",
+                                field.name
+                            ),
+                        )
+                        .at(&field.name)
+                    })
+            }
+        }
+    };
+    if op == Operator::In {
+        let raw: Vec<&str> = group.values.iter().flat_map(|v| split_list(v)).collect();
+        if raw.is_empty() {
+            return Err(
+                QueryError::new(parameter, "'in' filter requires at least one non-blank value").at(&field.name),
+            );
+        }
+        if raw.len() > in_max {
+            return Err(QueryError::new(
+                parameter,
+                format!("'in' filter accepts at most {in_max} values, got {}", raw.len()),
+            )
+            .at(&field.name));
+        }
+        let values = raw.into_iter().map(read).collect::<Result<Vec<_>, _>>()?;
+        return Ok(Condition::In { field, values });
+    }
+    Ok(Condition::Compare {
+        value: read(last)?,
+        field,
+        op,
+    })
 }
 
 /// Whether `name` is a `LOOKUP` of `collection` on `collection` itself, marked `hierarchical`
@@ -643,7 +881,8 @@ pub fn filters(
             }
         }
     }
-    groups.iter().map(|g| condition(g, collection, in_max)).collect()
+    let pins = currency_pins(&groups, collection);
+    groups.iter().map(|g| condition(g, collection, in_max, &pins)).collect()
 }
 
 /// Step 3 of a read (spec p2/24 §7): the sent parameters that name a field `scope` hides, one
@@ -661,12 +900,12 @@ pub fn hidden_names(
     for (key, value) in params {
         if key == "filter" || key.starts_with("filter[") {
             let (field, _) = filter_key(key).ok_or_else(|| QueryError::new(key, MALFORMED))?;
-            if scope.hides(collection, field) {
+            if scope.hides(collection, base_name(collection, field)) {
                 hidden.insert(key.clone());
             }
         } else if naming.contains(&key.as_str()) {
             let name = |name: &str| name.strip_prefix('-').unwrap_or(name).to_owned();
-            if split_list(value).any(|sent| scope.hides(collection, &name(sent))) {
+            if split_list(value).any(|sent| scope.hides(collection, base_name(collection, &name(sent)))) {
                 hidden.insert(key.clone());
             }
         }
@@ -683,6 +922,7 @@ pub fn guest_reads_all(collection: &Collection, scope: &ReadScope, value: &str) 
 }
 
 fn guest_reads(collection: &Collection, scope: &ReadScope, name: &str) -> bool {
+    let name = base_name(collection, name);
     let served = served_field(collection, name) || collection.to_many(name).is_some();
     served && scope.admits_field(name)
 }

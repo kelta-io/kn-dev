@@ -202,6 +202,10 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
             core_model::FormulaReturnType::Boolean => {
                 p.insert("type".into(), json!(["boolean", "null"]));
             }
+            core_model::FormulaReturnType::Money => {
+                p.insert("$ref".into(), json!("money.v1"));
+                p.insert("x-kn-money".into(), json!(true));
+            }
             core_model::FormulaReturnType::Number => {
                 p.insert(
                     "anyOf".into(),

@@ -97,10 +97,17 @@ fn sealed_column(collection: &Collection, column: &str) -> bool {
 /// The row as JSON text keyed by column: `CAST(jsonb_build_object('id', "t"."id", …) || … AS text)`,
 /// with the keys bound. A `decimal` column goes in as its text (spec p2/05 D9).
 fn row_json(collection: &Collection) -> Expr {
-    let calls: Vec<Expr> = served_columns(collection)
+    // Spec p10/03 R3: a money field's currency column is read with its amount column.
+    let mut columns: Vec<String> = served_columns(collection).into_iter().map(str::to_owned).collect();
+    for field in &collection.fields {
+        if field.storage() == core_catalogs::StorageType::Money && !field.entry.computed && !field.spec.server_only {
+            columns.push(core_metadata::store::currency_column(field));
+        }
+    }
+    let calls: Vec<Expr> = columns
         .chunks(PAIRS_PER_CALL)
         .map(|chunk| {
-            let args = chunk.iter().flat_map(|c| {
+            let args = chunk.iter().map(String::as_str).flat_map(|c| {
                 let column = if core_metadata::store::decimal_column(collection, c) {
                     Func::cast_as(column_of(c), Alias::new("text")).into()
                 } else if sealed_column(collection, c) {
@@ -111,7 +118,7 @@ fn row_json(collection: &Collection) -> Expr {
                 } else {
                     column_of(c)
                 };
-                [Expr::val(*c), column]
+                [Expr::val(c), column]
             });
             Func::cust(Alias::new("jsonb_build_object")).args(args).into()
         })

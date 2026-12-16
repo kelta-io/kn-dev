@@ -745,6 +745,11 @@
           "const": "BOOLEAN",
           "description": "Boolean result.",
           "type": "string"
+        },
+        {
+          "const": "MONEY",
+          "description": "A money value (kn-dev spec p10/03 R16): `{amount, currency}`, served in the wire form of\na `MONEY` field and never stored.",
+          "type": "string"
         }
       ]
     },
@@ -63617,7 +63622,7 @@
               "sort": {
                 "description": "Fields to sort by, `-` for descending (`[\"-amount\", \"name\"]`); `id` last, as on the API.",
                 "items": {
-                  "pattern": "^-?[A-Za-z][A-Za-z0-9_]*$",
+                  "pattern": "^-?[A-Za-z][A-Za-z0-9_]*(\\.(amount|currency))?$",
                   "type": "string"
                 },
                 "type": "array",

@@ -139,7 +139,10 @@ fn coerces(inferred: ValueType, field: &Field) -> bool {
         StorageType::Date => inferred == ValueType::Date,
         StorageType::Datetime => matches!(inferred, ValueType::Datetime | ValueType::Date),
         StorageType::Json => true,
-        StorageType::Bytes | StorageType::Vector | StorageType::Money => false,
+        // Spec p10/03 R23: a derive into a MONEY field has an expression of type MONEY. The
+        // `CONVERT` inside it freezes the rate of the write.
+        StorageType::Money => inferred == ValueType::Money,
+        StorageType::Bytes | StorageType::Vector => false,
     }
 }
 
@@ -816,8 +819,18 @@ impl Stage {
         let now = request
             .session()
             .map_or_else(jiff::Timestamp::now, crate::extensions::WriteSession::now);
-        let environment = Environment::new(&now.to_string(), &options.time_zone)
+        let mut environment = Environment::new(&now.to_string(), &options.time_zone)
             .map_err(|_| WriteError::Internal("invalid formula request environment".to_owned()))?;
+        // Spec p10/03 R22, R23: a `CONVERT` or `FXRATE` in a derivation resolves against the
+        // rates as they stand at this write, so the stored value freezes the rate it used.
+        let converts = collection.fields.iter().filter_map(|f| f.derive.as_ref()).any(|d| {
+            let text = d.expression.to_ascii_uppercase();
+            text.contains("CONVERT") || text.contains("FXRATE")
+        });
+        if converts {
+            environment.rates = crate::money::load_rates(tenant_tx(tx)?).await?;
+            environment.default_source = options.fx_default_source.clone();
+        }
         let mut after = before.cloned().unwrap_or_default();
         after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
         // R12: one read per (reference, id) per write.

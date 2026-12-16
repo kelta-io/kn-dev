@@ -320,6 +320,16 @@ impl CurrencyTable {
         }))
     }
 
+    /// This table with `other`'s rows added over it: a tenant's rows over the packaged ones, so a
+    /// tenant that lost a seeded row (or has none yet) still reads the ISO exponents (spec p10/03
+    /// R10, R12).
+    #[must_use]
+    pub fn overlaid_with(&self, other: &CurrencyTable) -> CurrencyTable {
+        let mut rows = self.rows.clone();
+        rows.extend(other.rows.iter().map(|(code, info)| (code.clone(), info.clone())));
+        CurrencyTable { rows }
+    }
+
     /// The row of `code`.
     pub fn get(&self, code: &str) -> Option<&CurrencyInfo> {
         self.rows.get(code)

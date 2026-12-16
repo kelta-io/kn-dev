@@ -10,6 +10,9 @@ pub struct FormulaOptions {
     pub limits: Limits,
     /// UTC, fixed offset, or name from the formula engine's pinned database.
     pub time_zone: String,
+    /// The setting `money.fx.default-source` (kn-dev spec p10/03 R15): the rate source a
+    /// `CONVERT` or `FXRATE` that names none uses.
+    pub fx_default_source: Option<String>,
 }
 
 impl FormulaOptions {
@@ -47,6 +50,11 @@ impl FormulaOptions {
         };
         core_formula::Environment::new("2000-01-01T00:00:00.000Z", &time_zone)
             .map_err(|_| WriteError::Internal("invalid effective formula time zone".to_owned()))?;
-        Ok(Self { limits, time_zone })
+        let fx_default_source = view.get::<Option<String>>("money.fx.default-source").ok().flatten();
+        Ok(Self {
+            limits,
+            time_zone,
+            fx_default_source,
+        })
     }
 }

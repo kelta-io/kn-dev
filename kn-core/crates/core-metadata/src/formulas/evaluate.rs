@@ -129,6 +129,7 @@ impl CollectionFormulas {
         compiler_failures: &BTreeMap<String, Diagnostic>,
     ) -> FormulaResults {
         let engine = Engine::default();
+        let environment = &self.environment_for(environment);
         let mut results = FormulaResults::default();
         for root in self.compiled.keys() {
             if requested.is_some_and(|fields| !fields.contains(root)) || !self.is_readable(root, &can_read) {
@@ -241,6 +242,7 @@ mod tests {
             schema,
             compiled,
             codecs: Arc::default(),
+            currencies: None,
         }
     }
     fn env() -> Environment {

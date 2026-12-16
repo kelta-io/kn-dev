@@ -429,6 +429,9 @@ fn dispatcher_on(
         core_model::LIFECYCLES,
         // Kn-dev spec p4/11: a collection's definition carries its module bindings.
         core_model::module_bindings::TENANT_MODULES,
+        // Kn-dev spec p10/03 R12: a tenant's currencies are read with the definitions of the
+        // collections that hold a MONEY field, so a change reloads them.
+        "currencies",
     ] {
         let collections = collections.clone();
         dispatcher = dispatcher.on(name, move |delivery| {

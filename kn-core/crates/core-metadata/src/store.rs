@@ -392,7 +392,7 @@ pub(crate) fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: 
             }
             _ => return Err(wrong()),
         },
-        StorageType::Money => match money_minor(value).map_err(|_| wrong())? {
+        StorageType::Money => match money_minor(field, value).map_err(|_| wrong())? {
             Some(minor) => {
                 qb.push_bind(minor);
             }
@@ -419,15 +419,13 @@ pub fn currency_column(field: &Field) -> String {
 /// The minor units of a money wire object, from its amount text and the exponent of its
 /// currency in the pod's table; `None` for `null`. The value is checked before it gets here
 /// (R6); this only converts.
-fn money_minor(value: &Value) -> Result<Option<i64>, ()> {
+fn money_minor(field: &Field, value: &Value) -> Result<Option<i64>, ()> {
     if value.is_null() {
         return Ok(None);
     }
     let (amount, currency) = core_catalogs::money::wire_members(value).ok_or(())?;
     let code = currency.ok_or(())?;
-    let exponent = core_catalogs::money::CurrencyTable::current()
-        .exponent(code)
-        .ok_or(())?;
+    let exponent = field.currency_table().exponent(code).ok_or(())?;
     core_catalogs::money::parse_amount(amount, exponent)
         .map(Some)
         .map_err(|_| ())
@@ -459,14 +457,12 @@ fn money_served(field: &Field, minor: &Value, currency: Option<&Value>) -> Resul
         return Ok(Value::Null);
     };
     let code = code.trim();
-    let exponent = core_catalogs::money::CurrencyTable::current()
-        .exponent(code)
-        .ok_or_else(|| {
-            WriteError::Internal(format!(
-                "field {}: stored currency {code} is not in the currency table",
-                field.name()
-            ))
-        })?;
+    let exponent = field.currency_table().exponent(code).ok_or_else(|| {
+        WriteError::Internal(format!(
+            "field {}: stored currency {code} is not in the currency table",
+            field.name()
+        ))
+    })?;
     Ok(core_catalogs::money::to_wire(
         &core_catalogs::money::Money {
             minor,
