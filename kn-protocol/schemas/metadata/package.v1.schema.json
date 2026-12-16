@@ -22979,7 +22979,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -23323,7 +23326,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -23595,7 +23601,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -23879,7 +23888,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -24228,7 +24240,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -24553,7 +24568,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -24843,7 +24861,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -25133,7 +25154,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -25407,7 +25431,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -25681,7 +25708,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -26643,7 +26673,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -26929,7 +26962,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -27223,7 +27259,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -27505,7 +27544,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -27914,7 +27956,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -28284,7 +28329,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -30685,7 +30733,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -33497,7 +33548,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -33783,7 +33837,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -35112,6 +35169,716 @@
         },
         {
           "audit": true,
+          "category": "config",
+          "description": "An `analytics-schemas` declaration was saved and its published schema rendered (kn-dev spec p10/17 R41). The target is the declaration; details hold its name, version and the published column names, never a value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "columns": {
+                "items": {
+                  "maxLength": 130,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "maxLength": 40,
+                "type": "string"
+              },
+              "version": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "version",
+              "columns"
+            ],
+            "type": "object"
+          },
+          "displayName": "Analytics schema applied",
+          "lane": "ordinary",
+          "name": "analytics-schema.applied",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.analytics-schema.applied"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A declaration was deprecated: its sunset date is set (kn-dev spec p10/17 R30, R41).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "maxLength": 40,
+                "type": "string"
+              },
+              "sunsetAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "version",
+              "sunsetAt"
+            ],
+            "type": "object"
+          },
+          "displayName": "Analytics schema deprecated",
+          "lane": "ordinary",
+          "name": "analytics-schema.deprecated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.analytics-schema.deprecated"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A declaration was retired: its published schema and the grants on it are gone (kn-dev spec p10/17 R30, R41).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "maxLength": 40,
+                "type": "string"
+              },
+              "version": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ],
+            "type": "object"
+          },
+          "displayName": "Analytics schema retired",
+          "lane": "ordinary",
+          "name": "analytics-schema.retired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.analytics-schema.retired"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A declaration is blocked: a published column's field was reclassified and its value is now null, or the catalog self-check failed (kn-dev spec p10/17 R31, R38, R41). Details name the columns, never a value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "columns": {
+                "items": {
+                  "maxLength": 130,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "maxLength": 40,
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "BLOCKED_COLUMN",
+                  "CATALOG_UNSAFE",
+                  "ROLE_UNSAFE"
+                ]
+              },
+              "version": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "version",
+              "columns",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Analytics schema blocked",
+          "lane": "ordinary",
+          "name": "analytics-schema.blocked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.analytics-schema.blocked"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The published surface of a declaration changed: a view or column was added, a redaction tightened, or the declaration deprecated, retired or blocked (kn-dev spec p10/17 R33). It names a kind, a view and a column, never a value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "column": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "view_added",
+                  "column_added",
+                  "deprecated",
+                  "sunset_set",
+                  "retired",
+                  "redaction_tightened",
+                  "blocked_column"
+                ]
+              },
+              "name": {
+                "maxLength": 40,
+                "type": "string"
+              },
+              "version": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "view": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "version",
+              "kind",
+              "view",
+              "column"
+            ],
+            "type": "object"
+          },
+          "displayName": "Analytics schema changed",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "description": "(kn-dev spec p10/19 R1) How the actor acted, set by the producer from the verified credential: `person` (a user signed in, `amr` `oidc`), `token` (a personal access token, `pat`), `app` (a connected app's user token, `app`), `service` (a service principal's own token, `service`), `delegated` (a module install acting for the user, `delegated`, `via` set), `agent` (as `delegated`, where the install's kind is `agent`), and `platform-admin`, `operator`, `system`, `anonymous` as `type`. `type` `user` covers the first six. A delegated or agent actor has `via`; the kind fits the type.",
+                    "enum": [
+                      "person",
+                      "token",
+                      "app",
+                      "service",
+                      "delegated",
+                      "agent",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "login": {
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgAssignment": {
+                    "description": "kn-dev spec p9/06 R56: the assignment a `user` acted through (the assertion's `aid`); absent or null for system work, a run and every other actor.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "orgNode": {
+                    "description": "kn-dev spec p9/06 R56: the org node the actor acted at. On a tenant event a `user` names its bound node (the assertion's `nid`, or the node its transaction is bound to) and every other actor the tenant's root (the tenant's id); the audit writer stores it as `actor_org_node_id`, the root when absent. Absent on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "kind": {
+                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "enum": [
+                          "integration",
+                          "agent"
+                        ]
+                      },
+                      "module": {
+                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "kind",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "column": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "enum": [
+                      "view_added",
+                      "column_added",
+                      "deprecated",
+                      "sunset_set",
+                      "retired",
+                      "redaction_tightened",
+                      "blocked_column"
+                    ]
+                  },
+                  "name": {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "version": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "view": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "version",
+                  "kind",
+                  "view",
+                  "column"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module",
+                      "module-action",
+                      "attachment",
+                      "egress-host",
+                      "bulk-job",
+                      "document",
+                      "org-node",
+                      "org-assignment",
+                      "org-assignment-node",
+                      "org-node-domain",
+                      "org-node-email-domain",
+                      "org-node-offboarding",
+                      "record",
+                      "seal-rule",
+                      "lifecycle",
+                      "data-snapshot",
+                      "snapshot-spec",
+                      "calculation-run",
+                      "flow-run",
+                      "audit-export",
+                      "audit-verification",
+                      "audit-chain",
+                      "audit-signing-key",
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "analytics-schema.changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "readPermission": "VIEW_ANALYTICS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.analytics-schema.changed",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A platform admin granted a database login read access to a tenant's published analytics schemas (kn-dev spec p10/17 R24, R41).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "declarations": {
+                "items": {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "orgNodeId": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "tenantId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "role",
+              "tenantId",
+              "orgNodeId",
+              "declarations"
+            ],
+            "type": "object"
+          },
+          "displayName": "Analytics grant created",
+          "name": "analytics-grant.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p10/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.analytics-grant.created"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A platform admin revoked a login's read access to a tenant's published analytics schemas (kn-dev spec p10/17 R24, R41).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "declarations": {
+                "items": {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "orgNodeId": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "tenantId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "role",
+              "tenantId",
+              "orgNodeId",
+              "declarations"
+            ],
+            "type": "object"
+          },
+          "displayName": "Analytics grant deleted",
+          "name": "analytics-grant.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p10/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.analytics-grant.deleted"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A grant reached its `expiresAt` and the platform revoked it (kn-dev spec p10/17 R24, R41).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "role": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "tenantId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "role",
+              "tenantId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Analytics grant expired",
+          "name": "analytics-grant.expired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p10/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.analytics-grant.expired"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The read-only analytics role or one of its login members fails the contract of kn-dev spec p10/17 R21, R22: analytics stays off until it is fixed. `problem` is a sentence naming no value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "problem": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "role": {
+                "maxLength": 63,
+                "type": "string"
+              }
+            },
+            "required": [
+              "role",
+              "problem"
+            ],
+            "type": "object"
+          },
+          "displayName": "Analytics role unsafe",
+          "name": "analytics-role.unsafe",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p10/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.analytics-role.unsafe"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "The analytics read replica lags the primary by more than `analytics.replica.max-lag-seconds` (kn-dev spec p10/17 R34). The platform's own monitor login measured it; no tenant is involved.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "lagSeconds": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxSeconds": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "lagSeconds",
+              "maxSeconds"
+            ],
+            "type": "object"
+          },
+          "displayName": "Analytics replica lag",
+          "name": "analytics.replica-lag",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p10/17",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.analytics.replica-lag"
+        },
+        {
+          "audit": true,
           "category": "sign-in",
           "description": "An external identity (issuer, sub) was linked to the user on proof at sign-in: a verified email under the provider's verified-email rule, the user's password (kn-dev spec p5/06 C11, C12), or the user just-in-time provisioning created (jit, kn-dev spec p5/07). The subject is never in the entry.",
           "detailsSchema": {
@@ -35953,7 +36720,10 @@
                       "audit-verification",
                       "audit-chain",
                       "audit-signing-key",
-                      "connector"
+                      "connector",
+                      "analytics-schema",
+                      "analytics-grant",
+                      "analytics"
                     ]
                   }
                 },
@@ -40006,6 +40776,17 @@
           "sortOrder": 80
         },
         {
+          "category": "Integration & API",
+          "dataActions": [],
+          "delegationGrantable": true,
+          "description": "Read the deliveries across every channel and the channel usage, never a rendered part, a variable, an address or a token (kn-dev spec p10/13 R43, R52)",
+          "displayName": "View Notification Log",
+          "name": "VIEW_NOTIFICATION_LOG",
+          "platformOnly": false,
+          "setupGrade": false,
+          "sortOrder": 90
+        },
+        {
           "category": "Platform",
           "dataActions": [],
           "delegationGrantable": false,
@@ -40204,6 +40985,10 @@
         },
         {
           "permissionName": "VIEW_CONNECTOR_LOG",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "VIEW_NOTIFICATION_LOG",
           "profileId": "System Administrator"
         },
         {
@@ -43261,6 +44046,57 @@
             "ref": "core.org.assignments.edit"
           },
           "title": "Edit assignment"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Declared views a replication tool may read, with drift and freshness",
+          "enabled": true,
+          "icon": "database",
+          "name": "core.analytics",
+          "path": "/analytics",
+          "permissions": [
+            "VIEW_ANALYTICS"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 40,
+          "target": {
+            "kind": "view",
+            "ref": "core.analytics"
+          },
+          "title": "Analytics extraction"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.analytics.new",
+          "path": "/analytics/new",
+          "permissions": [
+            "MANAGE_ANALYTICS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.analytics.new"
+          },
+          "title": "New declaration"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.analytics.edit",
+          "path": "/analytics/:id",
+          "permissions": [
+            "VIEW_ANALYTICS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.analytics.edit"
+          },
+          "title": "Declaration"
         }
       ]
     },
@@ -62671,6 +63507,136 @@
           "name": "core.org.assignments.edit",
           "published": true,
           "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "declarations",
+                "kind": "component",
+                "props": {
+                  "collection": "analytics-schemas",
+                  "columnLayout": [
+                    {
+                      "field": "name"
+                    },
+                    {
+                      "field": "version"
+                    },
+                    {
+                      "field": "displayName"
+                    },
+                    {
+                      "field": "status"
+                    },
+                    {
+                      "field": "drift"
+                    },
+                    {
+                      "field": "lastChangeAt"
+                    },
+                    {
+                      "field": "sunsetAt"
+                    },
+                    {
+                      "field": "updatedAt"
+                    }
+                  ],
+                  "defaultSort": "name",
+                  "routes": {
+                    "detail": "core.analytics.edit",
+                    "edit": "core.analytics.edit",
+                    "list": "core.analytics",
+                    "new": "core.analytics.new"
+                  },
+                  "rowActions": [
+                    "edit"
+                  ]
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The declared views a replication tool may read: each declaration's version, status, drift and freshness (kn-dev spec p10/17 R43).",
+          "displayName": "Analytics extraction",
+          "name": "core.analytics",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "analytics-schemas",
+                  "listRoute": "core.analytics",
+                  "mode": "new",
+                  "newRoute": "core.analytics.new",
+                  "recordRoute": "core.analytics.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The declaration form: its views, columns, filter and redactions (kn-dev spec p10/17 R1, R43).",
+          "displayName": "New declaration",
+          "name": "core.analytics.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "analytics-schemas",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.analytics",
+                  "newRoute": "core.analytics.new",
+                  "recordRoute": "core.analytics.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One declaration: its views and policy, its status and its sunset. Deprecate it here by setting status and sunsetAt (kn-dev spec p10/17 R30, R43).",
+          "displayName": "Declaration",
+          "name": "core.analytics.edit",
+          "published": true,
+          "systemView": true
         }
       ]
     },
@@ -65588,6 +66554,11 @@
           "validation": {
             "pattern": "^(NONE|MISSING_VIEW|DEFINITION_CHANGED|ORPHAN_OBJECT|BLOCKED_COLUMN)$"
           }
+        },
+        {
+          "description": "When the newest change of the declaration's tables was written: the freshness of its views (R35). Set by the health job; empty before its first run or while the tables are empty.",
+          "name": "lastChangeAt",
+          "type": "DATETIME"
         }
       ],
       "immutableFields": [
@@ -67663,13 +68634,20 @@
           "timeoutSeconds": 600
         },
         {
-          "description": "Retires deprecated analytics declarations at their sunset, revokes expired analytics grants, and prunes tombstones past analytics.tombstone.retention-days (kn-dev spec p10/17 R16, R24, R30).",
+          "description": "Retires deprecated analytics declarations at their sunset, revokes expired analytics grants, and prunes tombstones past analytics.tombstone.retention-days. The tombstone prune only counts (dryRun true) until the scheduled job's armed parameter is true (kn-dev spec p10/17 R16, R24, R30).",
           "displayName": "Analytics maintenance",
           "key": "core.analytics.maintain",
           "outputSchema": {
             "additionalProperties": false,
             "properties": {
+              "dryRun": {
+                "type": "boolean"
+              },
               "expiredGrants": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "matchedTombstones": {
                 "minimum": 0,
                 "type": "integer"
               },
@@ -67685,13 +68663,21 @@
             "required": [
               "retired",
               "expiredGrants",
-              "prunedTombstones"
+              "prunedTombstones",
+              "dryRun",
+              "matchedTombstones"
             ],
             "type": "object"
           },
           "owner": "core",
           "parametersSchema": {
             "additionalProperties": false,
+            "properties": {
+              "armed": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
             "type": "object"
           },
           "retry": {
@@ -67704,6 +68690,102 @@
           ],
           "since": "p10/17",
           "timeoutSeconds": 600
+        },
+        {
+          "description": "Builds, with CREATE INDEX CONCURRENTLY and without blocking writers, the extraction cursor index of a table over analytics.index.sync-rows rows, then applies the declaration that waited (status applying) again so it returns to active or deprecated (kn-dev spec p10/17 R20).",
+          "displayName": "Analytics cursor index",
+          "key": "core.analytics.index",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "completed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "indexed": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "indexed",
+              "completed"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 300,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/17",
+          "timeoutSeconds": 3600
+        },
+        {
+          "description": "Every analytics.health.interval-seconds: the catalog self-check of the published schemas (an unsafe one is revoked and its declaration blocked), drift against the stored contract with the repair of a missing view, freshness, and the replica lag when KN_ANALYTICS_REPLICA_URL is set. The metrics carry no tenant, view or column label (kn-dev spec p10/17 R34-R38).",
+          "displayName": "Analytics health",
+          "key": "core.analytics.health",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "blocked": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "checked": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "drifted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reapplied": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "repaired": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "stale": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "checked",
+              "blocked",
+              "reapplied",
+              "repaired",
+              "stale",
+              "drifted"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 30,
+            "maxAttempts": 2
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/17",
+          "timeoutSeconds": 300
         },
         {
           "description": "Deletes data snapshots whose retainUntil is past and that no LOOKUP field references, each with its items and a data-snapshot.deleted event (reason retention, the digest, never content). Never a dry run; matched and deleted count snapshots (kn-dev spec p10/07 R20, R21).",
@@ -68844,10 +69926,34 @@
         {
           "active": true,
           "cron": "11 * * * *",
-          "description": "Retires analytics declarations at their sunset, expires grants and prunes tombstones (kn-dev spec p10/17 R16, R24, R30).",
+          "description": "Retires analytics declarations at their sunset, expires grants and prunes tombstones; the prune is a dry run until armed (kn-dev spec p10/17 R16, R24, R30).",
           "jobType": "core.analytics.maintain",
           "missedRuns": "once",
           "name": "analytics-maintain",
+          "overlap": "skip",
+          "parameters": {
+            "armed": false
+          },
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "*/5 * * * *",
+          "description": "Builds the extraction cursor index of a large table concurrently and finishes the declaration that waited for it (kn-dev spec p10/17 R20).",
+          "jobType": "core.analytics.index",
+          "missedRuns": "once",
+          "name": "analytics-index",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "* * * * *",
+          "description": "Checks the published analytics schemas: catalog self-check, drift, freshness, replica lag (kn-dev spec p10/17 R34-R38).",
+          "jobType": "core.analytics.health",
+          "missedRuns": "once",
+          "name": "analytics-health",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -75590,6 +76696,24 @@
           "name": "transactional",
           "required": true,
           "type": "BOOLEAN"
+        },
+        {
+          "description": "Per-channel template parts beyond email (kn-dev spec p10/13 R9): an object from a channel key other than email to its parts, sms {text}, push {title, body}, in-app {title, body, route}, chat {text}. Each part is a template source under the email rules (R10); no channel part may use a secret variable.",
+          "name": "channels",
+          "type": "JSON"
+        },
+        {
+          "description": "The notification category a person opts in or out of (R13). Absent: account for a transactional template, activity for a bulk one. A transactional template needs a mandatory category (categoryNotMandatory).",
+          "name": "category",
+          "reference": {
+            "collection": "notification-categories",
+            "onDelete": "restrict"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 41,
+            "pattern": "^[a-z][a-z0-9-]{0,40}$"
+          }
         }
       ],
       "moduleWrite": "user",
@@ -76845,6 +77969,586 @@
         "MANAGE_CONNECTORS"
       ],
       "table": "connector_event"
+    },
+    {
+      "agent": {
+        "detail": "A catalog kn-notify's package seeds; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "The ways a person can be reached (kn-dev spec p10/13 R1): email, sms, push, in-app and chat. The platform's catalog, written by kn-notify's package only: a new transport kind is code, a tenant adds no row.",
+      "displayField": "displayName",
+      "displayName": "Notification channels",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The channel's key, as channel-providers.channel and a template's channels member name it.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 31,
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          }
+        },
+        {
+          "description": "The label setup pages show.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "user: a person's own address on the channel; target: a named room the provider row configures (R15).",
+          "enum": [
+            "user",
+            "target"
+          ],
+          "name": "addressing",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The template part names the channel renders (R9).",
+          "name": "parts",
+          "type": "JSON"
+        },
+        {
+          "default": false,
+          "description": "Whether a person's quiet hours may defer a delivery on the channel (R22).",
+          "name": "quietHours",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": true,
+          "description": "The last step of the preference resolution (R20).",
+          "name": "defaultEnabled",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "moduleWrite": "host",
+      "name": "notification-channels",
+      "naturalKey": [
+        "key"
+      ],
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP",
+        "VIEW_NOTIFICATION_LOG"
+      ],
+      "table": "notification_channel"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "What carries one channel for this tenant (kn-dev spec p10/13 R2): a built-in transport or a connector operation (spec p10/16), in priority order, with a unit cost and an own pace. Holds no secret: credentials are the connector's or the platform's (R53).",
+      "displayField": "name",
+      "displayName": "Channel providers",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "The catalog row this provider carries. Immutable.",
+          "name": "channel",
+          "reference": {
+            "collection": "notification-channels",
+            "onDelete": "restrict"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 31,
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          }
+        },
+        {
+          "description": "native: a built-in transport; connector: a spec p10/16 connector operation. Immutable.",
+          "enum": [
+            "native",
+            "connector"
+          ],
+          "name": "kind",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Kind native: smtp, apns, fcm or inbox.",
+          "enum": [
+            "smtp",
+            "apns",
+            "fcm",
+            "inbox"
+          ],
+          "name": "native",
+          "type": "STRING"
+        },
+        {
+          "description": "Kind connector: the connectors item by name.",
+          "name": "connector",
+          "reference": {
+            "collection": "connectors",
+            "onDelete": "restrict"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          }
+        },
+        {
+          "description": "Kind connector: one of the connector's operation keys.",
+          "name": "operation",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Kind connector: the operation's input member names to template strings of the channel's parts and to, deliveryId, locale and tenant.* (R6). Checked against the operation's input schema on save.",
+          "name": "mapping",
+          "type": "JSON"
+        },
+        {
+          "default": 100,
+          "description": "Lower first, 0-1000 (R4).",
+          "name": "priority",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 1000.0,
+            "minValue": 0.0
+          }
+        },
+        {
+          "default": true,
+          "description": "Whether the provider carries attempts.",
+          "name": "enabled",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": "0",
+          "description": "The cost of one message in the tenant's own unit, a decimal of up to 6 places (R50).",
+          "name": "unitCost",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 14,
+            "pattern": "^[0-9]{1,7}(\\.[0-9]{1,6})?$"
+          }
+        },
+        {
+          "description": "The provider's own pace, a token bucket per tenant (R8).",
+          "name": "maxPerMinute",
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 100000.0,
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "Chat only: an object from a target name to its address (R15).",
+          "name": "targets",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "channel",
+        "kind"
+      ],
+      "moduleWrite": "user",
+      "name": "channel-providers",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_CONNECTORS",
+        "VIEW_NOTIFICATION_LOG"
+      ],
+      "table": "channel_provider",
+      "writePermission": [
+        "MANAGE_CONNECTORS"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "description": "What kind of message it is (kn-dev spec p10/13 R18): the unit a person opts in or out of, with the tenant's default per channel and whether it is mandatory or urgent.",
+      "displayField": "displayName",
+      "displayName": "Notification categories",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key, as a template's category names it.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 41,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]{0,40}$"
+          }
+        },
+        {
+          "description": "The label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the category is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "default": false,
+          "description": "A user cannot switch it off on any channel (R18, R20).",
+          "name": "mandatory",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "An object from channel key to bool: the tenant's default per channel (R20 step 4).",
+          "name": "defaults",
+          "type": "JSON"
+        },
+        {
+          "default": false,
+          "description": "Ignores quiet hours (R22).",
+          "name": "urgent",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "moduleWrite": "user",
+      "name": "notification-categories",
+      "naturalKey": [
+        "key"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "VIEW_NOTIFICATION_LOG"
+      ],
+      "table": "notification_category",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "A person's own contact number: only the person reads or writes it.",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "description": "A user's address on a channel that is not their account mail (kn-dev spec p10/13 R14): a phone number, verified by a code before anything is sent to it. A user reads and writes only their own rows.",
+      "displayField": "channel",
+      "displayName": "Notification destinations",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "user_id",
+          "description": "The owner.",
+          "name": "user",
+          "reference": {
+            "collection": "users",
+            "onDelete": "cascade"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "sms in this slice (R14).",
+          "enum": [
+            "sms"
+          ],
+          "name": "channel",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 31
+          }
+        },
+        {
+          "classification": "pii",
+          "description": "For sms an E.164 number.",
+          "name": "address",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 16,
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
+          }
+        },
+        {
+          "description": "Set when the code was confirmed (R16).",
+          "name": "verifiedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "default": false,
+          "description": "At most one primary per user and channel.",
+          "name": "primary",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "user"
+      ],
+      "kind": "data",
+      "name": "notification-destinations",
+      "nativeWrite": {
+        "fields": [
+          "verifiedAt"
+        ],
+        "module": "kn-notify"
+      },
+      "naturalKey": [
+        "user",
+        "channel",
+        "address"
+      ],
+      "naturalKeySeparator": "|",
+      "owner": {
+        "field": "user",
+        "scope": "ALL"
+      },
+      "personalField": "user",
+      "table": "notification_destination",
+      "treeScope": "root-write"
+    },
+    {
+      "agent": {
+        "detail": "A person's own preferences: the person writes them.",
+        "read": true,
+        "reason": "refused",
+        "write": "never"
+      },
+      "description": "A user's opt-in or opt-out per category or template key and channel, and their quiet hours (kn-dev spec p10/13 R19, R22). A user reads and writes only their own rows.",
+      "displayField": "event",
+      "displayName": "Notification preferences",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "user_id",
+          "description": "The owner.",
+          "name": "user",
+          "reference": {
+            "collection": "users",
+            "onDelete": "cascade"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "A category key or a template key, or quiet-hours.",
+          "name": "event",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "A channel key, or * for quiet hours.",
+          "name": "channel",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 31,
+            "pattern": "^([a-z][a-z0-9-]{0,30}|\\*)$"
+          }
+        },
+        {
+          "default": true,
+          "description": "Whether the event is on for the channel.",
+          "name": "enabled",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "Quiet hours only: {start, end, timezone} (R22).",
+          "name": "window",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "user"
+      ],
+      "kind": "data",
+      "name": "notification-preferences",
+      "nativeWrite": {
+        "fields": [
+          "enabled"
+        ],
+        "module": "kn-notify"
+      },
+      "naturalKey": [
+        "user",
+        "event",
+        "channel"
+      ],
+      "naturalKeySeparator": "|",
+      "owner": {
+        "field": "user",
+        "scope": "ALL"
+      },
+      "personalField": "user",
+      "table": "notification_preference",
+      "treeScope": "root-write"
+    },
+    {
+      "agent": {
+        "detail": "kn-notify writes the inbox; a person marks their own rows read.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "The in-app inbox (kn-dev spec p10/13 R31): one row per message a user is told in the app. Only kn-notify creates a row; a user lists their own, and sets readAt and archivedAt.",
+      "displayField": "title",
+      "displayName": "Notifications",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "recipient_id",
+          "description": "The user the row is for.",
+          "name": "recipient",
+          "reference": {
+            "collection": "users",
+            "onDelete": "cascade"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The rendered title.",
+          "name": "title",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The rendered body.",
+          "name": "body",
+          "required": true,
+          "type": "TEXT",
+          "validation": {
+            "maxLength": 4096
+          }
+        },
+        {
+          "description": "A ui-routes key, the grammar of a push's route.",
+          "name": "route",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "At most 20 string members.",
+          "name": "params",
+          "type": "JSON"
+        },
+        {
+          "description": "The template's category.",
+          "name": "category",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 41
+          }
+        },
+        {
+          "description": "The template's key.",
+          "name": "templateKey",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "A send's collapse key (R36).",
+          "name": "collapseKey",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The delivery the row was written for: a redelivered work item writes one row.",
+          "name": "deliveryId",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36
+          }
+        },
+        {
+          "description": "When the user read it; null is unread (R32).",
+          "name": "readAt",
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the user archived it.",
+          "name": "archivedAt",
+          "type": "DATETIME"
+        }
+      ],
+      "immutableFields": [
+        "recipient"
+      ],
+      "kind": "log",
+      "name": "notifications",
+      "owner": {
+        "field": "recipient",
+        "scope": "ALL"
+      },
+      "personalField": "recipient",
+      "table": "notification",
+      "treeScope": "root-write"
     },
     {
       "agent": {
@@ -88754,42 +90458,6 @@
           "label": "Retention policies dry run",
           "schema": {
             "type": "boolean"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform",
-            "tier",
-            "tenant"
-          ],
-          "category": "retention",
-          "default": 200,
-          "description": "The records one retention batch erases in one transaction (kn-dev spec p10/08 R8).",
-          "exposure": "admin",
-          "key": "retention.batch-size",
-          "label": "Retention batch size",
-          "schema": {
-            "maximum": 5000,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform",
-            "tier",
-            "tenant"
-          ],
-          "category": "retention",
-          "default": 50,
-          "description": "The most batches core.retention.apply runs per policy per run (kn-dev spec p10/08 R8).",
-          "exposure": "admin",
-          "key": "retention.max-batches",
-          "label": "Retention batches per run",
-          "schema": {
-            "maximum": 10000,
-            "minimum": 1,
-            "type": "integer"
           }
         },
         {

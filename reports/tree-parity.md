@@ -25,7 +25,7 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 ## What a non-root binding reaches today
 
-76 `reach` operations (on collections whose `treeScope` is not `root`: 23 of 97 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
+76 `reach` operations (on collections whose `treeScope` is not `root`: 26 of 110 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -865,6 +865,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | calendar-days | root-write |  |
 | calendar-rules | root-write |  |
 | calendars | root-write |  |
+| channel-providers | root |  |
 | collections | root |  |
 | components | root |  |
 | config-applies | root |  |
@@ -884,6 +885,11 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | document-templates | root |  |
 | egress-hosts | root |  |
 | email-suppressions | root |  |
+| erasure-reasons | root |  |
+| erasure-request-items | root |  |
+| erasure-requests | root |  |
+| erasure-rules | root |  |
+| erasure-tombstones | root |  |
 | event-types | root |  |
 | field-definition-sets | node | down |
 | field-definitions | node | down |
@@ -898,6 +904,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | global-picklists | root |  |
 | job-runs | root |  |
 | job-types | root |  |
+| legal-holds | root |  |
 | lifecycles | root |  |
 | list-views | root-write |  |
 | member-quotas | root |  |
@@ -906,6 +913,11 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | module-tasks | root |  |
 | node-entitlements | root |  |
 | node-quotas | root |  |
+| notification-categories | root |  |
+| notification-channels | root |  |
+| notification-destinations | root-write |  |
+| notification-preferences | root-write |  |
+| notifications | root-write |  |
 | oidc-providers | root |  |
 | org-assignment-nodes | node | down |
 | org-assignments | node | down |
@@ -926,6 +938,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | profiles | root |  |
 | reach-relations | root |  |
 | record-transitions | node | down |
+| retention-policies | root |  |
 | sandboxes | root |  |
 | scheduled-jobs | root |  |
 | seal-rules | root |  |

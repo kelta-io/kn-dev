@@ -4220,6 +4220,14 @@
       "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
     },
     {
+      "name": "channel-providers",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    },
+    {
       "name": "collections",
       "kind": "config",
       "readOnly": false,
@@ -4381,6 +4389,49 @@
       "detail": "Admins write it as the caller; kn-notify writes it through the native module-record routes."
     },
     {
+      "name": "erasure-reasons",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A catalog of reasons: an agent drafts plans a person approves."
+    },
+    {
+      "name": "erasure-request-items",
+      "kind": "log",
+      "readOnly": true,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "An erasure is a person's act (kn-dev spec p10/08 R27)."
+    },
+    {
+      "name": "erasure-requests",
+      "kind": "log",
+      "readOnly": false,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "An erasure is a person's act (kn-dev spec p10/08 R27, p8/04 R4)."
+    },
+    {
+      "name": "erasure-rules",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves (kn-dev spec p10/08 R24)."
+    },
+    {
+      "name": "erasure-tombstones",
+      "kind": "log",
+      "readOnly": true,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "An erasure is a person's act (kn-dev spec p10/08 R27)."
+    },
+    {
       "name": "event-types",
       "kind": "config",
       "readOnly": true,
@@ -4497,6 +4548,15 @@
       "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
     },
     {
+      "name": "legal-holds",
+      "kind": "data",
+      "readOnly": false,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35)."
+    },
+    {
       "name": "lifecycles",
       "kind": "config",
       "readOnly": false,
@@ -4561,6 +4621,50 @@
       "read": true,
       "write": "direct",
       "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    },
+    {
+      "name": "notification-categories",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "direct",
+      "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    },
+    {
+      "name": "notification-channels",
+      "kind": "config",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "A catalog kn-notify's package seeds; no tenant caller writes it."
+    },
+    {
+      "name": "notification-destinations",
+      "kind": "data",
+      "readOnly": false,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "A person's own contact number: only the person reads or writes it."
+    },
+    {
+      "name": "notification-preferences",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "never",
+      "reason": "refused",
+      "detail": "A person's own preferences: the person writes them."
+    },
+    {
+      "name": "notifications",
+      "kind": "log",
+      "readOnly": false,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "kn-notify writes the inbox; a person marks their own rows read."
     },
     {
       "name": "oidc-providers",
@@ -4727,6 +4831,14 @@
       "write": "never",
       "reason": "platform",
       "detail": "The transition engine records each move; `POST /api/record-transitions` fires one."
+    },
+    {
+      "name": "retention-policies",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10)."
     },
     {
       "name": "sandboxes",

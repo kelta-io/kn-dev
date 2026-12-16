@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-374 operations, 97 system collections.
+374 operations, 110 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -767,6 +767,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | calendar-days | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
 | calendar-rules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
 | calendars | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
+| channel-providers | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | collections | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | components (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | config-applies (read-only) | log | yes | never | platform | The config apply records it; applies are plans a person approves. |
@@ -786,6 +787,11 @@ User collections are not listed: an agent reads and writes them directly, as the
 | document-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | egress-hosts | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | email-suppressions | data | yes | direct |  | Admins write it as the caller; kn-notify writes it through the native module-record routes. |
+| erasure-reasons | config | yes | plan |  | A catalog of reasons: an agent drafts plans a person approves. |
+| erasure-request-items (read-only) | log | no | never | refused | An erasure is a person's act (kn-dev spec p10/08 R27). |
+| erasure-requests | log | no | never | refused | An erasure is a person's act (kn-dev spec p10/08 R27, p8/04 R4). |
+| erasure-rules | config | yes | plan |  | A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves (kn-dev spec p10/08 R24). |
+| erasure-tombstones (read-only) | log | no | never | refused | An erasure is a person's act (kn-dev spec p10/08 R27). |
 | event-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | field-definition-sets | data | yes | plan |  | A published set changes what records accept: an agent drafts plans a person approves. |
 | field-definitions | data | yes | plan |  | Items are sealed with their set: an agent drafts plans a person approves. |
@@ -800,6 +806,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | global-picklists | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | job-runs | log | yes | never | platform | The job engine records each run; run now goes through scheduled-jobs. |
 | job-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
+| legal-holds | data | no | never | refused | A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35). |
 | lifecycles | config | yes | plan |  | A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32). |
 | list-views | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | member-quotas | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
@@ -808,6 +815,11 @@ User collections are not listed: an agent reads and writes them directly, as the
 | module-tasks (read-only) | log | yes | never | module-principal | The module host writes it for a module's task calls. |
 | node-entitlements | data | yes | never | module-principal | writableBy: modules; only a module install's principal writes it. |
 | node-quotas | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| notification-categories | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| notification-channels (read-only) | config | yes | never | platform | A catalog kn-notify's package seeds; no tenant caller writes it. |
+| notification-destinations | data | no | never | refused | A person's own contact number: only the person reads or writes it. |
+| notification-preferences | data | yes | never | refused | A person's own preferences: the person writes them. |
+| notifications | log | yes | never | platform | kn-notify writes the inbox; a person marks their own rows read. |
 | oidc-providers | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | org-assignment-nodes | data | yes | plan |  | An extra node widens what an assignment reaches: written only through a plan a person approves, as assignments are. |
 | org-assignments | data | yes | plan |  | An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is. |
@@ -828,6 +840,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | profiles | config | yes | plan |  | Profiles and permissions (security area): an agent drafts plans a person approves. |
 | reach-relations | config | yes | plan |  | A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1). |
 | record-transitions (read-only) | log | yes | never | platform | The transition engine records each move; `POST /api/record-transitions` fires one. |
+| retention-policies | config | yes | plan |  | A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10). |
 | sandboxes (read-only) | log | yes | plan |  | Read-only to the records API: written through the sandbox routes, as plans a person approves (security area). |
 | scheduled-jobs | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | seal-rules | config | yes | plan |  | A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15). |
