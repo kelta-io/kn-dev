@@ -35,6 +35,7 @@ bulk-jobs delete-guard bulk-job-final-only
 calendar-days effect rescan
 calendar-rules validator work-days
 calendar-rules effect rescan
+calendars pre-lock chain-lock
 calendars validator zone-and-parent
 calendars effect rescan
 calendars delete-guard in-use

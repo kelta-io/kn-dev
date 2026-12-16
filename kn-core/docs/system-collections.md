@@ -50,6 +50,11 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`lifecycles`](#lifecycles) | `lifecycle` | core package | `config` |
 | [`record-transitions`](#record-transitions) | `record_transition` | core package | `log` |
 | [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
+| [`calendars`](#calendars) | `calendar` | core package | `data` |
+| [`calendar-rules`](#calendar-rules) | `calendar_rule` | core package | `data` |
+| [`calendar-days`](#calendar-days) | `calendar_day` | core package | `data` |
+| [`period-schedules`](#period-schedules) | `period_schedule` | core package | `data` |
+| [`cutoff-rules`](#cutoff-rules) | `cutoff_rule` | core package | `data` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
 | [`job-types`](#job-types) | `job_type` | core package | `config` |
 | [`scheduled-jobs`](#scheduled-jobs) | `scheduled_job` | core package | `config` |
@@ -1093,6 +1098,117 @@ Immutable: `collectionId`.
 | `overrideBy` | `STRING` | `override_by` | ≤ 100 chars | A permission name from the permissions catalog. A caller whose profile holds it passes the seal, and the use is audited. Blank: nobody overrides. |
 | `errorMessage` | `STRING` | `error_message` | required, ≤ 1000 chars | Served as written, with no interpolation. |
 
+## `calendars`
+
+A named working calendar (kn-dev spec p10/20 R1): a time zone and an optional parent whose rules and days it inherits. Shared reference data, written at the root and read at every node. The platform ships no calendar content; a tenant or a module package loads its own.
+
+Calendars · table `calendar` · core package · kind `data` · tenancy `tenant` · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The reference every other surface uses. Unique per tenant. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The calendar's title. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the calendar is for. |
+| `timeZone` | `STRING` | `time_zone` | required, ≤ 64 chars | An IANA time zone name (`400 timeZoneUnknown` otherwise). Cutoff times are wall-clock times in it; it is not inherited. |
+| `countryCode` | `STRING` | `country_code` | ≤ 2 chars, pattern `^[A-Z]{2}$` | ISO 3166-1 alpha-2. Informational: nothing in code reads it. |
+| `subdivision` | `STRING` | `subdivision` | ≤ 6 chars, pattern `^[A-Z]{2}-[A-Z0-9]{1,3}$` | ISO 3166-2. Informational. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive calendar cannot be evaluated (`400 reference`). |
+| `parent` | `LOOKUP` → `calendars` | `parent_id` |  | The calendar whose day rows and work weeks this one falls back to. A cycle is `409 CALENDAR_CYCLE`; the chain is at most `calendar.max-depth` long. |
+
+## `calendar-rules`
+
+The work week of a calendar, effective-dated (kn-dev spec p10/20 R5). Two rules of one calendar never overlap: a range key the database enforces (`409 RANGE_OVERLAP`).
+
+Calendar rules · table `calendar_rule` · core package · kind `data` · tenancy `tenant` · natural key `calendar`, `effectiveFrom`
+
+Immutable: `calendar`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `calendar` | `LOOKUP` → `calendars` | `calendar_id` | required | The calendar the row belongs to. Immutable. |
+| `effectiveFrom` | `DATE` | `effective_from` | required | The first date the rule covers. |
+| `effectiveTo` | `DATE` | `effective_to` |  | The last date the rule covers; empty is open-ended. |
+| `workDays` | `JSON` | `work_days` | required | ISO weekdays that are working days, 1 (Monday) to 7 (Sunday): `[1,2,3,4,5]`, or `[7,1,2,3,4]` where the week is Sunday to Thursday. Non-empty, no repeats. |
+| `note` | `STRING` | `note` | ≤ 500 chars | Why the rule changed. |
+
+## `calendar-days`
+
+An exception to the work week, one per date (kn-dev spec p10/20 R6): a holiday, or an extra working day. A correction is an edit or a delete of the row.
+
+Calendar days · table `calendar_day` · core package · kind `data` · tenancy `tenant` · natural key `calendar`, `date`
+
+Immutable: `calendar`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `calendar` | `LOOKUP` → `calendars` | `calendar_id` | required | The calendar the row belongs to. Immutable. |
+| `date` | `DATE` | `calendar_date` | required | The civil date the exception is for. |
+| `kind` | `STRING` | `kind` | required, ≤ 7 chars, pattern `^(HOLIDAY\|WORKING)$` | HOLIDAY: not a working day. WORKING: a working day even if the work week says no. |
+| `name` | `STRING` | `name` | ≤ 100 chars | What the day is called. |
+| `note` | `STRING` | `note` | ≤ 500 chars | Free text. |
+
+## `period-schedules`
+
+How periods repeat, effective-dated (kn-dev spec p10/20 R8): a unit, a multiple, an anchor date and, for months, the days periods start on.
+
+Period schedules · table `period_schedule` · core package · kind `data` · tenancy `tenant` · natural key `calendar`, `key`, `effectiveFrom`
+
+Immutable: `calendar`, `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `calendar` | `LOOKUP` → `calendars` | `calendar_id` | required | The calendar the row belongs to. Immutable. |
+| `key` | `STRING` | `key` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The name a cutoff rule and `period` name. Unique per calendar and effective range. |
+| `effectiveFrom` | `DATE` | `effective_from` | required | The first date the schedule covers. |
+| `effectiveTo` | `DATE` | `effective_to` |  | The last date the schedule covers; empty is open-ended. |
+| `unit` | `STRING` | `unit` | required, ≤ 5 chars, pattern `^(day\|week\|month\|year)$` | day, week, month or year. A fortnight is week/2, a quarter month/3. |
+| `every` | `INTEGER` | `every` | required, default `1` | The multiple of the unit. |
+| `anchorDate` | `DATE` | `anchor_date` | required | The first day of one period: it fixes the phase. `400 anchorInvalid` when the pattern cannot generate it. |
+| `daysOfMonth` | `JSON` | `days_of_month` | default `[]` | With unit month: the days periods start on, 1 to 31 ascending (`[1, 16]` is two a month); 31 and 30 mean the last day when the month is shorter. |
+
+## `cutoff-rules`
+
+When a period's cutoff is, effective-dated (kn-dev spec p10/20 R9): a number of working days from a period boundary, at a local time of the calendar's zone.
+
+Cutoff rules · table `cutoff_rule` · core package · kind `data` · tenancy `tenant` · natural key `calendar`, `key`, `effectiveFrom`
+
+Immutable: `calendar`, `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `calendar` | `LOOKUP` → `calendars` | `calendar_id` | required | The calendar the row belongs to. Immutable. |
+| `key` | `STRING` | `key` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The name `cutoff`, `calendar.cutoff` and `CUTOFFREACHED` take. Unique per calendar and effective range. |
+| `effectiveFrom` | `DATE` | `effective_from` | required | The first reference date the rule covers. |
+| `effectiveTo` | `DATE` | `effective_to` |  | The last reference date the rule covers; empty is open-ended. |
+| `schedule` | `STRING` | `schedule` | ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | A period schedule key of the same calendar or its chain. Without one the anchor is the reference date. |
+| `anchor` | `STRING` | `anchor` | required, ≤ 14 chars, pattern `^(period-start\|period-end\|reference-date)$` | period-start or period-end with a schedule; reference-date without one (`400 anchorInvalid` otherwise). |
+| `offsetWorkingDays` | `INTEGER` | `offset_working_days` | required, default `0` | Working days from the rolled anchor; negative is before it. |
+| `roll` | `STRING` | `roll` | required, default `"following"`, ≤ 18 chars, pattern `^(following\|preceding\|modified-following)$` | How a non-working anchor moves to a working day. |
+| `localTime` | `STRING` | `local_time` | required, default `"23:59:59"`, ≤ 8 chars, pattern `^([01][0-9]\|2[0-3]):[0-5][0-9](:[0-5][0-9])?$` | HH:MM[:SS], a wall-clock time in the calendar's zone. A time a DST change skips is the first instant after the gap; one it repeats is its first occurrence. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the cutoff is for. |
+
 ## `validation-rules`
 
 Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.
@@ -1169,6 +1285,8 @@ Scheduled jobs · table `scheduled_job` · core package · kind `config` · tena
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | Lowers the type's timeout; never above it. |
 | `runAs` | `STRING` | `run_as` | ≤ 320 chars | The user a user type runs as: an active user's email. Refused on a system type. |
 | `fanOut` | `JSON` | `fan_out` |  | null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot). |
+| `calendar` | `STRING` | `calendar` | ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The key of a calendar the schedule reads for working days (kn-dev spec p10/20 R21). Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE. |
+| `onNonWorkingDay` | `STRING` | `on_non_working_day` | required, default `"run"`, ≤ 8 chars, pattern `^(run\|skip\|next\|previous)$` | What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`). |
 | `nextRunAt` | `DATETIME` | `next_run_at` | system-maintained | The next slot; empty when inactive. |
 | `lastRunAt` | `DATETIME` | `last_run_at` | system-maintained | When the last run ended. |
 | `lastStatus` | `STRING` | `last_status` | system-maintained, ≤ 20 chars | The last final run's status. |

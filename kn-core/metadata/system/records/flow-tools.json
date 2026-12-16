@@ -1388,7 +1388,7 @@
           },
           "date": {
             "type": "string",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           }
         }
       },
@@ -1428,7 +1428,7 @@
           },
           "date": {
             "type": "string",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "convention": {
             "type": "string",
@@ -1442,7 +1442,7 @@
       },
       "outputSchema": {
         "type": "string",
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
       },
       "errors": [
         "Calendar.NotDefined",
@@ -1478,7 +1478,7 @@
           },
           "date": {
             "type": "string",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "days": {
             "type": "integer"
@@ -1495,7 +1495,7 @@
       },
       "outputSchema": {
         "type": "string",
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
       },
       "errors": [
         "Calendar.NotDefined",
@@ -1531,11 +1531,11 @@
           },
           "from": {
             "type": "string",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "to": {
             "type": "string",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           }
         }
       },
@@ -1581,7 +1581,7 @@
           },
           "date": {
             "type": "string",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           }
         }
       },
@@ -1595,11 +1595,11 @@
         "properties": {
           "start": {
             "type": "string",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "end": {
             "type": "string",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           }
         }
       },
@@ -1642,11 +1642,10 @@
           },
           "referenceDate": {
             "type": "string",
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "at": {
-            "type": "string",
-            "format": "date-time"
+            "type": "string"
           }
         }
       },
@@ -1670,29 +1669,11 @@
             "type": "boolean"
           },
           "period": {
-            "oneOf": [
-              {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "start",
-                  "end"
-                ],
-                "properties": {
-                  "start": {
-                    "type": "string",
-                                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-                  },
-                  "end": {
-                    "type": "string",
-                                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-                  }
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The period of the cutoff's schedule that holds the reference date: `{start, end}`, or null for a rule with no schedule."
           }
         }
       },
