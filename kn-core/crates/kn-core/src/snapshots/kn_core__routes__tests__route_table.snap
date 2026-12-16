@@ -295,6 +295,11 @@ GET /{slug}/api/admin/module-signing-keys/{id}
 GET /{slug}/api/admin/module-signing-key-rotations
 POST /{slug}/api/admin/module-signing-key-rotations
 GET /{slug}/api/admin/module-signing-key-rotations/{id}
+GET /{slug}/api/admin/data-keys
+GET /{slug}/api/admin/data-keys/{id}
+GET /{slug}/api/admin/data-key-actions
+POST /{slug}/api/admin/data-key-actions
+GET /{slug}/api/admin/data-key-actions/{id}
 GET /{slug}/modules/{*rest}
 POST /{slug}/modules/{*rest}
 PUT /{slug}/modules/{*rest}

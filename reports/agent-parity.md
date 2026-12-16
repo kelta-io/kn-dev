@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-366 operations, 97 system collections.
+371 operations, 97 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 97 |
-| never (refused) | 77 |
+| never (refused) | 82 |
 | never (platform) | 46 |
 | tool plan | 34 |
 | never (caller-credential) | 24 |
@@ -189,6 +189,16 @@ tool serves it.
 | GET | `/api/credentials/{id}` | getCredential | tool read | admin |  |
 | PATCH | `/api/credentials/{id}` | updateCredential | never (secret) |  | The body holds the secret. |
 | DELETE | `/api/credentials/{id}` | deleteCredential | tool plan | admin |  |
+
+### core/data-keys
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/data-key-actions` | listDataKeyActions | never (refused) |  |  |
+| POST | `/api/admin/data-key-actions` | createDataKeyAction | never (refused) |  |  |
+| GET | `/api/admin/data-key-actions/{id}` | getDataKeyAction | never (refused) |  |  |
+| GET | `/api/admin/data-keys` | listDataKeys | never (refused) |  |  |
+| GET | `/api/admin/data-keys/{id}` | getDataKey | never (refused) |  |  |
 
 ### core/data-snapshots
 

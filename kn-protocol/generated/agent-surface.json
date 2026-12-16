@@ -860,6 +860,51 @@
       "toolset": "admin"
     },
     {
+      "area": "core/data-keys",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-key-actions",
+      "operationId": "listDataKeyActions",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
+      "area": "core/data-keys",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/data-key-actions",
+      "operationId": "createDataKeyAction",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
+      "area": "core/data-keys",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-key-actions/{id}",
+      "operationId": "getDataKeyAction",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
+      "area": "core/data-keys",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-keys",
+      "operationId": "listDataKeys",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
+      "area": "core/data-keys",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-keys/{id}",
+      "operationId": "getDataKey",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
       "area": "core/data-snapshots",
       "server": "/{tenantSlug}",
       "method": "GET",

@@ -562,6 +562,104 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/data-key-actions",
+      "operationId": "listDataKeyActions",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "page"
+      ],
+      "familyParameters": [
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/data-key-actions",
+      "operationId": "createDataKeyAction",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-key-actions/{id}",
+      "operationId": "getDataKeyAction",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-keys",
+      "operationId": "listDataKeys",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[purpose]",
+        "filter[state]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-keys/{id}",
+      "operationId": "getDataKey",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/module-signing-key-rotations",
       "operationId": "listModuleSigningKeyRotations",
       "caller": "platform",

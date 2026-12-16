@@ -305,6 +305,66 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/admin/data-key-actions",
+      "method": "GET",
+      "operationId": "listDataKeyActions",
+      "file": "openapi/core/data-keys.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/data-key-actions",
+      "method": "POST",
+      "operationId": "createDataKeyAction",
+      "file": "openapi/core/data-keys.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/data-key-actions/{id}",
+      "method": "GET",
+      "operationId": "getDataKeyAction",
+      "file": "openapi/core/data-keys.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/data-keys",
+      "method": "GET",
+      "operationId": "listDataKeys",
+      "file": "openapi/core/data-keys.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/data-keys/{id}",
+      "method": "GET",
+      "operationId": "getDataKey",
+      "file": "openapi/core/data-keys.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/admin/module-signing-key-rotations",
       "method": "GET",
       "operationId": "listModuleSigningKeyRotations",

@@ -97,7 +97,16 @@ async fn finish(
     };
     if let Some(tenant) = tenant {
         directory
-            .log_action(tenant, action, purpose, status, code, changed, None)
+            .log_action(
+                tenant,
+                action,
+                purpose,
+                status,
+                code,
+                changed,
+                None,
+                (action == "destroy").then_some("irreversible"),
+            )
             .await
             .map_err(|e| format!("{e:?}"))?;
     }

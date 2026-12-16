@@ -929,6 +929,8 @@ mod tests {
                 "core.modules.jwks",
                 "core.api.admin.module-signing-keys",
                 "core.api.admin.module-signing-key-rotations",
+                "core.api.admin.data-keys",
+                "core.api.admin.data-key-actions",
                 "core.modules.routes"
             ]
         );

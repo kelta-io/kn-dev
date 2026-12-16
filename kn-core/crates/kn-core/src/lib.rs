@@ -1164,7 +1164,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             settings::request_deadline(&settings),
             internal_token.clone(),
         ),
-        authz_state,
+        authz_state.clone(),
         InternalState::new(db.clone(), internal_token.clone())
             .with_templates(registry.clone())
             .with_authorization(authorization.clone())
@@ -1214,6 +1214,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         },
         certificates,
         connectors_state,
+        protection::api::DataKeysState::new(
+            authz_state.clone(),
+            settings.clone(),
+            key_directory.clone(),
+            db.clone(),
+            Arc::new(registry.catalog().clone()),
+            field_keys.clone(),
+        ),
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);

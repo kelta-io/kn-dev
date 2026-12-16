@@ -2738,6 +2738,139 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["purpose", "emergency", "reason", "trigger", "activatedKid", "retiredKid", "discardedKids", "nextKid"], "properties": {"purpose": {"type": "string", "enum": ["module-call", "principal-grant"]}, "emergency": {"type": "boolean"}, "reason": {"type": ["string", "null"], "maxLength": 500}, "trigger": {"type": "string", "enum": ["schedule", "admin", "command"]}, "activatedKid": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}, "retiredKid": {"type": ["string", "null"], "pattern": "^[A-Za-z0-9_-]{43}$"}, "discardedKids": {"type": "array", "maxItems": 3, "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}}, "nextKid": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}}}
     since: p4/02
     examples: [examples/audit.module-signing-key.rotated.json]
+  - eventType: data-key.created
+    displayName: "Data key created"
+    description: "(kn-dev spec p10/18 R5, R34) A tenant's data key was created: its id, purpose, provider and key-encryption key name. Never a key or a wrapped value."
+    category: key
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.data-key.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["purpose", "dekId", "provider", "kekRef"], "properties": {"purpose": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"}, "dekId": {"type": "string", "format": "uuid"}, "provider": {"enum": ["local", "kms"]}, "kekRef": {"type": "string", "minLength": 1, "maxLength": 512}}}
+    since: p10/18
+    examples: [examples/audit.data-key.created.json]
+  - eventType: data-key.rotated
+    displayName: "Data key rotated"
+    description: "(kn-dev spec p10/18 R22, R34) A purpose got a new active data key and the previous one became decrypt-only. Names both ids, never a key."
+    category: key
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.data-key.rotated
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["purpose", "from", "to"], "properties": {"purpose": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"}, "from": {"type": ["string", "null"], "format": "uuid"}, "to": {"type": "string", "format": "uuid"}}}
+    since: p10/18
+    examples: [examples/audit.data-key.rotated.json]
+  - eventType: data-key.revoked
+    displayName: "Data keys revoked"
+    description: "(kn-dev spec p10/18 R27, R34) A platform admin revoked a tenant's data keys: no value is sealed or opened under them until a restore. Nothing is deleted."
+    category: key
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.data-key.revoked
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["purpose", "dekIds"], "properties": {"purpose": {"type": ["string", "null"], "pattern": "^[a-z][a-z0-9-]{0,31}$"}, "dekIds": {"type": "array", "maxItems": 64, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}}}
+    since: p10/18
+    examples: [examples/audit.data-key.revoked.json]
+  - eventType: data-key.restored
+    displayName: "Data keys restored"
+    description: "(kn-dev spec p10/18 R28, R34) A platform admin restored a tenant's revoked data keys to the state they had."
+    category: key
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.data-key.restored
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["purpose", "dekIds"], "properties": {"purpose": {"type": ["string", "null"], "pattern": "^[a-z][a-z0-9-]{0,31}$"}, "dekIds": {"type": "array", "maxItems": 64, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}}}
+    since: p10/18
+    examples: [examples/audit.data-key.restored.json]
+  - eventType: data-key.destroyed
+    displayName: "Data keys destroyed"
+    description: "(kn-dev spec p10/18 R30, R34) A platform admin destroyed revoked data keys: the wrapped bytes are gone and every value sealed under them is unrecoverable. Irreversible; the most serious key event."
+    category: key
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.data-key.destroyed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["dekIds"], "properties": {"dekIds": {"type": "array", "maxItems": 64, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}}}
+    since: p10/18
+    examples: [examples/audit.data-key.destroyed.json]
+  - eventType: data-key.rewrapped
+    displayName: "Data keys re-wrapped"
+    description: "(kn-dev spec p10/18 R21, R34) A batch of a tenant's data keys moved to another key-encryption key: counts only, one event per run."
+    category: key
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.data-key.rewrapped
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["keys", "kekRef"], "properties": {"keys": {"type": "integer", "minimum": 0}, "kekRef": {"type": "string", "minLength": 1, "maxLength": 512}}}
+    since: p10/18
+    examples: [examples/audit.data-key.rewrapped.json]
+  - eventType: data-key.provider-denied
+    displayName: "Data key provider denied"
+    description: "(kn-dev spec p10/18 R29, R34) The key provider refuses a tenant's key-encryption key, so the tenant's values read as revoked. Coalesced: the first result per key per hour."
+    category: key
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.data-key.provider-denied
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["dekId", "purpose", "kekRef"], "properties": {"dekId": {"type": "string", "format": "uuid"}, "purpose": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"}, "kekRef": {"type": "string", "minLength": 1, "maxLength": 512}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    since: p10/18
+    examples: [examples/audit.data-key.provider-denied.json]
+  - eventType: key-provider.unavailable
+    displayName: "Key provider unavailable"
+    description: "(kn-dev spec p10/18 R34) The key provider stopped answering. Platform scope; coalesced as one window per outage."
+    category: key
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.key-provider.unavailable
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["provider"], "properties": {"provider": {"enum": ["local", "kms"]}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    since: p10/18
+    examples: [examples/audit.key-provider.unavailable.json]
+  - eventType: key-provider.recovered
+    displayName: "Key provider recovered"
+    description: "(kn-dev spec p10/18 R34) The key provider answers again. Platform scope."
+    category: key
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.platform.key-provider.recovered
+    stream: KN_AUDIT
+    scope: platform
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["provider"], "properties": {"provider": {"enum": ["local", "kms"]}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}}}
+    since: p10/18
+    examples: [examples/audit.key-provider.recovered.json]
   - eventType: module-action.called
     displayName: "Module action called"
     description: "A user called a module action directly, outside a flow, and the call reached the module (kn-dev spec p5/16 C5). The actor is the caller, with `via` on a delegated request; the target is the action (`module-action`, id `<moduleId>.<key>`). Never the parameters, the output or an error's cause. A refused call is counted in `kn_module_action_calls_total`, not audited."

@@ -163,8 +163,10 @@ impl DbDirectory {
     }
 
     /// Commits `tx`, with R19's broadcast of `owner` in it when an emitter is set: the event is
-    /// enqueued in the same transaction as the state change (rule 8).
-    async fn finish(&self, tx: Tx<'_>, owner: Owner) -> Result<(), KeyError> {
+    /// enqueued in the same transaction as the state change (rule 8), and so are the audit
+    /// entries of `notes` (R34, spec p2/11 C4): an action and its audit commit or roll back
+    /// together. Only a tenant's keys are audited (the entries are tenant scope).
+    async fn finish(&self, tx: Tx<'_>, owner: Owner, notes: Vec<Note>) -> Result<(), KeyError> {
         let Some(emitter) = self.emitter.get() else {
             return tx.commit().await;
         };
@@ -176,8 +178,15 @@ impl DbDirectory {
         let event = super::background::inval(owner).map_err(|_| KeyError::Invalid)?;
         match tx {
             Tx::Tenant(mut tenant, _) => {
-                let pending = emitter.emit(&mut tenant, &context, event).await.map_err(db)?;
-                emitter.outbox().commit(tenant, vec![pending]).await.map_err(db)?;
+                let mut pending = vec![emitter.emit(&mut tenant, &context, event).await.map_err(db)?];
+                if let Some(queue) = emitter.audit() {
+                    let acting = ACTING.try_with(Clone::clone).unwrap_or_default();
+                    for note in notes {
+                        let entry = note.entry(&acting).map_err(db)?;
+                        pending.push(kn_audit::enqueue(queue, &mut tenant, entry).await.map_err(db)?);
+                    }
+                }
+                emitter.outbox().commit(tenant, pending).await.map_err(db)?;
             }
             Tx::Platform(mut platform) => {
                 let pending = emitter
@@ -445,7 +454,18 @@ impl DekDirectory for DbDirectory {
             tx.rollback().await;
             return Err(db(error));
         }
-        tx.commit().await?;
+        let note = Note::Created {
+            purpose: purpose.to_owned(),
+            id,
+            provider: self.generator.name().to_owned(),
+            kek_ref: kek_ref.clone(),
+        };
+        // A tenant's key is announced and audited; the platform's is created at startup, before the
+        // outbox is loaded, and needs neither.
+        match owner {
+            Owner::Tenant(_) => self.finish(tx, owner, vec![note]).await?,
+            Owner::Platform => tx.commit().await?,
+        }
         let created = DekRecord {
             id,
             owner,
@@ -561,8 +581,14 @@ impl DbDirectory {
             return Err(ActionError::Destroyed);
         }
         let retire = stmt!(&tx; "UPDATE " TABLE " SET state = 'DECRYPT_ONLY', retired_at = now() \
-             WHERE purpose = $2 AND state = 'ACTIVE' AND " FILTER);
-        run!(&mut tx, sqlx::query(retire).bind(tx_tenant(&tx)).bind(purpose), execute).map_err(db)?;
+             WHERE purpose = $2 AND state = 'ACTIVE' AND " FILTER " RETURNING id");
+        let retired = run!(
+            &mut tx,
+            sqlx::query(retire).bind(tx_tenant(&tx)).bind(purpose),
+            fetch_all
+        )
+        .map_err(db)?;
+        let previous = retired.first().and_then(|row| row.try_get::<Uuid, _>("id").ok());
         let insert = match owner {
             Owner::Tenant(_) => {
                 "INSERT INTO data_key (id, tenant_id, purpose, state, provider, kek_ref, wrapped, activated_at) \
@@ -581,37 +607,71 @@ impl DbDirectory {
             .bind(&kek_ref)
             .bind(&generated.wrapped);
         run!(&mut tx, query, execute).map_err(db)?;
-        self.finish(tx, owner).await?;
+        self.finish(
+            tx,
+            owner,
+            vec![Note::Rotated {
+                purpose: purpose.to_owned(),
+                from: previous,
+                to: id,
+            }],
+        )
+        .await?;
         Ok(id)
     }
 
     /// R27: every `ACTIVE` or `DECRYPT_ONLY` key of `owner` becomes `REVOKED` (remembering which),
     /// and `destroy_after` is set. Returns the ids revoked.
     pub async fn revoke(&self, owner: Owner) -> Result<Vec<DekId>, ActionError> {
+        self.revoke_purpose(owner, None).await
+    }
+
+    /// [`Self::revoke`] for one `purpose` (R27), or every purpose when `None`.
+    pub async fn revoke_purpose(&self, owner: Owner, purpose: Option<&str>) -> Result<Vec<DekId>, ActionError> {
+        let min_days = i32::try_from(self.number(MIN_REVOKED_DAYS, 7)).unwrap_or(i32::MAX);
         let mut tx = self.begin(owner).await?;
-        let sql = stmt!(&tx; "UPDATE " TABLE " SET revoked_from = state, state = 'REVOKED', revoked_at = now() \
-             WHERE state IN ('ACTIVE', 'DECRYPT_ONLY') AND " FILTER " RETURNING id");
-        let rows = run!(&mut tx, sqlx::query(sql).bind(tx_tenant(&tx)), fetch_all).map_err(db)?;
-        let ids = rows
+        let sql = stmt!(&tx; "UPDATE " TABLE " SET revoked_from = state, state = 'REVOKED', revoked_at = now(), \
+             destroy_after = now() + make_interval(days => $3::int) \
+             WHERE state IN ('ACTIVE', 'DECRYPT_ONLY') AND ($2::text IS NULL OR purpose = $2) AND " FILTER " RETURNING id");
+        let rows = run!(
+            &mut tx,
+            sqlx::query(sql).bind(tx_tenant(&tx)).bind(purpose).bind(min_days),
+            fetch_all
+        )
+        .map_err(db)?;
+        let ids: Vec<DekId> = rows
             .iter()
             .filter_map(|row| row.try_get::<Uuid, _>("id").ok().map(DekId))
             .collect();
-        self.finish(tx, owner).await?;
+        let notes = vec![Note::Revoked {
+            purpose: purpose.map(str::to_owned),
+            ids: ids.clone(),
+        }];
+        self.finish(tx, owner, notes).await?;
         Ok(ids)
     }
 
     /// R29: every `REVOKED` key back to the state it was revoked from, after the provider says
     /// the KEK is usable (`check`, run by the caller through [`Self::check_provider`]).
     pub async fn restore(&self, owner: Owner) -> Result<Vec<DekId>, ActionError> {
+        self.restore_purpose(owner, None).await
+    }
+
+    /// [`Self::restore`] for one `purpose`, or every purpose when `None`.
+    pub async fn restore_purpose(&self, owner: Owner, purpose: Option<&str>) -> Result<Vec<DekId>, ActionError> {
         let mut tx = self.begin(owner).await?;
-        let sql = stmt!(&tx; "UPDATE " TABLE " SET state = revoked_from, revoked_from = NULL, revoked_at = NULL \
-             WHERE state = 'REVOKED' AND revoked_from IS NOT NULL AND " FILTER " RETURNING id");
-        let rows = run!(&mut tx, sqlx::query(sql).bind(tx_tenant(&tx)), fetch_all).map_err(db)?;
-        let ids = rows
+        let sql = stmt!(&tx; "UPDATE " TABLE " SET state = revoked_from, revoked_from = NULL, revoked_at = NULL, destroy_after = NULL \
+             WHERE state = 'REVOKED' AND revoked_from IS NOT NULL AND ($2::text IS NULL OR purpose = $2) AND " FILTER " RETURNING id");
+        let rows = run!(&mut tx, sqlx::query(sql).bind(tx_tenant(&tx)).bind(purpose), fetch_all).map_err(db)?;
+        let ids: Vec<DekId> = rows
             .iter()
             .filter_map(|row| row.try_get::<Uuid, _>("id").ok().map(DekId))
             .collect();
-        self.finish(tx, owner).await?;
+        let notes = vec![Note::Restored {
+            purpose: purpose.map(str::to_owned),
+            ids: ids.clone(),
+        }];
+        self.finish(tx, owner, notes).await?;
         Ok(ids)
     }
 
@@ -696,7 +756,8 @@ impl DbDirectory {
         let update = stmt!(&tx; "UPDATE " TABLE " SET state = 'DESTROYED', wrapped = '\\x'::bytea, destroyed_at = now() \
              WHERE state = 'REVOKED' AND " FILTER);
         run!(&mut tx, sqlx::query(update).bind(tx_tenant(&tx)), execute).map_err(db)?;
-        self.finish(tx, owner).await?;
+        self.finish(tx, owner, vec![Note::Destroyed { ids: named.clone() }])
+            .await?;
         Ok(named)
     }
 
@@ -738,6 +799,15 @@ impl DbDirectory {
             tx.commit().await?;
             changed += u32::try_from(done.rows_affected()).unwrap_or(0);
         }
+        if changed > 0 && matches!(owner, Owner::Tenant(_)) {
+            // R34: one event per run and tenant, counts only.
+            let tx = self.begin(owner).await?;
+            let note = Note::Rewrapped {
+                keys: changed,
+                kek_ref: target,
+            };
+            self.finish(tx, owner, vec![note]).await?;
+        }
         Ok(changed)
     }
 
@@ -762,7 +832,7 @@ impl DbDirectory {
         Ok(rows.iter().filter_map(|row| row.try_get("purpose").ok()).collect())
     }
 
-    /// Appends the actions log row of `action` (R28) in its own transaction.
+    /// Appends the actions log row of `action` (R28) in its own transaction, and returns it.
     #[allow(clippy::too_many_arguments)]
     pub async fn log_action(
         &self,
@@ -773,11 +843,13 @@ impl DbDirectory {
         error_code: Option<&str>,
         keys_changed: u32,
         actor: Option<Uuid>,
-    ) -> Result<(), KeyError> {
+        detail: Option<&str>,
+    ) -> Result<ActionRow, KeyError> {
         let mut tx = self.begin(Owner::Tenant(tenant)).await?;
         let query = sqlx::query(
-            "INSERT INTO data_key_action (id, tenant_id, action, purpose, status, error_code, keys_changed, actor_id) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            "INSERT INTO data_key_action (id, tenant_id, action, purpose, status, error_code, keys_changed, actor_id, detail) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, tenant_id, action, purpose, status, error_code, \
+             detail, keys_changed, actor_id, (EXTRACT(EPOCH FROM created_at) * 1000000)::bigint AS at",
         )
         .bind(Uuid::now_v7())
         .bind(tenant)
@@ -786,9 +858,253 @@ impl DbDirectory {
         .bind(status)
         .bind(error_code)
         .bind(i32::try_from(keys_changed).unwrap_or(i32::MAX))
-        .bind(actor);
-        run!(&mut tx, query, execute).map_err(db)?;
-        tx.commit().await
+        .bind(actor)
+        .bind(detail);
+        let row = run!(&mut tx, query, fetch_one).map_err(db)?;
+        let logged = action_row(&row)?;
+        tx.commit().await?;
+        Ok(logged)
+    }
+
+    /// The tenant's actions log (R28), newest first.
+    pub async fn actions(&self, tenant: Uuid) -> Result<Vec<ActionRow>, KeyError> {
+        let mut tx = self.begin(Owner::Tenant(tenant)).await?;
+        let query = sqlx::query(
+            "SELECT id, tenant_id, action, purpose, status, error_code, detail, keys_changed, actor_id, \
+             (EXTRACT(EPOCH FROM created_at) * 1000000)::bigint AS at \
+             FROM data_key_action WHERE tenant_id = $1 ORDER BY created_at DESC, id DESC",
+        )
+        .bind(tenant);
+        let rows = run!(&mut tx, query, fetch_all);
+        tx.rollback().await;
+        rows.map_err(db)?.iter().map(action_row).collect()
+    }
+
+    /// A tenant's keys as the admin API lists them (R32): every state, newest first, with the
+    /// dates and the seal count and never a key byte.
+    pub async fn views(&self, tenant: Uuid) -> Result<Vec<KeyView>, KeyError> {
+        let mut tx = self.begin(Owner::Tenant(tenant)).await?;
+        let query = sqlx::query(
+            "SELECT id, purpose, state, provider, kek_ref, seal_count, \
+             (EXTRACT(EPOCH FROM created_at) * 1000000)::bigint AS created, \
+             (EXTRACT(EPOCH FROM activated_at) * 1000000)::bigint AS activated, \
+             (EXTRACT(EPOCH FROM revoked_at) * 1000000)::bigint AS revoked, \
+             (EXTRACT(EPOCH FROM destroy_after) * 1000000)::bigint AS destroy_after \
+             FROM data_key WHERE tenant_id = $1 ORDER BY created_at DESC, id DESC",
+        )
+        .bind(tenant);
+        let rows = run!(&mut tx, query, fetch_all);
+        tx.rollback().await;
+        rows.map_err(db)?
+            .iter()
+            .map(|row| {
+                let micros = |name: &str| row.try_get::<Option<i64>, _>(name).map_err(db);
+                Ok(KeyView {
+                    id: DekId(row.try_get("id").map_err(db)?),
+                    purpose: row.try_get("purpose").map_err(db)?,
+                    state: row.try_get("state").map_err(db)?,
+                    provider: row.try_get("provider").map_err(db)?,
+                    kek_ref: row.try_get("kek_ref").map_err(db)?,
+                    seal_count: row.try_get("seal_count").map_err(db)?,
+                    created_at: micros("created")?,
+                    activated_at: micros("activated")?,
+                    revoked_at: micros("revoked")?,
+                    destroy_after: micros("destroy_after")?,
+                })
+            })
+            .collect()
+    }
+
+    /// The seconds a revoke takes to reach every pod (R19): `protection.dek-cache.ttl-seconds`.
+    pub fn cache_ttl_seconds(&self) -> u64 {
+        self.number("protection.dek-cache.ttl-seconds", 300)
+    }
+}
+
+fn action_row(row: &sqlx::postgres::PgRow) -> Result<ActionRow, KeyError> {
+    Ok(ActionRow {
+        id: row.try_get("id").map_err(db)?,
+        tenant: row.try_get("tenant_id").map_err(db)?,
+        action: row.try_get("action").map_err(db)?,
+        purpose: row.try_get("purpose").map_err(db)?,
+        status: row.try_get("status").map_err(db)?,
+        error_code: row.try_get("error_code").map_err(db)?,
+        detail: row.try_get("detail").map_err(db)?,
+        keys_changed: row.try_get("keys_changed").map_err(db)?,
+        actor: row.try_get("actor_id").map_err(db)?,
+        created_at: row.try_get("at").map_err(db)?,
+    })
+}
+
+/// One key as the admin API lists it (R32). Times are microseconds since the epoch.
+#[derive(Clone, Debug)]
+pub struct KeyView {
+    /// The DEK id.
+    pub id: DekId,
+    /// The purpose.
+    pub purpose: String,
+    /// `ACTIVE`, `DECRYPT_ONLY`, `REVOKED` or `DESTROYED`.
+    pub state: String,
+    /// `local` or `kms`.
+    pub provider: String,
+    /// The KEK that wraps it.
+    pub kek_ref: String,
+    /// The approximate seal count (R23).
+    pub seal_count: i64,
+    /// Created.
+    pub created_at: Option<i64>,
+    /// Activated.
+    pub activated_at: Option<i64>,
+    /// Revoked.
+    pub revoked_at: Option<i64>,
+    /// The earliest a destroy is allowed.
+    pub destroy_after: Option<i64>,
+}
+
+/// One row of the actions log (R28).
+#[derive(Clone, Debug)]
+pub struct ActionRow {
+    /// The action's id.
+    pub id: Uuid,
+    /// The tenant.
+    pub tenant: Uuid,
+    /// `revoke`, `restore`, `rotate`, `destroy` or `rewrap-keys`.
+    pub action: String,
+    /// The purpose, when one was named.
+    pub purpose: Option<String>,
+    /// `DONE` or `FAILED`.
+    pub status: String,
+    /// The refusal's code, on `FAILED`.
+    pub error_code: Option<String>,
+    /// A line of detail (`destroy` says it is irreversible).
+    pub detail: Option<String>,
+    /// How many keys changed.
+    pub keys_changed: i32,
+    /// The platform admin, when a person ran it.
+    pub actor: Option<Uuid>,
+    /// Microseconds since the epoch.
+    pub created_at: i64,
+}
+
+/// Who acts: set around an admin route's action by [`ACTING`], read where the state change commits
+/// (R34: the actor is the platform admin, or `system` for a job).
+#[derive(Clone, Debug, Default)]
+pub struct Acting {
+    /// The platform admin's home tenant and user.
+    pub admin: Option<(Uuid, Uuid)>,
+    /// The request's correlation id.
+    pub correlation: Option<String>,
+}
+
+tokio::task_local! {
+    /// The acting platform admin of the current action.
+    pub static ACTING: Acting;
+}
+
+/// What an action did, for its audit entry (R34): ids, purposes, states and counts, never a key.
+enum Note {
+    Created {
+        purpose: String,
+        id: DekId,
+        provider: String,
+        kek_ref: String,
+    },
+    Rotated {
+        purpose: String,
+        from: Option<Uuid>,
+        to: DekId,
+    },
+    Revoked {
+        purpose: Option<String>,
+        ids: Vec<DekId>,
+    },
+    Restored {
+        purpose: Option<String>,
+        ids: Vec<DekId>,
+    },
+    Destroyed {
+        ids: Vec<DekId>,
+    },
+    Rewrapped {
+        keys: u32,
+        kek_ref: String,
+    },
+}
+
+impl Note {
+    fn entry(self, acting: &Acting) -> Result<kn_audit::AuditEvent, kn_audit::AuditError> {
+        use kn_audit::details as d;
+        let ids = |ids: &[DekId]| ids.iter().map(|id| id.0.to_string()).collect::<Vec<_>>();
+        let (name, target, builder) = match self {
+            Self::Created {
+                purpose,
+                id,
+                provider,
+                kek_ref,
+            } => (
+                "data-key.created",
+                id.0,
+                kn_audit::AuditEvent::builder("data-key.created").details(&d::DataKeyCreated {
+                    purpose,
+                    dek_id: id.0.to_string(),
+                    provider,
+                    kek_ref,
+                }),
+            ),
+            Self::Rotated { purpose, from, to } => (
+                "data-key.rotated",
+                to.0,
+                kn_audit::AuditEvent::builder("data-key.rotated").details(&d::DataKeyRotated {
+                    purpose,
+                    from: from.map(|id| id.to_string()),
+                    to: to.0.to_string(),
+                }),
+            ),
+            Self::Revoked { purpose, ids: dek } => (
+                "data-key.revoked",
+                dek.first().map_or_else(Uuid::nil, |id| id.0),
+                kn_audit::AuditEvent::builder("data-key.revoked").details(&d::DataKeyRevoked {
+                    purpose,
+                    dek_ids: ids(&dek),
+                }),
+            ),
+            Self::Restored { purpose, ids: dek } => (
+                "data-key.restored",
+                dek.first().map_or_else(Uuid::nil, |id| id.0),
+                kn_audit::AuditEvent::builder("data-key.restored").details(&d::DataKeyRestored {
+                    purpose,
+                    dek_ids: ids(&dek),
+                }),
+            ),
+            Self::Destroyed { ids: dek } => (
+                "data-key.destroyed",
+                dek.first().map_or_else(Uuid::nil, |id| id.0),
+                kn_audit::AuditEvent::builder("data-key.destroyed")
+                    .details(&d::DataKeyDestroyed { dek_ids: ids(&dek) }),
+            ),
+            Self::Rewrapped { keys, kek_ref } => (
+                "data-key.rewrapped",
+                Uuid::nil(),
+                kn_audit::AuditEvent::builder("data-key.rewrapped").details(&d::DataKeyRewrapped {
+                    keys: i64::from(keys),
+                    kek_ref,
+                }),
+            ),
+        };
+        let builder = builder
+            .correlation(acting.correlation.clone())
+            .target((!target.is_nil()).then(|| kn_audit::Target::new("data-keys", target.to_string(), None)));
+        let _ = name;
+        match acting.admin {
+            Some((home, user)) => builder
+                .actor(kn_audit::Actor::platform_admin())
+                .platform_actor(kn_audit::PlatformActor {
+                    home_tenant: home,
+                    user,
+                })
+                .build(),
+            None => builder.actor(kn_audit::Actor::system()).build(),
+        }
     }
 }
 

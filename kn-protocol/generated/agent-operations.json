@@ -379,6 +379,66 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/data-key-actions",
+      "operationId": "listDataKeyActions",
+      "caller": "platform",
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/data-key-actions",
+      "operationId": "createDataKeyAction",
+      "caller": "platform",
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-key-actions/{id}",
+      "operationId": "getDataKeyAction",
+      "caller": "platform",
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-keys",
+      "operationId": "listDataKeys",
+      "caller": "platform",
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-keys/{id}",
+      "operationId": "getDataKey",
+      "caller": "platform",
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/module-signing-key-rotations",
       "operationId": "listModuleSigningKeyRotations",
       "caller": "platform",

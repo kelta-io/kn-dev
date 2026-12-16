@@ -1185,6 +1185,18 @@ impl Running {
             Err(problems) => panic!("the core registry: {problems:?}"),
         };
         let (preparation, export) = db.security_preparation_for_testing().with_export_snapshot();
+        // Spec p10/18: every seal needs a DEK, so the harness has the real directory over the test
+        // database with the `local` provider (the ring is the KEK).
+        let field_keys = test_field_keys();
+        let key_config = match crate::protection::keys::ProviderConfig::from(|_| None) {
+            Ok(config) => config,
+            Err(e) => panic!("the test key provider: {e:?}"),
+        };
+        let key_directory =
+            match crate::protection::keys::attach(&field_keys, db.clone(), Some(settings.clone()), key_config) {
+                Ok(directory) => directory,
+                Err(e) => panic!("the test key directory: {e:?}"),
+            };
         let service = crate::service_observed(
             crate::Wiring {
                 preparation: Arc::new(preparation),
@@ -1197,11 +1209,11 @@ impl Running {
                 verifier: Verifier::new(signer.keys(), crate::AUDIENCE),
                 internal_token: kn_config::Secret::new(INTERNAL_TOKEN.to_owned()),
                 segments: crate::tenancy::CoreSegments::new(None),
-                field_keys: test_field_keys(),
+                field_keys,
                 outbound,
                 wasm: test_wasm_bootstrap(),
                 warm_renderer: false,
-                key_directory: None,
+                key_directory: Some(key_directory),
                 module_lookup: module_lookup
                     .unwrap_or_else(|| core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup))),
             },

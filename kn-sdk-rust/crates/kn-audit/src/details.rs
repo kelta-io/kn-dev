@@ -713,6 +713,37 @@ details! {
         discarded_kids: Vec<String>,
         next_kid: String,
     }
+    /// `data-key.created` (kn-dev spec p10/18 R34): the key's id, purpose, provider and KEK name; never a key.
+    "data-key.created" => DataKeyCreated { purpose: String, dek_id: String, provider: String, kek_ref: String }
+    /// `data-key.rotated` (kn-dev spec p10/18 R22, R34): the old and the new key's ids.
+    "data-key.rotated" => DataKeyRotated { purpose: String, from: Option<String>, to: String }
+    /// `data-key.revoked` (kn-dev spec p10/18 R27, R34): the revoked keys' ids.
+    "data-key.revoked" => DataKeyRevoked { purpose: Option<String>, dek_ids: Vec<String> }
+    /// `data-key.restored` (kn-dev spec p10/18 R28, R34): the restored keys' ids.
+    "data-key.restored" => DataKeyRestored { purpose: Option<String>, dek_ids: Vec<String> }
+    /// `data-key.destroyed` (kn-dev spec p10/18 R30, R34): the destroyed keys' ids; irreversible.
+    "data-key.destroyed" => DataKeyDestroyed { dek_ids: Vec<String> }
+    /// `data-key.rewrapped` (kn-dev spec p10/18 R21, R34): a batch's counts only.
+    "data-key.rewrapped" => DataKeyRewrapped { keys: i64, kek_ref: String }
+    /// `data-key.provider-denied` (kn-dev spec p10/18 R29, R34), coalesced per key.
+    "data-key.provider-denied" => DataKeyProviderDenied {
+        dek_id: String,
+        purpose: String,
+        kek_ref: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `key-provider.unavailable` (kn-dev spec p10/18 R34): one window per outage.
+    "key-provider.unavailable" => KeyProviderUnavailable {
+        provider: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `key-provider.recovered` (kn-dev spec p10/18 R34).
+    "key-provider.recovered" => KeyProviderRecovered {
+        provider: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+    }
     /// `module-action.called` (kn-dev spec p5/16 C5): a direct call that reached the module: the
     /// install, the outcome, the error's name and the call's duration; never the parameters, the
     /// output or a cause.

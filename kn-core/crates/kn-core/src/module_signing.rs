@@ -417,6 +417,11 @@ pub async fn rotate(
     by: Option<(Uuid, Uuid)>,
     correlation: Option<&str>,
 ) -> Result<Rotation, RotateError> {
+    // Spec p10/18 R16: the seal reads the key cache, filled before the transaction opens.
+    let _ = keys
+        .ensure_seal(core_protection::Owner::Platform, core_protection::PURPOSE_VAULT)
+        .await;
+    let _ = keys.ensure_owner(core_protection::Owner::Platform).await;
     let mut tx = db.begin_platform(ROTATE_TX).await?;
     let (rotation, receipts) = rotate_in(emitter, &mut tx, keys, request, by, correlation).await?;
     emitter

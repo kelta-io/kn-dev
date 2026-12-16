@@ -1518,6 +1518,8 @@ export type RecordResource = {
     formulaErrors?: FormulaDiagnosticErrors;
     /** Present only when an encrypted value the caller is served could not be opened (spec p2/21 C11). Each named attribute is null, a formula reading it is suppressed, and the response stays 200. */
     unavailableFields?: string[];
+    /** Present only when a named `unavailableFields` attribute is unreadable because of its key (kn-dev spec p10/18 R9, C4), never for another reason. `key-unavailable`, the key service did not answer (retry); `key-revoked`, the tenant's key is revoked or the provider denies it; `key-destroyed`, the key was destroyed and the value is unrecoverable. Each key is one of `unavailableFields`. */
+    unavailableReasons?: { [key: string]: "key-unavailable" | "key-revoked" | "key-destroyed" };
     /** The caller's approval state (kn-dev spec p3/12 C1). Only on `GET /api/{collection}/{id}` for a signed-in user, when the collection has an active approval process or the record has a `PENDING` request; never on a list, an `include`, a write's answer or a guest's read. */
     approval?: unknown;
     [key: string]: unknown;

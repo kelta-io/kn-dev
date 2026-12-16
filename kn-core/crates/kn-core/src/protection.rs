@@ -352,7 +352,7 @@ async fn one_tenant(db: &Db, slug: Option<&str>) -> Result<Option<Uuid>, BoxErro
 
 /// The DEK ids among `ids` that still have a row sealed under them in `tenant`'s columns or vault
 /// (R26): the counts `status` prints.
-async fn keys_in_use(
+pub(crate) async fn keys_in_use(
     db: &Db,
     base: &FieldTypeCatalog,
     keys: &FieldKeys,
@@ -923,6 +923,7 @@ pub async fn clear(
 }
 
 pub mod actions;
+pub mod api;
 pub mod background;
 pub mod certificate_keys;
 pub mod jobs;

@@ -765,6 +765,79 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: None,
         producers: &["kn-core"],
     },
+    // Kn-dev spec p10/18 R34: the key hierarchy.
+    CatalogEntry {
+        name: "data-key.created",
+        category: "key",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.rotated",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.revoked",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.restored",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.destroyed",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.rewrapped",
+        category: "key",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "data-key.provider-denied",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "key-provider.unavailable",
+        category: "key",
+        severity: Severity::Warning,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "key-provider.recovered",
+        category: "key",
+        severity: Severity::Info,
+        scope: Scope::Platform,
+        lane: None,
+        producers: &["kn-core"],
+    },
     CatalogEntry {
         name: "module-action.called",
         category: "module",
@@ -1853,7 +1926,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 194);
+        assert_eq!(file.len(), 203);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();

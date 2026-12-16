@@ -55,6 +55,7 @@ pub struct CoreState {
     domains: crate::domains::api::DomainsState,
     certificates: crate::certificates::Certificates,
     connectors: crate::connectors::receiver::ConnectorsState,
+    data_keys: crate::protection::api::DataKeysState,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -95,6 +96,7 @@ impl CoreState {
         domains: crate::domains::api::DomainsState,
         certificates: crate::certificates::Certificates,
         connectors: crate::connectors::receiver::ConnectorsState,
+        data_keys: crate::protection::api::DataKeysState,
     ) -> Self {
         Self {
             layers,
@@ -125,7 +127,14 @@ impl CoreState {
             domains,
             certificates,
             connectors,
+            data_keys,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::protection::api::DataKeysState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.data_keys.clone()
     }
 }
 
@@ -367,6 +376,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::certificates::routes::add(routes);
     let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
+    let routes = crate::protection::api::add(routes);
     let routes = crate::module_routes::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }

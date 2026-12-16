@@ -14,14 +14,14 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 64 | 43 | 29 | 181 | 4 | 321 |
+| core | 64 | 43 | 29 | 186 | 4 | 326 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **73** | **53** | **42** | **202** | **38** | **408** |
+| **All** | **73** | **53** | **42** | **207** | **38** | **413** |
 
 ## What a non-root binding reaches today
 
@@ -211,6 +211,16 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/credentials/{id}` | getCredential | root-only |  |
 | PATCH | `/{slug}/api/credentials/{id}` | updateCredential | root-only |  |
 | DELETE | `/{slug}/api/credentials/{id}` | deleteCredential | root-only |  |
+
+#### `openapi/core/data-keys.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/admin/data-key-actions` | listDataKeyActions | root-only |  |
+| POST | `/{slug}/api/admin/data-key-actions` | createDataKeyAction | root-only |  |
+| GET | `/{slug}/api/admin/data-key-actions/{id}` | getDataKeyAction | root-only |  |
+| GET | `/{slug}/api/admin/data-keys` | listDataKeys | root-only |  |
+| GET | `/{slug}/api/admin/data-keys/{id}` | getDataKey | root-only |  |
 
 #### `openapi/core/data-snapshots.yaml`
 

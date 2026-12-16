@@ -762,6 +762,36 @@
       ]
     },
     {
+      "id": "core.api.admin.data-keys",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/data-keys/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "session-only"
+      ]
+    },
+    {
+      "id": "core.api.admin.data-key-actions",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/data-key-actions/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "session-only"
+      ]
+    },
+    {
       "id": "core.modules.routes",
       "base": "root",
       "tenant": true,
