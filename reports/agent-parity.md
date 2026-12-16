@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-338 operations, 87 system collections.
+338 operations, 89 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -695,6 +695,8 @@ User collections are not listed: an agent reads and writes them directly, as the
 | auth-methods | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | bulk-job-results (read-only) | log | yes | never | platform | The bulk job records each row's result. |
 | bulk-jobs | log | yes | never | refused | A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass. |
+| calculation-kinds (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
+| calculation-runs (read-only) | log | yes | never | platform | A run starts through POST /api/calculation-runs and the flow tool calculation.run; the engine writes its progress (kn-dev spec p10/06 R6). |
 | calendar-days | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
 | calendar-rules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
 | calendars | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |

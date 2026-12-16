@@ -17,6 +17,7 @@
         "CUSTOMIZE_APPLICATION",
         "MANAGE_WORKFLOWS",
         "GENERATE_DOCUMENTS",
+        "RUN_CALCULATIONS",
         "VIEW_CREDENTIALS",
         "VIEW_ALL_DATA",
         "VIEW_NODE_USAGE",
@@ -92,6 +93,18 @@
         },
         {
           "collection": "auth-methods",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calculation-kinds",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "calculation-runs",
           "actions": [
             "read"
           ]
