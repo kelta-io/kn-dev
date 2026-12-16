@@ -36,7 +36,7 @@ test.describe('P10.06 calculation runs', forSlice('p10/06'), () => {
   });
 
   test('a run needs exactly one of filter and ids', async ({ request }) => {
-    const kinds = resourcesOf(need(await call(request, admin, 'GET', '/api/calculation-kinds')));
+    const kinds = resourcesOf(await call(request, admin, 'GET', '/api/calculation-kinds'));
     test.skip(kinds.length === 0, 'no kind on this stack');
     const key = String(kinds[0]?.attributes?.key ?? '');
     const result = await call(request, admin, 'POST', '/api/calculation-runs', {
@@ -46,7 +46,7 @@ test.describe('P10.06 calculation runs', forSlice('p10/06'), () => {
   });
 
   test('a member without RUN_CALCULATIONS cannot start a run', async ({ request }) => {
-    const result = await call(request, member, 'POST', '/api/calculation-runs', {
+    const result = await call(request, need(member, 'needs MEMBER_TOKEN'), 'POST', '/api/calculation-runs', {
       data: { type: 'calculation-runs', attributes: { kind: 'x', key: 'k', subjects: { ids: [] } } },
     });
     expect([403, 404], show(result)).toContain(result.status);
