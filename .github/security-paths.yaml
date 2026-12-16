@@ -1059,3 +1059,12 @@ paths:
   - path: /kn-protocol/schemas/core/atomic-operations.v1.schema.json
     spec: p10/02
     reason: "the atomic operations document shapes"
+  - path: /kn-core/crates/kn-core/migrations/0260_money.sql
+    spec: p10/03
+    reason: "the currencies and fx_rate tables: their row-level policies and the exclusion constraint that keeps one rate per pair and period"
+  - path: /kn-core/crates/core-metadata/src/money.rs
+    spec: p10/03
+    reason: "the MONEY write check: the exact scale, the fixed or allowed currency and the bounds, never rounding a value"
+  - path: /kn-core/crates/core-metadata/src/currencies.rs
+    spec: p10/03
+    reason: "the currency retention guard and the fx-rates write checks that every conversion trusts"
