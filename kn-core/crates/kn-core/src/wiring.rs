@@ -252,6 +252,7 @@ fn bind_authorization(
     let builder = core_metadata::rules::bind(builder, settings);
     let builder = core_metadata::seal::bind(builder, settings);
     let builder = core_metadata::currencies::bind(builder);
+    let builder = core_metadata::money::bind(builder);
     // Kn-dev spec p8/13: the `fields` condition checks and write stage 8a′.
     let builder = core_metadata::conditions::bind(builder, settings);
     // Kn-dev spec p8/16: the `fields` derivation checks and write stage 6c.

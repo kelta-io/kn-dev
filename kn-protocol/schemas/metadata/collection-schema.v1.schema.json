@@ -185,6 +185,10 @@
           "maxLength": 1048576,
           "description": "The field's condition (kn-dev spec p8/13): a BOOLEAN formula over the record. While it is false or blank the field does not apply: forms leave it out and the server refuses a value for it (`notApplicable`); `required` holds only while it applies. Absent when the field has none, or when it reads a field the caller cannot read (the caller's form then treats the field as always applying)."
         },
+        "money": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json",
+          "description": "A MONEY field's currency rule and bounds (kn-dev spec p10/03 R2)."
+        },
         "derive": {
           "type": "object",
           "description": "The field's derivation (kn-dev spec p8/16, `derive.v1`): its `expression`, `lookups` and `editable`. A caller who cannot read one of its sources gets only `{editable}`. Absent when the field has none.",

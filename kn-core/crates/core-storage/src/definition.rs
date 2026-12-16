@@ -66,6 +66,8 @@ pub struct FieldAttributes {
     pub applicable_when: Option<String>,
     /// `derive` (kn-dev spec p8/16): the formula and lookups write stage 6c stores the value from.
     pub derive: Option<core_model::DeriveSpec>,
+    /// `money` (kn-dev spec p10/03 R2): a MONEY field's currency rule and bounds.
+    pub money: Option<core_model::MoneySpec>,
 }
 
 /// One field of a user collection.
@@ -135,6 +137,7 @@ impl UserField {
             formula: a.formula.clone(),
             rollup: a.rollup.clone(),
             auto_number: a.auto_number.clone(),
+            money: a.money.clone(),
             validation,
             reference: self.reference_target.as_ref().map(|target| ReferenceSpec {
                 relationship_name: a.relationship_name.clone(),
@@ -454,7 +457,7 @@ macro_rules! field_select {
                    FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
                 ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification, \
                 f.rollup::text, f.auto_number::text, coalesce(f.searchable, false), \
-                coalesce(f.hierarchical, false), f.applicable_when, f.derive::text ",
+                coalesce(f.hierarchical, false), f.applicable_when, f.derive::text, f.money::text ",
             $from
         )
     };
@@ -752,6 +755,10 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
                 .map(serde_json::from_value)
                 .transpose()
                 .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field derive: {error}").into())))?,
+            money: json(row.try_get(29)?, "money")?
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field money: {error}").into())))?,
         },
     };
     Ok((row.try_get(1)?, field))

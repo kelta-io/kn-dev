@@ -678,6 +678,14 @@ fn fields() -> CollectionSpec {
                          record a reference points to. Stored on create and whenever a write supplies a source.",
                     )
                 },
+                // Kn-dev spec p10/03 R2: a MONEY field's currency rule and bounds.
+                FieldSpec {
+                    schema: Some(crate::protocol::MONEY_FIELD_SCHEMA_ID.into()),
+                    ..field("money", "JSON").describe(
+                        "A MONEY field's currency (fixed to one code, or variable over an allowed list) and, for a \
+                         fixed currency, its bounds in minor units.",
+                    )
+                },
                 // Kn-dev spec p8/14 R17: how the field's value shows.
                 FieldSpec {
                     schema: Some(crate::protocol::FIELD_DISPLAY_SCHEMA_ID.into()),

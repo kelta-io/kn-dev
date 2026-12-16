@@ -696,7 +696,13 @@ mod tests {
         ("metadata.seal-rules.max-per-collection", r#"10"#, "N", "admin", false),
         // Kn-dev spec p10/03 R15, R28.
         ("money.fx.default-source", r#"null"#, "N", "admin", false),
-        ("query.aggregate.money-rounding", r#""HALF_EVEN""#, "P N", "admin", false),
+        (
+            "query.aggregate.money-rounding",
+            r#""HALF_EVEN""#,
+            "P N",
+            "admin",
+            false,
+        ),
         // Kn-dev spec p2/48 R2.
         ("metadata.range-keys.max-per-collection", r#"4"#, "N", "admin", false),
         ("ui.menus.max-items", r#"100"#, "P T N", "admin", false),

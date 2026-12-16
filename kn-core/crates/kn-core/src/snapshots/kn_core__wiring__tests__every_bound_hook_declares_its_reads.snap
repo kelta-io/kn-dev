@@ -274,6 +274,7 @@ fields on write uniqueConstraint: fields.relationshipType
 fields on AnyCreate: collections.name
 fields on AnyCreate: collections.ownerField
 fields on AnyCreate: collections.ownerScope
+fields on AnyCreate: currencies.code
 fields on AnyCreate: field-types.companions
 fields on AnyCreate: field-types.computed
 fields on AnyCreate: field-types.formatter
@@ -313,6 +314,7 @@ fields on AnyUpdate: collections.name
 fields on AnyUpdate: collections.ownerField
 fields on AnyUpdate: collections.ownerScope
 fields on AnyUpdate: collections.systemCollection
+fields on AnyUpdate: currencies.code
 fields on AnyUpdate: field-types.companions
 fields on AnyUpdate: field-types.computed
 fields on AnyUpdate: field-types.formatter

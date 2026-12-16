@@ -215,6 +215,7 @@ Immutable: `collectionId`, `columnName`.
 | `formula` | `JSON` | `formula` |  | Nonblank formula source and immutable logical return type; never a stored output. |
 | `rollup` | `JSON` | `rollup` |  | What a rollup field aggregates over its master-detail children. |
 | `derive` | `JSON` | `derive` |  | A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source. |
+| `money` | `JSON` | `money` |  | A MONEY field's currency (fixed to one code, or variable over an allowed list) and, for a fixed currency, its bounds in minor units. |
 | `display` | `JSON` | `display` |  | How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment. |
 | `autoNumber` | `JSON` | `auto_number` |  | The format of an auto-number field's numbers. |
 | `constraints` | `JSON` | `constraints` |  | JSON validation constraints for the field. |

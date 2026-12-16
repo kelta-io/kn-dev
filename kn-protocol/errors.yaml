@@ -2240,6 +2240,12 @@ constraints:
   - code: fxRate
     since: p10/03
     description: "An `fx-rates` write whose `rate` is not greater than zero, pointer `/data/attributes/rate` (kn-dev spec p10/03 R13)."
+  - code: moneyBound
+    since: p10/03
+    description: "A `money` attribute with `min` or `max` on a variable-currency field, or `min` above `max`, pointer `/data/attributes/money` (kn-dev spec p10/03 R2): a bound on a variable-currency field is a validation rule, because 100 means different sums in JPY and USD."
+  - code: moneyKey
+    since: p10/03
+    description: "A `money` attribute on a field that is not `MONEY`, pointer `/data/attributes/money` (kn-dev spec p10/03 R2); also a `MONEY` field used where a single comparable value is needed: a unique constraint, range key, sort key, `ownerField`, display field or natural-key part (R8, R9)."
   - code: moneyRange
     since: p10/03
     description: "A `MONEY` amount whose minor units do not fit `bigint` or the field's `min` and `max`, pointer `/data/attributes/<field>/amount` (kn-dev spec p10/03 R6)."

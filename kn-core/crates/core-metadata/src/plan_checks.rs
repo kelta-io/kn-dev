@@ -110,6 +110,12 @@ pub const CLASSIFIED: &[Classified] = &[
          deactivating a rollup's source reads the rollups that use it and runs at apply only",
     ),
     plan(FIELDS, "auto-number", "auto_number::problem on the planned row"),
+    plan(
+        FIELDS,
+        "money",
+        "money::attribute_problems on the planned row; the check that a named currency is a row of the tenant reads \
+         `currencies` and runs at apply only",
+    ),
     apply_only(
         FIELDS,
         "derive",
@@ -525,6 +531,8 @@ pub fn field_problems(
     }
     // `auto-number`.
     errors.extend(crate::auto_number::problem(before, &after));
+    // `money`.
+    errors.extend(crate::money::attribute_problems(before, &after));
     // `value-display`.
     errors.extend(crate::value_display::problems(&crate::value_display::Judged {
         user: Some(&user),

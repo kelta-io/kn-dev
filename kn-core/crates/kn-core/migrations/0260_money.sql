@@ -69,3 +69,6 @@ CREATE POLICY org_root_write_update ON fx_rate AS RESTRICTIVE FOR UPDATE TO SESS
     USING (false) WITH CHECK (false);
 CREATE POLICY org_root_write_delete ON fx_rate AS RESTRICTIVE FOR DELETE TO SESSION_USER
     USING (false);
+
+-- Kn-dev spec p10/03 R2: a MONEY field's currency rule and bounds (`money.v1`: fixed or variable currency, minor-unit bounds).
+ALTER TABLE field ADD COLUMN money jsonb;

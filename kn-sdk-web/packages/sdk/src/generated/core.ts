@@ -15,7 +15,7 @@
  * egress-hosts: 1b8b6e0cc7604ea17f5e4a02fd34169784b0c8291a8624cad2d03d9357d594e0
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
  * field-types: 7fab99315eb270b7ad9e50ab84517df0df2c5eedb9992e82b70d4e5aa37db484
- * fields: 01fab8608061ee886900ca81056cc4c023e9bf4b55c8915d995f42e5361f25d0
+ * fields: d8a229ed069e4c91307e789beb2a31fd31b1ac1dc01470e859815dac0451979c
  * flow-tools: d7bbad9f2324312d916eac5fc5bb38a69928acc2fe74aedeaccfe8290d111e8e
  * flows: 2976544e26c8a033acac7d6f21878a2b40da7b594d9816b425f9e1fd69d1151b
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
@@ -2824,6 +2824,11 @@ export interface FieldsAttributes {
    */
   readonly derive: NonNullable<JsonValue> | null;
   /**
+   * money
+   * A MONEY field's currency (fixed to one code, or variable over an allowed list) and, for a fixed currency, its bounds in minor units.
+   */
+  readonly money: NonNullable<JsonValue> | null;
+  /**
    * display
    * How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment.
    */
@@ -3021,6 +3026,11 @@ export interface FieldsCreate {
    */
     readonly derive?: NonNullable<JsonValue> | null;
   /**
+   * money
+   * A MONEY field's currency (fixed to one code, or variable over an allowed list) and, for a fixed currency, its bounds in minor units.
+   */
+    readonly money?: NonNullable<JsonValue> | null;
+  /**
    * display
    * How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment.
    */
@@ -3191,6 +3201,11 @@ export interface FieldsUpdate {
    * A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source.
    */
     readonly derive?: NonNullable<JsonValue> | null;
+  /**
+   * money
+   * A MONEY field's currency (fixed to one code, or variable over an allowed list) and, for a fixed currency, its bounds in minor units.
+   */
+    readonly money?: NonNullable<JsonValue> | null;
   /**
    * display
    * How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment.

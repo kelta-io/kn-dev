@@ -40,7 +40,11 @@ pub fn rate_problems(record: &Record) -> Vec<FieldError> {
     if let (Some(base), Some(quote)) = (text(record, "base"), text(record, "quote"))
         && base == quote
     {
-        errors.push(FieldError::new("quote", "fxPair", "A rate needs two different currencies"));
+        errors.push(FieldError::new(
+            "quote",
+            "fxPair",
+            "A rate needs two different currencies",
+        ));
     }
     let positive = match record.get("rate") {
         Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f > 0.0),
@@ -129,10 +133,18 @@ mod tests {
     /// R13: a pair is two currencies, a rate is positive.
     #[test]
     fn rates_refuse_a_same_currency_pair_and_a_non_positive_rate() {
-        let codes = |r: Value| rate_problems(&record(r)).iter().map(|e| e.code().to_owned()).collect::<Vec<_>>();
+        let codes = |r: Value| {
+            rate_problems(&record(r))
+                .iter()
+                .map(|e| e.code().to_owned())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(codes(json!({"base": "USD", "quote": "USD", "rate": 1})), ["fxPair"]);
         assert_eq!(codes(json!({"base": "USD", "quote": "EUR", "rate": 0})), ["fxRate"]);
-        assert_eq!(codes(json!({"base": "USD", "quote": "EUR", "rate": "-1.5"})), ["fxRate"]);
+        assert_eq!(
+            codes(json!({"base": "USD", "quote": "EUR", "rate": "-1.5"})),
+            ["fxRate"]
+        );
         assert!(codes(json!({"base": "USD", "quote": "EUR", "rate": "0.000000000001"})).is_empty());
     }
 }

@@ -106,6 +106,7 @@ fields validator picklists
 fields validator owner-rules
 fields validator user-definitions
 fields validator formulas
+fields validator money
 fields validator conditions
 fields validator derive
 fields validator value-display

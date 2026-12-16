@@ -44,7 +44,7 @@ pub const COLLECTION_KEYS: [&str; 11] = [
 ];
 
 /// The field keys a tenant may set.
-pub const FIELD_KEYS: [&str; 22] = [
+pub const FIELD_KEYS: [&str; 23] = [
     "name",
     "type",
     "displayName",
@@ -66,6 +66,7 @@ pub const FIELD_KEYS: [&str; 22] = [
     "autoNumber",
     "applicableWhen",
     "derive",
+    "money",
     "display",
 ];
 
@@ -308,6 +309,7 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("autoNumber", "autoNumber"),
         ("applicableWhen", "applicableWhen"),
         ("derive", "derive"),
+        ("money", "money"),
         ("display", "display"),
     ] {
         if let Some(value) = field.get(key) {

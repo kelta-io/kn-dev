@@ -38,8 +38,12 @@ pub const COLUMN_DISPLAY_SCHEMA_ID: &str =
 /// `derive.v1`: the value of `fields.derive` (kn-dev spec p8/16).
 pub const DERIVE_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json";
 
+/// `money-field.v1`: the value of `fields.money` (kn-dev spec p10/03 R2).
+pub const MONEY_FIELD_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json";
+
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 52] = [
+const FILES: [(&str, &str); 53] = [
     (
         "config/org-node-template-seed.v1.schema.json",
         include_str!("../../../schemas/config/org-node-template-seed.v1.schema.json"),
@@ -51,6 +55,10 @@ const FILES: [(&str, &str); 52] = [
     (
         "config/org-node-type-parents.v1.schema.json",
         include_str!("../../../schemas/config/org-node-type-parents.v1.schema.json"),
+    ),
+    (
+        "metadata/money-field.v1.schema.json",
+        include_str!("../../../schemas/metadata/money-field.v1.schema.json"),
     ),
     (
         "metadata/derive.v1.schema.json",

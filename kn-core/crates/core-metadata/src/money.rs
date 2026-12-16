@@ -207,3 +207,205 @@ mod tests {
         let _ = f;
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// The `money` attribute of a `fields` write (kn-dev spec p10/03 R2, R8, R9).
+// ---------------------------------------------------------------------------------------------
+
+use std::sync::Arc;
+
+use core_model::{Collection, MoneySpec};
+use futures::{FutureExt as _, future::BoxFuture};
+use serde_json::json;
+
+use crate::WriteError;
+use crate::definitions::text;
+use crate::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
+use crate::store::{self, Record, Tx};
+
+const ENTRY: &str = "MONEY";
+const NAME: &str = "money";
+
+struct AttributeRules;
+
+/// Installs the `money` attribute's rules on `fields`.
+pub fn bind(builder: HooksBuilder) -> HooksBuilder {
+    builder.validator("fields", NAME, Arc::new(AttributeRules))
+}
+
+fn attribute_error(code: &'static str, detail: &str) -> FieldError {
+    FieldError::new("money", code, detail)
+}
+
+/// The attribute of a `fields` row, `None` when absent.
+pub(crate) fn attribute(record: &Record) -> Result<Option<MoneySpec>, FieldError> {
+    record
+        .get("money")
+        .filter(|value| !value.is_null())
+        .map(|value| serde_json::from_value(value.clone()))
+        .transpose()
+        .map_err(|_| attribute_error("VALIDATION_FAILED", "The money attribute does not fit money-field.v1"))
+}
+
+/// The currency codes the attribute names.
+fn named(spec: &MoneySpec) -> Vec<&str> {
+    match &spec.currency {
+        MoneyCurrency::Fixed { code } => vec![code.as_str()],
+        MoneyCurrency::Variable { allowed } => allowed.iter().flatten().map(String::as_str).collect(),
+    }
+}
+
+/// The attribute rules that need no database (R2): the type, the bounds, the immutable mode and
+/// code.
+pub(crate) fn attribute_problems(before: Option<&Record>, after: &Record) -> Vec<FieldError> {
+    let entry = text(after, "fieldType") == Some(ENTRY);
+    let spec = match attribute(after) {
+        Ok(spec) => spec,
+        Err(error) => return vec![error],
+    };
+    let mut errors = Vec::new();
+    match &spec {
+        Some(_) if !entry => errors.push(attribute_error(
+            "moneyKey",
+            "Only a MONEY field takes a money attribute",
+        )),
+        Some(spec) => {
+            if matches!(spec.currency, MoneyCurrency::Variable { .. }) && (spec.min.is_some() || spec.max.is_some()) {
+                errors.push(attribute_error(
+                    "moneyBound",
+                    "A bound on a variable-currency field is a validation rule: 100 means different sums in JPY and USD",
+                ));
+            }
+            if let (Some(min), Some(max)) = (spec.min, spec.max)
+                && min > max
+            {
+                errors.push(attribute_error("moneyBound", "min is greater than max"));
+            }
+        }
+        None => {}
+    }
+    if entry && let Some(old) = before.filter(|b| text(b, "fieldType") == Some(ENTRY)) {
+        let old = attribute(old).ok().flatten();
+        let old_mode = old.as_ref().map_or("variable", |s| match s.currency {
+            MoneyCurrency::Fixed { .. } => "fixed",
+            MoneyCurrency::Variable { .. } => "variable",
+        });
+        let new_mode = spec.as_ref().map_or("variable", |s| match s.currency {
+            MoneyCurrency::Fixed { .. } => "fixed",
+            MoneyCurrency::Variable { .. } => "variable",
+        });
+        if old_mode != new_mode {
+            errors.push(attribute_error(
+                "immutable",
+                "The currency mode cannot change after create",
+            ));
+        } else if let (
+            Some(MoneySpec {
+                currency: MoneyCurrency::Fixed { code: was },
+                ..
+            }),
+            Some(MoneySpec {
+                currency: MoneyCurrency::Fixed { code: now },
+                ..
+            }),
+        ) = (&old, &spec)
+            && was != now
+        {
+            errors.push(attribute_error(
+                "immutable",
+                "The currency code of a fixed field cannot change",
+            ));
+        }
+    }
+    errors
+}
+
+impl ValidatorHook for AttributeRules {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let mut errors = attribute_problems(before, after);
+            if !errors.is_empty() {
+                return Ok(errors);
+            }
+            let (Some(spec), Some(currencies)) = (attribute(after).ok().flatten(), context.registry.get("currencies"))
+            else {
+                return Ok(errors);
+            };
+            for code in named(&spec) {
+                if store::find_by(tx, currencies, "code", &json!(code)).await?.is_empty() {
+                    errors.push(attribute_error(
+                        "moneyCurrency",
+                        &format!("{code} is not a currency of this tenant"),
+                    ));
+                }
+            }
+            Ok(errors)
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        [Trigger::AnyCreate, Trigger::AnyUpdate]
+            .iter()
+            .flat_map(|trigger| StoredRead::each(trigger, "currencies", &["code"]))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod attribute_tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn row(value: serde_json::Value) -> Record {
+        value.as_object().unwrap().clone()
+    }
+
+    fn codes(errors: Vec<FieldError>) -> Vec<String> {
+        errors.iter().map(|e| e.code().to_owned()).collect()
+    }
+
+    /// R2: a bound needs a fixed currency, and min is at most max.
+    #[test]
+    fn bounds_need_a_fixed_currency() {
+        let variable = row(json!({"fieldType": "MONEY", "money": {"currency": {"mode": "variable"}, "min": 0}}));
+        assert_eq!(codes(attribute_problems(None, &variable)), ["moneyBound"]);
+        let fixed = row(
+            json!({"fieldType": "MONEY", "money": {"currency": {"mode": "fixed", "code": "USD"}, "min": 0, "max": 100}}),
+        );
+        assert!(attribute_problems(None, &fixed).is_empty());
+        let inverted = row(
+            json!({"fieldType": "MONEY", "money": {"currency": {"mode": "fixed", "code": "USD"}, "min": 5, "max": 1}}),
+        );
+        assert_eq!(codes(attribute_problems(None, &inverted)), ["moneyBound"]);
+    }
+
+    /// R2: only a MONEY field takes the attribute.
+    #[test]
+    fn only_a_money_field_takes_it() {
+        let wrong = row(json!({"fieldType": "DECIMAL", "money": {"currency": {"mode": "variable"}}}));
+        assert_eq!(codes(attribute_problems(None, &wrong)), ["moneyKey"]);
+    }
+
+    /// R2: the mode and a fixed field's code are immutable; `allowed` may change.
+    #[test]
+    fn mode_and_fixed_code_are_immutable() {
+        let usd = row(json!({"fieldType": "MONEY", "money": {"currency": {"mode": "fixed", "code": "USD"}}}));
+        let eur = row(json!({"fieldType": "MONEY", "money": {"currency": {"mode": "fixed", "code": "EUR"}}}));
+        let variable = row(json!({"fieldType": "MONEY", "money": {"currency": {"mode": "variable"}}}));
+        let none = row(json!({"fieldType": "MONEY"}));
+        assert_eq!(codes(attribute_problems(Some(&usd), &eur)), ["immutable"]);
+        assert_eq!(codes(attribute_problems(Some(&usd), &variable)), ["immutable"]);
+        assert!(attribute_problems(Some(&variable), &none).is_empty());
+        let narrowed =
+            row(json!({"fieldType": "MONEY", "money": {"currency": {"mode": "variable", "allowed": ["USD"]}}}));
+        assert!(attribute_problems(Some(&variable), &narrowed).is_empty());
+    }
+}

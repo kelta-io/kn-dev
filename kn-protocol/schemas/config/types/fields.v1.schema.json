@@ -207,6 +207,68 @@
       "title": "Formula field definition v1",
       "type": "object"
     },
+    "money-field.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json",
+      "additionalProperties": false,
+      "description": "The `money` attribute of a MONEY field (kn-dev spec p10/03 R2). `currency` is fixed to one code or variable over an optional allowed list; `min` and `max` are minor units and only a fixed-currency field takes them.",
+      "properties": {
+        "currency": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "pattern": "^[A-Z]{3}$",
+                  "type": "string",
+                  "x-kn-ref": "currencies"
+                },
+                "mode": {
+                  "const": "fixed"
+                }
+              },
+              "required": [
+                "mode",
+                "code"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "allowed": {
+                  "items": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string",
+                    "x-kn-ref": "currencies"
+                  },
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "mode": {
+                  "const": "variable"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "max": {
+          "type": "integer"
+        },
+        "min": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "currency"
+      ],
+      "title": "MoneyField",
+      "type": "object"
+    },
     "picklist-options.v1": {
       "$defs": {
         "option": {
@@ -634,7 +696,7 @@
       "description": "The format of an auto-number field's numbers.",
       "title": "autoNumber",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 17
+      "x-kn-order": 18
     },
     "cascadeDelete": {
       "default": false,
@@ -643,7 +705,7 @@
       "type": "boolean",
       "x-kn-derived": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 24
+      "x-kn-order": 25
     },
     "classification": {
       "description": "pii, sensitive or secret. A secret is encrypted and never served; it is fixed at creation.",
@@ -655,7 +717,7 @@
       "title": "classification",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 33
+      "x-kn-order": 34
     },
     "collectionId": {
       "description": "Collection this row belongs to.",
@@ -679,13 +741,13 @@
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 31
+      "x-kn-order": 32
     },
     "constraints": {
       "description": "JSON validation constraints for the field.",
       "title": "constraints",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 18
+      "x-kn-order": 19
     },
     "defaultValue": {
       "description": "Value applied when none is supplied.",
@@ -706,14 +768,14 @@
       "title": "description",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 19
+      "x-kn-order": 20
     },
     "display": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json",
       "description": "How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment.",
       "title": "display",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 16
+      "x-kn-order": 17
     },
     "displayName": {
       "description": "Label shown in the UI instead of the raw name.",
@@ -729,7 +791,7 @@
       "title": "encrypted",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 32
+      "x-kn-order": 33
     },
     "fieldOrder": {
       "description": "Ordinal position of the field within the collection.",
@@ -760,7 +822,7 @@
       "description": "JSON type-specific settings (currency code, formula, rollup, masking).",
       "title": "fieldTypeConfig",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 20
+      "x-kn-order": 21
     },
     "formula": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json",
@@ -775,7 +837,7 @@
       "title": "hierarchical",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 26
+      "x-kn-order": 27
     },
     "immutable": {
       "default": false,
@@ -783,7 +845,7 @@
       "title": "immutable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 30
+      "x-kn-order": 31
     },
     "indexed": {
       "default": false,
@@ -800,7 +862,14 @@
       "title": "inverseName",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 23
+      "x-kn-order": 24
+    },
+    "money": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json",
+      "description": "A MONEY field's currency (fixed to one code, or variable over an allowed list) and, for a fixed currency, its bounds in minor units.",
+      "title": "money",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 16
     },
     "name": {
       "description": "API name of the field, as it appears in JSON:API attributes.",
@@ -822,7 +891,7 @@
       "title": "referenceCollectionId",
       "type": "string",
       "x-kn-field-type": "LOOKUP",
-      "x-kn-order": 25,
+      "x-kn-order": 26,
       "x-kn-ref": {
         "by": "id",
         "onDelete": "restrict",
@@ -846,7 +915,7 @@
       "title": "relationshipName",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 22
+      "x-kn-order": 23
     },
     "relationshipType": {
       "description": "LOOKUP (nullable, set null on delete) or MASTER_DETAIL (required, cascade).",
@@ -855,7 +924,7 @@
       "type": "string",
       "x-kn-derived": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 21
+      "x-kn-order": 22
     },
     "required": {
       "default": false,
@@ -878,7 +947,7 @@
       "title": "searchable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 29
+      "x-kn-order": 30
     },
     "systemMaintained": {
       "default": false,
@@ -886,7 +955,7 @@
       "title": "systemMaintained",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 28
+      "x-kn-order": 29
     },
     "trackHistory": {
       "default": false,
@@ -894,7 +963,7 @@
       "title": "trackHistory",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 27
+      "x-kn-order": 28
     },
     "uniqueConstraint": {
       "default": false,
