@@ -425,6 +425,8 @@ fn dispatcher_on(
         core_model::VALIDATION_RULES,
         // Kn-dev spec p2/47: a seal rule belongs to its collection's definition too.
         core_model::SEAL_RULES,
+        // Kn-dev spec p10/01: a lifecycle is part of its collection's definition too.
+        core_model::LIFECYCLES,
         // Kn-dev spec p4/11: a collection's definition carries its module bindings.
         core_model::module_bindings::TENANT_MODULES,
     ] {

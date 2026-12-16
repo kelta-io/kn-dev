@@ -345,6 +345,9 @@ pub struct Collection {
     pub rules: Vec<ValidationRule>,
     /// A user collection's active seal rules, in name order (kn-dev spec p2/47).
     pub seals: Vec<SealRule>,
+    /// A user collection's active lifecycles, in name order (kn-dev spec p10/01): each binds one
+    /// picklist field to a graph of states and transitions.
+    pub lifecycles: Vec<Lifecycle>,
     /// A user collection's module bindings, in run order (kn-dev spec p4/11): the wasm hooks and
     /// validators of the tenant's enabled installs. Empty on a system collection, which never
     /// binds.
@@ -483,6 +486,100 @@ pub struct SealRule {
     pub override_by: Option<String>,
     /// `errorMessage`, served as written.
     pub message: String,
+}
+
+/// Whether a transition asks for a statement or a date (kn-dev spec p10/01 R7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Need {
+    /// Not asked for; a request that sends it is refused.
+    #[default]
+    None,
+    /// Accepted.
+    Optional,
+    /// Must be sent.
+    Required,
+}
+
+impl Need {
+    /// `none`, `optional` or `required`; anything else is `none`.
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "optional" => Self::Optional,
+            "required" => Self::Required,
+            _ => Self::None,
+        }
+    }
+
+    /// The stored word.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Optional => "optional",
+            Self::Required => "required",
+        }
+    }
+}
+
+/// One state of a lifecycle (kn-dev spec p10/01 R3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LifecycleState {
+    /// An option of the bound picklist.
+    pub name: String,
+    /// No transition leaves it.
+    pub is_final: bool,
+}
+
+/// One named transition of a lifecycle (kn-dev spec p10/01 R4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Transition {
+    /// Unique in the lifecycle.
+    pub name: String,
+    /// The label a client shows.
+    pub display_name: String,
+    /// The states it leaves.
+    pub from: Vec<String>,
+    /// The state it enters.
+    pub to: String,
+    /// A boolean formula over the record after the transition's own changes.
+    pub guard: Option<String>,
+    /// Served as written when the guard is false.
+    pub guard_message: Option<String>,
+    /// The permission the caller must hold.
+    pub permission: Option<String>,
+    /// Whether the request carries a reason.
+    pub reason: Need,
+    /// Whether the request carries an effective date.
+    pub effective_date: Need,
+    /// The fields the request may set in the same write.
+    pub inputs: Vec<String>,
+    /// Fixed field changes applied on every firing, in order.
+    pub set: Vec<(String, serde_json::Value)>,
+    /// Only an approval outcome fires it.
+    pub approval_only: bool,
+}
+
+/// One active `lifecycles` row, as a write runs it (kn-dev spec p10/01 R1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lifecycle {
+    /// `name`, unique in the tenant.
+    pub name: String,
+    /// The bound picklist field.
+    pub field: String,
+    /// The state a create without one takes.
+    pub initial_state: String,
+    /// The states a record may be created in.
+    pub create_states: Vec<String>,
+    /// The states.
+    pub states: Vec<LifecycleState>,
+    /// The transitions.
+    pub transitions: Vec<Transition>,
+}
+
+impl Lifecycle {
+    /// The transition named `name`.
+    pub fn transition(&self, name: &str) -> Option<&Transition> {
+        self.transitions.iter().find(|t| t.name == name)
+    }
 }
 
 /// The rows a user collection's definition came from: record history reads no control table on
@@ -1556,6 +1653,7 @@ fn resolve(
         rollups: Vec::new(),
         rules: Vec::new(),
         seals: Vec::new(),
+        lifecycles: Vec::new(),
         extensions: Vec::new(),
         definition_stamp: None,
         identity: None,

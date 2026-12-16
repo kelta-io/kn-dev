@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use core_model::kernel::{COLLECTIONS, FIELD_TYPES, FIELDS};
-use core_model::{SEAL_RULES, VALIDATION_RULES};
+use core_model::{LIFECYCLES, SEAL_RULES, VALIDATION_RULES};
 use futures::future::BoxFuture;
 use kn_db::{Db, DbError, TenantId, TenantScope};
 use kn_nats::config::{ConfigChange, ConfigDelivery, ConfigRegistry};
@@ -206,7 +206,8 @@ impl UserCollections {
             Some(COLLECTIONS) => Some(changed.record_id),
             // Spec p2/26: a rule belongs to its collection's definition.
             Some(FIELDS) | Some(VALIDATION_RULES) | Some(SEAL_RULES) => changed.parents.get("collectionId").copied(),
-            Some(FIELD_TYPES) | Some("global-picklists") => None,
+            // Kn-dev spec p10/01: a lifecycle names its collection, so a change reloads the tenant.
+            Some(FIELD_TYPES) | Some("global-picklists") | Some(LIFECYCLES) => None,
             _ => return Ok(()),
         };
         let deleted = delivery.collection() == Some(COLLECTIONS) && delivery.change() == ConfigChange::Deleted;

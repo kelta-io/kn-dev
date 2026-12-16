@@ -36,14 +36,18 @@ pub use module_bindings::{BindingKind, BindingSpec, ModuleBinding};
 pub use package::{Apply, Manifest, Package, PackageDocument, PlatformFile, RecordFile};
 pub use platform::{PlatformLookup, PlatformResource};
 pub use registry::{
-    AuthorizationVersion, ChildRollup, Collection, CollectionIdentity, Field, Origin, Pattern, RangeKey, RangeKind,
-    RuleEvent, RuleSeverity, SealOperations, SealRule, SystemCollectionRegistry, ToMany, UniqueKey, ValidationRule,
-    to_many_of,
+    AuthorizationVersion, ChildRollup, Collection, CollectionIdentity, Field, Lifecycle, LifecycleState, Need, Origin,
+    Pattern, RangeKey, RangeKind, RuleEvent, RuleSeverity, SealOperations, SealRule, SystemCollectionRegistry, ToMany,
+    Transition, UniqueKey, ValidationRule, to_many_of,
 };
 pub use tree::{RangeItem, Tree, TreeReads, TreeScope, UniqueItem, UniqueScope};
 
 /// The name of the `validation-rules` collection (spec p2/26).
 pub const VALIDATION_RULES: &str = "validation-rules";
+/// The name of the `lifecycles` collection (kn-dev spec p10/01).
+pub const LIFECYCLES: &str = "lifecycles";
+/// The name of the `record-transitions` collection (kn-dev spec p10/01 R25).
+pub const RECORD_TRANSITIONS: &str = "record-transitions";
 /// The name of the `seal-rules` collection (kn-dev spec p2/47).
 pub const SEAL_RULES: &str = "seal-rules";
 pub use spec::{

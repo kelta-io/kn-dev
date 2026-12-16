@@ -195,6 +195,11 @@ const FILES: [(&str, &str); 53] = [
         "approvals/approval-process.v1.schema.json",
         include_str!("../../../schemas/approvals/approval-process.v1.schema.json"),
     ),
+    // Kn-dev spec p10/01: the states and transitions of `lifecycles`.
+    (
+        "lifecycles/lifecycle.v1.schema.json",
+        include_str!("../../../schemas/lifecycles/lifecycle.v1.schema.json"),
+    ),
     // Kn-dev spec p5/02: the two JSON fields of `auth-methods`.
     (
         "identity/auth-method-user-types.v1.schema.json",

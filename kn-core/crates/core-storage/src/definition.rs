@@ -9,9 +9,9 @@
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
 use core_model::{
-    Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleBinding, OwnerScope, OwnerSpec,
-    RangeItem, ReferenceSpec, RuleEvent, RuleSeverity, SealOperations, SealRule, SystemCollectionRegistry, Tenancy,
-    Tree, UniqueItem, UniqueScope, ValidationRule,
+    Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, Lifecycle, LifecycleState, ModuleBinding,
+    Need, OwnerScope, OwnerSpec, RangeItem, ReferenceSpec, RuleEvent, RuleSeverity, SealOperations, SealRule,
+    SystemCollectionRegistry, Tenancy, Transition, Tree, UniqueItem, UniqueScope, ValidationRule,
 };
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
@@ -196,6 +196,9 @@ pub struct UserCollection {
     /// Its active seal rules, in name order (kn-dev spec p2/47), read with the definition like the
     /// rules, so a seal rule write's version bump makes a stale pod retry.
     pub seals: Vec<SealRule>,
+    /// Its active lifecycles (kn-dev spec p10/01), in name order, read with the definition like
+    /// the seals, so a lifecycle write's version bump makes a stale pod retry.
+    pub lifecycles: Vec<Lifecycle>,
     /// Its module bindings, in run order (kn-dev spec p4/11), read with the definition like the
     /// rules: the rows of `module_wasm_binding` that name it or `*`.
     pub extensions: Vec<ModuleBinding>,
@@ -291,6 +294,7 @@ impl UserCollection {
         collection.tree = self.tree;
         collection.rules = self.rules.clone();
         collection.seals = self.seals.clone();
+        collection.lifecycles = self.lifecycles.clone();
         collection.extensions = self.extensions.clone();
         collection.definition_stamp = Some((self.id, self.version));
         // Spec p2/21 Annex A: the identities a sealed value binds.
@@ -619,6 +623,103 @@ pub async fn stored_seals(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Vec<SealRul
     rows.iter().map(|r| seal(r).map(|(_, rule)| rule)).collect()
 }
 
+/// The columns of a `lifecycle` row, in [`lifecycle`]'s order.
+macro_rules! lifecycle_select {
+    ($from:literal) => {
+        concat!(
+            "SELECT name, field_name, initial_state, create_states, states, transitions, collection_name ",
+            $from
+        )
+    };
+}
+
+const LIFECYCLES: &str =
+    lifecycle_select!("FROM lifecycle WHERE tenant_id = $1 AND active ORDER BY collection_name, name");
+const COLLECTION_LIFECYCLES: &str =
+    lifecycle_select!("FROM lifecycle WHERE tenant_id = $1 AND collection_name = $2 AND active ORDER BY name");
+
+fn need(value: Option<&Value>) -> Need {
+    value.and_then(Value::as_str).map(Need::parse).unwrap_or_default()
+}
+
+fn transition(value: &Value) -> Option<Transition> {
+    let text = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
+    Some(Transition {
+        name: text("name")?,
+        display_name: text("displayName").unwrap_or_else(|| text("name").unwrap_or_default()),
+        from: strings_of(value.get("from").cloned().unwrap_or(Value::Null)),
+        to: text("to")?,
+        guard: text("guard").filter(|g| !g.trim().is_empty()),
+        guard_message: text("guardMessage"),
+        permission: text("permission").filter(|p| !p.is_empty()),
+        reason: need(value.get("reason")),
+        effective_date: need(value.get("effectiveDate")),
+        inputs: strings_of(value.get("inputs").cloned().unwrap_or(Value::Null)),
+        set: value
+            .get("set")
+            .and_then(Value::as_array)
+            .map(|set| {
+                set.iter()
+                    .filter_map(|entry| {
+                        Some((
+                            entry.get("field")?.as_str()?.to_owned(),
+                            entry.get("value").cloned().unwrap_or(Value::Null),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        approval_only: value.get("approvalOnly").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+/// A stored lifecycle row, with the collection it governs.
+pub fn lifecycle(row: &PgRow) -> Result<(String, Lifecycle), DbError> {
+    let create: Option<Value> = row.try_get(3)?;
+    let states: Value = row.try_get(4)?;
+    let transitions: Value = row.try_get(5)?;
+    let initial_state: String = row.try_get(2)?;
+    let mut create_states = strings_of(create.unwrap_or(Value::Null));
+    if create_states.is_empty() {
+        create_states = vec![initial_state.clone()];
+    }
+    let lifecycle = Lifecycle {
+        name: row.try_get(0)?,
+        field: row.try_get(1)?,
+        initial_state,
+        create_states,
+        states: states
+            .as_array()
+            .map(|states| {
+                states
+                    .iter()
+                    .filter_map(|state| {
+                        Some(LifecycleState {
+                            name: state.get("name")?.as_str()?.to_owned(),
+                            is_final: state.get("final").and_then(Value::as_bool).unwrap_or(false),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        transitions: transitions
+            .as_array()
+            .map(|all| all.iter().filter_map(transition).collect())
+            .unwrap_or_default(),
+    };
+    Ok((row.try_get(6)?, lifecycle))
+}
+
+/// Every active lifecycle of collection `name`, in name order.
+pub async fn stored_lifecycles(tx: &mut TenantTx<'_>, name: &str) -> Result<Vec<Lifecycle>, DbError> {
+    let rows = sqlx::query(COLLECTION_LIFECYCLES)
+        .bind(tx.tenant().as_uuid())
+        .bind(name)
+        .fetch_all(tx.conn())
+        .await?;
+    rows.iter().map(|r| lifecycle(r).map(|(_, l)| l)).collect()
+}
+
 /// The columns of a `module_wasm_binding` row, in [`binding`]'s order.
 macro_rules! binding_select {
     ($from:literal) => {
@@ -830,6 +931,7 @@ fn collection(
     types: &[FieldTypeEntry],
     rules: Vec<ValidationRule>,
     seals: Vec<SealRule>,
+    lifecycles: Vec<Lifecycle>,
     bindings: &[(String, ModuleBinding)],
 ) -> Result<UserCollection, DbError> {
     let (
@@ -873,6 +975,7 @@ fn collection(
         owner_scope_reads: reads,
         rules,
         seals,
+        lifecycles,
         extensions,
         track_history,
         flow_access: FlowAccess::parse(&flow_access),
@@ -1014,6 +1117,12 @@ async fn load_definitions(
         let (collection_id, rule) = seal(row)?;
         seals_of.entry(collection_id).or_default().push(rule);
     }
+    let lifecycle_rows = sqlx::query(LIFECYCLES).bind(tenant).fetch_all(tx.conn()).await?;
+    let mut lifecycles_of: std::collections::BTreeMap<String, Vec<Lifecycle>> = Default::default();
+    for row in &lifecycle_rows {
+        let (collection, lifecycle) = lifecycle(row)?;
+        lifecycles_of.entry(collection).or_default().push(lifecycle);
+    }
     let bindings = sqlx::query(BINDINGS)
         .bind(tenant)
         .fetch_all(tx.conn())
@@ -1026,7 +1135,8 @@ async fn load_definitions(
             let fields = by_collection.remove(&row.0).unwrap_or_default();
             let rules = rules_of.remove(&row.0).unwrap_or_default();
             let seals = seals_of.remove(&row.0).unwrap_or_default();
-            collection(row, fields, &types, rules, seals, &bindings)
+            let lifecycles = lifecycles_of.remove(&row.1).unwrap_or_default();
+            collection(row, fields, &types, rules, seals, lifecycles, &bindings)
         })
         .collect()
 }
@@ -1075,6 +1185,7 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
         .iter()
         .map(|r| seal(r).map(|(_, rule)| rule))
         .collect::<Result<Vec<_>, _>>()?;
+    let lifecycles = stored_lifecycles(tx, &row.1).await?;
     let bindings = sqlx::query(COLLECTION_BINDINGS)
         .bind(tx.tenant().as_uuid())
         .bind(&row.1)
@@ -1083,7 +1194,7 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
         .iter()
         .map(binding)
         .collect::<Result<Vec<_>, _>>()?;
-    collection(row, fields, &types, rules, seals, &bindings)
+    collection(row, fields, &types, rules, seals, lifecycles, &bindings)
 }
 
 /// The user collection named `name`, read in `tx` (spec p1/08 C21: a registry miss and a stale

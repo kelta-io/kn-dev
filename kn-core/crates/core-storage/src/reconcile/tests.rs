@@ -54,6 +54,7 @@ fn projects() -> UserCollection {
         owner_scope_reads: None,
         rules: Vec::new(),
         seals: Vec::new(),
+        lifecycles: Vec::new(),
         extensions: Vec::new(),
         track_history: false,
         flow_access: core_model::FlowAccess::Write,

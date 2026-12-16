@@ -1,0 +1,153 @@
+{
+  "name": "record-transitions",
+  "displayName": "Record transitions",
+  "description": "The stage history of a record (kn-dev spec p10/01 R25-R29): who moved it, when, from which state to which, why and effective when. Written by the transition engine in the firing's own transaction, never by a caller; append-only (a PATCH or DELETE is refused, only retention deletes). Read as the subject record is: a caller reads a record's transitions through `filter[collection]` and `filter[record]`, or every row of a collection it reads whole.",
+  "table": "record_transition",
+  "kind": "log",
+  "readOnly": true,
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "The transition engine records each move; `POST /api/record-transitions` fires one."
+  },
+  "treeScope": "node",
+  "treeReads": "down",
+  "fields": [
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "reference": {
+        "collection": "org-nodes",
+        "relationshipName": "Org Node"
+      },
+      "description": "The org node the subject record sits at."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "column": "collection_name",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The subject record's collection, by name: the type of the record relationship."
+    },
+    {
+      "name": "record",
+      "type": "LOOKUP",
+      "column": "record_id",
+      "required": true,
+      "systemMaintained": true,
+      "reference": {
+        "typeField": "collection"
+      },
+      "description": "The subject record: polymorphic, its type is collection."
+    },
+    {
+      "name": "lifecycle",
+      "type": "STRING",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The lifecycle's name, as written then."
+    },
+    {
+      "name": "transition",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The transition fired; null on the row a create writes."
+    },
+    {
+      "name": "fromState",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 255
+      },
+      "description": "The state left; null on a create row."
+    },
+    {
+      "name": "toState",
+      "type": "STRING",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 255
+      },
+      "description": "The state entered."
+    },
+    {
+      "name": "reason",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 2000
+      },
+      "description": "The statement the firing carried."
+    },
+    {
+      "name": "effectiveDate",
+      "type": "DATE",
+      "systemMaintained": true,
+      "description": "The date the move takes effect."
+    },
+    {
+      "name": "recordVersion",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "The version number the write made, when the collection tracks history."
+    },
+    {
+      "name": "changeSource",
+      "type": "STRING",
+      "required": true,
+      "systemMaintained": true,
+      "enum": [
+        "API",
+        "WORKFLOW",
+        "APPROVAL",
+        "IMPORT",
+        "BULK"
+      ],
+      "description": "How the write arrived, as record history names it."
+    },
+    {
+      "name": "actor",
+      "type": "LOOKUP",
+      "column": "actor_id",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The acting user; null for a platform write."
+    },
+    {
+      "name": "flowRun",
+      "type": "LOOKUP",
+      "column": "flow_run_id",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "flow-runs"
+      },
+      "description": "The run whose step fired it."
+    },
+    {
+      "name": "approvalRequest",
+      "type": "LOOKUP",
+      "column": "approval_request_id",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "approval-requests"
+      },
+      "description": "The request whose outcome fired it."
+    }
+  ]
+}

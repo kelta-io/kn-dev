@@ -1,0 +1,126 @@
+{
+  "name": "lifecycles",
+  "displayName": "Lifecycles",
+  "description": "A declarative state machine on a user collection (kn-dev spec p10/01): one item binds a picklist field to a graph of states and named transitions, each with the states it leaves, the state it enters, an optional guard formula and permission, whether it needs a reason or an effective date, fixed field changes and approval gating. While a lifecycle is active the field changes only through a transition (`POST /api/record-transitions`). One item is the whole graph: it is saved, checked, versioned and applied as one.",
+  "table": "lifecycle",
+  "naturalKey": [
+    "name"
+  ],
+  "moduleWrite": "user",
+  "displayField": "displayName",
+  "immutableFields": [
+    "name",
+    "collection",
+    "field"
+  ],
+  "readPermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+      },
+      "description": "The natural key, unique per tenant. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      }
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "access": true,
+      "description": "An inactive lifecycle binds nothing: its field is an ordinary picklist again."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "reference": {
+        "collection": "collections"
+      },
+      "description": "The user collection it governs, by name. Immutable after create; the collection cannot be deleted while a lifecycle names it."
+    },
+    {
+      "name": "field",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "access": true,
+      "reference": {
+        "collection": "fields",
+        "within": {
+          "attribute": "collection"
+        }
+      },
+      "description": "The bound picklist field. Immutable; it cannot be deleted while bound."
+    },
+    {
+      "name": "initialState",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 255
+      },
+      "access": true,
+      "description": "The state a create that sends none takes."
+    },
+    {
+      "name": "createStates",
+      "type": "JSON",
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/$defs/createStates",
+      "description": "The states a record may be created in; default the initial state."
+    },
+    {
+      "name": "states",
+      "type": "JSON",
+      "required": true,
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/properties/states",
+      "description": "The states: every active option of the picklist, each once."
+    },
+    {
+      "name": "transitions",
+      "type": "JSON",
+      "required": true,
+      "access": true,
+      "default": [],
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/properties/transitions",
+      "description": "The named transitions."
+    }
+  ]
+}
