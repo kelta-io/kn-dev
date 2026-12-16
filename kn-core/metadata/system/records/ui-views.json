@@ -7235,7 +7235,10 @@
               },
               "listRoute": "core.connectors",
               "recordRoute": "core.connectors.edit",
-              "newRoute": "core.connectors.new"
+              "newRoute": "core.connectors.new",
+              "actions": [
+                "core.connectors.test"
+              ]
             },
             "slots": {},
             "events": {}

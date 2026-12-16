@@ -11,6 +11,7 @@
       "core.collections.delete",
       "core.connected-apps.grants",
       "core.connected-apps.secrets",
+      "core.connectors.test",
       "core.credentials.test",
       "core.modules.dead-letter-discard",
       "core.modules.dead-letter-replay",

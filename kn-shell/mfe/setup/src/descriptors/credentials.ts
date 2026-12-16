@@ -34,6 +34,37 @@ export const credentialsTestDescriptor: SetupDescriptor = {
   },
 };
 
+/** `core.connectors.test`: a confirmed self-test of a vendor connector (kn-dev spec p10/16 R38). */
+export const connectorTestDescriptor: SetupDescriptor = {
+  authorPermission: 'MANAGE_CONNECTORS',
+  key: 'core.connectors.test',
+  displayName: 'Test connector',
+  description:
+    "Tests a connector after explicit confirmation by posting connector-tests, and shows its credential, operation and inbound results; never displays a secret or the vendor's answer.",
+  category: 'actions',
+  icon: 'check-circle',
+  version: '1.0.0',
+  placements: ['record-action'],
+  codeExport: null,
+  propsSchema: { type: 'object', properties: {}, additionalProperties: false },
+  events: [],
+  slots: [],
+  testIds: {
+    root: 'connector-test-dialog',
+    parts: [
+      { id: 'connector-test-confirm', description: 'Confirms one test; disabled while pending.' },
+      { id: 'connector-test-close', description: 'Closes without starting another test.' },
+      { id: 'connector-test-result', description: 'The credential, operation and inbound results.' },
+    ],
+  },
+  a11y: {
+    pattern: 'dialog',
+    keyboard: [{ keys: 'Escape', action: 'Closes the dialog.' }],
+    notes:
+      "Returns focus to the record action menu; the result is a live status list of closed values, never the vendor's answer.",
+  },
+};
+
 /** `kn.platform-credentials`: the platform's vault for a platform admin (C11). */
 export const platformCredentialsDescriptor: ComponentDescriptor = {
   key: 'kn.platform-credentials',

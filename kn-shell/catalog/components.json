@@ -638,6 +638,58 @@
             "keys": "Escape"
           }
         ],
+        "notes": "Returns focus to the record action menu; the result is a live status list of closed values, never the vendor's answer.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_CONNECTORS",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "Tests a connector after explicit confirmation by posting connector-tests, and shows its credential, operation and inbound results; never displays a secret or the vendor's answer.",
+      "displayName": "Test connector",
+      "events": [],
+      "icon": "check-circle",
+      "key": "core.connectors.test",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [
+          {
+            "description": "Confirms one test; disabled while pending.",
+            "id": "connector-test-confirm"
+          },
+          {
+            "description": "Closes without starting another test.",
+            "id": "connector-test-close"
+          },
+          {
+            "description": "The credential, operation and inbound results.",
+            "id": "connector-test-result"
+          }
+        ],
+        "root": "connector-test-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
         "notes": "Returns focus to the record action menu; the result is a live status with its code, never the destination's answer.",
         "pattern": "dialog"
       },

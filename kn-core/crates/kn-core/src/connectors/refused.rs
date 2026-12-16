@@ -9,11 +9,12 @@
 //! stranger's invented names write nothing.
 
 use core_connectors::call::StoreError;
+use core_outbox::Emitter;
 use jiff::{SignedDuration, Timestamp};
 use kn_audit::details::{Coalescing, ConnectorInboundRefused};
 use kn_audit::{Actor, AuditEvent, Target};
-use kn_db::{NodeBinding, TenantScope};
-use kn_jobs::NewJob;
+use kn_db::{Db, NodeBinding, TenantScope};
+use kn_jobs::{JobQueue, NewJob};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -36,9 +37,32 @@ fn failed(error: impl std::fmt::Display) -> StoreError {
 /// # Errors
 /// The statements', or the audit queue's.
 pub async fn record(runtime: &Connectors, tenant: &TenantScope, connector: &str) -> Result<(), StoreError> {
-    let window = runtime.settings_view(tenant).await.u64_or(WINDOW, 300).clamp(1, 86_400);
-    let mut tx = runtime
-        .db()
+    let window = runtime.settings_view(tenant).await.u64_or(WINDOW, 300);
+    record_in(
+        runtime.db(),
+        runtime.emitter(),
+        runtime.queue(),
+        tenant,
+        connector,
+        window,
+    )
+    .await
+}
+
+/// [`record`] over its parts, `window` in seconds (clamped to a day).
+///
+/// # Errors
+/// The statements', or the audit queue's.
+pub async fn record_in(
+    db: &Db,
+    emitter: &Emitter,
+    queue: &JobQueue,
+    tenant: &TenantScope,
+    connector: &str,
+    window: u64,
+) -> Result<(), StoreError> {
+    let window = window.clamp(1, 86_400);
+    let mut tx = db
         .begin_tenant(tenant, NodeBinding::root("kn-core:connectors/refused-audit"))
         .await
         .map_err(failed)?;
@@ -74,11 +98,10 @@ pub async fn record(runtime: &Connectors, tenant: &TenantScope, connector: &str)
             .details(&details)
             .build()
             .map_err(failed)?;
-        let queue = runtime.emitter().audit().ok_or_else(|| failed("no audit queue"))?;
-        pending.push(kn_audit::enqueue(queue, &mut tx, event).await.map_err(failed)?);
+        let audit = emitter.audit().ok_or_else(|| failed("no audit queue"))?;
+        pending.push(kn_audit::enqueue(audit, &mut tx, event).await.map_err(failed)?);
         let context = kn_jobs::NodeContext::system(tx.tenant(), "core.connectors.attempt");
-        runtime
-            .queue()
+        queue
             .enqueue(
                 &mut tx,
                 &context,
@@ -88,7 +111,7 @@ pub async fn record(runtime: &Connectors, tenant: &TenantScope, connector: &str)
             .await
             .map_err(failed)?;
     }
-    runtime.emitter().outbox().commit(tx, pending).await.map_err(failed)?;
+    emitter.outbox().commit(tx, pending).await.map_err(failed)?;
     Ok(())
 }
 
@@ -97,8 +120,15 @@ pub async fn record(runtime: &Connectors, tenant: &TenantScope, connector: &str)
 /// # Errors
 /// The statements', or the audit queue's.
 pub async fn close(runtime: &Connectors, tenant: &TenantScope, connector: &str) -> Result<(), StoreError> {
-    let mut tx = runtime
-        .db()
+    close_in(runtime.db(), runtime.emitter(), tenant, connector).await
+}
+
+/// [`close`] over its parts.
+///
+/// # Errors
+/// The statements', or the audit queue's.
+pub async fn close_in(db: &Db, emitter: &Emitter, tenant: &TenantScope, connector: &str) -> Result<(), StoreError> {
+    let mut tx = db
         .begin_tenant(tenant, NodeBinding::root("kn-core:connectors/refused-audit"))
         .await
         .map_err(failed)?;
@@ -130,13 +160,8 @@ pub async fn close(runtime: &Connectors, tenant: &TenantScope, connector: &str) 
         .details(&details)
         .build()
         .map_err(failed)?;
-    let queue = runtime.emitter().audit().ok_or_else(|| failed("no audit queue"))?;
-    let receipt = kn_audit::enqueue(queue, &mut tx, event).await.map_err(failed)?;
-    runtime
-        .emitter()
-        .outbox()
-        .commit(tx, vec![receipt])
-        .await
-        .map_err(failed)?;
+    let audit = emitter.audit().ok_or_else(|| failed("no audit queue"))?;
+    let receipt = kn_audit::enqueue(audit, &mut tx, event).await.map_err(failed)?;
+    emitter.outbox().commit(tx, vec![receipt]).await.map_err(failed)?;
     Ok(())
 }

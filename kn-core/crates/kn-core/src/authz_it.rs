@@ -3313,6 +3313,7 @@ mod bulk_jobs;
 mod calculations;
 mod cascades;
 mod connected_apps;
+mod connector_audit;
 mod connectors;
 mod lifecycles;
 pub(crate) mod operation_plans;

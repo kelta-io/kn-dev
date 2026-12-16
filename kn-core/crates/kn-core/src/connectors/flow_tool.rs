@@ -60,44 +60,40 @@ impl FlowTool {
             records,
         }
     }
+}
 
-    /// R29, R42: the run-as (the user the run acts as, and the principal it acts through) still
-    /// holds `API_ACCESS` and `CALL_CONNECTORS`. A run with no user, or one that does not, fails
-    /// `Connector.Forbidden` (definite, before any request row); authorization that has not
-    /// converged is `Connector.Unavailable` and retries.
-    async fn run_as_may_call(&self, call: &ToolCall<'_>) -> Result<(), FlowError> {
-        let forbidden = |cause| flow_error(ErrorName::Forbidden, cause, true, None);
-        let (Some(user), Some(context)) = (call.actor, call.context) else {
-            return Err(forbidden("the run has no user to act as"));
-        };
-        let binding = context.assignment().map(|assignment| kn_service::assertion::Binding {
-            node: context.node(),
-            assignment,
-        });
-        let identity = crate::record_tools::run_identity_for_documents(
-            &self.records,
-            call.tenant.id(),
-            user,
-            call.actor_via,
-            binding,
-        )
-        .ok_or_else(|| forbidden("the run's user cannot act"))?;
-        let unavailable = || flow_error(ErrorName::Unavailable, "authorization-converging", false, None);
-        let mut tx = self
-            .db
-            .begin_tenant(call.tenant, NodeBinding::root("kn-core:connectors/flow-tool"))
-            .await
-            .map_err(|_| unavailable())?;
-        let held =
-            crate::calculations::acting::permitted(&self.records, &identity, &mut tx, super::doors::CALL_PERMISSION)
-                .await;
-        // Read only: nothing was written.
-        let _ = tx.commit().await;
-        match held {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(forbidden("the run's user does not hold CALL_CONNECTORS")),
-            Err(_) => Err(unavailable()),
-        }
+/// R29, R42: the run-as (the user the run acts as, and the principal it acts through) still
+/// holds `API_ACCESS` and `CALL_CONNECTORS`. A run with no user, or one that does not, fails
+/// `Connector.Forbidden` (definite, before any request row); authorization that has not
+/// converged is `Connector.Unavailable` and retries.
+pub(crate) async fn run_as_may_call(
+    records: &RecordsState<RecordGate>,
+    db: &Db,
+    call: &ToolCall<'_>,
+) -> Result<(), FlowError> {
+    let forbidden = |cause| flow_error(ErrorName::Forbidden, cause, true, None);
+    let (Some(user), Some(context)) = (call.actor, call.context) else {
+        return Err(forbidden("the run has no user to act as"));
+    };
+    let binding = context.assignment().map(|assignment| kn_service::assertion::Binding {
+        node: context.node(),
+        assignment,
+    });
+    let identity =
+        crate::record_tools::run_identity_for_documents(records, call.tenant.id(), user, call.actor_via, binding)
+            .ok_or_else(|| forbidden("the run's user cannot act"))?;
+    let unavailable = || flow_error(ErrorName::Unavailable, "authorization-converging", false, None);
+    let mut tx = db
+        .begin_tenant(call.tenant, NodeBinding::root("kn-core:connectors/flow-tool"))
+        .await
+        .map_err(|_| unavailable())?;
+    let held = crate::calculations::acting::permitted(records, &identity, &mut tx, super::doors::CALL_PERMISSION).await;
+    // Read only: nothing was written.
+    let _ = tx.commit().await;
+    match held {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(forbidden("the run's user does not hold CALL_CONNECTORS")),
+        Err(_) => Err(unavailable()),
     }
 }
 
@@ -144,6 +140,47 @@ fn output_of(outcome: &Outcome) -> Value {
     result
 }
 
+/// R26: `CANCELLED` for every request of `requests` still `PENDING`, with its two events.
+///
+/// # Errors
+/// The statements', or the event's, as text.
+pub async fn cancel_requests(emitter: &Emitter, tx: &mut TenantTx<'_>, requests: &[Uuid]) -> Result<(), String> {
+    for id in requests {
+        let moved: Option<(String, String)> = sqlx::query_as(
+            "UPDATE connector_request SET status = 'CANCELLED', completed_at = now(), updated_at = now() \
+                     WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' RETURNING connector, operation",
+        )
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(|e| e.to_string())?;
+        let Some((connector, operation)) = moved else { continue };
+        for event_type in [REQUEST_UPDATED, REQUEST_COMPLETED] {
+            let kind = event_type.rsplit('.').next().unwrap_or("updated");
+            let tenant = tx.tenant();
+            let event = Event {
+                subject: Subject::new(format!("kelta.event.{tenant}.connector-request.{kind}"))
+                    .map_err(|e| e.to_string())?,
+                key: PartitionKey::new([tenant.to_string(), connector.clone(), id.to_string()]),
+                event_type,
+                org_node: None,
+                payload: json!({
+                    "requestId": id, "connector": connector, "operation": operation,
+                    "status": "CANCELLED", "error": Value::Null,
+                }),
+            };
+            // The relay publishes the row the transaction commits; the receipt only
+            // nudges it.
+            let _ = emitter
+                .emit(tx, &EventContext::default(), event)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 impl ConnectorTool for FlowTool {
     fn call<'a>(
         &'a self,
@@ -151,7 +188,7 @@ impl ConnectorTool for FlowTool {
         call: ToolCall<'a>,
     ) -> BoxFuture<'a, Result<ConnectorAnswer, FlowError>> {
         async move {
-            self.run_as_may_call(&call).await?;
+            run_as_may_call(&self.records, &self.db, &call).await?;
             let request = Request {
                 connector: entry.connector.clone(),
                 operation: entry.operation.clone(),
@@ -203,44 +240,7 @@ impl ConnectorTool for FlowTool {
     }
 
     fn cancel<'a, 'db>(&'a self, tx: &'a mut TenantTx<'db>, requests: &'a [Uuid]) -> BoxFuture<'a, Result<(), String>> {
-        async move {
-            for id in requests {
-                let moved: Option<(String, String)> = sqlx::query_as(
-                    "UPDATE connector_request SET status = 'CANCELLED', completed_at = now(), updated_at = now() \
-                     WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' RETURNING connector, operation",
-                )
-                .bind(tx.tenant().as_uuid())
-                .bind(id)
-                .fetch_optional(tx.conn())
-                .await
-                .map_err(|e| e.to_string())?;
-                let Some((connector, operation)) = moved else { continue };
-                for event_type in [REQUEST_UPDATED, REQUEST_COMPLETED] {
-                    let kind = event_type.rsplit('.').next().unwrap_or("updated");
-                    let tenant = tx.tenant();
-                    let event = Event {
-                        subject: Subject::new(format!("kelta.event.{tenant}.connector-request.{kind}"))
-                            .map_err(|e| e.to_string())?,
-                        key: PartitionKey::new([tenant.to_string(), connector.clone(), id.to_string()]),
-                        event_type,
-                        org_node: None,
-                        payload: json!({
-                            "requestId": id, "connector": connector, "operation": operation,
-                            "status": "CANCELLED", "error": Value::Null,
-                        }),
-                    };
-                    // The relay publishes the row the transaction commits; the receipt only
-                    // nudges it.
-                    let _ = self
-                        .emitter
-                        .emit(tx, &EventContext::default(), event)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-            Ok(())
-        }
-        .boxed()
+        async move { cancel_requests(&self.emitter, tx, requests).await }.boxed()
     }
 }
 

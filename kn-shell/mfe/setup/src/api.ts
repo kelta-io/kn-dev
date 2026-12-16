@@ -21,6 +21,8 @@ export const CREDENTIAL_TYPES = 'credential-types';
 export const CREDENTIAL_TESTS = 'credential-tests';
 export const PLATFORM_CREDENTIALS = 'platform-credentials';
 export const PLATFORM_CREDENTIAL_TESTS = 'platform-credential-tests';
+// A vendor connector's self-test (kn-dev spec p10/16 R38): posted, never stored.
+export const CONNECTOR_TESTS = 'connector-tests';
 // The git connector's resources (kn-dev spec p3/15 C3, C9, C15): the saves, and the drift job's
 // scheduled job and its runs. `config-git-drift` is the scheduled job core seeds in every tenant.
 export const CONFIG_GIT_PUSHES = 'config-git-pushes';

@@ -374,3 +374,55 @@ async fn inbound_events_match_by_reference(pool: PgPoolOptions, connect: PgConne
         3
     );
 }
+
+/// R26: a run that ends cancels the `PENDING` requests it awaited, with their two events; a
+/// request already terminal is left as it is.
+#[sqlx::test(migrations = false)]
+async fn cancelling_a_pending_request_moves_only_pending_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let fixture = Fixture::new(pool, connect).await;
+    let store = fixture.store();
+    let update = |status| call::Update {
+        status,
+        http_status: Some(202),
+        external_reference: None,
+        error: None,
+        response: json!({}),
+        response_bytes: 0,
+        duration_ms: 1,
+        output: None,
+        next_attempt_after: None,
+    };
+    let mut ids = Vec::new();
+    for (key, status) in [("p", Status::Pending), ("s", Status::Succeeded)] {
+        let Claim::Inserted(id) = store.claim(new_row(key)).await.unwrap() else {
+            panic!("new row")
+        };
+        assert!(store.finish(id, Status::Sending, update(status)).await.unwrap());
+        ids.push(id);
+    }
+    let mut tx = fixture
+        .db
+        .begin_tenant(&fixture.scope, kn_db::NodeBinding::root("test"))
+        .await
+        .unwrap();
+    crate::connectors::flow_tool::cancel_requests(&fixture.emitter, &mut tx, &ids)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        fixture
+            .count("SELECT count(*) FROM connector_request WHERE status = 'CANCELLED'")
+            .await,
+        1
+    );
+    assert_eq!(
+        fixture
+            .count("SELECT count(*) FROM connector_request WHERE status = 'SUCCEEDED'")
+            .await,
+        1
+    );
+    let cancelled = fixture
+        .count("SELECT count(*) FROM outbox WHERE convert_from(payload, 'UTF8') LIKE '%CANCELLED%'")
+        .await;
+    assert_eq!(cancelled, 2, "updated and completed, for the one cancelled request");
+}
