@@ -48,6 +48,11 @@ pub const BASE_URL_REQUIRED: &str = "baseUrlRequired";
 pub const WASM_COMPONENT_UNKNOWN: &str = "wasmComponentUnknown";
 /// The constraint code of a hook on `*` that declares `writes` (spec p4/11 → Capabilities).
 pub const WRITES_ON_STAR: &str = "writesOnStar";
+/// A calculator whose component is not of the world `kn:extension/calculation@1.0.0` (kn-dev spec
+/// p10/06 R3).
+pub const CALCULATOR_WORLD: &str = "calculatorWorld";
+/// The calculation world (kn-dev spec p10/06 R3).
+pub const CALCULATION_WORLD: &str = "kn:extension/calculation@1.0.0";
 /// The constraint code of `API_ACCESS` in `permissions.system` (spec p4/02 C15a): every service
 /// principal holds it, so it is never declared.
 pub const API_ACCESS_IMPLIED: &str = "apiAccessImplied";
@@ -245,12 +250,13 @@ impl Problem {
 
 /// The capability lists and the runtimes each allows (C3). Each entry is `(list, key member,
 /// default runtime)`; a `None` default means `runtime` is required.
-const CAPABILITIES: [(&str, &str, Option<&str>); 5] = [
+const CAPABILITIES: [(&str, &str, Option<&str>); 6] = [
     ("actions", "key", Some("http")),
     ("jobs", "key", Some("http")),
     ("subscriptions", "key", Some("http")),
     ("hooks", "key", None),
     ("validators", "key", None),
+    ("calculators", "key", None),
 ];
 
 fn validator() -> Result<&'static jsonschema::Validator, &'static str> {
@@ -740,6 +746,28 @@ pub fn reference_problems(document: &Value) -> Vec<Problem> {
         .flatten()
         .filter_map(|c| c.get("key").and_then(Value::as_str))
         .collect();
+    let worlds: std::collections::BTreeMap<&str, &str> = document
+        .get("wasmComponents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| Some((c.get("key")?.as_str()?, c.get("world")?.as_str()?)))
+        .collect();
+    // Kn-dev spec p10/06 R3: a calculator runs a component of the calculation world, and no
+    // other capability may run one (its imports are `log` only).
+    for (pointer, _, _, entry) in capabilities(document) {
+        let Some(component) = entry.pointer("/wasm/component").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(world) = worlds.get(component) else { continue };
+        if pointer.starts_with("/calculators/") != (*world == CALCULATION_WORLD) {
+            problems.push(Problem::invalid(
+                format!("{pointer}/wasm/component"),
+                CALCULATOR_WORLD,
+                "Only a calculator runs a component of the world kn:extension/calculation@1.0.0, and a calculator runs no other",
+            ));
+        }
+    }
     let base_url = document.get("baseUrl").and_then(Value::as_str);
     if let Some(raw) = base_url
         && normalize_base_url(raw).is_none()

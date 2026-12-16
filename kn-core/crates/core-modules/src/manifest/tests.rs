@@ -66,7 +66,7 @@ fn annex_d_fixtures() {
     let invalid = expectations("invalid");
     assert_eq!(
         invalid.len(),
-        45,
+        46,
         "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones, spec p4/11 `wasm-writes-on-star`, \
          spec p4/07 the ten port ones and `job-http-timeout-too-long`, spec p4/08 `catalog-owner-id`, spec p4/13 \
          C19 the three collection-name ones (a leading hyphen, a space, upper case), spec p5/01 C2 \
@@ -94,7 +94,7 @@ fn annex_d_fixtures() {
     let valid = expectations("valid");
     assert_eq!(
         valid.len(),
-        13,
+        14,
         "the seven earlier examples (kn-dev spec p4/16 C1 moved `with-ui` to the invalid ones), spec p4/13 C19's two hyphenated collection names, spec p5/01 C2's \
          `with-delegated`, spec p5/14 C5's `with-delegated-user-collections`, spec p5/16's \
          `actions-direct` and kn-dev spec p6/08 C16's `quotas`"

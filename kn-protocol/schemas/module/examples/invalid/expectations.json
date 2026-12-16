@@ -263,5 +263,11 @@
     "code": "INVALID_MANIFEST",
     "constraint": "uiCodeRetired",
     "pointer": "/ui"
+  },
+  "calculator-world": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "calculatorWorld",
+    "pointer": "/calculators/0/wasm/component"
   }
 }

@@ -759,6 +759,8 @@ export type ModuleManifest = {
   subscriptions?: ModuleManifestSubscription[];
   hooks?: ModuleManifestHook[];
   validators?: ModuleManifestValidator[];
+  /** The pure functions calculation kinds name as `engine: {type: wasm, capability: <key>}` (kn-dev spec p10/06 R2, R3). Keys are unique (`unique`); each `wasm.component` is a `wasmComponents` entry of world `kn:extension/calculation@1.0.0` (`calculatorWorld`). */
+  calculators?: ModuleManifestCalculator[];
   /** The ports the module serves (kn-dev spec p4/07 C1). Ports are unique (`unique`). */
   provides?: ModuleManifestProvided[];
   /** The ports the module calls through core (kn-dev spec p4/07 C3). Ports are unique (`unique`); none is also in `provides` (`portSelf`). */
@@ -6227,8 +6229,8 @@ export type ModuleManifestWasmComponent = {
   key: ModuleManifestKey;
   path: ModuleManifestPath;
   sha256: ModuleManifestSha256;
-  /** The WIT world the component implements (spec p4/11); its minor versions join the enum. */
-  world: "kn:extension/write@1.0.0";
+  /** The WIT world the component implements (spec p4/11; kn-dev spec p10/06 R3 for `calculation`: imports `log` only); its minor versions join the enum. */
+  world: "kn:extension/write@1.0.0" | "kn:extension/calculation@1.0.0";
   /** A wasm component, or a JavaScript bundle the engine runs (spec p4/11). The host never guesses a kind from the bytes. */
   type?: "component" | "javascript";
   /** What the module asks for; the lowest of these, the platform's settings and its hard caps applies (spec p4/11). */
@@ -6250,6 +6252,8 @@ export type ModuleManifestAction = {
   async?: {
     maxDurationSeconds: number;
   };
+  /** (kn-dev spec p10/06 R2, R31) `true`: the action is a pure function of its parameters, so a calculation kind may name it as its engine. The module promises determinism; the platform checks it by sampled replay. */
+  pure?: boolean;
   /** (kn-dev spec p5/16 C1) `true`: a user holding the action's `permission` may also call it directly, outside any flow, with `POST /api/module-action-calls`; it still runs from flows as before. A direct action declares `permission` (`directNeedsPermission`), one the module's own package declares in its `records/permissions.json`, in the module's namespace `<ID>__` (`directNeedsOwnPermission`: never `API_ACCESS` or a core permission, so the tenant grants each one through profiles), and is not `async` (`directNotAsync`); each is `INVALID_MANIFEST` at `/actions/<n>/direct` at fetch and seed. The consent's action capability says `direct`, and turning it on or changing a direct action's `permission` widens. The module acts as its own principal on a direct call, with parameters the caller chose: its handler authorizes every record they name for the caller (the assertion's `caller`). */
   direct?: boolean;
 };
@@ -6292,6 +6296,16 @@ export type ModuleManifestHook = {
   failurePolicy?: "fail" | "ignore";
   reads?: ModuleManifestCollectionName[];
   writes?: ModuleManifestFieldName[];
+};
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/calculator`. */
+export type ModuleManifestCalculator = {
+  key: ModuleManifestKey;
+  /** A calculator is wasm only: determinism by construction (kn-dev spec p10/06 R3). */
+  runtime: "wasm";
+  wasm: ModuleManifestWasm;
+  /** The most one subject's call may take; `calc.subject-timeout-ms` and the platform's hard caps lower it. */
+  timeoutMs?: number;
 };
 
 /** Source: `schemas/module/manifest.v2.schema.json#/$defs/validator`. */

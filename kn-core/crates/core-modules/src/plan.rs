@@ -1233,7 +1233,7 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
     direct_actions_widening(before.manifest, after.manifest, &mut out);
     read_only_system_widening(before.manifest, after.manifest, &mut out);
     module_routes_widening(before.manifest, after.manifest, &mut out);
-    for name in ["actions", "jobs", "subscriptions", "hooks", "validators"] {
+    for name in ["actions", "jobs", "subscriptions", "hooks", "validators", "calculators"] {
         let olds = keyed(before.manifest, name, "key");
         for (i, entry) in list(after.manifest, name).iter().enumerate() {
             let key = entry.get("key").and_then(Value::as_str).unwrap_or_default();
