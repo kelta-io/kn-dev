@@ -163,7 +163,9 @@ impl Fixture {
     }
 
     async fn seal(&self, keys: &FieldKeys, column: &Column, record: Uuid, value: &Value) -> Vec<u8> {
-        keys.ensure_seal(Owner::Tenant(self.tenant), PURPOSE_FIELD).await.unwrap();
+        keys.ensure_seal(Owner::Tenant(self.tenant), PURPOSE_FIELD)
+            .await
+            .unwrap();
         keys.seal(&column.slot(self.tenant, record), value).unwrap()
     }
 
@@ -216,7 +218,9 @@ impl Fixture {
     }
 
     async fn opened(&self, keys: &FieldKeys, column: &Column, record: Uuid, envelope: &[u8]) -> Value {
-        keys.ensure_envelope(Owner::Tenant(self.tenant), envelope).await.unwrap();
+        keys.ensure_envelope(Owner::Tenant(self.tenant), envelope)
+            .await
+            .unwrap();
         match keys.open(&column.slot(self.tenant, record), envelope) {
             Ok(value) => value.expose().clone(),
             Err(failure) => panic!("the value did not open: {failure}"),
@@ -239,9 +243,7 @@ impl Fixture {
 
     async fn rewrap(&self, keys: &FieldKeys, batch: i64) -> (Outcome, String) {
         let mut out = Vec::new();
-        let outcome = rewrap(&self.db, &self.base, keys, None, batch, &mut out)
-            .await
-            .unwrap();
+        let outcome = rewrap(&self.db, &self.base, keys, None, batch, &mut out).await.unwrap();
         (outcome, String::from_utf8(out).unwrap())
     }
 
@@ -346,17 +348,6 @@ fn altered(mut envelope: Vec<u8>) -> Vec<u8> {
     envelope
 }
 
-fn target<'a>(column: &'a Column, record: Uuid) -> Target<'a> {
-    Target {
-        collection: column.collection,
-        field: column.field,
-        part: &column.part,
-        record,
-        unmatched_kid: None,
-    }
-}
-
-
 fn owner(f: &Fixture) -> Owner {
     Owner::Tenant(f.tenant)
 }
@@ -416,7 +407,11 @@ async fn rotation_then_rewrap_moves_rows_to_the_new_dek(pool: PgPoolOptions, con
     assert_eq!(outcome, Outcome::Done);
     let (outcome, _) = f.rewrap(&keys, 500).await;
     assert_eq!(outcome, Outcome::Done);
-    assert_eq!(f.stored(&column, id(1)).await.unwrap(), after, "a rerun has nothing to do");
+    assert_eq!(
+        f.stored(&column, id(1)).await.unwrap(),
+        after,
+        "a rerun has nothing to do"
+    );
 }
 
 /// R27, R29: revoke makes writes and reads fail with the revoked reasons once the cache is
@@ -462,23 +457,35 @@ async fn destroy_is_confirmed_aged_and_final(pool: PgPoolOptions, connect: PgCon
         dir.destroy(owner(&f), &[DekId::new()], &[]).await,
         Err(keys::ActionError::ConfirmationMismatch)
     );
-    assert_eq!(dir.destroy(owner(&f), &[dek], &[]).await, Err(keys::ActionError::TooSoon(7)));
+    assert_eq!(
+        dir.destroy(owner(&f), &[dek], &[]).await,
+        Err(keys::ActionError::TooSoon(7))
+    );
     let mut admin = f.tdb.admin().await;
     sqlx::query("UPDATE data_key SET revoked_at = now() - interval '8 days'")
         .execute(&mut admin)
         .await
         .unwrap();
-    assert_eq!(dir.destroy(owner(&f), &[dek], &[dek]).await, Err(keys::ActionError::InUse));
+    assert_eq!(
+        dir.destroy(owner(&f), &[dek], &[dek]).await,
+        Err(keys::ActionError::InUse)
+    );
     assert_eq!(dir.destroy(owner(&f), &[dek], &[]).await.unwrap(), vec![dek]);
 
     keys.cache().clear();
     let rows = dir.rows(owner(&f)).await.unwrap();
-    assert!(rows.iter().all(|r| r.state == DekState::Destroyed && r.wrapped.is_empty()));
+    assert!(
+        rows.iter()
+            .all(|r| r.state == DekState::Destroyed && r.wrapped.is_empty())
+    );
     assert_eq!(
         keys.ensure_envelope(owner(&f), &stored).await,
         Err(core_protection::OpenFailure::KeyDestroyed)
     );
-    assert_eq!(keys.ensure_seal(owner(&f), PURPOSE_FIELD).await, Err(KeyError::Destroyed));
+    assert_eq!(
+        keys.ensure_seal(owner(&f), PURPOSE_FIELD).await,
+        Err(KeyError::Destroyed)
+    );
 }
 
 /// R25: a KEK re-wrap changes the key rows only, never a value; the DEK keeps opening it.
@@ -499,7 +506,11 @@ async fn rewrap_keys_changes_only_the_key_rows(pool: PgPoolOptions, connect: PgC
     let ring = FieldKeys::new([2; 32], vec![[1; 32]]).unwrap();
     let moved = keys::attach(&ring, f.db.clone(), None, keys::ProviderConfig::from(|_| None).unwrap()).unwrap();
     assert_eq!(moved.rewrap_keys(owner(&f)).await.unwrap(), 1);
-    assert_eq!(moved.rewrap_keys(owner(&f)).await.unwrap(), 0, "a rerun has nothing to do");
+    assert_eq!(
+        moved.rewrap_keys(owner(&f)).await.unwrap(),
+        0,
+        "a rerun has nothing to do"
+    );
     assert_eq!(f.stored(&column, id(1)).await.unwrap(), stored, "values are untouched");
     assert_eq!(f.opened(&ring, &column, id(1), &stored).await, json!("kept"));
 }

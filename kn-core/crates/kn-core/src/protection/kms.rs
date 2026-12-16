@@ -65,9 +65,7 @@ impl Tuning {
             breaker_failures: u32::try_from(platform.u64_or(BREAKER_FAILURES, u64::from(fallback.breaker_failures)))
                 .unwrap_or(fallback.breaker_failures)
                 .max(1),
-            breaker_open: Duration::from_secs(
-                platform.u64_or(BREAKER_OPEN_SECONDS, fallback.breaker_open.as_secs()),
-            ),
+            breaker_open: Duration::from_secs(platform.u64_or(BREAKER_OPEN_SECONDS, fallback.breaker_open.as_secs())),
         }
     }
 }
@@ -96,7 +94,10 @@ pub struct PlainWire {
 impl PlainWire {
     /// A client for `base` with the adapter's bearer `token`.
     pub fn new(base: Url, token: Secret<String>) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build()?;
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
         Ok(Self { client, base, token })
     }
 }
@@ -110,7 +111,10 @@ impl Wire for PlainWire {
         body: Option<Vec<u8>>,
         deadline: Duration,
     ) -> Result<(u16, Vec<u8>), ProviderError> {
-        let url = self.base.join(path.trim_start_matches('/')).map_err(|_| ProviderError::Unavailable)?;
+        let url = self
+            .base
+            .join(path.trim_start_matches('/'))
+            .map_err(|_| ProviderError::Unavailable)?;
         let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| ProviderError::Unavailable)?;
         let mut request = self
             .client
@@ -141,7 +145,11 @@ impl EgressWire {
     pub fn new(base: Url, token: Secret<String>, roots: &kn_egress::Roots) -> Result<Self, String> {
         let host = base.host_str().ok_or("the endpoint has no host")?;
         let port = base.port_or_known_default().ok_or("the endpoint has no port")?;
-        let entry = if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") };
+        let entry = if host.contains(':') {
+            format!("[{host}]:{port}")
+        } else {
+            format!("{host}:{port}")
+        };
         let policy = kn_egress::Policy::new(&[port], &[entry], &[] as &[&str]).map_err(|e| e.to_string())?;
         let egress = kn_egress::Egress::new(roots).map_err(|e| e.to_string())?;
         Ok(Self {
@@ -162,7 +170,10 @@ impl Wire for EgressWire {
         body: Option<Vec<u8>>,
         deadline: Duration,
     ) -> Result<(u16, Vec<u8>), ProviderError> {
-        let url = self.base.join(path.trim_start_matches('/')).map_err(|_| ProviderError::Unavailable)?;
+        let url = self
+            .base
+            .join(path.trim_start_matches('/'))
+            .map_err(|_| ProviderError::Unavailable)?;
         let method = kn_egress_method(method).ok_or(ProviderError::Unavailable)?;
         let mut request = kn_egress::Request::new(method, url)
             .bearer(self.token.expose())
@@ -348,10 +359,9 @@ impl KmsProvider {
             Err(ProviderError::NotFound) => "not-found",
             Err(ProviderError::Invalid) => "invalid",
         };
-        metrics().calls.add(
-            1,
-            &[KeyValue::new("op", op), KeyValue::new("outcome", label)],
-        );
+        metrics()
+            .calls
+            .add(1, &[KeyValue::new("op", op), KeyValue::new("outcome", label)]);
         metrics()
             .seconds
             .record(started.elapsed().as_secs_f64(), &[KeyValue::new("op", op)]);
@@ -381,18 +391,30 @@ fn read(status: u16, body: &[u8]) -> Result<Value, ProviderError> {
 }
 
 fn context_json(context: &WrapContext) -> Value {
-    Value::Object(context.map().into_iter().map(|(k, v)| (k.to_owned(), Value::String(v))).collect())
+    Value::Object(
+        context
+            .map()
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), Value::String(v)))
+            .collect(),
+    )
 }
 
 fn key_of(answer: &Value, member: &str) -> Result<Secret<[u8; 32]>, ProviderError> {
-    let text = answer.get(member).and_then(Value::as_str).ok_or(ProviderError::Invalid)?;
+    let text = answer
+        .get(member)
+        .and_then(Value::as_str)
+        .ok_or(ProviderError::Invalid)?;
     let bytes = STANDARD.decode(text).map_err(|_| ProviderError::Invalid)?;
     let key: [u8; 32] = bytes.try_into().map_err(|_| ProviderError::Invalid)?;
     Ok(Secret::new(key))
 }
 
 fn bytes_of(answer: &Value, member: &str) -> Result<Vec<u8>, ProviderError> {
-    let text = answer.get(member).and_then(Value::as_str).ok_or(ProviderError::Invalid)?;
+    let text = answer
+        .get(member)
+        .and_then(Value::as_str)
+        .ok_or(ProviderError::Invalid)?;
     STANDARD.decode(text).map_err(|_| ProviderError::Invalid)
 }
 
@@ -511,7 +533,11 @@ pub fn endpoint(text: &str) -> Result<Url, &'static str> {
                 Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
                 None => false,
             };
-            if loopback { Ok(url) } else { Err("must be https (http only to a loopback host)") }
+            if loopback {
+                Ok(url)
+            } else {
+                Err("must be https (http only to a loopback host)")
+            }
         }
         _ => Err("must be an https URL"),
     }

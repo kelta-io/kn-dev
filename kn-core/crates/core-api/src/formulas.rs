@@ -208,7 +208,9 @@ impl<'a> Projection<'a> {
             for row in sealed {
                 for envelope in row.envelopes() {
                     // The outcome is cached or absent; the open reads it.
-                    let _ = keys.ensure_envelope(core_protection::Owner::Tenant(tenant), envelope).await;
+                    let _ = keys
+                        .ensure_envelope(core_protection::Owner::Tenant(tenant), envelope)
+                        .await;
                 }
             }
         }
@@ -219,7 +221,9 @@ impl<'a> Projection<'a> {
     pub async fn ensure_row(&self, sealed: &Sealed) {
         if let Some((keys, tenant)) = self.keys {
             for envelope in sealed.envelopes() {
-                let _ = keys.ensure_envelope(core_protection::Owner::Tenant(tenant), envelope).await;
+                let _ = keys
+                    .ensure_envelope(core_protection::Owner::Tenant(tenant), envelope)
+                    .await;
             }
         }
     }
@@ -434,7 +438,10 @@ impl<'a> Projection<'a> {
                 .iter()
                 .filter_map(|name| opened.reasons.get(name).map(|reason| (name.clone(), json!(reason))))
                 .collect();
-            if reasons.values().any(|reason| reason.as_str().is_some_and(|r| r.starts_with("key-"))) {
+            if reasons
+                .values()
+                .any(|reason| reason.as_str().is_some_and(|r| r.starts_with("key-")))
+            {
                 meta.insert("unavailableReasons".to_owned(), Value::Object(reasons));
             }
         }

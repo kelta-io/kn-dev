@@ -1,4 +1,4 @@
--- Kelta Next core schema 0311 (spec p10/18): the key hierarchy. A KEK (the `local` ring or a KMS)
+-- Kelta Next core schema 0312 (spec p10/18): the key hierarchy. A KEK (the `local` ring or a KMS)
 -- wraps random per-owner, per-purpose DEKs; a DEK seals values. `data_key` is a tenant table (the
 -- forced `tenant_isolation` policy, no `org_node_id`); `platform_data_key` is the platform's (RLS
 -- enabled and forced, no policy: only a `PlatformTx` reads it). Only `protection::keys` names
@@ -75,10 +75,10 @@ BEGIN
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', name);
         EXECUTE format('ALTER TABLE ONLY %I FORCE ROW LEVEL SECURITY', name);
         EXECUTE format($p$CREATE POLICY tenant_isolation ON %I FOR ALL
-            USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-            WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))$p$, name);
+            USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+            WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(),
+                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))$p$, name);
     END LOOP;
     EXECUTE 'ALTER TABLE platform_data_key ENABLE ROW LEVEL SECURITY';
     EXECUTE 'ALTER TABLE ONLY platform_data_key FORCE ROW LEVEL SECURITY';
@@ -92,6 +92,13 @@ END
 $$;
 CREATE TRIGGER data_key_action_append_only BEFORE UPDATE OR DELETE ON data_key_action
     FOR EACH ROW EXECUTE FUNCTION data_key_action_immutable();
+
+-- The log is append-only by privilege too: the app role may insert and read it, never change it
+-- (R28; the trigger above holds for any other role).
+DO $$
+BEGIN
+    EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON data_key_action FROM %I', session_user);
+END $$;
 
 -- The vault's `kid` column names a DEK now (16 bytes).
 ALTER TABLE credential_secret DROP CONSTRAINT credential_secret_kid_check;

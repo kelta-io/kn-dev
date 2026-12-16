@@ -59,8 +59,14 @@ fn wrap_roundtrip_binds_context() {
     assert_eq!(*local.unwrap_now("default", &a, &ctx).unwrap().expose(), [7; 32]);
     let mut altered = a.clone();
     *altered.last_mut().unwrap() ^= 1;
-    assert_eq!(local.unwrap_now("default", &altered, &ctx).err(), Some(ProviderError::Invalid));
-    assert_eq!(local.unwrap_now("default", &a[..40], &ctx).err(), Some(ProviderError::Invalid));
+    assert_eq!(
+        local.unwrap_now("default", &altered, &ctx).err(),
+        Some(ProviderError::Invalid)
+    );
+    assert_eq!(
+        local.unwrap_now("default", &a[..40], &ctx).err(),
+        Some(ProviderError::Invalid)
+    );
 }
 
 /// R12, R25: a previous master still unwraps, picked by key id; rewrap moves it to the current one.
@@ -70,13 +76,19 @@ fn previous_master_still_unwraps() {
     let old = LocalProvider::new(ring(1, &[]));
     let wrapped = old.wrap("default", &ctx, &[5; 32]).unwrap();
     let rotated = LocalProvider::new(ring(2, &[1]));
-    assert_eq!(*rotated.unwrap_now("default", &wrapped, &ctx).unwrap().expose(), [5; 32]);
+    assert_eq!(
+        *rotated.unwrap_now("default", &wrapped, &ctx).unwrap().expose(),
+        [5; 32]
+    );
     assert_eq!(LocalProvider::master_of(&wrapped), Some(KeyId::of(&[1; 32])));
     let moved = futures::executor::block_on(rotated.rewrap("default", "default", &wrapped, &ctx, D)).unwrap();
     assert_eq!(LocalProvider::master_of(&moved), Some(KeyId::of(&[2; 32])));
     // Dropping the previous master leaves the old wrap with no key (NotFound), the new one fine.
     let dropped = LocalProvider::new(ring(2, &[]));
-    assert_eq!(dropped.unwrap_now("default", &wrapped, &ctx).err(), Some(ProviderError::NotFound));
+    assert_eq!(
+        dropped.unwrap_now("default", &wrapped, &ctx).err(),
+        Some(ProviderError::NotFound)
+    );
     assert_eq!(*dropped.unwrap_now("default", &moved, &ctx).unwrap().expose(), [5; 32]);
 }
 
@@ -86,7 +98,10 @@ fn distinct_refs_give_distinct_keks() {
     let local = LocalProvider::new(ring(1, &[]));
     let ctx = context(1, "field");
     let wrapped = local.wrap("tenant-a", &ctx, &[9; 32]).unwrap();
-    assert_eq!(local.unwrap_now("default", &wrapped, &ctx).err(), Some(ProviderError::Invalid));
+    assert_eq!(
+        local.unwrap_now("default", &wrapped, &ctx).err(),
+        Some(ProviderError::Invalid)
+    );
     assert_eq!(*local.unwrap_now("tenant-a", &wrapped, &ctx).unwrap().expose(), [9; 32]);
     let moved = futures::executor::block_on(local.rewrap("tenant-a", "default", &wrapped, &ctx, D)).unwrap();
     assert_eq!(*local.unwrap_now("default", &moved, &ctx).unwrap().expose(), [9; 32]);
@@ -100,5 +115,13 @@ fn the_context_names_owner_purpose_and_dek() {
     assert_eq!(map[0].0, "owner");
     assert_eq!(map[1], ("purpose", "vault".to_owned()));
     assert_eq!(map[2].0, "dek");
-    assert_eq!(WrapContext { owner: Owner::Platform, ..ctx }.map()[0].1, "platform");
+    assert_eq!(
+        WrapContext {
+            owner: Owner::Platform,
+            ..ctx
+        }
+        .map()[0]
+            .1,
+        "platform"
+    );
 }

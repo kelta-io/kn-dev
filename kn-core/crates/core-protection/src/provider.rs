@@ -119,8 +119,12 @@ impl LocalProvider {
         let mut nonce = [0_u8; NONCE_LEN];
         rand::fill(&mut nonce).map_err(|_| ProviderError::Unavailable)?;
         let mut sealed = dek.to_vec();
-        kek.seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(context.aad()), &mut sealed)
-            .map_err(|_| ProviderError::Invalid)?;
+        kek.seal_in_place_append_tag(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(context.aad()),
+            &mut sealed,
+        )
+        .map_err(|_| ProviderError::Invalid)?;
         let mut out = Vec::with_capacity(LOCAL_HEADER + sealed.len());
         out.push(LOCAL_VERSION);
         out.extend_from_slice(&kid.0);

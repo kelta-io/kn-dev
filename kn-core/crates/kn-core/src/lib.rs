@@ -194,8 +194,10 @@ pub fn service(
     let (db, settings, tenants, preparation) = settings::connect_security(&bootstrap.database, DbOptions::default())?;
     // Spec p10/18 R4, R13, R14: the key directory over the pool, and the provider `KN_KEY_PROVIDER`
     // names. A KMS that is down does not stop the pod: nothing calls it before the first use.
-    let key_config = protection::keys::ProviderConfig::from(|name| std::env::var(name).ok()).map_err(|e| e.to_string())?;
-    protection::keys::attach(&field_keys, db.clone(), Some(settings.clone()), key_config).map_err(|e| e.to_string())?;
+    let key_config =
+        protection::keys::ProviderConfig::from(|name| std::env::var(name).ok()).map_err(|e| e.to_string())?;
+    let key_directory = protection::keys::attach(&field_keys, db.clone(), Some(settings.clone()), key_config)
+        .map_err(|e| e.to_string())?;
     let registry =
         wiring::registry_with(settings::regex_backtrack_limit(&settings)).map_err(|problems| problems.join("; "))?;
     let keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;
@@ -221,6 +223,7 @@ pub fn service(
             module_lookup: core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup)),
             wasm,
             warm_renderer: true,
+            key_directory: Some(key_directory),
         },
         migrate_command,
     )
@@ -260,6 +263,10 @@ pub(crate) struct Wiring {
     /// notes B1): `serve` does; a test service, which never renders unless its test asks, does
     /// not, so the compile pool and the test's CPU are not spent on a 30 s compile.
     pub(crate) warm_renderer: bool,
+    /// The key directory over the pool (spec p10/18): `serve` has one, and so the broadcast
+    /// that evicts unwrapped keys, the counter flush and the platform refresh; a test service
+    /// seals with in-memory keys and has none.
+    pub(crate) key_directory: Option<Arc<protection::keys::DbDirectory>>,
 }
 
 /// The core service on a given pool, NATS connection and settings: not ready until the schema
@@ -302,6 +309,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         module_lookup,
         wasm,
         warm_renderer,
+        key_directory,
     } = wiring;
     // The issuer base, for the federation redirect URI (spec p5/06).
     let issuer_base: Option<String> = outbound.principal_tokens.as_ref().map(|p| p.issuer_base.clone());
@@ -1031,7 +1039,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         db: db.clone(),
         settings: settings.clone(),
         emitter: vault_emitter,
-        keys: field_keys,
+        keys: field_keys.clone(),
         outbound,
         token: internal_token.clone(),
         native: native_calls.clone(),
@@ -1182,6 +1190,12 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         .startup_task(settings_load)
         .startup_task(module_signing::startup(module_rings))
         .background_task(module_rotation)
+        .background_task(key_task(
+            key_directory,
+            field_keys.clone(),
+            nats.clone(),
+            settings.clone(),
+        ))
         .background_task(BackgroundTask::critical(OUTBOX_RELAY, move |cancel| {
             let relay = relay.clone();
             async move { relay.run(cancel).await.map_err(BoxError::from) }
@@ -1333,4 +1347,28 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             module_routes: observed_routes,
         },
     ))
+}
+
+/// The key hierarchy's supervised task (spec p10/18 R16, R19, R23), or a task that ends at once
+/// in a service with no key directory.
+fn key_task(
+    directory: Option<Arc<protection::keys::DbDirectory>>,
+    keys: Arc<core_protection::FieldKeys>,
+    nats: Nats,
+    settings: Settings,
+) -> BackgroundTask {
+    BackgroundTask::restartable(protection::background::LABEL, move |cancel| {
+        let (directory, keys, nats, settings) = (directory.clone(), keys.clone(), nats.clone(), settings.clone());
+        async move {
+            match directory {
+                Some(directory) => {
+                    protection::background::run(nats, settings::broadcast(&settings), keys, directory, cancel).await
+                }
+                None => {
+                    cancel.cancelled().await;
+                    Ok(())
+                }
+            }
+        }
+    })
 }

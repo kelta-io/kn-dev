@@ -165,7 +165,12 @@ impl DekCache {
             },
         );
         while inner.entries.len() > settings.max_entries.max(1) {
-            let Some(oldest) = inner.entries.iter().min_by_key(|(_, slot)| slot.tick).map(|(id, _)| *id) else {
+            let Some(oldest) = inner
+                .entries
+                .iter()
+                .min_by_key(|(_, slot)| slot.tick)
+                .map(|(id, _)| *id)
+            else {
                 break;
             };
             inner.entries.remove(&oldest);

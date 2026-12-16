@@ -35,7 +35,10 @@ fn ttl_expiry_and_lru() {
     };
     cache.insert(owner(), dek(id(1), DekState::Active, key(1)), &settings);
     let now = Instant::now();
-    assert!(matches!(cache.lookup_at(owner(), id(1), &settings, now), Lookup::Fresh(_)));
+    assert!(matches!(
+        cache.lookup_at(owner(), id(1), &settings, now),
+        Lookup::Fresh(_)
+    ));
     assert!(matches!(
         cache.lookup_at(owner(), id(1), &settings, now + Duration::from_secs(11)),
         Lookup::Stale(_)
@@ -161,7 +164,10 @@ async fn a_held_key_serves_stale_then_degrades_while_the_provider_is_down() {
     assert!(directory.unwraps.load(Ordering::SeqCst) > before);
     // Past stale: the key is dropped and the read degrades.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(keys.ensure_open(owner(), id).await.unwrap_err(), OpenFailure::KeyUnavailable);
+    assert_eq!(
+        keys.ensure_open(owner(), id).await.unwrap_err(),
+        OpenFailure::KeyUnavailable
+    );
     // The provider is back: it reads again.
     directory.down.store(false, Ordering::SeqCst);
     keys.ensure_open(owner(), id).await.unwrap();

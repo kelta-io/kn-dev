@@ -70,6 +70,7 @@ mod tests {
         exceptions.extend(crate::testing::org_tree_exceptions());
         exceptions.extend(crate::testing::tree_scope_exceptions());
         exceptions.extend(crate::testing::certificate_exceptions());
+        exceptions.extend(crate::testing::data_key_exceptions());
         exceptions.extend(crate::testing::custom_host_exceptions());
         exceptions.push(Exception::new(
             "kn_data.search_document",
@@ -649,6 +650,8 @@ mod tests {
             "credential_test_budget",
             "credential_type",
             "currency",
+            "data_key",
+            "data_key_action",
             "data_record_version",
             "document",
             "document_asset",
@@ -947,6 +950,7 @@ mod tests {
             "credential_test_budget",
             "credential_type",
             "currency",
+            "data_key",
             "custom_host",
             "custom_host_certificate",
             "custom_host_key",
@@ -1059,6 +1063,7 @@ mod tests {
             "platform_credential_state",
             "platform_credential_test",
             "platform_credential_test_budget",
+            "platform_data_key",
             "platform_event_dead_letter",
             "platform_outbox",
             "platform_outbox_dead",
@@ -1135,6 +1140,8 @@ mod tests {
                 .into_iter()
                 .flat_map(|t| ["INSERT", "SELECT"].map(|p| (t.to_owned(), p.to_owned()))),
             )
+            // Spec p10/18 R28: the key actions log is append-only by privilege.
+            .chain(["INSERT", "SELECT"].map(|p| ("data_key_action".to_owned(), p.to_owned())))
             .chain(
                 ["audit_chain_anchor", "platform_audit_chain_anchor"]
                     .into_iter()

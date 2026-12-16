@@ -3,8 +3,8 @@
 //! fill that cache, outside any row lock (R16), from the directory and the provider. A site that
 //! seals or opens calls the matching `ensure_*` first.
 
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use uuid::Uuid;
@@ -82,8 +82,11 @@ impl FieldKeys {
     #[cfg(any(test, feature = "testing"))]
     pub fn install_dek(&self, owner: Owner, purpose: &str, id: DekId, key: [u8; 32]) {
         let settings = self.settings_now();
-        self.cache
-            .insert(owner, dek(id, crate::dek::DekState::Active, kn_config::Secret::new(key)), &settings);
+        self.cache.insert(
+            owner,
+            dek(id, crate::dek::DekState::Active, kn_config::Secret::new(key)),
+            &settings,
+        );
         self.cache.set_active(owner, purpose, id);
     }
 
@@ -149,11 +152,17 @@ impl FieldKeys {
     }
 
     fn settings_now(&self) -> CacheSettings {
-        *self.last_settings.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        *self
+            .last_settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn remember(&self, settings: CacheSettings) {
-        *self.last_settings.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = settings;
+        *self
+            .last_settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = settings;
     }
 
     // ------------------------------------------------------------------ synchronous: the cache
@@ -162,13 +171,12 @@ impl FieldKeys {
     pub(crate) fn active_dek(&self, owner: Owner, purpose: &str) -> Result<Dek, SealFailure> {
         let settings = self.settings_now();
         let now = Instant::now();
-        let found = self
-            .cache
-            .active_id(owner, purpose, &settings, now)
-            .and_then(|id| match self.cache.lookup_at(owner, id, &settings, now) {
+        let found = self.cache.active_id(owner, purpose, &settings, now).and_then(|id| {
+            match self.cache.lookup_at(owner, id, &settings, now) {
                 Lookup::Fresh(dek) | Lookup::Stale(dek) => Some(dek),
                 Lookup::Miss => None,
-            });
+            }
+        });
         if let Some(dek) = found {
             return Ok(dek);
         }
@@ -204,7 +212,10 @@ impl FieldKeys {
                 }
                 #[cfg(any(test, feature = "testing"))]
                 if let Some(memory) = &self.memory {
-                    let row = memory.snapshot().into_iter().find(|row| row.id == id && row.owner == owner);
+                    let row = memory
+                        .snapshot()
+                        .into_iter()
+                        .find(|row| row.id == id && row.owner == owner);
                     return match row {
                         None => Err(OpenFailure::UnknownKey),
                         Some(row) if row.state == crate::dek::DekState::Revoked => Err(OpenFailure::KeyRevoked),

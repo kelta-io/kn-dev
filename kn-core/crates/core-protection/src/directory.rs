@@ -170,7 +170,9 @@ impl MemoryDirectory {
     /// An `ACTIVE` DEK of `owner` and `purpose`, created now, and its id: tests of the cache.
     #[cfg(any(test, feature = "testing"))]
     pub fn create_now_for_tests(&self, owner: Owner, purpose: &str) -> DekId {
-        self.create_now(owner, purpose).map(|created| created.record.id).unwrap_or_default()
+        self.create_now(owner, purpose)
+            .map(|created| created.record.id)
+            .unwrap_or_default()
     }
 
     /// R22 in memory: a new `ACTIVE` DEK, the previous `DECRYPT_ONLY`.
@@ -193,7 +195,11 @@ impl DekDirectory for MemoryDirectory {
     }
 
     async fn find(&self, owner: Owner, id: DekId) -> Result<Option<DekRecord>, KeyError> {
-        Ok(self.rows().iter().find(|row| row.id == id && row.owner == owner).cloned())
+        Ok(self
+            .rows()
+            .iter()
+            .find(|row| row.id == id && row.owner == owner)
+            .cloned())
     }
 
     async fn active(&self, owner: Owner, purpose: &str) -> Result<Option<DekRecord>, KeyError> {

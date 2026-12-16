@@ -12,11 +12,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use core_protection::cache::CacheSettings;
 use core_protection::directory::Created;
 use core_protection::{
     DekDirectory, DekId, DekRecord, DekState, KeyError, KeyProvider, LocalProvider, Owner, ProviderError, WrapContext,
 };
-use core_protection::cache::CacheSettings;
 use core_tenancy::registry;
 use kn_config::Secret;
 use kn_db::{Db, NodeBinding, PlatformTx, TenantId, TenantScope, TenantTx};
@@ -154,7 +154,14 @@ impl DbDirectory {
     /// The platform setting `key` as a number; `default` (the seeded one) in a tool that loads no
     /// settings.
     fn number(&self, key: &str, default: u64) -> u64 {
-        self.settings.as_ref().map_or(default, |s| s.platform().u64_or(key, default))
+        self.settings
+            .as_ref()
+            .map_or(default, |s| s.platform().u64_or(key, default))
+    }
+
+    /// `protection.dek.count-flush-seconds`.
+    pub fn flush_seconds(&self) -> u64 {
+        self.number("protection.dek.count-flush-seconds", 30)
     }
 
     fn timeout(&self) -> Duration {
@@ -162,9 +169,10 @@ impl DbDirectory {
     }
 
     fn kek_ref(&self) -> String {
-        self.settings
-            .as_ref()
-            .map_or_else(|| "default".to_owned(), |s| s.platform().get_or(KEK_REF, "default".to_owned()))
+        self.settings.as_ref().map_or_else(
+            || "default".to_owned(),
+            |s| s.platform().get_or(KEK_REF, "default".to_owned()),
+        )
     }
 
     fn provider(&self, name: &str) -> Result<&dyn KeyProvider, KeyError> {
@@ -219,10 +227,17 @@ impl DbDirectory {
         let mut tx = self.begin(owner).await?;
         let (table, filter) = tx.table();
         let sql = format!("SELECT {COLUMNS} FROM {table} WHERE {filter} ORDER BY created_at DESC, id DESC");
-        let rows = run!(&mut tx, sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)), fetch_all);
+        let rows = run!(
+            &mut tx,
+            sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)),
+            fetch_all
+        );
         tx.rollback().await;
         let rows = rows.map_err(db)?;
-        let out = rows.iter().map(|row| record(owner, row)).collect::<Result<Vec<_>, _>>()?;
+        let out = rows
+            .iter()
+            .map(|row| record(owner, row))
+            .collect::<Result<Vec<_>, _>>()?;
         out.iter().for_each(|row| self.remember(row));
         Ok(out)
     }
@@ -277,7 +292,13 @@ impl DekDirectory for DbDirectory {
         let mut tx = self.begin(owner).await?;
         let (table, filter) = tx.table();
         let sql = format!("SELECT {COLUMNS} FROM {table} WHERE id = $2 AND {filter}");
-        let row = run!(&mut tx, sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)).bind(id.0), fetch_optional);
+        let row = run!(
+            &mut tx,
+            sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                .bind(tx_tenant(&tx))
+                .bind(id.0),
+            fetch_optional
+        );
         tx.rollback().await;
         let found = row.map_err(db)?.map(|row| record(owner, &row)).transpose()?;
         found.iter().for_each(|row| self.remember(row));
@@ -288,15 +309,29 @@ impl DekDirectory for DbDirectory {
         let mut tx = self.begin(owner).await?;
         let (table, filter) = tx.table();
         let sql = format!("SELECT {COLUMNS} FROM {table} WHERE purpose = $2 AND {filter}");
-        let rows = run!(&mut tx, sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)).bind(purpose), fetch_all);
+        let rows = run!(
+            &mut tx,
+            sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                .bind(tx_tenant(&tx))
+                .bind(purpose),
+            fetch_all
+        );
         tx.rollback().await;
         let rows = rows.map_err(db)?;
-        let rows = rows.iter().map(|row| record(owner, row)).collect::<Result<Vec<_>, _>>()?;
+        let rows = rows
+            .iter()
+            .map(|row| record(owner, row))
+            .collect::<Result<Vec<_>, _>>()?;
         verdict(rows).inspect(|found| found.iter().for_each(|row| self.remember(row)))
     }
 
     async fn openable(&self, owner: Owner) -> Result<Vec<DekRecord>, KeyError> {
-        Ok(self.rows(owner).await?.into_iter().filter(|row| row.state.opens()).collect())
+        Ok(self
+            .rows(owner)
+            .await?
+            .into_iter()
+            .filter(|row| row.state.opens())
+            .collect())
     }
 
     async fn create(&self, owner: Owner, purpose: &str) -> Result<Created, KeyError> {
@@ -327,7 +362,13 @@ impl DekDirectory for DbDirectory {
             return Err(db(error));
         }
         let existing = format!("SELECT {COLUMNS} FROM {table} WHERE purpose = $2 AND {filter}");
-        let rows = run!(&mut tx, sqlx::query(sqlx::AssertSqlSafe(existing.clone())).bind(tx_tenant(&tx)).bind(purpose), fetch_all);
+        let rows = run!(
+            &mut tx,
+            sqlx::query(sqlx::AssertSqlSafe(existing.clone()))
+                .bind(tx_tenant(&tx))
+                .bind(purpose),
+            fetch_all
+        );
         let rows = match rows {
             Ok(rows) => rows,
             Err(error) => {
@@ -335,7 +376,10 @@ impl DekDirectory for DbDirectory {
                 return Err(db(error));
             }
         };
-        let rows = rows.iter().map(|row| record(owner, row)).collect::<Result<Vec<_>, _>>()?;
+        let rows = rows
+            .iter()
+            .map(|row| record(owner, row))
+            .collect::<Result<Vec<_>, _>>()?;
         match verdict(rows) {
             Ok(Some(winner)) => {
                 tx.rollback().await;
@@ -473,7 +517,14 @@ impl DbDirectory {
         )
         .map_err(db)?;
         let states = format!("SELECT state FROM {table} WHERE purpose = $2 AND {filter}");
-        let rows = run!(&mut tx, sqlx::query(sqlx::AssertSqlSafe(states.clone())).bind(tx_tenant(&tx)).bind(purpose), fetch_all).map_err(db)?;
+        let rows = run!(
+            &mut tx,
+            sqlx::query(sqlx::AssertSqlSafe(states.clone()))
+                .bind(tx_tenant(&tx))
+                .bind(purpose),
+            fetch_all
+        )
+        .map_err(db)?;
         let states: Vec<String> = rows.iter().filter_map(|row| row.try_get("state").ok()).collect();
         if states.iter().any(|s| s == "REVOKED") {
             tx.rollback().await;
@@ -487,7 +538,14 @@ impl DbDirectory {
             "UPDATE {table} SET state = 'DECRYPT_ONLY', retired_at = now() \
              WHERE purpose = $2 AND state = 'ACTIVE' AND {filter}"
         );
-        run!(&mut tx, sqlx::query(sqlx::AssertSqlSafe(retire.clone())).bind(tx_tenant(&tx)).bind(purpose), execute).map_err(db)?;
+        run!(
+            &mut tx,
+            sqlx::query(sqlx::AssertSqlSafe(retire.clone()))
+                .bind(tx_tenant(&tx))
+                .bind(purpose),
+            execute
+        )
+        .map_err(db)?;
         let insert = match owner {
             Owner::Tenant(_) => {
                 "INSERT INTO data_key (id, tenant_id, purpose, state, provider, kek_ref, wrapped, activated_at) \
@@ -519,8 +577,16 @@ impl DbDirectory {
             "UPDATE {table} SET revoked_from = state, state = 'REVOKED', revoked_at = now() \
              WHERE state IN ('ACTIVE', 'DECRYPT_ONLY') AND {filter} RETURNING id"
         );
-        let rows = run!(&mut tx, sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)), fetch_all).map_err(db)?;
-        let ids = rows.iter().filter_map(|row| row.try_get::<Uuid, _>("id").ok().map(DekId)).collect();
+        let rows = run!(
+            &mut tx,
+            sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)),
+            fetch_all
+        )
+        .map_err(db)?;
+        let ids = rows
+            .iter()
+            .filter_map(|row| row.try_get::<Uuid, _>("id").ok().map(DekId))
+            .collect();
         tx.commit().await?;
         Ok(ids)
     }
@@ -534,8 +600,16 @@ impl DbDirectory {
             "UPDATE {table} SET state = revoked_from, revoked_from = NULL, revoked_at = NULL \
              WHERE state = 'REVOKED' AND revoked_from IS NOT NULL AND {filter} RETURNING id"
         );
-        let rows = run!(&mut tx, sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)), fetch_all).map_err(db)?;
-        let ids = rows.iter().filter_map(|row| row.try_get::<Uuid, _>("id").ok().map(DekId)).collect();
+        let rows = run!(
+            &mut tx,
+            sqlx::query(sqlx::AssertSqlSafe(sql.clone())).bind(tx_tenant(&tx)),
+            fetch_all
+        )
+        .map_err(db)?;
+        let ids = rows
+            .iter()
+            .filter_map(|row| row.try_get::<Uuid, _>("id").ok().map(DekId))
+            .collect();
         tx.commit().await?;
         Ok(ids)
     }
@@ -585,13 +659,20 @@ impl DbDirectory {
         );
         let rows = run!(
             &mut tx,
-            sqlx::query(sqlx::AssertSqlSafe(select.clone())).bind(tx_tenant(&tx)).bind(i32::try_from(min_days).unwrap_or(i32::MAX)),
+            sqlx::query(sqlx::AssertSqlSafe(select.clone()))
+                .bind(tx_tenant(&tx))
+                .bind(i32::try_from(min_days).unwrap_or(i32::MAX)),
             fetch_all
         )
         .map_err(db)?;
         let mut revoked: Vec<(DekId, bool)> = rows
             .iter()
-            .filter_map(|row| Some((DekId(row.try_get::<Uuid, _>("id").ok()?), row.try_get("old_enough").ok()?)))
+            .filter_map(|row| {
+                Some((
+                    DekId(row.try_get::<Uuid, _>("id").ok()?),
+                    row.try_get("old_enough").ok()?,
+                ))
+            })
             .collect();
         revoked.sort();
         let mut confirm = confirm.to_vec();
@@ -618,7 +699,12 @@ impl DbDirectory {
             "UPDATE {table} SET state = 'DESTROYED', wrapped = '\\x'::bytea, destroyed_at = now() \
              WHERE state = 'REVOKED' AND {filter}"
         );
-        run!(&mut tx, sqlx::query(sqlx::AssertSqlSafe(update.clone())).bind(tx_tenant(&tx)), execute).map_err(db)?;
+        run!(
+            &mut tx,
+            sqlx::query(sqlx::AssertSqlSafe(update.clone())).bind(tx_tenant(&tx)),
+            execute
+        )
+        .map_err(db)?;
         tx.commit().await?;
         Ok(named)
     }
@@ -631,7 +717,8 @@ impl DbDirectory {
         let mut changed = 0;
         for row in self.rows(owner).await? {
             let on_current = row.kek_ref == target
-                && (row.provider != "local" || LocalProvider::master_of(&row.wrapped) == Some(self.local.current_master()));
+                && (row.provider != "local"
+                    || LocalProvider::master_of(&row.wrapped) == Some(self.local.current_master()));
             if !row.state.opens() || (on_current && row.provider == self.generator.name()) {
                 continue;
             }
@@ -650,9 +737,8 @@ impl DbDirectory {
                 })?;
             let mut tx = self.begin(owner).await?;
             let (table, filter) = tx.table();
-            let sql = format!(
-                "UPDATE {table} SET wrapped = $3, kek_ref = $4 WHERE id = $2 AND kek_ref = $5 AND {filter}"
-            );
+            let sql =
+                format!("UPDATE {table} SET wrapped = $3, kek_ref = $4 WHERE id = $2 AND kek_ref = $5 AND {filter}");
             let query = sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
                 .bind(tx_tenant(&tx))
                 .bind(row.id.0)
@@ -741,9 +827,16 @@ mod tests {
                         .filter(|line| !line.trim_start().starts_with("//"))
                         .collect::<Vec<_>>()
                         .join("\n");
-                    if ["FROM data_key", "INTO data_key", "UPDATE data_key", "platform_data_key"]
-                        .iter()
-                        .any(|needle| code.contains(needle))
+                    if [
+                        "FROM data_key",
+                        "INTO data_key",
+                        "UPDATE data_key",
+                        "FROM platform_data_key",
+                        "INTO platform_data_key",
+                        "UPDATE platform_data_key",
+                    ]
+                    .iter()
+                    .any(|needle| code.contains(needle))
                     {
                         hits.push(path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().to_owned());
                     }
@@ -769,8 +862,15 @@ mod tests {
         };
         assert!(verdict(vec![]).unwrap().is_none());
         assert_eq!(verdict(vec![row(DekState::Revoked)]).unwrap_err(), KeyError::Revoked);
-        assert_eq!(verdict(vec![row(DekState::Destroyed)]).unwrap_err(), KeyError::Destroyed);
-        assert!(verdict(vec![row(DekState::DecryptOnly), row(DekState::Active)]).unwrap().is_some());
+        assert_eq!(
+            verdict(vec![row(DekState::Destroyed)]).unwrap_err(),
+            KeyError::Destroyed
+        );
+        assert!(
+            verdict(vec![row(DekState::DecryptOnly), row(DekState::Active)])
+                .unwrap()
+                .is_some()
+        );
     }
 }
 
@@ -803,7 +903,8 @@ impl ProviderConfig {
         match value(PROVIDER_VAR).as_deref() {
             None | Some("local") => Ok(Self { kms: None }),
             Some("kms") => {
-                let endpoint = value(ENDPOINT_VAR).ok_or_else(|| fail(ENDPOINT_VAR, "is required with KN_KEY_PROVIDER=kms"))?;
+                let endpoint =
+                    value(ENDPOINT_VAR).ok_or_else(|| fail(ENDPOINT_VAR, "is required with KN_KEY_PROVIDER=kms"))?;
                 let endpoint = super::kms::endpoint(&endpoint).map_err(|problem| fail(ENDPOINT_VAR, problem))?;
                 let token = value(TOKEN_VAR).ok_or_else(|| fail(TOKEN_VAR, "is required with KN_KEY_PROVIDER=kms"))?;
                 Ok(Self {
@@ -839,7 +940,10 @@ pub fn attach(
                     .map_err(|_| fail(CA_VAR, "the file holds no usable CA certificate (PEM)".to_owned()))?;
                 Arc::new(EgressWire::new(endpoint, token, &roots).map_err(|e| fail(ENDPOINT_VAR, e))?)
             } else {
-                Arc::new(PlainWire::new(endpoint, token).map_err(|_| fail(ENDPOINT_VAR, "cannot build a client".to_owned()))?)
+                Arc::new(
+                    PlainWire::new(endpoint, token)
+                        .map_err(|_| fail(ENDPOINT_VAR, "cannot build a client".to_owned()))?,
+                )
             };
             let tuned = settings.clone();
             Some(Arc::new(KmsProvider::new(wire, move || {

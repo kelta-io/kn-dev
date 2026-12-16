@@ -86,7 +86,8 @@ fn open(
     binding: &BTreeMap<String, String>,
     envelope: &[u8],
 ) -> Result<Secret<Vec<u8>>, KeyError> {
-    let secret = core_vault::open_cached(keys, &slot(id, credential_type, binding), envelope).map_err(|_| KeyError::Open)?;
+    let secret =
+        core_vault::open_cached(keys, &slot(id, credential_type, binding), envelope).map_err(|_| KeyError::Open)?;
     let encoded = secret
         .expose()
         .get(MEMBER)

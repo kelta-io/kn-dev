@@ -47,8 +47,14 @@ fn each_failure_has_its_reason() {
     let scope = VaultScope::Tenant(Uuid::from_u128(1));
     let sealed = keys.vault_seal(scope, aad, b"secret").unwrap();
     let open = |nonce: &[u8], aad: &[u8], bytes: &[u8]| keys.vault_open(scope, sealed.dek, nonce, aad, bytes);
-    assert_eq!(open(&sealed.nonce, b"other", &sealed.sealed).err(), Some(OpenFailure::Tag));
-    assert_eq!(open(&[0; 12], &aad(sealed.dek), &sealed.sealed).err(), Some(OpenFailure::Tag));
+    assert_eq!(
+        open(&sealed.nonce, b"other", &sealed.sealed).err(),
+        Some(OpenFailure::Tag)
+    );
+    assert_eq!(
+        open(&[0; 12], &aad(sealed.dek), &sealed.sealed).err(),
+        Some(OpenFailure::Tag)
+    );
     assert_eq!(
         open(&sealed.nonce, &aad(sealed.dek), &sealed.sealed[..5]).err(),
         Some(OpenFailure::Malformed)

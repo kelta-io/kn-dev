@@ -180,7 +180,7 @@
 # spec p10/18: the key directory, the KMS adapter client, the key actions and the operator commands (R43)
 /kn-core/crates/kn-core/src/protection/ @cklinker
 # spec p10/18: the key tables and their isolation (R2, R43)
-/kn-core/crates/kn-core/migrations/0311_data_keys.sql @cklinker
+/kn-core/crates/kn-core/migrations/0312_data_keys.sql @cklinker
 # spec p10/18: the KMS adapter protocol core calls (R13, R43)
 /kn-protocol/openapi/external/kms-adapter.v1.yaml @cklinker
 # spec rule 10: kn-core security path (rule 10)

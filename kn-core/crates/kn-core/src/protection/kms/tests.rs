@@ -129,18 +129,34 @@ async fn statuses_map_to_the_closed_error_enum() {
         (429, ProviderError::Unavailable),
         (503, ProviderError::Unavailable),
     ] {
-        let kms = provider(Script::answering(status, json!({"error": {"code": "x"}})), Tuning::default());
-        assert_eq!(kms.unwrap("default", b"w", &context(), D).await.err(), Some(expected), "{status}");
+        let kms = provider(
+            Script::answering(status, json!({"error": {"code": "x"}})),
+            Tuning::default(),
+        );
+        assert_eq!(
+            kms.unwrap("default", b"w", &context(), D).await.err(),
+            Some(expected),
+            "{status}"
+        );
     }
     // A refusal on `check` is an answer, not an error.
     let kms = provider(Script::answering(403, json!({})), Tuning::default());
     assert!(!kms.check("default", D).await.unwrap().usable);
     // A 200 that is not the documented shape is `Invalid`: no key, no panic.
-    let kms = provider(Script::answering(200, json!({"plaintext": "not base64!!"})), Tuning::default());
-    assert_eq!(kms.unwrap("default", b"w", &context(), D).await.err(), Some(ProviderError::Invalid));
+    let kms = provider(
+        Script::answering(200, json!({"plaintext": "not base64!!"})),
+        Tuning::default(),
+    );
+    assert_eq!(
+        kms.unwrap("default", b"w", &context(), D).await.err(),
+        Some(ProviderError::Invalid)
+    );
     let short = Script::answering(200, json!({"plaintext": STANDARD.encode([1_u8; 16])}));
     assert_eq!(
-        provider(short, Tuning::default()).unwrap("default", b"w", &context(), D).await.err(),
+        provider(short, Tuning::default())
+            .unwrap("default", b"w", &context(), D)
+            .await
+            .err(),
         Some(ProviderError::Invalid)
     );
 }
@@ -156,7 +172,10 @@ async fn deadline_and_concurrency_cap() {
         ..Tuning::default()
     };
     let slow = provider(script.clone(), tuning);
-    assert_eq!(slow.unwrap("default", b"w", &context(), D).await.err(), Some(ProviderError::Unavailable));
+    assert_eq!(
+        slow.unwrap("default", b"w", &context(), D).await.err(),
+        Some(ProviderError::Unavailable)
+    );
 
     let script = Script::answering(200, json!({"plaintext": STANDARD.encode([1_u8; 32])}));
     *script.delay.lock().unwrap() = Duration::from_millis(60);
@@ -170,12 +189,18 @@ async fn deadline_and_concurrency_cap() {
     let mut calls = Vec::new();
     for _ in 0..6 {
         let kms = kms.clone();
-        calls.push(tokio::spawn(async move { kms.unwrap("default", b"w", &context(), D).await.is_ok() }));
+        calls.push(tokio::spawn(async move {
+            kms.unwrap("default", b"w", &context(), D).await.is_ok()
+        }));
     }
     for call in calls {
         assert!(call.await.unwrap());
     }
-    assert!(script.peak.load(Ordering::SeqCst) <= 2, "peak {}", script.peak.load(Ordering::SeqCst));
+    assert!(
+        script.peak.load(Ordering::SeqCst) <= 2,
+        "peak {}",
+        script.peak.load(Ordering::SeqCst)
+    );
     // A cap of one and a slow call: the second waits past its own deadline and fails.
     let script = Script::answering(200, json!({"plaintext": STANDARD.encode([1_u8; 32])}));
     *script.delay.lock().unwrap() = Duration::from_millis(200);
@@ -193,7 +218,10 @@ async fn deadline_and_concurrency_cap() {
         tokio::spawn(async move { tight.unwrap("default", b"w", &context(), D).await })
     };
     tokio::time::sleep(Duration::from_millis(10)).await;
-    assert_eq!(tight.unwrap("default", b"w", &context(), D).await.err(), Some(ProviderError::Unavailable));
+    assert_eq!(
+        tight.unwrap("default", b"w", &context(), D).await.err(),
+        Some(ProviderError::Unavailable)
+    );
     assert_eq!(first.await.unwrap().err(), Some(ProviderError::Unavailable));
 }
 
@@ -212,17 +240,26 @@ async fn breaker_opens_and_half_opens() {
         },
     );
     for _ in 0..3 {
-        assert_eq!(kms.unwrap("default", b"w", &context(), D).await.err(), Some(ProviderError::Unavailable));
+        assert_eq!(
+            kms.unwrap("default", b"w", &context(), D).await.err(),
+            Some(ProviderError::Unavailable)
+        );
     }
     assert!(kms.is_open());
     let sent = script.requests.lock().unwrap().len();
     assert_eq!(sent, 3);
     // Open: fails at once, no request.
-    assert_eq!(kms.unwrap("default", b"w", &context(), D).await.err(), Some(ProviderError::Unavailable));
+    assert_eq!(
+        kms.unwrap("default", b"w", &context(), D).await.err(),
+        Some(ProviderError::Unavailable)
+    );
     assert_eq!(script.requests.lock().unwrap().len(), 3);
     // Half-open: the first call after the window goes through (and fails again: still down).
     tokio::time::sleep(Duration::from_millis(120)).await;
-    assert_eq!(kms.unwrap("default", b"w", &context(), D).await.err(), Some(ProviderError::Unavailable));
+    assert_eq!(
+        kms.unwrap("default", b"w", &context(), D).await.err(),
+        Some(ProviderError::Unavailable)
+    );
     assert_eq!(script.requests.lock().unwrap().len(), 4);
     assert!(kms.is_open());
     // The KMS is back: the next probe closes it.
@@ -239,7 +276,10 @@ async fn breaker_opens_and_half_opens() {
         },
     );
     for _ in 0..3 {
-        assert_eq!(denied.unwrap("default", b"w", &context(), D).await.err(), Some(ProviderError::Denied));
+        assert_eq!(
+            denied.unwrap("default", b"w", &context(), D).await.err(),
+            Some(ProviderError::Denied)
+        );
     }
     assert!(!denied.is_open());
 }

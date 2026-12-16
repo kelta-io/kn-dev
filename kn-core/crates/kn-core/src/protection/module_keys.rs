@@ -84,7 +84,9 @@ pub async fn rewrap(db: &Db, keys: &FieldKeys, out: &mut impl Write) -> Result<i
         .current_dek(Owner::Platform, PURPOSE_VAULT)
         .await
         .map_err(|e| BoxError::from(format!("no platform vault key: {e:?}")))?;
-    keys.ensure_owner(Owner::Platform).await.map_err(|e| BoxError::from(format!("{e:?}")))?;
+    keys.ensure_owner(Owner::Platform)
+        .await
+        .map_err(|e| BoxError::from(format!("{e:?}")))?;
     let mut remaining = 0_i64;
     for purpose in Purpose::ALL {
         let mut tx = db.begin_platform(TX).await?;
@@ -146,7 +148,9 @@ pub async fn clear(
     keys.current_dek(Owner::Platform, PURPOSE_VAULT)
         .await
         .map_err(|e| BoxError::from(format!("no platform vault key: {e:?}")))?;
-    keys.ensure_owner(Owner::Platform).await.map_err(|e| BoxError::from(format!("{e:?}")))?;
+    keys.ensure_owner(Owner::Platform)
+        .await
+        .map_err(|e| BoxError::from(format!("{e:?}")))?;
     let mut tx = db.begin_platform(TX).await?;
     let Some(purpose) = signing_keys::by_id(&mut tx, id).await?.map(|row| row.purpose) else {
         tx.rollback().await?;

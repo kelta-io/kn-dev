@@ -270,7 +270,7 @@ paths:
   - path: /kn-core/crates/kn-core/src/protection/
     spec: p10/18
     reason: "the key directory, the KMS adapter client, the key actions and the operator commands (R43)"
-  - path: /kn-core/crates/kn-core/migrations/0311_data_keys.sql
+  - path: /kn-core/crates/kn-core/migrations/0312_data_keys.sql
     spec: p10/18
     reason: "the key tables and their isolation (R2, R43)"
   - path: /kn-protocol/openapi/external/kms-adapter.v1.yaml

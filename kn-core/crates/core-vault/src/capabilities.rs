@@ -346,7 +346,8 @@ mod tests {
         for start in production
             .match_indices("\npub fn ")
             .chain(production.match_indices("\npub async fn "))
-            .map(|(at, _)| at + 1) {
+            .map(|(at, _)| at + 1)
+        {
             public += 1;
             let rest = &production[start..];
             let signature = rest[..rest.find('{').expect("a body")].trim_end();

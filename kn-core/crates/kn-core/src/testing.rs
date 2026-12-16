@@ -538,6 +538,20 @@ pub(crate) fn certificate_exceptions() -> Vec<kn_db::testing::Exception> {
     )]
 }
 
+/// Spec p10/18 R2: a tenant's data keys are read and written only by the key directory, in the
+/// tenant's root-bound transaction: no node column, no tree policies.
+pub(crate) fn data_key_exceptions() -> Vec<kn_db::testing::Exception> {
+    ["data_key", "data_key_action"]
+        .map(|table| {
+            kn_db::testing::Exception::new(
+                table,
+                kn_db::testing::Convention::TreeScoped,
+                "a tenant's key rows: the key directory's root-bound access only (spec p10/18 R2)",
+            )
+        })
+        .to_vec()
+}
+
 /// Kn-dev spec p9/10 R12: the host registry is platform data, keyed by the host, which is
 /// unique across tenants. `custom_host` and `custom_host_revocation` name the holding tenant in
 /// `tenant_id` but are no tenant tables: RLS is forced with no policy, so no `TenantTx` reads
@@ -1173,6 +1187,7 @@ impl Running {
                 outbound,
                 wasm: test_wasm_bootstrap(),
                 warm_renderer: false,
+                key_directory: None,
                 module_lookup: module_lookup
                     .unwrap_or_else(|| core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup))),
             },

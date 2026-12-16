@@ -13,6 +13,7 @@ approval_process
 approval_request
 audit_block
 audit_chain_anchor
+audit_custom_type
 audit_event
 audit_export
 audit_export_part
@@ -56,6 +57,8 @@ custom_host_certificate
 custom_host_key
 custom_host_revocation
 cutoff_rule
+data_key
+data_key_action
 data_record_version
 data_snapshot
 data_snapshot_item
@@ -158,6 +161,7 @@ platform_credential_secret
 platform_credential_state
 platform_credential_test
 platform_credential_test_budget
+platform_data_key
 platform_event_dead_letter
 platform_outbox
 platform_outbox_dead

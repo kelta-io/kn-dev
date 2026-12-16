@@ -122,10 +122,20 @@ mod tests {
     fn debug_and_errors_hold_no_sentinel() {
         let plain = Plain::new(serde_json::json!(SENTINEL));
         assert!(!format!("{plain:?}").contains(SENTINEL));
-        for failure in [OpenFailure::Malformed, OpenFailure::UnknownKey, OpenFailure::Tag, OpenFailure::KeyRevoked] {
+        for failure in [
+            OpenFailure::Malformed,
+            OpenFailure::UnknownKey,
+            OpenFailure::Tag,
+            OpenFailure::KeyRevoked,
+        ] {
             assert!(!format!("{failure} {failure:?}").contains(SENTINEL));
         }
-        for failure in [SealFailure::Value, SealFailure::TooLarge, SealFailure::Cipher, SealFailure::KeyUnavailable] {
+        for failure in [
+            SealFailure::Value,
+            SealFailure::TooLarge,
+            SealFailure::Cipher,
+            SealFailure::KeyUnavailable,
+        ] {
             assert!(!format!("{failure} {failure:?}").contains(SENTINEL));
         }
     }

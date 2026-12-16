@@ -23,7 +23,10 @@ fn hex(text: &str) -> Vec<u8> {
 
 fn dek_of(file: &Value, id: &str) -> ([u8; 32], DekId) {
     let dek = file["deks"].as_array().unwrap().iter().find(|d| d["id"] == id).unwrap();
-    (hex(dek["key"].as_str().unwrap()).try_into().unwrap(), DekId(id.parse().unwrap()))
+    (
+        hex(dek["key"].as_str().unwrap()).try_into().unwrap(),
+        DekId(id.parse().unwrap()),
+    )
 }
 
 /// Keys holding exactly the DEK `id` of the vector's owner as the active vault key.
@@ -114,7 +117,8 @@ async fn vectors() {
             "{name}"
         );
         assert_eq!(
-            slot.aad(DekId(vector["dekId"].as_str().unwrap().parse().unwrap())).unwrap(),
+            slot.aad(DekId(vector["dekId"].as_str().unwrap().parse().unwrap()))
+                .unwrap(),
             hex(vector["aad"].as_str().unwrap()),
             "{name}"
         );
@@ -136,7 +140,9 @@ async fn vectors() {
             credential_type: &credential_type,
             binding,
         };
-        let failure = open(&keys, &slot, &hex(vector["envelope"].as_str().unwrap())).await.err();
+        let failure = open(&keys, &slot, &hex(vector["envelope"].as_str().unwrap()))
+            .await
+            .err();
         assert_eq!(failure.map(OpenFailure::reason), vector["outcome"].as_str(), "{name}");
     }
 }
@@ -165,7 +171,10 @@ async fn a_copied_envelope_fails_to_open() {
     };
     let secret = Secret::new(json!({"token": "canary-token"}));
     let sealed = seal(&keys, &home, &secret, 16384).await.unwrap();
-    assert_eq!(open(&keys, &home, &sealed.envelope).await.unwrap().expose(), secret.expose());
+    assert_eq!(
+        open(&keys, &home, &sealed.envelope).await.unwrap().expose(),
+        secret.expose()
+    );
     let elsewhere = [
         Slot {
             credential: Uuid::from_u128(0xc2),
@@ -193,7 +202,11 @@ async fn a_copied_envelope_fails_to_open() {
         OpenFailure::Tag,
     ];
     for (slot, expected) in elsewhere.into_iter().zip(expected) {
-        assert_eq!(open(&keys, &slot, &sealed.envelope).await.err(), Some(expected), "{slot:?}");
+        assert_eq!(
+            open(&keys, &slot, &sealed.envelope).await.err(),
+            Some(expected),
+            "{slot:?}"
+        );
     }
     let platform = Slot {
         scope: VaultScope::Platform,

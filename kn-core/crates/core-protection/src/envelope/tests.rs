@@ -145,15 +145,45 @@ fn regenerate_vectors() {
         bytes
     };
     let last = good.len() - 1;
-    negative.push(neg("altered-tag", flip(good.clone(), last), context.clone(), "", "string"));
-    negative.push(neg("altered-ciphertext", flip(good.clone(), HEADER), context.clone(), "", "string"));
-    negative.push(neg("altered-nonce", flip(good.clone(), 19), context.clone(), "", "string"));
-    negative.push(neg("altered-dek-id", flip(good.clone(), 5), context.clone(), "", "string"));
+    negative.push(neg(
+        "altered-tag",
+        flip(good.clone(), last),
+        context.clone(),
+        "",
+        "string",
+    ));
+    negative.push(neg(
+        "altered-ciphertext",
+        flip(good.clone(), HEADER),
+        context.clone(),
+        "",
+        "string",
+    ));
+    negative.push(neg(
+        "altered-nonce",
+        flip(good.clone(), 19),
+        context.clone(),
+        "",
+        "string",
+    ));
+    negative.push(neg(
+        "altered-dek-id",
+        flip(good.clone(), 5),
+        context.clone(),
+        "",
+        "string",
+    ));
     negative.push(neg("bad-magic", flip(good.clone(), 0), context.clone(), "", "string"));
     let mut v1 = good.clone();
     v1[2] = 1;
     negative.push(neg("version-1-header", v1, context.clone(), "", "string"));
-    negative.push(neg("truncated-below-minimum", good[..MIN - 1].to_vec(), context.clone(), "", "string"));
+    negative.push(neg(
+        "truncated-below-minimum",
+        good[..MIN - 1].to_vec(),
+        context.clone(),
+        "",
+        "string",
+    ));
     negative.push(neg("empty", Vec::new(), context.clone(), "", "string"));
     for (name, member) in [
         ("wrong-tenant", "tenant"),
@@ -172,7 +202,11 @@ fn regenerate_vectors() {
     let text = serde_json::to_string_pretty(&vectors).unwrap() + "\n";
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     std::fs::write(dir.join("tests/vectors/21-field-envelope-v2-vectors.json"), &text).unwrap();
-    std::fs::write(dir.join("../../../specs/p2/fixtures/21-field-envelope-v2-vectors.json"), &text).unwrap();
+    std::fs::write(
+        dir.join("../../../specs/p2/fixtures/21-field-envelope-v2-vectors.json"),
+        &text,
+    )
+    .unwrap();
 }
 
 /// R7, R8: every frozen vector, byte for byte both ways; every negative refused.
@@ -194,7 +228,11 @@ fn v2_frozen_vectors() {
             hex(case["plaintextHex"].as_str().unwrap()),
             "{name}"
         );
-        assert_eq!(slot.aad(dek_id).unwrap(), hex(case["aadHex"].as_str().unwrap()), "{name}");
+        assert_eq!(
+            slot.aad(dek_id).unwrap(),
+            hex(case["aadHex"].as_str().unwrap()),
+            "{name}"
+        );
         let nonce = hex(case["nonceHex"].as_str().unwrap()).try_into().unwrap();
         let envelope = hex(case["envelopeHex"].as_str().unwrap());
         assert_eq!(keys.seal_with_nonce(&slot, &value, nonce).unwrap(), envelope, "{name}");

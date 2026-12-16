@@ -15,7 +15,9 @@ use std::process::ExitCode;
 
 use clap::Subcommand;
 use core_catalogs::{FieldTypeCatalog, StorageType};
-use core_protection::{FieldKeys, KeyId, OpenFailure, Owner, PURPOSE_FIELD, RewrapFailure, Slot, StorageTag, claimed_dek, parse_key};
+use core_protection::{
+    FieldKeys, KeyId, OpenFailure, Owner, PURPOSE_FIELD, RewrapFailure, Slot, StorageTag, claimed_dek, parse_key,
+};
 use core_storage::definition::{self, UserCollection};
 use core_storage::plan;
 use core_tenancy::registry::{self, Tenant};
@@ -446,7 +448,10 @@ pub async fn status(
     let mut current: BTreeMap<Uuid, String> = BTreeMap::new();
     for tenant in tenants(db, slug).await? {
         let owner = Owner::Tenant(tenant.id.as_uuid());
-        let field = keys.current_dek(owner, PURPOSE_FIELD).await.map_err(|e| format!("{e:?}"))?;
+        let field = keys
+            .current_dek(owner, PURPOSE_FIELD)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
         current.insert(tenant.id.as_uuid(), field.0.simple().to_string());
     }
     let mut vault_current: BTreeMap<Option<Uuid>, String> = BTreeMap::new();
@@ -516,9 +521,14 @@ async fn rewrap_batch(
 ) -> Result<Option<Uuid>, BoxError> {
     let c = column.quoted();
     let tenant = tx.tenant().as_uuid();
-    let current = keys.current_dek(Owner::Tenant(tenant), PURPOSE_FIELD).await.map_err(|e| format!("{e:?}"))?;
+    let current = keys
+        .current_dek(Owner::Tenant(tenant), PURPOSE_FIELD)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
     // Every key that opens a value of this tenant is in the cache before the rows are read.
-    keys.ensure_owner(Owner::Tenant(tenant)).await.map_err(|e| format!("{e:?}"))?;
+    keys.ensure_owner(Owner::Tenant(tenant))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
     let mut query = from_table(tx, format!("SELECT t.id, t.{c}"), column)?;
     query.push(" AND t.id > ");
     query.push_bind(after);
@@ -704,6 +714,7 @@ pub async fn clear(
     Ok(Outcome::Done)
 }
 
+pub mod background;
 pub mod certificate_keys;
 pub mod keys;
 pub mod kms;
