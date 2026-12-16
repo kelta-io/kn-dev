@@ -47,6 +47,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`currencies`](#currencies) | `currency` | core package | `config` |
 | [`fx-rates`](#fx-rates) | `fx_rate` | core package | `data` |
+| [`lifecycles`](#lifecycles) | `lifecycle` | core package | `config` |
+| [`record-transitions`](#record-transitions) | `record_transition` | core package | `log` |
 | [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
 | [`job-types`](#job-types) | `job_type` | core package | `config` |
@@ -1014,6 +1016,58 @@ Exchange rates · table `fx_rate` · core package · kind `data` · tenancy `ten
 | `source` | `STRING` | `source` | required, ≤ 50 chars | The publisher's name, free text. |
 | `validFrom` | `DATE` | `valid_from` | required |  |
 | `validTo` | `DATE` | `valid_to` |  | Empty means open-ended. |
+
+## `lifecycles`
+
+A declarative state machine on a user collection (kn-dev spec p10/01): one item binds a picklist field to a graph of states and named transitions, each with its guard, permission and required statement. While it is active the field changes only through a transition (`POST /api/record-transitions`). One item is the whole graph, saved and checked as one.
+
+Lifecycles · table `lifecycle` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `collection`, `field`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | The natural key, unique per tenant. Immutable. |
+| `displayName` | `STRING` | `display_name` | ≤ 100 chars |  |
+| `description` | `STRING` | `description` | ≤ 1000 chars |  |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive lifecycle binds nothing: its field is an ordinary picklist again. |
+| `collection` | `STRING` | `collection_name` | required, ≤ 63 chars | The user collection it governs, by name. Immutable after create; the collection cannot be deleted while a lifecycle names it. |
+| `field` | `STRING` | `field_name` | required, ≤ 63 chars | The bound picklist field. Immutable; it cannot be deleted while bound. |
+| `initialState` | `STRING` | `initial_state` | required, ≤ 255 chars | The state a create that sends none takes. |
+| `createStates` | `JSON` | `create_states` |  | The states a record may be created in; default the initial state. |
+| `states` | `JSON` | `states` | required | The states: every active option of the picklist, each once. |
+| `transitions` | `JSON` | `transitions` | required, default `[]` | The named transitions. |
+
+## `record-transitions`
+
+The stage history of a record (kn-dev spec p10/01 R25-R29): who moved it, when, from which state to which, why and effective when. Written by the transition engine in the firing's own transaction, never by a caller; append-only (a PATCH or DELETE is refused, only retention deletes). Read as the subject record is: a caller reads a record's transitions through `filter[collection]` and `filter[record]`, or every row of a collection it reads whole.
+
+Record transitions · table `record_transition` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the subject record sits at. |
+| `collection` | `STRING` | `collection_name` | required, system-maintained, ≤ 63 chars | The subject record's collection, by name: the type of the record relationship. |
+| `record` | `LOOKUP` | `record_id` | required, system-maintained | The subject record: polymorphic, its type is collection. |
+| `lifecycle` | `STRING` | `lifecycle` | required, system-maintained, ≤ 100 chars | The lifecycle's name, as written then. |
+| `transition` | `STRING` | `transition` | system-maintained, ≤ 100 chars | The transition fired; null on the row a create writes. |
+| `fromState` | `STRING` | `from_state` | system-maintained, ≤ 255 chars | The state left; null on a create row. |
+| `toState` | `STRING` | `to_state` | required, system-maintained, ≤ 255 chars | The state entered. |
+| `reason` | `STRING` | `reason` | system-maintained, ≤ 2000 chars | The statement the firing carried. |
+| `effectiveDate` | `DATE` | `effective_date` | system-maintained | The date the move takes effect. |
+| `recordVersion` | `INTEGER` | `record_version` | system-maintained | The version number the write made, when the collection tracks history. |
+| `changeSource` | `STRING` | `change_source` | required, system-maintained, one of API, WORKFLOW, APPROVAL, IMPORT, BULK | How the write arrived, as record history names it. |
+| `actor` | `LOOKUP` → `users` | `actor_id` | system-maintained | The acting user; null for a platform write. |
+| `flowRun` | `LOOKUP` → `flow-runs` | `flow_run_id` | system-maintained | The run whose step fired it. |
+| `approvalRequest` | `LOOKUP` → `approval-requests` | `approval_request_id` | system-maintained | The request whose outcome fired it. |
 
 ## `seal-rules`
 

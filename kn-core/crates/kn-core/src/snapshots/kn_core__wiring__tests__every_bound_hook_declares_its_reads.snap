@@ -75,6 +75,8 @@ collections on write name: document-templates.key
 collections on write name: fields.collectionId
 collections on write name: fields.name
 collections on write name: fields.rollup
+collections on write name: lifecycles.collection
+collections on write name: lifecycles.name
 collections on write name: metrics.collection
 collections on write name: metrics.name
 collections on write name: org-node-templates.name
@@ -146,6 +148,9 @@ collections on Delete: fields.name
 collections on Delete: fields.picklist
 collections on Delete: fields.referenceCollectionId
 collections on Delete: fields.rollup
+collections on Delete: lifecycles.collection
+collections on Delete: lifecycles.field
+collections on Delete: lifecycles.name
 collections on Delete: list-views.collectionId
 collections on Delete: list-views.columns
 collections on Delete: list-views.filters
@@ -186,6 +191,8 @@ fields on write collectionId: fields.collectionId
 fields on write collectionId: fields.name
 fields on write collectionId: fields.picklist
 fields on write collectionId: fields.rollup
+fields on write collectionId: lifecycles.field
+fields on write collectionId: lifecycles.name
 fields on write collectionId: list-views.collectionId
 fields on write collectionId: list-views.columns
 fields on write collectionId: list-views.filters
@@ -234,6 +241,8 @@ fields on write name: fields.name
 fields on write name: fields.picklist
 fields on write name: fields.referenceCollectionId
 fields on write name: fields.rollup
+fields on write name: lifecycles.field
+fields on write name: lifecycles.name
 fields on write name: list-views.collectionId
 fields on write name: list-views.columns
 fields on write name: list-views.filters
@@ -370,6 +379,8 @@ fields on Delete: fields.fieldType
 fields on Delete: fields.name
 fields on Delete: fields.picklist
 fields on Delete: fields.rollup
+fields on Delete: lifecycles.field
+fields on Delete: lifecycles.name
 fields on Delete: list-views.collectionId
 fields on Delete: list-views.columns
 fields on Delete: list-views.filters
@@ -486,6 +497,8 @@ setting-values on Delete: setting-values.profileId
 setting-values on Delete: setting-values.scope
 permissions on write name: document-templates.key
 permissions on write name: document-templates.permission
+permissions on write name: lifecycles.name
+permissions on write name: lifecycles.transitions
 permissions on write name: permissions.name
 permissions on write name: profile-system-permissions.permissionName
 permissions on write name: profile-system-permissions.profileId
@@ -494,6 +507,8 @@ permissions on write name: ui-views.name
 permissions on write name: ui-views.requiredPermission
 permissions on Delete: document-templates.key
 permissions on Delete: document-templates.permission
+permissions on Delete: lifecycles.name
+permissions on Delete: lifecycles.transitions
 permissions on Delete: permissions.name
 permissions on Delete: profile-system-permissions.permissionName
 permissions on Delete: profile-system-permissions.profileId
@@ -840,6 +855,48 @@ currencies on write code: currencies.code
 currencies on Delete: currencies.code
 fx-rates on AnyCreate: currencies.code
 fx-rates on AnyUpdate: currencies.code
+lifecycles on write collection: collections.name
+lifecycles on write field: collections.name
+lifecycles on write field: fields.collectionId
+lifecycles on write field: fields.name
+lifecycles on write name: lifecycles.name
+lifecycles on write transitions: permissions.name
+lifecycles on AnyCreate: collections.name
+lifecycles on AnyCreate: field-types.companions
+lifecycles on AnyCreate: field-types.computed
+lifecycles on AnyCreate: field-types.key
+lifecycles on AnyCreate: field-types.storageType
+lifecycles on AnyCreate: fields.active
+lifecycles on AnyCreate: fields.columnName
+lifecycles on AnyCreate: fields.fieldType
+lifecycles on AnyCreate: fields.formula
+lifecycles on AnyCreate: fields.name
+lifecycles on AnyCreate: fields.picklist
+lifecycles on AnyCreate: fields.referenceTarget
+lifecycles on AnyCreate: lifecycles.active
+lifecycles on AnyCreate: lifecycles.collection
+lifecycles on AnyCreate: lifecycles.field
+lifecycles on AnyCreate: lifecycles.name
+lifecycles on AnyUpdate: collections.name
+lifecycles on AnyUpdate: field-types.companions
+lifecycles on AnyUpdate: field-types.computed
+lifecycles on AnyUpdate: field-types.key
+lifecycles on AnyUpdate: field-types.storageType
+lifecycles on AnyUpdate: fields.active
+lifecycles on AnyUpdate: fields.collectionId
+lifecycles on AnyUpdate: fields.columnName
+lifecycles on AnyUpdate: fields.fieldType
+lifecycles on AnyUpdate: fields.formula
+lifecycles on AnyUpdate: fields.name
+lifecycles on AnyUpdate: fields.picklist
+lifecycles on AnyUpdate: fields.referenceTarget
+lifecycles on AnyUpdate: lifecycles.active
+lifecycles on AnyUpdate: lifecycles.collection
+lifecycles on AnyUpdate: lifecycles.field
+lifecycles on AnyUpdate: lifecycles.name
+lifecycles on AnyUpdate: lifecycles.transitions
+lifecycles on AnyUpdate: permissions.name
+lifecycles on Delete: lifecycles.name
 seal-rules on write collectionId: collections.name
 seal-rules on write collectionId: seal-rules.collectionId
 seal-rules on write collectionId: seal-rules.name

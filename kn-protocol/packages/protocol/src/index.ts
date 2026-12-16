@@ -7414,6 +7414,8 @@ export type CollectionSchemaField = {
   required: boolean;
   /** The field's condition (kn-dev spec p8/13): a BOOLEAN formula over the record. While it is false or blank the field does not apply: forms leave it out and the server refuses a value for it (`notApplicable`); `required` holds only while it applies. Absent when the field has none, or when it reads a field the caller cannot read (the caller's form then treats the field as always applying). */
   applicableWhen?: string;
+  /** A MONEY field's currency rule and bounds (kn-dev spec p10/03 R2). */
+  money?: unknown;
   /** The field's derivation (kn-dev spec p8/16, `derive.v1`): its `expression`, `lookups` and `editable`. A caller who cannot read one of its sources gets only `{editable}`. Absent when the field has none. */
   derive?: {
     expression?: string;

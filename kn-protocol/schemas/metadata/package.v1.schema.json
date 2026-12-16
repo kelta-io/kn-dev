@@ -35121,6 +35121,7 @@
         "formula",
         "history",
         "jobs",
+        "lifecycles",
         "metadata",
         "modules",
         "money",
@@ -59752,6 +59753,287 @@
     },
     {
       "agent": {
+        "detail": "A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32).",
+        "read": true,
+        "write": "plan"
+      },
+      "description": "A declarative state machine on a user collection (kn-dev spec p10/01): one item binds a picklist field to a graph of states and named transitions, each with its guard, permission and required statement. While it is active the field changes only through a transition (`POST /api/record-transitions`). One item is the whole graph, saved and checked as one.",
+      "displayField": "displayName",
+      "displayName": "Lifecycles",
+      "fields": [
+        {
+          "description": "The natural key, unique per tenant. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+          }
+        },
+        {
+          "name": "displayName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "access": true,
+          "default": true,
+          "description": "An inactive lifecycle binds nothing: its field is an ordinary picklist again.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "column": "collection_name",
+          "description": "The user collection it governs, by name. Immutable after create; the collection cannot be deleted while a lifecycle names it.",
+          "name": "collection",
+          "reference": {
+            "collection": "collections"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "access": true,
+          "column": "field_name",
+          "description": "The bound picklist field. Immutable; it cannot be deleted while bound.",
+          "name": "field",
+          "reference": {
+            "collection": "fields",
+            "within": {
+              "attribute": "collection"
+            }
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "access": true,
+          "description": "The state a create that sends none takes.",
+          "name": "initialState",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 255,
+            "minLength": 1
+          }
+        },
+        {
+          "access": true,
+          "description": "The states a record may be created in; default the initial state.",
+          "name": "createStates",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/$defs/createStates",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "description": "The states: every active option of the picklist, each once.",
+          "name": "states",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/properties/states",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "default": [],
+          "description": "The named transitions.",
+          "name": "transitions",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/lifecycles/lifecycle.v1.schema.json#/properties/transitions",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "collection",
+        "field"
+      ],
+      "moduleWrite": "user",
+      "name": "lifecycles",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "table": "lifecycle",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "The transition engine records each move; `POST /api/record-transitions` fires one.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "description": "The stage history of a record (kn-dev spec p10/01 R25-R29): who moved it, when, from which state to which, why and effective when. Written by the transition engine in the firing's own transaction, never by a caller; append-only (a PATCH or DELETE is refused, only retention deletes). Read as the subject record is: a caller reads a record's transitions through `filter[collection]` and `filter[record]`, or every row of a collection it reads whole.",
+      "displayName": "Record transitions",
+      "fields": [
+        {
+          "column": "org_node_id",
+          "description": "The org node the subject record sits at.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "collection_name",
+          "description": "The subject record's collection, by name: the type of the record relationship.",
+          "name": "collection",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "column": "record_id",
+          "description": "The subject record: polymorphic, its type is collection.",
+          "name": "record",
+          "reference": {
+            "typeField": "collection"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The lifecycle's name, as written then.",
+          "name": "lifecycle",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The transition fired; null on the row a create writes.",
+          "name": "transition",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The state left; null on a create row.",
+          "name": "fromState",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 255
+          }
+        },
+        {
+          "description": "The state entered.",
+          "name": "toState",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 255
+          }
+        },
+        {
+          "description": "The statement the firing carried.",
+          "name": "reason",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2000
+          }
+        },
+        {
+          "description": "The date the move takes effect.",
+          "name": "effectiveDate",
+          "systemMaintained": true,
+          "type": "DATE"
+        },
+        {
+          "description": "The version number the write made, when the collection tracks history.",
+          "name": "recordVersion",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "How the write arrived, as record history names it.",
+          "enum": [
+            "API",
+            "WORKFLOW",
+            "APPROVAL",
+            "IMPORT",
+            "BULK"
+          ],
+          "name": "changeSource",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "column": "actor_id",
+          "description": "The acting user; null for a platform write.",
+          "name": "actor",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "flow_run_id",
+          "description": "The run whose step fired it.",
+          "name": "flowRun",
+          "reference": {
+            "collection": "flow-runs"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "approval_request_id",
+          "description": "The request whose outcome fired it.",
+          "name": "approvalRequest",
+          "reference": {
+            "collection": "approval-requests"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "log",
+      "name": "record-transitions",
+      "readOnly": true,
+      "table": "record_transition",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "agent": {
         "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15).",
         "read": true,
         "write": "plan"
@@ -62552,6 +62834,117 @@
             }
           ],
           "since": "p3/06",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "records",
+          "description": "Moves one record to another state of its collection's lifecycle as the run's actor through POST /api/record-transitions, in the step's transaction (kn-dev spec p10/01 R21). Answers the transition record. The transition's guard, permission and inputs are judged as for any caller.",
+          "displayName": "Fire a lifecycle transition",
+          "errors": [
+            "Record.NotFound",
+            "Record.Forbidden",
+            "Record.Invalid",
+            "Record.RuleFailed",
+            "Record.Conflict",
+            "Record.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": false,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "effectiveDate": {
+                "description": "The date the move takes effect.",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "type": "string"
+              },
+              "fields": {
+                "description": "The transition's `inputs`: field values written in the same write, under the actor's field security.",
+                "type": "object"
+              },
+              "id": {
+                "description": "The record's id. An id the actor cannot see is `Record.NotFound`.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "lifecycle": {
+                "description": "The lifecycle's name, needed only when the collection has several with a transition of this name.",
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "reason": {
+                "description": "The statement the transition asks for.",
+                "maxLength": 2000,
+                "type": "string"
+              },
+              "transition": {
+                "description": "The transition's name. A literal is checked when the step runs against the collection's active lifecycles (`Record.Invalid`).",
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "collection",
+              "id",
+              "transition"
+            ],
+            "type": "object"
+          },
+          "key": "record.transition",
+          "kind": "core",
+          "maxTimeoutSeconds": 60,
+          "outputSchema": {
+            "additionalProperties": false,
+            "description": "The transition record: `attributes` holds the collection, lifecycle, transition, states, reason and date; `references.record` the subject record.",
+            "properties": {
+              "attributes": {
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              },
+              "meta": {
+                "type": "object"
+              },
+              "references": {
+                "type": "object"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "attributes"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "retry": [
+            {
+              "errorEquals": [
+                "Record.Busy"
+              ],
+              "maxRetries": 2
+            }
+          ],
+          "since": "p10/01",
           "timeoutSeconds": 30
         },
         {
@@ -76903,6 +77296,102 @@
           "schema": {
             "maximum": 20,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "lifecycles",
+          "default": 5,
+          "description": "How many active lifecycles one collection can hold, one per picklist field it binds (kn-dev spec p10/01 R1).",
+          "exposure": "admin",
+          "key": "lifecycles.max-per-collection",
+          "label": "Lifecycles per collection",
+          "schema": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "lifecycles",
+          "default": 50,
+          "description": "The most states one lifecycle can hold (kn-dev spec p10/01 R3).",
+          "exposure": "admin",
+          "key": "lifecycles.max-states",
+          "label": "States per lifecycle",
+          "schema": {
+            "maximum": 500,
+            "minimum": 2,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "lifecycles",
+          "default": 200,
+          "description": "The most transitions one lifecycle can hold (kn-dev spec p10/01 R4).",
+          "exposure": "admin",
+          "key": "lifecycles.max-transitions",
+          "label": "Transitions per lifecycle",
+          "schema": {
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "lifecycles",
+          "default": 10000,
+          "description": "The most records counted when a state a lifecycle change removes is still in use; past it the answer says the count is capped (kn-dev spec p10/01 R10).",
+          "exposure": "admin",
+          "key": "lifecycles.in-use-count-cap",
+          "label": "In-use count cap",
+          "schema": {
+            "maximum": 1000000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "lifecycles",
+          "default": 100,
+          "description": "The most rows of a list page that may carry meta.transitions with withTransitions=true (kn-dev spec p10/01 R19).",
+          "exposure": "admin",
+          "key": "lifecycles.max-list-transitions",
+          "label": "Rows with next transitions",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 0,
+          "description": "The age in days after which transition records are deleted; 0 keeps them (kn-dev spec p10/01 R27).",
+          "exposure": "admin",
+          "key": "lifecycles.transition-retention-days",
+          "label": "Transition record retention",
+          "schema": {
+            "maximum": 36500,
+            "minimum": 0,
             "type": "integer"
           }
         }

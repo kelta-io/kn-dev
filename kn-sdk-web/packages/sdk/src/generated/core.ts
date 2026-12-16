@@ -20,6 +20,7 @@
  * flows: 2976544e26c8a033acac7d6f21878a2b40da7b594d9816b425f9e1fd69d1151b
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
  * job-types: 9610e6d4865cfb81319cb20acadf846ad76516210f20e33c1357c59274cc2fea
+ * lifecycles: 25dcea61ead71f6f9224e53f12df7dedd904c95d79c551fb3aed9bb03207a602
  * list-views: 160fcea942c6783d5461b7ddb064bb580417a3b1cab05bd66967d2eb055c4954
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
  * message-templates: e23feaa80887dbcd07bb5d1c4a053481722bcd244ff87429bd96154e4948d797
@@ -4101,6 +4102,192 @@ export type JobTypesRecord = ResourceObject<"job-types", JobTypesAttributes, Job
 export type JobTypesCreate = never;
 
 export type JobTypesUpdate = never;
+
+export interface LifecyclesAttributes {
+  /**
+   * name
+   * The natural key, unique per tenant. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 100
+   */
+  readonly name: string;
+  /**
+   * displayName
+   * @minLength 1
+   * @maxLength 100
+   */
+  readonly displayName: string | null;
+  /**
+   * description
+   * @maxLength 1000
+   */
+  readonly description: string | null;
+  /**
+   * active
+   * An inactive lifecycle binds nothing: its field is an ordinary picklist again.
+   * @default true
+   */
+  readonly active: boolean | null;
+  /**
+   * collection
+   * The user collection it governs, by name. Immutable after create; the collection cannot be deleted while a lifecycle names it.
+   * @x-kn-immutable true
+   * @maxLength 63
+   */
+  readonly collection: string;
+  /**
+   * field
+   * The bound picklist field. Immutable; it cannot be deleted while bound.
+   * @x-kn-immutable true
+   * @maxLength 63
+   */
+  readonly field: string;
+  /**
+   * initialState
+   * The state a create that sends none takes.
+   * @minLength 1
+   * @maxLength 255
+   */
+  readonly initialState: string;
+  /**
+   * createStates
+   * The states a record may be created in; default the initial state.
+   */
+  readonly createStates: NonNullable<JsonValue> | null;
+  /**
+   * states
+   * The states: every active option of the picklist, each once.
+   */
+  readonly states: NonNullable<JsonValue>;
+  /**
+   * transitions
+   * The named transitions.
+   * @default []
+   */
+  readonly transitions: NonNullable<JsonValue> | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface LifecyclesRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type LifecyclesRecord = ResourceObject<"lifecycles", LifecyclesAttributes, LifecyclesRelationships>;
+
+export interface LifecyclesCreate {
+  readonly attributes: {
+  /**
+   * name
+   * The natural key, unique per tenant. Immutable.
+   * @x-kn-immutable true
+   * @maxLength 100
+   */
+    readonly name: string;
+  /**
+   * displayName
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly displayName?: string | null;
+  /**
+   * description
+   * @maxLength 1000
+   */
+    readonly description?: string | null;
+  /**
+   * active
+   * An inactive lifecycle binds nothing: its field is an ordinary picklist again.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  /**
+   * collection
+   * The user collection it governs, by name. Immutable after create; the collection cannot be deleted while a lifecycle names it.
+   * @x-kn-immutable true
+   * @maxLength 63
+   */
+    readonly collection: string;
+  /**
+   * field
+   * The bound picklist field. Immutable; it cannot be deleted while bound.
+   * @x-kn-immutable true
+   * @maxLength 63
+   */
+    readonly field: string;
+  /**
+   * initialState
+   * The state a create that sends none takes.
+   * @minLength 1
+   * @maxLength 255
+   */
+    readonly initialState: string;
+  /**
+   * createStates
+   * The states a record may be created in; default the initial state.
+   */
+    readonly createStates?: NonNullable<JsonValue> | null;
+  /**
+   * states
+   * The states: every active option of the picklist, each once.
+   */
+    readonly states: NonNullable<JsonValue>;
+  /**
+   * transitions
+   * The named transitions.
+   * @default []
+   */
+    readonly transitions?: NonNullable<JsonValue> | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface LifecyclesUpdate {
+  readonly attributes?: {
+  /**
+   * displayName
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly displayName?: string | null;
+  /**
+   * description
+   * @maxLength 1000
+   */
+    readonly description?: string | null;
+  /**
+   * active
+   * An inactive lifecycle binds nothing: its field is an ordinary picklist again.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  /**
+   * initialState
+   * The state a create that sends none takes.
+   * @minLength 1
+   * @maxLength 255
+   */
+    readonly initialState?: string;
+  /**
+   * createStates
+   * The states a record may be created in; default the initial state.
+   */
+    readonly createStates?: NonNullable<JsonValue> | null;
+  /**
+   * states
+   * The states: every active option of the picklist, each once.
+   */
+    readonly states?: NonNullable<JsonValue>;
+  /**
+   * transitions
+   * The named transitions.
+   * @default []
+   */
+    readonly transitions?: NonNullable<JsonValue> | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
 
 export interface ListViewsAttributes {
   /**
@@ -8211,6 +8398,7 @@ declare module '@kn/sdk' {
     "flows": { record: FlowsRecord; create: FlowsCreate; update: FlowsUpdate };
     "global-picklists": { record: GlobalPicklistsRecord; create: GlobalPicklistsCreate; update: GlobalPicklistsUpdate };
     "job-types": { record: JobTypesRecord; create: JobTypesCreate; update: JobTypesUpdate };
+    "lifecycles": { record: LifecyclesRecord; create: LifecyclesCreate; update: LifecyclesUpdate };
     "list-views": { record: ListViewsRecord; create: ListViewsCreate; update: ListViewsUpdate };
     "member-quotas": { record: MemberQuotasRecord; create: MemberQuotasCreate; update: MemberQuotasUpdate };
     "message-templates": { record: MessageTemplatesRecord; create: MessageTemplatesCreate; update: MessageTemplatesUpdate };
@@ -8240,4 +8428,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/apis.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/currencies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-assets.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/document-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/egress-hosts.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/lifecycles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/metrics.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/node-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/oidc-providers.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/org-node-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/seal-rules.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-hierarchies.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

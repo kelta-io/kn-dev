@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-324 operations, 77 system collections.
+326 operations, 79 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 94 |
-| never (refused) | 46 |
+| never (refused) | 48 |
 | never (platform) | 41 |
 | tool plan | 34 |
 | never (caller-credential) | 24 |
@@ -378,6 +378,13 @@ tool serves it.
 |---|---|---|---|---|---|
 | POST | `/api/port-calls` | createPortCall | never (module-principal) |  |  |
 
+### core/record-transitions
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/record-transitions` | listRecordTransitions | never (refused) |  | Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation. |
+| POST | `/api/record-transitions` | createRecordTransition | never (refused) |  | Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation. |
+
 ### core/records
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
@@ -686,6 +693,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | global-picklists | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | job-runs | log | yes | never | platform | The job engine records each run; run now goes through scheduled-jobs. |
 | job-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
+| lifecycles | config | yes | plan |  | A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32). |
 | list-views | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | member-quotas | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | message-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
@@ -709,6 +717,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | profile-object-permissions | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | profile-system-permissions | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | profiles | config | yes | plan |  | Profiles and permissions (security area): an agent drafts plans a person approves. |
+| record-transitions (read-only) | log | yes | never | platform | The transition engine records each move; `POST /api/record-transitions` fires one. |
 | sandboxes (read-only) | log | yes | plan |  | Read-only to the records API: written through the sandbox routes, as plans a person approves (security area). |
 | scheduled-jobs | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | seal-rules | config | yes | plan |  | A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15). |

@@ -20,8 +20,8 @@ describe('bundled core records', () => {
       execFileSync(process.execPath, ['scripts/sdk-core-types.ts', '--check'], { cwd: process.cwd(), stdio: 'pipe' }),
     ).not.toThrow();
     // Kn-dev spec p6/12: document-templates and document-assets; p2/42: ui-hierarchies; p8/09: metrics;
-    // p9/11: node-quotas; p9/12: org-node-templates; p2/47: seal-rules; p10/03: currencies.
-    expect(CORE_SCHEMA_IDS).toHaveLength(46);
+    // p9/11: node-quotas; p9/12: org-node-templates; p2/47: seal-rules; p10/03: currencies; p10/01: lifecycles.
+    expect(CORE_SCHEMA_IDS).toHaveLength(47);
     expect(CORE_SCHEMA_IDS).toContain(typeId('ui-hierarchies'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('metrics'));
     expect(CORE_SCHEMA_IDS).toContain(typeId('node-quotas'));
