@@ -576,9 +576,10 @@ fn meta_view_sql(meta: &MetaRows) -> Result<String> {
     ))
 }
 
-/// The statements of `CREATE OR REPLACE VIEW` for `view` in `schema`, for the tenant whose data
-/// schema is `data_schema`. `CREATE OR REPLACE` keeps the view's grants; a column may only be
-/// appended (R28).
+/// The statements that (re)create `view` in `schema`, for the tenant whose data schema is
+/// `data_schema`: a `DROP VIEW IF EXISTS` and a `CREATE VIEW`, because the change-tracking columns
+/// follow the declared ones and `CREATE OR REPLACE` cannot insert a column before them (R28 appends
+/// a column to the declaration). The drop takes the view's grants, so a caller grants again after.
 pub fn render_view(
     schema: &AnalyticsSchema,
     data_schema: &SchemaName,
@@ -599,7 +600,8 @@ pub fn render_view(
     };
     let qualified = format!("{}.{}", schema.quoted(), quote_identifier(&name));
     Ok(vec![
-        format!("CREATE OR REPLACE VIEW {qualified} WITH (security_invoker = off) AS {body}"),
+        format!("DROP VIEW IF EXISTS {qualified}"),
+        format!("CREATE VIEW {qualified} WITH (security_invoker = off) AS {body}"),
         revoke_defaults(&format!("ON {qualified}")),
     ])
 }
@@ -619,7 +621,7 @@ fn revoke_defaults(object: &str) -> String {
 pub enum AnalyticsOp {
     /// `CREATE SCHEMA IF NOT EXISTS … AUTHORIZATION kn_platform` (R12).
     CreateSchema(AnalyticsSchema),
-    /// `CREATE OR REPLACE VIEW` (R13, R15, R18, R19, R31).
+    /// `DROP VIEW IF EXISTS` and `CREATE VIEW` (R13, R15, R18, R19, R31).
     ReplaceView {
         /// The schema.
         schema: AnalyticsSchema,
@@ -1167,9 +1169,10 @@ mod tests {
     fn analytics_view_golden_sql() {
         let schema = schema_name(&data_schema(), "sales", 1, None).unwrap();
         let sql = render_view(&schema, &data_schema(), tenant(), &AnalyticsView::Data(view())).unwrap();
-        assert_eq!(sql.len(), 2);
-        let sql = &sql[0];
-        assert!(sql.starts_with("CREATE OR REPLACE VIEW \"an_0192f1a2b3c47d5e8f708192a3b4c5d6__sales_v1\".\"orders\" WITH (security_invoker = off) AS SELECT t.\"id\" AS \"id\""));
+        assert_eq!(sql.len(), 3);
+        assert!(sql[0].starts_with("DROP VIEW IF EXISTS"));
+        let sql = &sql[1];
+        assert!(sql.starts_with("CREATE VIEW \"an_0192f1a2b3c47d5e8f708192a3b4c5d6__sales_v1\".\"orders\" WITH (security_invoker = off) AS SELECT t.\"id\" AS \"id\""));
         assert_eq!(sql.matches("0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6").count(), 2);
         assert!(sql.contains("AND (t.\"status\" = 'RELEASED') UNION ALL SELECT k.record_id AS \"id\", k.deleted_at AS \"updated_at\", NULL::text AS \"status\", NULL::text AS \"email\", true AS \"_deleted\", 'D'::text AS \"_change_kind\" FROM public.record_tombstone AS k"));
         assert!(sql.contains(
@@ -1184,7 +1187,7 @@ mod tests {
         let mut v = view();
         v.filter_exit_markers = true;
         let schema = schema_name(&data_schema(), "sales", 1, None).unwrap();
-        let sql = &render_view(&schema, &data_schema(), tenant(), &AnalyticsView::Data(v)).unwrap()[0];
+        let sql = &render_view(&schema, &data_schema(), tenant(), &AnalyticsView::Data(v)).unwrap()[1];
         assert!(sql.contains("CASE WHEN (t.\"status\" = 'RELEASED') THEN t.\"status\" END AS \"status\""));
         assert!(sql.contains("NOT (t.\"status\" = 'RELEASED') AS \"_deleted\""));
         assert!(sql.contains("WHEN NOT (t.\"status\" = 'RELEASED') THEN 'D'"));
@@ -1199,7 +1202,7 @@ mod tests {
         v.columns.push(column("org_node_id", ColumnType::Uuid, Redaction::None));
         v.subtree = Some(Uuid::parse_str("0192f1a2-b3c4-7d5e-8f70-000000000001").unwrap());
         let schema = schema_name(&data_schema(), "sales", 1, v.subtree).unwrap();
-        let sql = &render_view(&schema, &data_schema(), tenant(), &AnalyticsView::Data(v)).unwrap()[0];
+        let sql = &render_view(&schema, &data_schema(), tenant(), &AnalyticsView::Data(v)).unwrap()[1];
         assert_eq!(sql.matches("public.org_node_closure").count(), 2);
         assert!(sql.contains("ancestor_id = '0192f1a2-b3c4-7d5e-8f70-000000000001'::uuid"));
         assert!(sql.contains("k.node_id AS \"org_node_id\""));
@@ -1287,7 +1290,7 @@ mod tests {
             ],
             rows: vec![vec![MetaValue::Int(1), MetaValue::WatermarkLag(60)]],
         };
-        let sql = &render_view(&schema, &data_schema(), tenant(), &AnalyticsView::Meta(meta)).unwrap()[0];
+        let sql = &render_view(&schema, &data_schema(), tenant(), &AnalyticsView::Meta(meta)).unwrap()[1];
         assert!(sql.ends_with("SELECT * FROM (VALUES (1::bigint, (now() - interval '60 seconds')::timestamp with time zone)) AS v (\"version\", \"watermark\")"));
     }
 
