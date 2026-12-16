@@ -1101,6 +1101,7 @@ impl Pipeline {
     /// delete. Every writer is bound but a platform writer other than the approvals writer (R7):
     /// platform infrastructure loads and repairs records whatever a tenant's rules say. The
     /// receipts of a used override's audit event.
+    #[allow(clippy::too_many_arguments)]
     async fn seal(
         &self,
         tx: &mut Tx<'_, '_>,

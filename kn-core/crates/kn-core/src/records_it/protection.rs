@@ -5,7 +5,6 @@
 use std::fmt::Write as _;
 
 use core_metadata::protection::slot;
-use core_protection::FieldKeys;
 use sqlx::{Postgres, QueryBuilder};
 use tracing::field::{Field, Visit};
 use tracing_subscriber::Layer;
