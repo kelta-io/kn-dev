@@ -309,6 +309,9 @@ fn request_caller_is_used_only_by_the_access_stage() {
             "core-authz/src/package_apply.rs",
             "core-authz/src/personal.rs",
             "core-settings/src/service.rs",
+            // Kn-dev spec p10/11 R39: the re-validation run writes each record as the caller, with
+            // the caller's admissions, a savepoint per record.
+            "kn-core/src/defined_fields/revalidate.rs",
         ])
     );
 }
@@ -525,6 +528,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-calendars/src/pg.rs",
             "core-calendars/src/rescan.rs",
             "core-jobs/src/calendar_rescan.rs",
+            // Kn-dev spec p10/11 R40: after a publish, one read of the set's field and collection
+            // names and whether it revalidates onPublish: config rows, never record data.
+            "kn-core/src/defined_fields/revalidate.rs",
             // Kn-dev spec p10/17 R29, R32: the applier reads the declarations and the grants (config
             // items and a platform table, no classified field), and the guards read the declarations
             // a field, a collection or a node is named by.
