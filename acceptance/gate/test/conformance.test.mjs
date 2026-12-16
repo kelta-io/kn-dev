@@ -313,12 +313,12 @@ esac`);
     const file = (target) => JSON.parse(readFileSync(path.join(MODULES, "conformance", `${target}.json`), "utf8"));
 
     // The pinned versions' own reports are of the kit they pinned; the platform runs kit v0.47.0, which
-    // adds the three route.principal-token checks (kn-dev spec p5/01 C27), so the files list them too.
-    test("the target files record the pinned versions' reports: kn-alerting 45 passes and 15 skips, kn-support 43 and 14, kn-campaigns 41 and 19", () => {
+    // adds the three route.principal-token checks (kn-dev spec p5/01 C27), so the files list them too; it also adds the seven connector checks (kn-dev spec p10/16 R36), which a module that provides no connector skips.
+    test("the target files record the pinned versions' reports: kn-alerting 45 passes and 22 skips, kn-support 43 and 21, kn-campaigns 41 and 26", () => {
       for (const [target, version, passed, skipped] of [
-        ["kn-alerting", "0.2.3", 45, 15],
-        ["kn-support", "0.4.0", 43, 14],
-        ["kn-campaigns", "0.1.1", 41, 19],
+        ["kn-alerting", "0.2.3", 45, 22],
+        ["kn-support", "0.4.0", 43, 21],
+        ["kn-campaigns", "0.1.1", 41, 26],
       ]) {
         const own = file(target);
         assert.equal(own.target, target);
