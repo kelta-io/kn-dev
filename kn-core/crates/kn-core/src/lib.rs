@@ -53,6 +53,7 @@ pub mod record_tools;
 pub mod routes;
 pub mod schema;
 pub mod settings;
+pub mod snapshot_tools;
 mod startup;
 pub mod streams;
 pub mod tenancy;
@@ -589,6 +590,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             .with_step(
                 record_tools::documents::KEY,
                 record_tools::documents::tool(documents_state.clone()),
+            )
+            .with_step(
+                snapshot_tools::CAPTURE,
+                snapshot_tools::tool(snapshot_tools::CAPTURE, snapshots_state.clone()),
+            )
+            .with_step(
+                snapshot_tools::READ,
+                snapshot_tools::tool(snapshot_tools::READ, snapshots_state.clone()),
             )
             .with_modules(module_actions.clone())
             .with_apis(api_slot.clone()),

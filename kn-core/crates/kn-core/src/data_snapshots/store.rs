@@ -293,7 +293,7 @@ pub(crate) async fn delete(tx: &mut TenantTx<'_>, id: Uuid) -> Result<bool, sqlx
 
 /// Takes the value out of every record item of `(collection, record)` and keeps its key and
 /// digest (R27). Returns the snapshots touched.
-pub async fn redact(tx: &mut TenantTx<'_>, collection: &str, record: Uuid) -> Result<u64, sqlx::Error> {
+pub(crate) async fn redact(tx: &mut TenantTx<'_>, collection: &str, record: Uuid) -> Result<u64, sqlx::Error> {
     Ok(sqlx::query(
         "UPDATE data_snapshot_item SET value = NULL, fields_omitted = '[]'::jsonb, redacted = true \
          WHERE tenant_id = $1 AND kind = 'record' AND collection_name = $2 AND record_id = $3 AND NOT redacted",

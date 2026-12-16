@@ -112,6 +112,8 @@ pub(crate) struct Reading<'a> {
     pub(crate) slug: &'a str,
     pub(crate) request: Uuid,
     pub(crate) limits: &'a SnapshotSettings,
+    /// A flow run's read: the collection needs `flowAccess` (kn-dev spec p3/06 C12, R22).
+    pub(crate) flow: bool,
 }
 
 fn hidden(item: &str) -> ApiError {
@@ -168,6 +170,20 @@ impl Reading<'_> {
         id: Option<&str>,
         params: Vec<(String, String)>,
     ) -> Result<Value, ApiError> {
+        if self.flow {
+            let engine = crate::documents::access::engine_of(&self.state.records, self.identity, self.caller);
+            let resolved = engine
+                .resolve(tx, collection, core_query::engine::Fresh::Registry)
+                .await
+                .map_err(ApiError::from)?;
+            if !resolved.collection.spec.flow_access.reads() {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    core_api::records::FLOW_ACCESS_DENIED,
+                    format!("Flows may not read {collection} records"),
+                ));
+            }
+        }
         let read = core_api::records::SnapshotRead {
             slug: self.slug,
             collection,
@@ -192,7 +208,13 @@ impl Reading<'_> {
         }
         let answer = match self.read(tx, collection, Some(id), params).await {
             Ok(answer) => answer,
-            Err(error) if error.code() == "NOT_FOUND" || error.status() == StatusCode::FORBIDDEN => return Ok(None),
+            Err(error)
+                if error.code() == "NOT_FOUND"
+                    || (error.status() == StatusCode::FORBIDDEN
+                        && error.code() != core_api::records::FLOW_ACCESS_DENIED) =>
+            {
+                return Ok(None);
+            }
             Err(error) => return Err(error),
         };
         let data = answer.get("data").cloned().unwrap_or(Value::Null);
@@ -350,20 +372,13 @@ fn timeout() -> ApiError {
     )
 }
 
-/// What a capture made.
-pub(crate) struct Captured {
-    pub(crate) snap: Snap,
-    pub(crate) empty: Vec<String>,
-    pub(crate) node: Uuid,
-}
-
 /// The audit event of a capture or a delete on `snap` (R24, R20, R18).
 pub(crate) async fn audit(
     state: &Snapshots,
     tx: &mut TenantTx<'_>,
     identity: &Identity,
     actor: &core_metadata::Actor,
-    request_id: &RequestId,
+    correlation: &str,
     head: Option<&RequestHead>,
     name: &str,
     snap: &Snap,
@@ -378,7 +393,7 @@ pub(crate) async fn audit(
         .and_then(|v| v.to_str().ok());
     let ip = state.records.gate().client_ip(identity);
     let client = (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent));
-    let event = core_metadata::audit::builder(name, actor, Some(request_id.as_str()), client.as_ref())
+    let event = core_metadata::audit::builder(name, actor, Some(correlation), client.as_ref())
         .target(Some(kn_audit::Target::new("data-snapshot", snap.id.to_string(), None)))
         .details(details)
         .build()
@@ -388,30 +403,39 @@ pub(crate) async fn audit(
         .map_err(|e| ApiError::from(core_metadata::audit::refused(e)))
 }
 
-/// R9 steps 1-7 for an already parsed body: the capture, shared by the route and the flow tool.
-pub(crate) async fn run(
+/// R9 steps 1-6: everything before the write.
+pub(crate) struct Prepared {
+    pub(crate) snap: Snap,
+    pub(crate) items: Vec<Item>,
+    pub(crate) empty: Vec<String>,
+    pub(crate) node: Uuid,
+    pub(crate) user: Uuid,
+    pub(crate) actor: core_metadata::Actor,
+}
+
+/// R9 steps 1-6 for an already parsed body, in a read-only transaction at snapshot isolation.
+pub(crate) async fn prepare(
     state: &Snapshots,
-    head: &RequestHead,
     identity: &Identity,
-    request_id: &RequestId,
+    scope: &kn_db::TenantScope,
     slug: &str,
     body: Body,
     limits: &SnapshotSettings,
     view: &kn_settings::View,
-) -> Result<Captured, ApiError> {
+    flow: bool,
+) -> Result<Prepared, ApiError> {
     let started = Instant::now();
     let records = &state.records;
     let gate = records.gate();
     if gate.subject(identity).is_none() {
         return Err(ApiError::no_credential());
     }
-    let scope = gate.scope(identity);
     let binding = gate.binding(identity);
     let ready = core_api::records::tool_ready(records, identity).await?;
     // R10: one read-only transaction at snapshot isolation.
     let mut tx = records
         .db()
-        .begin_tenant_read(&scope, binding.clone())
+        .begin_tenant_read(scope, binding)
         .await
         .map_err(|e| ApiError::internal(&e))?;
     tx.bound_statements(Some(started + limits.deadline.min(limits.request_timeout)))
@@ -482,6 +506,7 @@ pub(crate) async fn run(
         slug,
         request: Uuid::now_v7(),
         limits,
+        flow,
     };
     // R9 (3).
     if let Some((collection, id)) = &body.subject
@@ -519,14 +544,38 @@ pub(crate) async fn run(
         retain_micros: (days > 0)
             .then(|| captured_micros.saturating_add(i64::try_from(days).unwrap_or(0).saturating_mul(86_400_000_000))),
     };
-    // R9 (7): one transaction.
-    let mut tx = records
-        .db()
-        .begin_tenant(&scope, binding)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    store::lock_tenant(&mut tx).await.map_err(|e| ApiError::internal(&e))?;
-    let used = store::usage(&mut tx).await.map_err(|e| ApiError::internal(&e))?;
+    Ok(Prepared {
+        snap,
+        items,
+        empty,
+        node,
+        user,
+        actor,
+    })
+}
+
+/// R9 step 7 in `tx`: the lock, the budget, the rows, the audit event and `record.created`.
+/// The caller commits with the receipts.
+pub(crate) async fn write(
+    state: &Snapshots,
+    tx: &mut TenantTx<'_>,
+    identity: &Identity,
+    correlation: &str,
+    head: Option<&RequestHead>,
+    limits: &SnapshotSettings,
+    prepared: &Prepared,
+) -> Result<Vec<kn_outbox::PendingReceipt>, ApiError> {
+    let Prepared {
+        snap,
+        items,
+        node,
+        user,
+        actor,
+        ..
+    } = prepared;
+    let (node, user) = (*node, *user);
+    store::lock_tenant(tx).await.map_err(|e| ApiError::internal(&e))?;
+    let used = store::usage(tx).await.map_err(|e| ApiError::internal(&e))?;
     let max = i64::try_from(limits.max_tenant_bytes).unwrap_or(i64::MAX);
     if used.saturating_add(i64::from(snap.byte_size)) > max {
         return Err(unprocessable(
@@ -536,11 +585,11 @@ pub(crate) async fn run(
         ));
     }
     store::insert(
-        &mut tx,
+        tx,
         &store::New {
-            snap: &snap,
+            snap,
             org_node: node,
-            items: &items,
+            items,
             user,
         },
     )
@@ -568,27 +617,27 @@ pub(crate) async fn run(
     });
     let captured = audit(
         state,
-        &mut tx,
+        tx,
         identity,
-        &actor,
-        request_id,
-        Some(head),
+        actor,
+        correlation,
+        head,
         super::events::CAPTURED,
-        &snap,
+        snap,
         &details,
     )
     .await?;
     // R28: the ordinary `record.created`.
-    let record: core_outbox::Record = resource_record(&snap);
+    let record: core_outbox::Record = resource_record(snap);
     let context = kn_nats::EventContext {
-        correlation_id: Some(request_id.as_str().to_owned()),
+        correlation_id: Some(correlation.to_owned()),
         user_id: Some(user),
         org_node: Some(node),
     };
     let created = state
         .emitter
         .emit_record_changed(
-            &mut tx,
+            tx,
             &context,
             core_outbox::RecordWrite {
                 collection: super::DATA_SNAPSHOTS,
@@ -608,13 +657,7 @@ pub(crate) async fn run(
         )
         .await
         .map_err(|e| ApiError::internal(&e))?;
-    state
-        .emitter
-        .outbox()
-        .commit(tx, vec![captured, created])
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    Ok(Captured { snap, empty, node })
+    Ok(vec![captured, created])
 }
 
 /// The snapshot's stored form as an event's record: ids and counts, no content.
@@ -650,7 +693,30 @@ pub(crate) async fn capture(
     let limits = SnapshotSettings::of_view(&view);
     let answer = async {
         let body = body(&bytes)?;
-        run(&state, &head, &identity, &request_id, &slug, body, &limits, &view).await
+        let prepared = prepare(&state, &identity, &scope, &slug, body, &limits, &view, false).await?;
+        // R9 (7): one transaction.
+        let mut tx = records
+            .db()
+            .begin_tenant(&scope, gate.binding(&identity))
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let pending = write(
+            &state,
+            &mut tx,
+            &identity,
+            request_id.as_str(),
+            Some(&head),
+            &limits,
+            &prepared,
+        )
+        .await?;
+        state
+            .emitter
+            .outbox()
+            .commit(tx, pending)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        Ok::<_, ApiError>(prepared)
     }
     .await;
     match answer {

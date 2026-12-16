@@ -1761,6 +1761,165 @@
       "maxTimeoutSeconds": 10,
       "idempotent": true,
       "since": "p10/05"
+    },
+    {
+      "key": "snapshot.capture",
+      "displayName": "Capture a data snapshot",
+      "category": "snapshots",
+      "description": "Captures a data snapshot of a spec as the run's identity, with the checks of POST /api/data-snapshots (kn-dev spec p10/07 R22). The snapshot commits with the step, so a retried or resumed step never makes a second one. As the first step of a flow it pins the run's inputs: later steps read them with snapshot.read.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "spec"
+        ],
+        "properties": {
+          "spec": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The `snapshot-specs` name. A literal is a reference of the flow (`x-kn-ref`): the spec cannot be deleted while a flow names it (`409 IN_USE`).",
+            "x-kn-ref": {
+              "type": "snapshot-specs",
+              "by": "name",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "params": {
+            "type": "object",
+            "description": "The spec's named parameters."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "subject": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "collection",
+              "id"
+            ],
+            "properties": {
+              "collection": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "maxLength": 63
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "description": "The record, run or document the snapshot is for."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "digest",
+          "itemCount",
+          "capturedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The snapshot's id, a UUID."
+          },
+          "digest": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "capturedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "errors": [
+        "Snapshot.Hidden",
+        "Snapshot.TooLarge",
+        "Snapshot.Invalid",
+        "Record.Forbidden",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "idempotent": true,
+      "since": "p10/07"
+    },
+    {
+      "key": "snapshot.read",
+      "displayName": "Read a data snapshot",
+      "category": "snapshots",
+      "description": "Reads the items of a data snapshot as the run's identity, under the visibility rules of the snapshot routes (kn-dev spec p10/07 R23). It is how a later step, or a replay, reads the pinned values instead of the live ones.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The snapshot's id."
+          },
+          "kind": {
+            "enum": [
+              "setting",
+              "config",
+              "record"
+            ]
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "Only the record items of this collection."
+          },
+          "key": {
+            "type": "object",
+            "description": "Only the items whose key has these members."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "At most `snapshots.max-items` items, each `{kind, key, version, value, fieldsOmitted, redacted, digest}`."
+          }
+        }
+      },
+      "errors": [
+        "Snapshot.Hidden",
+        "Record.Forbidden",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "idempotent": true,
+      "since": "p10/07"
     }
   ]
 }

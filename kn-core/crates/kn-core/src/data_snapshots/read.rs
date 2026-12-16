@@ -59,6 +59,53 @@ pub(crate) async fn open<'db>(state: &'db Snapshots, head: &RequestHead, write: 
     })
 }
 
+/// `snapshot.read` (R23): the items of snapshot `id` the identity may read, under R16 and R17.
+/// `Err(404)` for a snapshot the identity may not see, `403 SNAPSHOT_CONTENT_WITHHELD` for content
+/// it may not read.
+pub(crate) async fn read_items(
+    state: &Snapshots,
+    identity: Identity,
+    scope: &kn_db::TenantScope,
+    id: Uuid,
+    kind: Option<&str>,
+    collection: Option<&str>,
+) -> Result<Vec<Item>, ApiError> {
+    let gate = state.records.gate();
+    let view = match state.records.settings().tenant(scope.id()).await {
+        Ok(view) => view,
+        Err(_) => state.records.settings().platform(),
+    };
+    let mut tx = state
+        .records
+        .db()
+        .begin_tenant_read(scope, gate.binding(&identity))
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let caller = gate.caller(&identity, &mut tx).await?;
+    let ready = core_api::records::tool_ready(&state.records, &identity).await?;
+    let slug = identity.slug().to_owned();
+    let mut opened = Opened {
+        identity,
+        caller,
+        tx,
+        ready,
+        view: view.clone(),
+        limits: SnapshotSettings::of_view(&view),
+    };
+    let snap = visible(state, &mut opened, &slug, &id.to_string()).await?;
+    let everything = all_items(&mut opened, &snap).await?;
+    if !content_visible(state, &mut opened, &slug, &everything).await? {
+        return Err(withheld());
+    }
+    let max = usize::try_from(opened.limits.max_items).unwrap_or(usize::MAX);
+    Ok(everything
+        .into_iter()
+        .filter(|i| kind.is_none_or(|k| i.kind.as_str() == k))
+        .filter(|i| collection.is_none_or(|c| i.key.get("collection").and_then(Value::as_str) == Some(c)))
+        .take(max)
+        .collect())
+}
+
 impl Opened<'_> {
     fn user(&self) -> Option<Uuid> {
         match &self.caller {
@@ -69,13 +116,7 @@ impl Opened<'_> {
 }
 
 /// R16: the capturer, a reader of the subject, or a holder of `MANAGE_SNAPSHOTS`.
-async fn row_visible(
-    state: &Snapshots,
-    opened: &mut Opened<'_>,
-    slug: &str,
-    head: &RequestHead,
-    snap: &Snap,
-) -> Result<bool, ApiError> {
+async fn row_visible(state: &Snapshots, opened: &mut Opened<'_>, slug: &str, snap: &Snap) -> Result<bool, ApiError> {
     if snap.captured_by.is_some() && snap.captured_by == opened.user() {
         return Ok(true);
     }
@@ -96,7 +137,6 @@ async fn row_visible(
         &opened.view,
         &opened.limits,
     );
-    let _ = head;
     let reading = Reading {
         state,
         identity,
@@ -106,6 +146,7 @@ async fn row_visible(
         slug,
         request: Uuid::now_v7(),
         limits,
+        flow: false,
     };
     Ok(reading
         .one(&mut opened.tx, collection, &id.to_string(), &["id".to_owned()])
@@ -117,7 +158,6 @@ async fn row_visible(
 async fn content_visible(
     state: &Snapshots,
     opened: &mut Opened<'_>,
-    head: &RequestHead,
     slug: &str,
     items: &[Item],
 ) -> Result<bool, ApiError> {
@@ -194,8 +234,8 @@ async fn content_visible(
             slug,
             request: Uuid::now_v7(),
             limits,
+            flow: false,
         };
-        let _ = head;
         let Some(now) = reading.one(&mut opened.tx, &current.0, &current.1, &fields).await? else {
             return Ok(false);
         };
@@ -207,7 +247,7 @@ async fn content_visible(
     Ok(true)
 }
 
-fn item_json(item: &Item) -> Value {
+pub(crate) fn item_json(item: &Item) -> Value {
     json!({
         "kind": item.kind.as_str(),
         "key": item.key,
@@ -247,19 +287,13 @@ fn page_size(pairs: &[(String, String)], max: usize) -> usize {
 }
 
 /// The snapshot `id` as its reader may see it, `404` otherwise (R16).
-async fn visible(
-    state: &Snapshots,
-    opened: &mut Opened<'_>,
-    head: &RequestHead,
-    slug: &str,
-    id: &str,
-) -> Result<Snap, ApiError> {
+async fn visible(state: &Snapshots, opened: &mut Opened<'_>, slug: &str, id: &str) -> Result<Snap, ApiError> {
     let id = parse_id(id)?;
     let snap = store::by_id(&mut opened.tx, id)
         .await
         .map_err(|e| ApiError::internal(&e))?
         .ok_or_else(not_found)?;
-    if !row_visible(state, opened, slug, head, &snap).await? {
+    if !row_visible(state, opened, slug, &snap).await? {
         return Err(not_found());
     }
     Ok(snap)
@@ -315,7 +349,7 @@ pub(crate) async fn list(
             let Some(last) = batch.last() else { break };
             filter.after = Some((last.captured_micros, last.id));
             for snap in batch {
-                if !row_visible(&state, &mut opened, &slug, &head, &snap).await? {
+                if !row_visible(&state, &mut opened, &slug, &snap).await? {
                     continue;
                 }
                 if page.len() == size {
@@ -358,11 +392,11 @@ pub(crate) async fn get(
     let ctx = core_api::records::context(request_id, &head, state.records.settings());
     let answer = async {
         let mut opened = open(&state, &head, false).await?;
-        let snap = visible(&state, &mut opened, &head, &slug, &id).await?;
+        let snap = visible(&state, &mut opened, &slug, &id).await?;
         let items = all_items(&mut opened, &snap).await?;
         let mut data = super::resource(&slug, &snap);
         let mut document = json!({"links": {"self": data["links"]["self"].clone()}});
-        if content_visible(&state, &mut opened, &head, &slug, &items).await? {
+        if content_visible(&state, &mut opened, &slug, &items).await? {
             data["attributes"]["items"] = Value::Array(items.iter().map(item_json).collect());
         } else {
             document["meta"] = json!({"contentWithheld": true});
@@ -388,9 +422,9 @@ pub(crate) async fn items(
     let ctx = core_api::records::context(request_id, &head, state.records.settings());
     let answer = async {
         let mut opened = open(&state, &head, false).await?;
-        let snap = visible(&state, &mut opened, &head, &slug, &id).await?;
+        let snap = visible(&state, &mut opened, &slug, &id).await?;
         let everything = all_items(&mut opened, &snap).await?;
-        if !content_visible(&state, &mut opened, &head, &slug, &everything).await? {
+        if !content_visible(&state, &mut opened, &slug, &everything).await? {
             return Err(withheld());
         }
         let pairs = query_pairs(raw.as_deref());
@@ -440,9 +474,9 @@ pub(crate) async fn verify_route(
     let ctx = core_api::records::context(request_id.clone(), &head, state.records.settings());
     let answer = async {
         let mut opened = open(&state, &head, false).await?;
-        let snap = visible(&state, &mut opened, &head, &slug, &id).await?;
+        let snap = visible(&state, &mut opened, &slug, &id).await?;
         let stored = all_items(&mut opened, &snap).await?;
-        if !content_visible(&state, &mut opened, &head, &slug, &stored).await? {
+        if !content_visible(&state, &mut opened, &slug, &stored).await? {
             return Err(withheld());
         }
         let result = recompute(&snap.spec, &snap.algorithm, &snap.digest, &stored);
@@ -479,7 +513,7 @@ pub(crate) async fn verify_route(
                     &mut tx,
                     &opened.identity,
                     &actor,
-                    &request_id,
+                    request_id.as_str(),
                     Some(&head),
                     super::events::VERIFY_FAILED,
                     &snap,
@@ -514,16 +548,16 @@ pub(crate) async fn diff_route(
     let ctx = core_api::records::context(request_id, &head, state.records.settings());
     let answer = async {
         let mut opened = open(&state, &head, false).await?;
-        let left = visible(&state, &mut opened, &head, &slug, &id).await?;
+        let left = visible(&state, &mut opened, &slug, &id).await?;
         let left_items = all_items(&mut opened, &left).await?;
-        if !content_visible(&state, &mut opened, &head, &slug, &left_items).await? {
+        if !content_visible(&state, &mut opened, &slug, &left_items).await? {
             return Err(withheld());
         }
         let pairs = query_pairs(raw.as_deref());
         let (right_items, against) = if let Some(other) = param(&pairs, "withSnapshot") {
-            let right = visible(&state, &mut opened, &head, &slug, other).await?;
+            let right = visible(&state, &mut opened, &slug, other).await?;
             let items = all_items(&mut opened, &right).await?;
-            if !content_visible(&state, &mut opened, &head, &slug, &items).await? {
+            if !content_visible(&state, &mut opened, &slug, &items).await? {
                 return Err(withheld());
             }
             (items, json!(right.id.to_string()))
@@ -562,6 +596,7 @@ pub(crate) async fn diff_route(
                 slug: &slug,
                 request: Uuid::now_v7(),
                 limits,
+                flow: false,
             };
             let (items, _) = reading.items(&mut opened.tx, &spec, &args).await?;
             (items, json!("live"))
@@ -610,7 +645,7 @@ pub(crate) async fn delete(
             let _ = parse_id(&id)?;
             return Err(not_found());
         }
-        let snap = visible(&state, &mut opened, &head, &slug, &id).await?;
+        let snap = visible(&state, &mut opened, &slug, &id).await?;
         let age_micros = i64::try_from(opened.limits.min_age_days)
             .unwrap_or(0)
             .saturating_mul(86_400_000_000);
@@ -643,7 +678,7 @@ pub(crate) async fn delete(
             &mut opened.tx,
             &opened.identity,
             &actor,
-            &request_id,
+            request_id.as_str(),
             Some(&head),
             super::events::DELETED,
             &snap,
