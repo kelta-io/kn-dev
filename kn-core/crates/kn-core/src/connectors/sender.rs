@@ -167,8 +167,9 @@ impl Sender for ApiSender {
                 })
             }
             // The tenant's call budget is spent (R32): the caller waits for the next window.
-            Ok(ApiAnswer::Deferred(after)) => Err(Failure::new(ErrorName::RateLimited, "tenant-budget")
-                .with_retry_after(after.as_secs().max(1))),
+            Ok(ApiAnswer::Deferred(after)) => {
+                Err(Failure::new(ErrorName::RateLimited, "tenant-budget").with_retry_after(after.as_secs().max(1)))
+            }
             Err(error) => Err(map_error(&error.name, error.retry_after)),
         }
     }
@@ -194,9 +195,9 @@ fn named(name: &str) -> Option<ErrorName> {
 
 fn port_failure(error: PortError) -> Failure {
     match error {
-        PortError::Unavailable(Unavailable::Degraded { retry_after: Some(seconds) }) => {
-            Failure::new(ErrorName::Unavailable, "provider-degraded").with_retry_after(u64::from(seconds))
-        }
+        PortError::Unavailable(Unavailable::Degraded {
+            retry_after: Some(seconds),
+        }) => Failure::new(ErrorName::Unavailable, "provider-degraded").with_retry_after(u64::from(seconds)),
         PortError::Unavailable(_) | PortError::Core(_) => Failure::new(ErrorName::Unavailable, "provider-unavailable"),
         PortError::Timeout => Failure::new(ErrorName::Timeout, "call-timeout"),
         PortError::UnknownOperation | PortError::AnswerInvalid(_) => {

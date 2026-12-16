@@ -72,10 +72,10 @@ paths:
       x-kn-agent: {expose: never, reason: module-principal}
       x-kn-caller: member
       x-kn-tree: {scope: root-only}
-      x-kn-no-location: Nonpersisted; the report is applied to the request record and answers `202`.
+      x-kn-no-location: Nonpersisted; the report is applied to the request record and answers `204`.
       summary: A module-backed connector's module reports a result.
       description: |-
-        The same function as the signed receiver (R23): the report is matched to the awaiting request by `reference`, deduplicated by `eventId` and applied by the connector's status mapping. The install must hold `CALL_CONNECTORS` and be the connector's module, else `403 FORBIDDEN`. `202` with no body.
+        The same function as the signed receiver (R23): the report is matched to the awaiting request by `reference`, deduplicated by `eventId` and applied by the connector's status mapping. The install must hold `CALL_CONNECTORS` and be the connector's module, else `403 FORBIDDEN`. `204` with no body.
       requestBody:
         required: true
         content:
@@ -92,8 +92,8 @@ paths:
                     attributes:
                       $ref: ../../schemas/connectors/connector-calls.v1.schema.json#/$defs/inboundReport
       responses:
-        '202':
-          description: Accepted; no body.
+        '204':
+          description: Applied or ignored as a duplicate; no body.
         '400':
           $ref: ../common/jsonapi.yaml#/components/responses/Error
         '401':
@@ -105,7 +105,7 @@ paths:
   /api/connector-tests:
     post:
       operationId: createConnectorTest
-      x-kn-agent: {expose: never, reason: operator-test}
+      x-kn-agent: {expose: never, reason: refused}
       x-kn-caller: member
       x-kn-tree: {scope: root-only}
       x-kn-no-location: Nonpersisted answer.

@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-363 operations, 97 system collections.
+366 operations, 97 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 97 |
-| never (refused) | 76 |
+| never (refused) | 77 |
 | never (platform) | 46 |
 | tool plan | 34 |
 | never (caller-credential) | 24 |
@@ -23,7 +23,7 @@ tool serves it.
 | config read | 18 |
 | never (secret) | 10 |
 | never (transport) | 10 |
-| never (module-principal) | 7 |
+| never (module-principal) | 9 |
 | records read | 7 |
 | config plan | 4 |
 | never (public) | 4 |
@@ -166,6 +166,14 @@ tool serves it.
 | POST | `/api/admin/config/approvals` | approveConfigPlan | never (human-approval) |  | Kn-dev spec p5/01 C12: a delegated caller never approves a config plan; the person approves (kelta approve). |
 | POST | `/api/admin/config/plans` | planConfigTree | config read |  | Computes the plan and its digest; stores nothing. |
 | GET | `/api/admin/config/state` | getConfigState | config read | config |  |
+
+### core/connector-calls
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/connector-calls` | createConnectorCall | never (module-principal) |  |  |
+| POST | `/api/connector-inbound` | createConnectorInbound | never (module-principal) |  |  |
+| POST | `/api/connector-tests` | createConnectorTest | never (refused) |  |  |
 
 ### core/credentials
 

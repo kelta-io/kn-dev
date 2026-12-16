@@ -285,7 +285,10 @@ async fn deliver(state: &ConnectorsState, head: &RequestHead, connector: &str, b
     {
         Ok(Admission::Granted) => {}
         Ok(Admission::Wait(seconds)) => {
-            return ("rate_limited", retry_after(problem(StatusCode::TOO_MANY_REQUESTS, None), seconds));
+            return (
+                "rate_limited",
+                retry_after(problem(StatusCode::TOO_MANY_REQUESTS, None), seconds),
+            );
         }
         Err(_) => return ("error", problem(StatusCode::INTERNAL_SERVER_ERROR, None)),
     }
@@ -423,7 +426,9 @@ impl ConnectorsState {
                 _ => "SECRET_UNAVAILABLE".to_owned(),
             },
         };
-        Ok(Some(serde_json::json!({"credential": credential, "operation": operation, "inbound": inbound})))
+        Ok(Some(
+            serde_json::json!({"credential": credential, "operation": operation, "inbound": inbound}),
+        ))
     }
 
     /// R9: the credential's test. An OAuth 2.0 credential requests a token and discards it; any
@@ -451,7 +456,12 @@ impl ConnectorsState {
             return Ok("CREDENTIAL_UNAVAILABLE".to_owned());
         };
         if row.credential_type != core_vault::capabilities::OAUTH2_TYPE {
-            return Ok(if row.active && row.secret_set { "PASSED" } else { "CREDENTIAL_UNAVAILABLE" }.to_owned());
+            return Ok(if row.active && row.secret_set {
+                "PASSED"
+            } else {
+                "CREDENTIAL_UNAVAILABLE"
+            }
+            .to_owned());
         }
         Ok(match self.runtime.minter().test(scope, &credential, &base_url).await {
             Ok(()) => "PASSED",

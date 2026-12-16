@@ -853,13 +853,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         vault_emitter.clone(),
         job_queue.clone(),
         api_caller,
-        connectors::oauth2::Minter::new(
-            db.clone(),
-            settings.clone(),
-            api_egress,
-            api_reader,
-            field_keys.clone(),
-        ),
+        connectors::oauth2::Minter::new(db.clone(), settings.clone(), api_egress, api_reader, field_keys.clone()),
         modules_state.clone(),
     );
     let connectors_state = connectors::receiver::ConnectorsState::new(

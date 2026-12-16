@@ -891,6 +891,7 @@ mod tests {
                 "core.api.tenants.one",
                 "realtime.socket",
                 "flows.webhook",
+                "connectors.events",
                 "core.me.org-assignments",
                 "core.api.me.tokens.mint",
                 "core.api.admin.users.tokens.mint",
@@ -914,6 +915,9 @@ mod tests {
                 "core.module-credential-reads",
                 "core.module-events",
                 "core.port-calls",
+                "core.connector-calls",
+                "core.connector-inbound",
+                "core.connector-tests",
                 "core.module-quota-consumptions",
                 "core.module-actions",
                 "core.module-action-calls",
@@ -991,7 +995,7 @@ mod tests {
                 continue;
             }
             assert!(route.tenant);
-            if route.id == "flows.webhook" {
+            if route.id == "flows.webhook" || route.id == "connectors.events" {
                 // Spec p3/14 C6: a sender holds no token; the receiver authenticates the
                 // signature. The edge forwards no credential and caps the body at the
                 // setting's ceiling.

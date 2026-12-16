@@ -397,8 +397,9 @@ impl core_jobs::run::TypeHandler for Retention {
         run: core_jobs::run::TypeRun<'a>,
     ) -> BoxFuture<'a, Result<core_jobs::run::TypeOutput, core_jobs::run::TypeFailure>> {
         Box::pin(async move {
-            let transient =
-                |e: &dyn std::fmt::Display| core_jobs::run::TypeFailure::Transient(format!("connectors retention: {e}"));
+            let transient = |e: &dyn std::fmt::Display| {
+                core_jobs::run::TypeFailure::Transient(format!("connectors retention: {e}"))
+            };
             let armed = run.parameters.get("armed").and_then(Value::as_bool).unwrap_or(false);
             let mut tx = self
                 .db

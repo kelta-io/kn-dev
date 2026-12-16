@@ -708,6 +708,33 @@
       "toolset": "config"
     },
     {
+      "area": "core/connector-calls",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-calls",
+      "operationId": "createConnectorCall",
+      "expose": "never",
+      "reason": "module-principal"
+    },
+    {
+      "area": "core/connector-calls",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-inbound",
+      "operationId": "createConnectorInbound",
+      "expose": "never",
+      "reason": "module-principal"
+    },
+    {
+      "area": "core/connector-calls",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-tests",
+      "operationId": "createConnectorTest",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
       "area": "core/credentials",
       "server": "/{tenantSlug}",
       "method": "GET",

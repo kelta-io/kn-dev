@@ -78,7 +78,7 @@
       "additionalProperties": false,
       "properties": {
         "requestId": { "type": "string", "format": "uuid" },
-        "status": { "enum": ["QUEUED", "SENDING", "SENT", "AWAITING", "SUCCEEDED", "FAILED", "EXPIRED", "CANCELLED"] },
+        "status": { "enum": ["QUEUED", "SENDING", "PENDING", "SUCCEEDED", "FAILED", "UNKNOWN", "EXPIRED", "CANCELLED"] },
         "output": { "type": ["object", "null"] },
         "externalReference": { "type": ["string", "null"], "maxLength": 200 },
         "replayed": { "type": "boolean" },

@@ -1106,6 +1106,42 @@ eventTypes:
     audit: false
     since: p10/19
     examples: [examples/audit-block-sealed.json]
+  - eventType: connector-request.created
+    displayName: "Connector request created"
+    description: "(kn-dev spec p10/16 R27) A connector request was recorded (QUEUED, or already terminal). Ids, names, status and error name only; never the exchange."
+    category: connector
+    payload: connector-request.v1.schema.json
+    subject: kelta.event.<tenantId>.connector-request.created
+    stream: KELTA_EVENTS
+    scope: tenant
+    producers: ["kn-core"]
+    audit: false
+    since: p10/16
+    examples: [examples/connector-request.created.json]
+  - eventType: connector-request.updated
+    displayName: "Connector request updated"
+    description: "(kn-dev spec p10/16 R27) A connector request changed status. Ids, names, status and error name only; never the exchange."
+    category: connector
+    payload: connector-request.v1.schema.json
+    subject: kelta.event.<tenantId>.connector-request.updated
+    stream: KELTA_EVENTS
+    scope: tenant
+    producers: ["kn-core"]
+    audit: false
+    since: p10/16
+    examples: [examples/connector-request.updated.json]
+  - eventType: connector-request.completed
+    displayName: "Connector request completed"
+    description: "(kn-dev spec p10/16 R27) A connector request reached a terminal status. Ids, names, status and error name only; never the exchange."
+    category: connector
+    payload: connector-request.v1.schema.json
+    subject: kelta.event.<tenantId>.connector-request.completed
+    stream: KELTA_EVENTS
+    scope: tenant
+    producers: ["kn-core"]
+    audit: false
+    since: p10/16
+    examples: [examples/connector-request.completed.json]
   - eventType: sandbox.created
     displayName: "Sandbox created"
     description: "A sandbox's provisioning and its first copy committed (kn-dev spec p6/03 → Create, step 5). The target is the sandbox tenant; the actor is the requester."

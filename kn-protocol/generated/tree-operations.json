@@ -1541,6 +1541,42 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/connector-calls",
+      "method": "POST",
+      "operationId": "createConnectorCall",
+      "file": "openapi/core/connector-calls.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/connector-inbound",
+      "method": "POST",
+      "operationId": "createConnectorInbound",
+      "file": "openapi/core/connector-calls.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/connector-tests",
+      "method": "POST",
+      "operationId": "createConnectorTest",
+      "file": "openapi/core/connector-calls.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/credential-tests",
       "method": "GET",
       "operationId": "listCredentialTests",
@@ -3785,6 +3821,18 @@
       "tree": {
         "scope": "root-only",
         "detail": "reverts system collections only (spec p2/30 §4)"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/connector-events/{connector}",
+      "method": "POST",
+      "operationId": "deliverConnectorEvent",
+      "file": "openapi/core/connector-events.yaml",
+      "tree": {
+        "scope": "public"
       }
     },
     {

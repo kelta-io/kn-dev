@@ -201,7 +201,11 @@ impl Connectors {
 
     async fn settings_of(&self, tenant: &TenantScope) -> (CallSettings, StoreSettings, Vec<String>) {
         let platform = self.settings.platform();
-        let view = self.settings.tenant(tenant.id()).await.unwrap_or_else(|_| platform.clone());
+        let view = self
+            .settings
+            .tenant(tenant.id())
+            .await
+            .unwrap_or_else(|_| platform.clone());
         let call = CallSettings {
             default_timeout: platform.u64_or("connectors.call.default-timeout-seconds", 30),
             max_timeout: platform.u64_or("connectors.call.max-timeout-seconds", 120),
@@ -236,7 +240,9 @@ impl Connectors {
             .await
             .map_err(|e| {
                 tracing::warn!(error = %e, "a connector could not be read");
-                CallError::Store(core_connectors::call::StoreError("the connector could not be read".into()))
+                CallError::Store(core_connectors::call::StoreError(
+                    "the connector could not be read".into(),
+                ))
             })?
             .ok_or_else(|| refuse(ErrorName::InputInvalid, "unknown-connector"))?;
         let operation = loaded
@@ -253,11 +259,11 @@ impl Connectors {
             unit,
         };
         // R34: the in-flight bound waits for the call timeout, then fails RateLimited.
-        let wait = Duration::from_secs(
-            loaded
-                .connector
-                .timeout_seconds(operation, call_settings.default_timeout, call_settings.max_timeout),
-        );
+        let wait = Duration::from_secs(loaded.connector.timeout_seconds(
+            operation,
+            call_settings.default_timeout,
+            call_settings.max_timeout,
+        ));
         let _permit = tokio::time::timeout(wait, self.in_flight.clone().acquire_owned())
             .await
             .map_err(|_| refuse(ErrorName::RateLimited, "in-flight"))?
@@ -339,7 +345,11 @@ impl Connectors {
         let context = kn_jobs::NodeContext::system(tx.tenant(), "core.connectors.follow-up");
         for (delay, payload) in jobs {
             self.queue
-                .enqueue(&mut tx, &context, NewJob::new(super::ATTEMPT_KIND, payload).after(delay))
+                .enqueue(
+                    &mut tx,
+                    &context,
+                    NewJob::new(super::ATTEMPT_KIND, payload).after(delay),
+                )
                 .await?;
         }
         tx.commit().await?;
@@ -366,8 +376,15 @@ impl Connectors {
         body: &Value,
         raw: &[u8],
     ) -> Result<inbound::Outcome, core_connectors::call::StoreError> {
-        let Some(matching) = loaded.connector.inbound.as_ref().map(core_connectors::config::Inbound::matching) else {
-            return Err(core_connectors::call::StoreError("the connector takes no inbound".into()));
+        let Some(matching) = loaded
+            .connector
+            .inbound
+            .as_ref()
+            .map(core_connectors::config::Inbound::matching)
+        else {
+            return Err(core_connectors::call::StoreError(
+                "the connector takes no inbound".into(),
+            ));
         };
         let platform = self.settings.platform();
         let pointers: BTreeMap<String, Vec<String>> = loaded

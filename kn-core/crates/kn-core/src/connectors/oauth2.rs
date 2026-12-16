@@ -148,7 +148,9 @@ impl Minter {
             .await
             .map_err(internal)?
             .map_err(Refused::Credential)?;
-        let kind = embedded_types().get(capabilities::OAUTH2_TYPE).ok_or(Refused::Internal)?;
+        let kind = embedded_types()
+            .get(capabilities::OAUTH2_TYPE)
+            .ok_or(Refused::Internal)?;
         let binding = kind.binding_digest(&properties).ok_or(Refused::Internal)?;
         let slot = Slot {
             scope: VaultScope::Tenant(tenant.id().as_uuid()),

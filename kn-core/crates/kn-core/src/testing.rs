@@ -721,6 +721,16 @@ pub(crate) fn org_tree_exceptions() -> Vec<kn_db::testing::Exception> {
             "a part is keyed by its offboarding and its number, 0 the manifest (kn-dev spec p9/12 R32)",
         ),
         Exception::new(
+            "connector_inbound_audit",
+            Convention::Ids,
+            "a connector's refused-delivery window is keyed by the connector's name (kn-dev spec p10/16 R40)",
+        ),
+        Exception::new(
+            "connector_usage",
+            Convention::Ids,
+            "a connector's windows and pause are keyed by the connector's name (kn-dev spec p10/16 R31, R33)",
+        ),
+        Exception::new(
             "org_node_purged_record",
             Convention::Ids,
             "a ledger row is keyed by its offboarding and the record it names (kn-dev spec p9/12 R43)",
@@ -777,6 +787,10 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "audit_touch_window",
                 "audit_verification",
                 "auto_number_counter",
+                "connector_call_budget",
+                "connector_inbound_audit",
+                "connector_token",
+                "connector_usage",
                 "credential_test_budget",
                 "document_usage",
                 "member_quota_usage",

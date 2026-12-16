@@ -2675,6 +2675,60 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-calls",
+      "operationId": "createConnectorCall",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/connector-calls.yaml",
+      "noLocation": "Nonpersisted answer; the request record is read through the connector-requests collection.",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-inbound",
+      "operationId": "createConnectorInbound",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/connector-calls.yaml",
+      "noLocation": "Nonpersisted; the report is applied to the request record and answers `204`.",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-tests",
+      "operationId": "createConnectorTest",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/connector-calls.yaml",
+      "noLocation": "Nonpersisted answer.",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/credential-tests",
       "operationId": "listCredentialTests",

@@ -14,14 +14,14 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 64 | 43 | 29 | 178 | 3 | 317 |
+| core | 64 | 43 | 29 | 181 | 4 | 321 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
 | kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **73** | **53** | **42** | **199** | **37** | **404** |
+| **All** | **73** | **53** | **42** | **202** | **38** | **408** |
 
 ## What a non-root binding reaches today
 
@@ -182,6 +182,20 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/admin/config/types/{type}/items/{key}/dependencies` | listConfigItemDependencies | root-only |  |
 | GET | `/{slug}/api/admin/config/types/{type}/items/{key}/packaged` | getPackagedConfigItem | root-only |  |
 | POST | `/{slug}/api/admin/tenants/{tenantId}/config/item-resets` | createTenantConfigItemReset | root-only |  |
+
+#### `openapi/core/connector-calls.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/api/connector-calls` | createConnectorCall | root-only |  |
+| POST | `/{slug}/api/connector-inbound` | createConnectorInbound | root-only |  |
+| POST | `/{slug}/api/connector-tests` | createConnectorTest | root-only |  |
+
+#### `openapi/core/connector-events.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/connector-events/{connector}` | deliverConnectorEvent | public |  |
 
 #### `openapi/core/credentials.yaml`
 

@@ -20,7 +20,7 @@ pub mod runtime;
 pub mod sender;
 pub mod store;
 
-/// The event types of R27 (`connector-request.*`), subjects `kn.connector.request.<kind>.<tenantId>`.
+/// The event types of R27 (`connector-request.*`), subjects `kelta.event.<tenantId>.connector-request.<kind>` on KELTA_EVENTS.
 pub const REQUEST_CREATED: &str = "connector-request.created";
 /// Every status change.
 pub const REQUEST_UPDATED: &str = "connector-request.updated";

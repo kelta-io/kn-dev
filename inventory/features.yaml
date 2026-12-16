@@ -9497,62 +9497,6 @@
   tests: []
   notes: ""
 
-- id: connectors.framework
-  name: "Vendor connectors (framework)"
-  area: external-data
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/16"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/16-vendor-connectors.md"
-  tests: []
-  notes: ""
-
-- id: connectors.inbound
-  name: "Vendor connectors (inbound)"
-  area: external-data
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/16"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/16-vendor-connectors.md"
-  tests: []
-  notes: ""
-
-- id: connectors.oauth2-credential
-  name: "Vendor connectors (oauth2-credential)"
-  area: external-data
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/16"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/16-vendor-connectors.md"
-  tests: []
-  notes: ""
-
-- id: connectors.request-log
-  name: "Vendor connectors (request-log)"
-  area: external-data
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/16"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/16-vendor-connectors.md"
-  tests: []
-  notes: ""
-
 - id: analytics.extraction-schemas
   name: "Analytics extraction (extraction-schemas)"
   area: analytics
@@ -9956,8 +9900,8 @@
     - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
     - "kn-dev:acceptance/modules/tests/connector-modules.spec.ts"
   notes: |
-    spec: specs/p10/16-vendor-connectors.md. Built: the contracts, the vault types and capabilities, core-connectors (the call function and its rules), the request store and the inbound decision; the rest is listed in the spec's Status line.
-    deferred: flow tool dispatch and the waiting task, the api-backed sender and OAuth 2.0 token mint, the public routes and the module port — slice p10/16 (spec p10/16 R25-R30)
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; the rest is listed in the spec's Build status.
+    deferred: flow tools, the awaiting task and cancellation (R25, R26, R28), audit event types (R40), the kn-conformance kit and vendor stand-in (R36, R37), seeded pages (R43) — slice p10/16
 
 - id: connectors.inbound
   name: "Signed inbound vendor messages matched to requests by external reference"
@@ -9975,8 +9919,8 @@
   tests:
     - "kn-dev:acceptance/automation/tests/connectors-inbound.spec.ts"
   notes: |
-    spec: specs/p10/16-vendor-connectors.md. Built: the contracts, the vault types and capabilities, core-connectors (the call function and its rules), the request store and the inbound decision; the rest is listed in the spec's Status line.
-    deferred: flow tool dispatch and the waiting task, the api-backed sender and OAuth 2.0 token mint, the public routes and the module port — slice p10/16 (spec p10/16 R25-R30)
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; the rest is listed in the spec's Build status.
+    deferred: flow tools, the awaiting task and cancellation (R25, R26, R28), audit event types (R40), the kn-conformance kit and vendor stand-in (R36, R37), seeded pages (R43) — slice p10/16
 
 - id: connectors.oauth2-credential
   name: "OAuth 2.0 client-credentials credential with a sealed, single-flight token; api-key in a path segment"
@@ -9995,8 +9939,8 @@
     - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
     - "kn-dev:acceptance/automation/tests/credentials.spec.ts"
   notes: |
-    spec: specs/p10/16-vendor-connectors.md. Built: the contracts, the vault types and capabilities, core-connectors (the call function and its rules), the request store and the inbound decision; the rest is listed in the spec's Status line.
-    deferred: flow tool dispatch and the waiting task, the api-backed sender and OAuth 2.0 token mint, the public routes and the module port — slice p10/16 (spec p10/16 R25-R30)
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; the rest is listed in the spec's Build status.
+    deferred: flow tools, the awaiting task and cancellation (R25, R26, R28), audit event types (R40), the kn-conformance kit and vendor stand-in (R36, R37), seeded pages (R43) — slice p10/16
 
 - id: connectors.request-log
   name: "The connector request log: status, idempotency, allowlisted exchange"
@@ -10014,8 +9958,8 @@
   tests:
     - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
   notes: |
-    spec: specs/p10/16-vendor-connectors.md. Built: the contracts, the vault types and capabilities, core-connectors (the call function and its rules), the request store and the inbound decision; the rest is listed in the spec's Status line.
-    deferred: flow tool dispatch and the waiting task, the api-backed sender and OAuth 2.0 token mint, the public routes and the module port — slice p10/16 (spec p10/16 R25-R30)
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; the rest is listed in the spec's Build status.
+    deferred: flow tools, the awaiting task and cancellation (R25, R26, R28), audit event types (R40), the kn-conformance kit and vendor stand-in (R36, R37), seeded pages (R43) — slice p10/16
 
 - id: core.metadata.defined-fields
   name: "Schema-driven dynamic fields (DEFINED_VALUES, definition sets)"

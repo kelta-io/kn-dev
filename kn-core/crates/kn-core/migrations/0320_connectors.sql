@@ -169,6 +169,7 @@ CREATE TABLE connector_inbound_audit (
     connector text NOT NULL CHECK (connector ~ '^[a-z][a-z0-9-]{0,39}$'),
     window_started_at timestamptz NOT NULL,
     repeats integer NOT NULL DEFAULT 1 CHECK (repeats >= 1),
+    created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, connector)
 );
 
@@ -181,9 +182,7 @@ BEGIN
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', name);
         EXECUTE format('ALTER TABLE ONLY %I FORCE ROW LEVEL SECURITY', name);
         EXECUTE format($p$CREATE POLICY tenant_isolation ON %I FOR ALL
-            USING (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
-            WITH CHECK (tenant_id = COALESCE((SELECT kn_pinned_tenant()),
-                NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))$p$, name);
+            USING (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))
+            WITH CHECK (tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)))$p$, name);
     END LOOP;
 END $$;

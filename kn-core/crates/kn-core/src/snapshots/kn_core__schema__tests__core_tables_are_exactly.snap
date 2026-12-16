@@ -6,6 +6,11 @@ _kn_migrations_core
 acme_account
 acme_order_start
 activity_source
+analytics_grant
+analytics_key
+analytics_schema
+analytics_schema_applied
+analytics_schema_change
 api
 api_call_budget
 approval_assignment
@@ -44,6 +49,13 @@ config_git_push
 config_git_save_branch
 config_plan_approval
 connected_app
+connector
+connector_call_budget
+connector_event
+connector_inbound_audit
+connector_request
+connector_token
+connector_usage
 credential
 credential_read_window
 credential_secret
@@ -183,6 +195,7 @@ rate_tenant_head
 rate_tenant_realm
 rate_tenant_receipt
 reach_relation
+record_tombstone
 record_transition
 record_version
 sandbox

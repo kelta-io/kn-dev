@@ -171,7 +171,7 @@ pub async fn receive(
                 for event_type in [REQUEST_UPDATED, REQUEST_COMPLETED] {
                     let kind = event_type.rsplit('.').next().unwrap_or("updated");
                     let event = Event {
-                        subject: Subject::new(format!("kn.connector.request.{kind}.{}", tx.tenant()))
+                        subject: Subject::new(format!("kelta.event.{}.connector-request.{kind}", tx.tenant()))
                             .map_err(failed)?,
                         key: PartitionKey::new([
                             tx.tenant().to_string(),

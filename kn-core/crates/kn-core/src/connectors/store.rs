@@ -172,7 +172,7 @@ impl TenantStore {
         let kind = event_type.rsplit('.').next().unwrap_or("updated");
         let tenant = tx.tenant();
         let event = Event {
-            subject: Subject::new(format!("kn.connector.request.{kind}.{tenant}")).map_err(store_error)?,
+            subject: Subject::new(format!("kelta.event.{tenant}.connector-request.{kind}")).map_err(store_error)?,
             key: PartitionKey::new([tenant.to_string(), connector.to_owned(), id.to_string()]),
             event_type,
             org_node: None,

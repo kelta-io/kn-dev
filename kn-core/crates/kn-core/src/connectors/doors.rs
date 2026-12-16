@@ -189,7 +189,9 @@ async fn module_call(
     let caller = package_apply::signed_in(&authz, &head).await?;
     // (1) An install's service principal, on its principal token.
     if caller.amr != Some(Amr::Service) || caller.principal.user_type != core_identity_data::users::SERVICE {
-        return Err(ApiError::forbidden("Only a module install's principal calls a connector"));
+        return Err(ApiError::forbidden(
+            "Only a module install's principal calls a connector",
+        ));
     }
     let scope = caller.tenant.scope();
     let mut tx = state
@@ -284,7 +286,9 @@ async fn module_inbound(
 ) -> Result<Response, ApiError> {
     let caller = package_apply::signed_in(&authz, &head).await?;
     if caller.amr != Some(Amr::Service) || caller.principal.user_type != core_identity_data::users::SERVICE {
-        return Err(ApiError::forbidden("Only a module install's principal reports a result"));
+        return Err(ApiError::forbidden(
+            "Only a module install's principal reports a result",
+        ));
     }
     let scope = caller.tenant.scope();
     let mut tx = state
@@ -308,13 +312,13 @@ async fn module_inbound(
         .and_then(Value::as_object)
         .ok_or_else(|| invalid("The body needs data.attributes", "/data/attributes"))?;
     let text = |name: &str| attrs.get(name).and_then(Value::as_str);
-    let (Some(connector), Some(reference), Some(status), Some(event_id)) = (
-        text("connector"),
-        text("reference"),
-        text("status"),
-        text("eventId"),
-    ) else {
-        return Err(invalid("connector, reference, status and eventId are required", "/data/attributes"));
+    let (Some(connector), Some(reference), Some(status), Some(event_id)) =
+        (text("connector"), text("reference"), text("status"), text("eventId"))
+    else {
+        return Err(invalid(
+            "connector, reference, status and eventId are required",
+            "/data/attributes",
+        ));
     };
     let loaded = state
         .runtime()
@@ -343,7 +347,7 @@ async fn module_inbound(
         .receive(&scope, &loaded, "module", &body, raw.as_bytes())
         .await
         .map_err(|e| ApiError::internal(&e))?;
-    Ok(StatusCode::ACCEPTED.into_response())
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// `POST /{slug}/api/connector-tests` (R38): the credential, one safe operation and the signed

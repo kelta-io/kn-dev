@@ -1735,6 +1735,42 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-calls",
+      "operationId": "createConnectorCall",
+      "caller": "member",
+      "file": "openapi/core/connector-calls.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-inbound",
+      "operationId": "createConnectorInbound",
+      "caller": "member",
+      "file": "openapi/core/connector-calls.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-tests",
+      "operationId": "createConnectorTest",
+      "caller": "member",
+      "file": "openapi/core/connector-calls.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/credential-tests",
       "operationId": "listCredentialTests",
