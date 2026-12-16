@@ -519,6 +519,13 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-calendars/src/pg.rs",
             "core-calendars/src/rescan.rs",
             "core-jobs/src/calendar_rescan.rs",
+            // Kn-dev spec p10/17 R29, R32: the applier reads the declarations and the grants (config
+            // items and a platform table, no classified field), and the guards read the declarations
+            // a field, a collection or a node is named by.
+            "core-analytics/src/apply.rs",
+            "core-analytics/src/rules.rs",
+            "kn-core/src/analytics/grants.rs",
+            "kn-core/src/analytics/jobs.rs",
             "core-api/src/atomic/keys.rs",
             // Kn-dev spec p10/04 R14: the replay lookup of a posting key reads the entry id and the
             // group and hash stamps of the caller's own node, by the key the caller sent; the
