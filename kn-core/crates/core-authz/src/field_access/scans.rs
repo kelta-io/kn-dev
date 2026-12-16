@@ -617,6 +617,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/auto_number.rs",
             "core-metadata/src/checks.rs",
             "core-metadata/src/config.rs",
+            // Kn-dev spec p10/16 R2: the save rules read the API and credential items; no field reaches `/api`.
+            "core-metadata/src/connectors.rs",
             "core-metadata/src/definitions.rs",
             "core-metadata/src/field_types.rs",
             "core-metadata/src/fields.rs",
@@ -788,6 +790,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/config_git/connection.rs",
             "kn-core/src/config_git/push.rs",
             "kn-core/src/config_git/store.rs",
+            // Kn-dev spec p10/16: the connector request store and the inbound decision (system collections).
+            "kn-core/src/connectors/inbound.rs",
+            "kn-core/src/connectors/store.rs",
             // Kn-dev spec p6/12 C22–C24, C27, Generate steps 8 and 9: the document tables (no
             // collection maps them); every route checks C24 before it answers a row.
             "kn-core/src/documents/store.rs",
