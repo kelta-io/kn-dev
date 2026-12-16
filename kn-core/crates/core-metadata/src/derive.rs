@@ -281,8 +281,9 @@ fn compiled(
 ) -> Result<(CompiledFormula, Vec<Lookup>, BTreeSet<String>), Problem> {
     let lookups = lookups(collection, spec, targets)?;
     let scoped = with_lookups(formulas, &lookups, targets);
+    // A derivation is a server surface (kn-dev spec p10/05 R8): it may read reference data.
     let program = scoped
-        .compile_expression(&spec.expression, limits)
+        .compile_expression_hosted(&spec.expression, limits)
         .map_err(Problem::Invalid)?;
     if !coerces(program.inferred_type(), field) {
         return Err(Problem::Invalid(diagnostic(
@@ -339,7 +340,7 @@ fn edges(
         let scoped = with_lookups(formulas, &found, targets);
         let entry = edges.entry(name.to_owned()).or_default();
         entry.extend(spec.lookups.values().map(|l| l.reference.clone()));
-        if let Ok(program) = scoped.compile_expression(&spec.expression, limits) {
+        if let Ok(program) = scoped.compile_expression_hosted(&spec.expression, limits) {
             entry.extend(
                 program
                     .field_refs()
@@ -879,15 +880,21 @@ impl Stage {
                 };
                 inputs.insert(lookup.name.clone(), value);
             }
-            let value = value(
-                plan.as_ref(),
-                collection,
-                derivation,
-                &after,
-                inputs,
-                &environment,
-                options.limits,
-            )
+            // R13: a derive stores the value it read at this write, so the rate it used is frozen.
+            let value = crate::lookups::run(tx, crate::lookups::HostData::of(collection), |host| {
+                let mut environment = environment.clone();
+                environment.host = host;
+                value(
+                    plan.as_ref(),
+                    collection,
+                    derivation,
+                    &after,
+                    inputs.clone(),
+                    &environment,
+                    options.limits,
+                )
+            })
+            .await
             .map_err(|code| failure(&derivation.field, field_hidden, &code))?;
             after.insert(derivation.field.clone(), value.clone());
             body.insert(derivation.field.clone(), value);

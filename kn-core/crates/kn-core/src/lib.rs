@@ -33,8 +33,10 @@ pub mod federation;
 pub mod flow_events;
 pub mod flow_records;
 pub mod flow_runs;
+pub mod host_data;
 pub mod internal;
 mod lifecycle;
+pub mod lookup_tools;
 pub mod metric_definitions;
 pub mod migrate;
 pub mod module_deliveries;
@@ -369,7 +371,13 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     .map_err(|problems| problems.join("; "))?;
     let hooks = Arc::new(hooks);
     authorization.bind_hooks(hooks.clone());
+    // Kn-dev spec p10/05 R2, R26: the reference data a tenant's formulas read; its decision tables
+    // change only in a `ConfigChanged` handler (rule 3), its lookup tables come from the
+    // user-collection registry bound below.
+    let host_data = host_data::HostRegistry::new(db.clone(), tenants.clone(), settings.clone(), registry.clone());
+    authorization.bind_host(Arc::new(host_data.clone()));
     let pipeline = Pipeline::new(registry.clone(), hooks, emitter.clone())
+        .with_host_source(Arc::new(host_data.clone()))
         .with_quota(Arc::new(quotas.clone()))
         .with_field_keys(field_keys.clone())
         .with_record_lock(core_approvals::record_lock())
@@ -432,6 +440,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let job_scheduler = core_jobs::engine::scheduler(db.clone(), tenants.clone(), settings.clone());
     let job_queue = core_jobs::engine::queue();
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
+    host_data.bind_users(collections.clone());
     // Kn-dev spec p5/17 C3: a request the edge signed joins the edge's trace.
     let trace_keys = verifier.keys();
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
@@ -465,6 +474,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         &realtime,
     );
     let dispatcher = webhook_registry.follow(dispatcher);
+    let dispatcher = host_data.follow(dispatcher);
     // Kn-dev spec p4/11 → Warm-up: after the user-collection registry applied a `tenant-modules`
     // change, the tenant's enabled bindings' code is compiled in the background.
     let dispatcher = extensions::follow(dispatcher, &module_bindings, &collections);
@@ -587,6 +597,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 |tools, key| tools.with_step(key, calendar_tools::tool(key, settings.clone())),
             )
             .with_step(decision_tools::KEY, decision_tools::tool(settings.clone()))
+            .with_step(lookup_tools::KEY, lookup_tools::tool(Arc::new(host_data.clone())))
             .with_step(
                 record_tools::documents::KEY,
                 record_tools::documents::tool(documents_state.clone()),

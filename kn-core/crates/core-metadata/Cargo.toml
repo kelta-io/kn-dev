@@ -41,12 +41,16 @@ kn-outbox.workspace = true
 kn-service.workspace = true
 kn-settings.workspace = true
 kn-template.workspace = true
+sea-query.workspace = true
+sea-query.features = ["backend-postgres", "with-uuid"]
+sea-query-sqlx.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 sha2.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true

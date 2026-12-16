@@ -424,6 +424,9 @@ pub struct FieldInputs<'a> {
     pub limits: Limits,
     /// The writer is an API caller (a config apply's user is).
     pub api: bool,
+    /// The reference data the tenant's formulas may read (kn-dev spec p10/05 R8): a plan judges a
+    /// formula over a table as the save does.
+    pub host: Option<&'a crate::lookups::HostData>,
 }
 
 /// The save checks a plan runs for the `fields` item `key` it writes (R9, R10): `content` its
@@ -507,6 +510,7 @@ pub fn field_problems(
         limits: inputs.limits,
         before,
         after: &after,
+        host: inputs.host,
     }));
     // `conditions`.
     let package = end.stored(FIELDS, key).is_some_and(|item| item.provenance != "tenant");

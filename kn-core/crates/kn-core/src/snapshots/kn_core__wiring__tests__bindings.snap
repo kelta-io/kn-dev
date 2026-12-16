@@ -55,6 +55,7 @@ collections delete-guard reference-guard
 collections delete-guard grants-follow-their-target
 collections delete-guard document-collection-delete
 collections delete-guard user-definitions
+collections delete-guard lookup-refs
 collections delete-guard node-quota-counted
 collections delete-guard rollups
 collections delete-guard connected-app-grant-prune
@@ -88,6 +89,7 @@ cutoff-rules validator anchor-and-schedule
 decision-tables validator decision-tables
 decision-tables validator reference-guard
 decision-tables delete-guard reference-guard
+decision-tables delete-guard lookup-refs
 document-assets validator document-asset
 document-assets validator reference-guard
 document-assets delete-guard reference-guard
@@ -136,6 +138,7 @@ fields delete-guard grants-follow-their-target
 fields delete-guard document-template-field
 fields delete-guard owner-rules
 fields delete-guard user-definitions
+fields delete-guard lookup-refs
 fields delete-guard derive
 fields delete-guard rollups
 fields delete-guard connected-app-grant-prune

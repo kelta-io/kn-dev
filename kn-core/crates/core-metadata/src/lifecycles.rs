@@ -1062,8 +1062,13 @@ impl ValidatorHook for Rules {
                     ));
                 }
             }
-            let formulas = CollectionFormulas::compile_user(&user, context.registry, stored_limits())
-                .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
+            let host = match tx.tenant() {
+                Some(tenant) => context.pipeline.host_data(tenant).await,
+                None => None,
+            };
+            let formulas =
+                CollectionFormulas::compile_user_with(&user, context.registry, stored_limits(), host.as_ref())
+                    .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
             let resolved = user.resolve(context.registry).ok();
             let options_limits = FormulaOptions::resolve(&self.settings, tx.tenant()).await?.limits;
             let mut errors = Vec::new();

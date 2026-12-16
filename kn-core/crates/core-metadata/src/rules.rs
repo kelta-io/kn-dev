@@ -14,7 +14,6 @@ use core_formula::{CompiledFormula, Diagnostic, Engine, Environment, Limits, Val
 use core_model::{Collection, RuleSeverity, ValidationRule};
 use core_storage::definition;
 use futures::{FutureExt as _, future::BoxFuture};
-use kn_db::TenantId;
 use kn_settings::Settings;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -83,6 +82,24 @@ pub fn compile_rule(
     boolean(formulas.compile_rule_expression(expression, limits)?)
 }
 
+/// [`compile_rule`] for a validation rule, which may read reference data (kn-dev spec p10/05 R8).
+pub fn compile_validation_rule(
+    formulas: &CollectionFormulas,
+    expression: &str,
+    limits: Limits,
+) -> Result<CompiledFormula, Diagnostic> {
+    boolean(formulas.compile_rule_expression_hosted(expression, limits)?)
+}
+
+/// [`compile`] for an approval condition, which may read reference data (kn-dev spec p10/05 R8).
+pub fn compile_condition(
+    formulas: &CollectionFormulas,
+    expression: &str,
+    limits: Limits,
+) -> Result<CompiledFormula, Diagnostic> {
+    boolean(formulas.compile_expression_hosted(expression, limits)?)
+}
+
 fn boolean(program: CompiledFormula) -> Result<CompiledFormula, Diagnostic> {
     if matches!(program.inferred_type(), ValueType::Boolean | ValueType::Null) {
         Ok(program)
@@ -97,7 +114,7 @@ fn boolean(program: CompiledFormula) -> Result<CompiledFormula, Diagnostic> {
 pub fn check_condition(collection: &Collection, expression: &str, limits: Limits) -> Result<(), Diagnostic> {
     let formulas = CollectionFormulas::compile(collection, stored_limits())
         .map_err(|_| diagnostic("DEFINITION_INVALID", "The collection's formulas do not compile"))?;
-    let program = compile(&formulas, expression, limits)?;
+    let program = compile_condition(&formulas, expression, limits)?;
     let protected = formulas
         .closure(&program)
         .iter()
@@ -116,11 +133,12 @@ pub fn check_condition(collection: &Collection, expression: &str, limits: Limits
 /// not compile or evaluate. The caller decides what a failed condition means.
 pub async fn evaluate_conditions(
     settings: &Settings,
-    tenant: Option<TenantId>,
+    tx: &mut Tx<'_, '_>,
     collection: &Collection,
     record: &Record,
     expressions: &[&str],
 ) -> Result<Vec<Option<bool>>, WriteError> {
+    let tenant = tx.tenant();
     if expressions.is_empty() {
         return Ok(Vec::new());
     }
@@ -130,7 +148,7 @@ pub async fn evaluate_conditions(
     let mut roots = Vec::new();
     let mut named = Vec::new();
     for (index, expression) in expressions.iter().enumerate() {
-        let Ok(program) = compile(&formulas, expression, limits) else {
+        let Ok(program) = compile_condition(&formulas, expression, limits) else {
             named.push(None);
             continue;
         };
@@ -146,7 +164,13 @@ pub async fn evaluate_conditions(
         .map_err(|_| WriteError::Internal("invalid formula request environment".to_owned()))?;
     let requested: BTreeSet<String> = named.iter().flatten().cloned().collect();
     let formulas = formulas.with_roots(roots);
-    let results = formulas.evaluate(record, Some(&requested), |_| true, &environment, options.limits);
+    // R8, R11 (b): a condition may read reference data, under the caller's transaction.
+    let results = crate::lookups::run(tx, crate::lookups::HostData::of(collection), |host| {
+        let mut environment = environment.clone();
+        environment.host = host;
+        formulas.evaluate(record, Some(&requested), |_| true, &environment, options.limits)
+    })
+    .await;
     Ok(named
         .into_iter()
         .map(|root| {
@@ -198,7 +222,7 @@ impl Plan {
         let mut rules = Vec::new();
         let mut priors = BTreeSet::new();
         for (index, rule) in collection.rules.iter().enumerate() {
-            let program = compile_rule(&formulas, &rule.expression, limits).map_err(|e| defect(e.code))?;
+            let program = compile_validation_rule(&formulas, &rule.expression, limits).map_err(|e| defect(e.code))?;
             priors.extend(program.prior_refs().iter().cloned());
             let mut root = format!("_kn_rule_{index}");
             while formulas.schema().contains_key(&root) {
@@ -308,12 +332,13 @@ impl RuleHook for Stage {
     fn check<'a>(
         &'a self,
         context: HookContext<'a>,
-        tenant: Option<TenantId>,
+        tx: &'a mut Tx<'_, '_>,
         create: bool,
         before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>> {
         async move {
+            let tenant = tx.tenant();
             let collection = context.collection;
             if !collection.rules.iter().any(|rule| rule.evaluate_on.runs_on(create)) {
                 return Ok(Vec::new());
@@ -345,9 +370,15 @@ impl RuleHook for Stage {
                 with_priors = merged;
                 &with_priors
             };
-            let results = plan
-                .formulas
-                .evaluate(record, Some(&requested), |_| true, &environment, options.limits);
+            // R8, R11 (b): a rule judges a write as the platform's engine, reading reference data
+            // under the writer's own transaction.
+            let results = crate::lookups::run(tx, crate::lookups::HostData::of(collection), |host| {
+                let mut environment = environment.clone();
+                environment.host = host;
+                plan.formulas
+                    .evaluate(record, Some(&requested), |_| true, &environment, options.limits)
+            })
+            .await;
             let null = Value::Null;
             decide(running.iter().map(|(root, rule)| {
                 let result = match results.errors.get(root) {
@@ -392,7 +423,7 @@ pub(crate) fn broken(formulas: &CollectionFormulas, rules: &[ValidationRule], li
     rules
         .iter()
         .filter_map(|rule| {
-            if let Err(error) = compile_rule(formulas, &rule.expression, limits) {
+            if let Err(error) = compile_validation_rule(formulas, &rule.expression, limits) {
                 return Some(diagnostic(&error.code, "A validation rule depends on this field"));
             }
             let gone = rule
@@ -450,10 +481,15 @@ impl ValidatorHook for Rules {
             let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
             user.field_types = catalog.entries().cloned().collect();
             let options = FormulaOptions::resolve(&self.settings, tx.tenant()).await?;
-            let formulas = CollectionFormulas::compile_user(&user, context.registry, stored_limits())
-                .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
+            let host = match tx.tenant() {
+                Some(tenant) => context.pipeline.host_data(tenant).await,
+                None => None,
+            };
+            let formulas =
+                CollectionFormulas::compile_user_with(&user, context.registry, stored_limits(), host.as_ref())
+                    .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
             let mut errors = Vec::new();
-            match compile_rule(&formulas, text(after, EXPRESSION).unwrap_or_default(), options.limits) {
+            match compile_validation_rule(&formulas, text(after, EXPRESSION).unwrap_or_default(), options.limits) {
                 Err(error) => errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error])),
                 // Spec p2/21 R7: a rule runs on the write's plain record, which holds no protected value.
                 Ok(program) => {

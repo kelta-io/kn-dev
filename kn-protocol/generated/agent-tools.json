@@ -16041,15 +16041,18 @@
             "LOOKUP_NOT_READABLE",
             "LOOKUP_NOT_FOUND",
             "LOOKUP_TIMEOUT",
+            "LOOKUP_AMBIGUOUS",
             "DECIDE_UNAVAILABLE",
             "DECIDE_LITERAL",
             "DECIDE_INPUTS",
             "DECIDE_INPUT_TYPE",
             "DECIDE_COLLECT",
+            "DECIDE_TABLE",
             "DECISION_PURE",
             "DECISION_NO_MATCH",
             "DECISION_AMBIGUOUS",
-            "DECISION_LIMIT"
+            "DECISION_LIMIT",
+            "DECISION_INPUT_INVALID"
           ]
         },
         "message": {

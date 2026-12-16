@@ -1763,6 +1763,73 @@
       "since": "p10/05"
     },
     {
+      "key": "lookup.evaluate",
+      "displayName": "Look up reference data",
+      "category": "decisions",
+      "description": "Reads one field of a dated reference collection of the tenant (kn-dev spec p10/05 R28): the row valid on `asOf` for the key values, or, without `asOf`, the row the key values name under a unique constraint. Returns `{found, value, record}`; no row is `found: false`. The collection needs a range key or unique constraint matching the key names and a tenant or root-write scope. Reads under the run's own access and writes nothing; the same reader as `LOOKUP`.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "table",
+          "field",
+          "keys"
+        ],
+        "properties": {
+          "table": {
+            "type": "string",
+            "description": "The reference collection's name."
+          },
+          "field": {
+            "type": "string",
+            "description": "The field to return."
+          },
+          "asOf": {
+            "type": "string",
+            "description": "A date, or an instant for a `DATETIME` range key; omit to match a unique constraint."
+          },
+          "keys": {
+            "type": "object",
+            "description": "The key field values by name; each value may be a `.$` path. A null value matches nothing."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "found"
+        ],
+        "properties": {
+          "found": {
+            "type": "boolean"
+          },
+          "value": {
+            "description": "The field's value in wire form; null when not found."
+          },
+          "record": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The matched row's id."
+          }
+        }
+      },
+      "errors": [
+        "LOOKUP_TABLE_SCOPE",
+        "LOOKUP_KEY_MISMATCH",
+        "LOOKUP_AMBIGUOUS",
+        "LOOKUP_TIMEOUT",
+        "LOOKUP_UNAVAILABLE"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/05"
+    },
+    {
       "key": "snapshot.capture",
       "displayName": "Capture a data snapshot",
       "category": "snapshots",

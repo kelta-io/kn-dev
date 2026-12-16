@@ -148,6 +148,7 @@ pub struct TenantAuthorization {
     /// The hooks' declared stored reads (spec p2/24 §1). Bound after construction, because the
     /// hooks hold this value; a production build refuses to compile without them.
     hooks: std::sync::OnceLock<Arc<core_metadata::hooks::Hooks>>,
+    host: std::sync::OnceLock<Arc<dyn core_metadata::lookups::HostSource>>,
     snapshots: Snapshots<Bundle>,
     /// Each tenant's last published `guest.enabled`, which survives a closed snapshot.
     guests_seen: std::sync::Mutex<BTreeMap<TenantId, bool>>,
@@ -246,6 +247,7 @@ impl TenantAuthorization {
             nats,
             registry,
             hooks: std::sync::OnceLock::new(),
+            host: std::sync::OnceLock::new(),
             snapshots: Snapshots::default(),
             guests_seen: Default::default(),
             deliveries: kn_nats::config::ConfigRegistry::new(()),
@@ -628,11 +630,23 @@ impl TenantAuthorization {
                 *count = count.saturating_add(1);
             }
         }
-        let loaded = crate::loader::load(&self.db, scope, &self.registry).await?;
+        let mut loaded = crate::loader::load(&self.db, scope, &self.registry).await?;
         if !loaded.status.is_routable() {
             // Closed for a rebuild already; a refresh must not leave the old bundle open.
             self.invalidate(scope.id(), Generation::default());
             return Ok(false);
+        }
+        // Kn-dev spec p10/05 R2, R26: a formula over reference data compiles against the tenant's
+        // tables, here as in every other plan of the collection.
+        if let Some(source) = self.host.get() {
+            let data = source.data(scope.id()).await;
+            for collection in loaded
+                .served
+                .values_mut()
+                .filter(|c| c.origin == core_model::Origin::User)
+            {
+                collection.host_data = data.clone().slot();
+            }
         }
         let mut input = loaded.input;
         let closure = self.closure(&loaded.served)?;
@@ -676,6 +690,11 @@ impl TenantAuthorization {
             seen.insert(scope.id(), guests);
         }
         Ok(published)
+    }
+
+    /// Binds the source of the reference data a bundle's formulas compile against (once, in `main()`).
+    pub fn bind_host(&self, host: Arc<dyn core_metadata::lookups::HostSource>) {
+        let _ = self.host.set(host);
     }
 
     /// Binds the hooks whose declared reads every bundle compiles (once, in `main()`).

@@ -1894,6 +1894,8 @@ async fn within<G: Gate>(
                 state.engine.field_keys(),
                 tx.tenant().as_uuid(),
             )
+            .warm(tx, std::iter::once(&written.record))
+            .await
             .resource_sealed(&written.record, &sealed, None, read_scope, &ctx.links)?;
         if let Some(extension) = &extension {
             let ids = record_extension::ids([&resource]);
@@ -2318,11 +2320,14 @@ async fn perform<G: Gate>(
                     .engine
                     .list_after(tx, &target, &query, &order, position.as_ref(), size)
                     .await?;
-                let projection = call.sealing(
-                    crate::formulas::Projection::new(collection, call.formula)?,
-                    state.engine.field_keys(),
-                    tx.tenant().as_uuid(),
-                );
+                let projection = call
+                    .sealing(
+                        crate::formulas::Projection::new(collection, call.formula)?,
+                        state.engine.field_keys(),
+                        tx.tenant().as_uuid(),
+                    )
+                    .warm(tx, found.records.iter())
+                    .await;
                 let mut resources = found
                     .records
                     .iter()
@@ -2377,11 +2382,14 @@ async fn perform<G: Gate>(
                     .engine
                     .list_ahead(tx, &scope.view(collection), &query, &page)
                     .await?;
-                let projection = call.sealing(
-                    crate::formulas::Projection::new(collection, call.formula)?,
-                    state.engine.field_keys(),
-                    tx.tenant().as_uuid(),
-                );
+                let projection = call
+                    .sealing(
+                        crate::formulas::Projection::new(collection, call.formula)?,
+                        state.engine.field_keys(),
+                        tx.tenant().as_uuid(),
+                    )
+                    .warm(tx, ahead.records.iter())
+                    .await;
                 let mut resources = ahead
                     .records
                     .iter()
@@ -2405,11 +2413,14 @@ async fn perform<G: Gate>(
             }
             // 10.
             let listed = state.engine.list(tx, &scope.view(collection), &query, &page).await?;
-            let projection = call.sealing(
-                crate::formulas::Projection::new(collection, call.formula)?,
-                state.engine.field_keys(),
-                tx.tenant().as_uuid(),
-            );
+            let projection = call
+                .sealing(
+                    crate::formulas::Projection::new(collection, call.formula)?,
+                    state.engine.field_keys(),
+                    tx.tenant().as_uuid(),
+                )
+                .warm(tx, listed.records.iter())
+                .await;
             let mut resources = listed
                 .records
                 .iter()
@@ -2456,6 +2467,8 @@ async fn perform<G: Gate>(
                     state.engine.field_keys(),
                     tx.tenant().as_uuid(),
                 )
+                .warm(tx, std::iter::once(&record))
+                .await
                 .resource_sealed(&record, &sealed, fields.as_ref(), scope, &ctx.links)?;
             let mut data = data;
             if fields.is_none() {

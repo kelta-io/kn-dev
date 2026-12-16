@@ -640,6 +640,10 @@ impl Engine {
             (Fresh::Registry, None) => Self::rollups_in(self.users.snapshot().of(tx.tenant()), name),
         };
         collection.authorization_version = authorized.as_ref().map(|snapshot| snapshot.version);
+        // Kn-dev spec p10/05 R2, R26: the reference data its formulas may read.
+        if let Some(data) = self.pipeline.host_data(tx.tenant()).await {
+            collection.host_data = data.slot();
+        }
         Ok(Resolved {
             collection,
             definition: Some(Definition {

@@ -239,7 +239,12 @@ pub async fn serve<G: Gate>(
     let options = FormulaOptions::from_view(&view)?;
     let environment = Environment::new(&jiff::Timestamp::now().to_string(), &options.time_zone)
         .map_err(|_| ApiError::internal(&"formula environment unavailable"))?;
-    let formula = FormulaEngine::default();
+    // Kn-dev spec p10/05 R8: a formula field's check compiles as its save does, over the tenant's
+    // lookup tables and decision tables.
+    let formula = core_metadata::lookups::HostData::of(&resolved.collection)
+        .map_or_else(FormulaEngine::default, |host| {
+            FormulaEngine::with_capabilities(host.capabilities())
+        });
     // Kn-dev spec p8/16 R1, R2: each lookup is an input typed as its target field.
     let mut inputs = Vec::new();
     let mut lookup_problems = Vec::new();

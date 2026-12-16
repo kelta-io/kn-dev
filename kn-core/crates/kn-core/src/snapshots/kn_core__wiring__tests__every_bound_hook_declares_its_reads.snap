@@ -153,6 +153,7 @@ collections on Delete: collections.name
 collections on Delete: collections.rangeKeys
 collections on Delete: collections.systemCollection
 collections on Delete: collections.uniqueConstraints
+collections on Delete: decision-tables.name
 collections on Delete: document-templates.collection
 collections on Delete: document-templates.key
 collections on Delete: fields.collectionId
@@ -389,6 +390,7 @@ fields on Delete: collections.ownerScope
 fields on Delete: collections.rangeKeys
 fields on Delete: collections.systemCollection
 fields on Delete: collections.uniqueConstraints
+fields on Delete: decision-tables.name
 fields on Delete: field-types.companions
 fields on Delete: field-types.computed
 fields on Delete: field-types.key
@@ -882,7 +884,10 @@ currencies on Delete: currencies.code
 fx-rates on AnyCreate: currencies.code
 fx-rates on AnyUpdate: currencies.code
 decision-tables on write name: decision-tables.name
+decision-tables on Delete: collections.name
 decision-tables on Delete: decision-tables.name
+decision-tables on Delete: fields.collectionId
+decision-tables on Delete: fields.name
 lifecycles on write collection: collections.name
 lifecycles on write field: collections.name
 lifecycles on write field: fields.collectionId

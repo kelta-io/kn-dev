@@ -954,7 +954,7 @@ async fn rules_run_between_validators_and_quota(pool: PgPoolOptions, connect: Pg
         fn check<'a>(
             &'a self,
             _context: HookContext<'a>,
-            _tenant: Option<kn_db::TenantId>,
+            _tx: &'a mut Tx<'_, '_>,
             _create: bool,
             _before: Option<&'a Record>,
             _after: &'a Record,
@@ -1386,7 +1386,7 @@ async fn applicability_errors_follow_field_and_rule_errors(pool: PgPoolOptions, 
         fn check<'a>(
             &'a self,
             _context: HookContext<'a>,
-            _tenant: Option<kn_db::TenantId>,
+            _tx: &'a mut Tx<'_, '_>,
             _create: bool,
             _before: Option<&'a Record>,
             after: &'a Record,

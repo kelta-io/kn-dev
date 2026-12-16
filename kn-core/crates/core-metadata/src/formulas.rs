@@ -28,9 +28,18 @@ pub struct CollectionFormulas {
     /// The tenant's currency exponents (code to exponent), passed to the engine as an input of
     /// every evaluation (kn-dev spec p10/03 R21); `None` when the collection holds no money.
     currencies: Option<Arc<BTreeMap<String, u8>>>,
+    /// What this collection's formulas may call beyond the pure language: `LOOKUP` and `DECIDE`
+    /// over the tenant's reference data (kn-dev spec p10/05 C1, R8). Empty when the collection was
+    /// resolved with none.
+    capabilities: core_formula::Capabilities,
 }
 
 impl CollectionFormulas {
+    /// The engine a surface that may read reference data compiles with (R8).
+    fn hosted_engine(&self) -> Engine {
+        Engine::with_capabilities(self.capabilities.clone())
+    }
+
     /// `environment` with this collection's currency exponents (R21), when it has any money.
     pub(crate) fn environment_for(&self, environment: &Environment) -> Environment {
         match &self.currencies {
@@ -89,7 +98,18 @@ impl CollectionFormulas {
         registry: &core_model::SystemCollectionRegistry,
         limits: Limits,
     ) -> Result<Self, Vec<FormulaProblem>> {
-        let collection = user.resolve(registry).map_err(|problems| {
+        Self::compile_user_with(user, registry, limits, None)
+    }
+
+    /// [`Self::compile_user`] with the reference data the tenant's formulas may read (kn-dev spec
+    /// p10/05 R8): what a save compiles a formula against.
+    pub fn compile_user_with(
+        user: &core_storage::definition::UserCollection,
+        registry: &core_model::SystemCollectionRegistry,
+        limits: Limits,
+        host: Option<&crate::lookups::HostData>,
+    ) -> Result<Self, Vec<FormulaProblem>> {
+        let mut collection = user.resolve(registry).map_err(|problems| {
             problems
                 .into_iter()
                 .map(|message| FormulaProblem {
@@ -102,6 +122,9 @@ impl CollectionFormulas {
                 })
                 .collect::<Vec<_>>()
         })?;
+        if let Some(host) = host {
+            collection.host_data = host.clone().slot();
+        }
         Self::compile(&collection, limits)
     }
 
@@ -110,7 +133,11 @@ impl CollectionFormulas {
     pub fn compile(collection: &Collection, limits: Limits) -> Result<Self, Vec<FormulaProblem>> {
         let schema = Self::logical_schema(collection);
         let schema = Arc::new(schema);
-        let engine = Engine::default();
+        // A formula field is a server surface (R8): it may read reference data.
+        let capabilities = crate::lookups::HostData::of(collection)
+            .map(crate::lookups::HostData::capabilities)
+            .unwrap_or_default();
+        let engine = Engine::with_capabilities(capabilities.clone());
         let mut compiled = BTreeMap::new();
         let mut problems = Vec::new();
         for field in &collection.fields {
@@ -196,6 +223,7 @@ impl CollectionFormulas {
                 compiled,
                 codecs: Arc::new(codecs),
                 currencies,
+                capabilities,
             })
         } else {
             Err(problems)
@@ -205,6 +233,23 @@ impl CollectionFormulas {
     /// `expression` compiled against this collection's schema, as a formula field is.
     pub fn compile_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
         Engine::default().compile_shared(expression, Some(self.schema.clone()), limits)
+    }
+
+    /// [`Self::compile_expression`] on a surface that may read reference data (kn-dev spec p10/05
+    /// R8): a validation rule, an approval condition, a derive expression.
+    pub fn compile_expression_hosted(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
+        self.hosted_engine()
+            .compile_shared(expression, Some(self.schema.clone()), limits)
+    }
+
+    /// [`Self::compile_rule_expression`] for a validation rule, which may read reference data (R8).
+    pub fn compile_rule_expression_hosted(
+        &self,
+        expression: &str,
+        limits: Limits,
+    ) -> Result<CompiledFormula, Diagnostic> {
+        self.hosted_engine()
+            .compile_rule_shared(expression, Some(self.schema.clone()), limits)
     }
 
     /// [`Self::compile_expression`] for a validation rule's formula (kn-dev spec p2/47 R16): the

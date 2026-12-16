@@ -185,6 +185,16 @@
 /kn-core/crates/core-config-git/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/kn-core/src/config_git/transport.rs @cklinker
+# spec p10/05: a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants
+/kn-core/crates/core-metadata/src/lookups.rs @cklinker
+# spec p10/05: a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants
+/kn-core/crates/core-metadata/src/lookups/ @cklinker
+# spec p10/05: a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants
+/kn-core/crates/core-metadata/src/lookup_refs.rs @cklinker
+# spec p10/05: the registry that gives formulas their tenant's lookup tables and decision tables (refreshed only from ConfigChanged)
+/kn-core/crates/kn-core/src/host_data.rs @cklinker
+# spec p10/05: the registry that gives formulas their tenant's lookup tables and decision tables (refreshed only from ConfigChanged)
+/kn-core/crates/kn-core/src/lookup_tools.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-metadata/src/pipeline.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)

@@ -637,6 +637,7 @@ pub struct Pipeline {
     record_lock: Option<Arc<dyn RecordLock>>,
     judged_cycles: Option<Arc<BTreeSet<NodeId>>>,
     group_checks: crate::group_check::GroupChecks,
+    host: Option<Arc<dyn crate::lookups::HostSource>>,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -782,6 +783,28 @@ impl Pipeline {
             record_lock: None,
             judged_cycles: None,
             group_checks: crate::group_check::GroupChecks::default(),
+            host: None,
+        }
+    }
+
+    /// The source of the reference data a tenant's formulas read (kn-dev spec p10/05 R2, R26);
+    /// wired once, in `main()`. None by default: a pipeline without one refuses `LOOKUP` and `DECIDE`.
+    #[must_use]
+    pub fn with_host_source(mut self, source: Arc<dyn crate::lookups::HostSource>) -> Self {
+        self.host = Some(source);
+        self
+    }
+
+    /// The wired source of the formulas' reference data, for the flow tool `lookup.evaluate`.
+    pub fn host_source(&self) -> Option<Arc<dyn crate::lookups::HostSource>> {
+        self.host.clone()
+    }
+
+    /// The reference data of `tenant`'s formulas, when a source is wired.
+    pub async fn host_data(&self, tenant: kn_db::TenantId) -> Option<crate::lookups::HostData> {
+        match &self.host {
+            Some(source) => Some(source.data(tenant).await),
+            None => None,
         }
     }
 
@@ -1063,7 +1086,7 @@ impl Pipeline {
     /// names a field only if the caller may see it.
     async fn rules(
         &self,
-        tx: &Tx<'_, '_>,
+        tx: &mut Tx<'_, '_>,
         request: &Request<'_>,
         collection: &Collection,
         before: Option<&Record>,
@@ -1079,10 +1102,7 @@ impl Pipeline {
         let mut warnings = Vec::new();
         for (_, hook) in self.hooks.every_rules() {
             let context = self.context(collection, request);
-            warnings.extend(
-                hook.check(context, tx.tenant(), before.is_none(), before, &after)
-                    .await?,
-            );
+            warnings.extend(hook.check(context, tx, before.is_none(), before, &after).await?);
         }
         for warning in &mut warnings {
             if warning

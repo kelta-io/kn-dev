@@ -42,7 +42,7 @@ impl RuleHook for Counting {
     fn check<'a>(
         &'a self,
         _context: HookContext<'a>,
-        _tenant: Option<TenantId>,
+        _tx: &'a mut Tx<'_, '_>,
         create: bool,
         before: Option<&'a Record>,
         _after: &'a Record,

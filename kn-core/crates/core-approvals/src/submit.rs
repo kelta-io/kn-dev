@@ -134,8 +134,7 @@ impl RequestHooks {
             .filter_map(|(i, p)| text(p, "condition").filter(|c| !c.trim().is_empty()).map(|c| (i, c)))
             .collect();
         let expressions: Vec<&str> = conditions.iter().map(|(_, c)| *c).collect();
-        let answers =
-            rules::evaluate_conditions(&self.0.settings, tx.tenant(), collection, record, &expressions).await?;
+        let answers = rules::evaluate_conditions(&self.0.settings, tx, collection, record, &expressions).await?;
         let answer_of = |index: usize| {
             conditions
                 .iter()

@@ -243,6 +243,7 @@ mod tests {
             compiled,
             codecs: Arc::default(),
             currencies: None,
+            capabilities: core_formula::Capabilities::default(),
         }
     }
     fn env() -> Environment {

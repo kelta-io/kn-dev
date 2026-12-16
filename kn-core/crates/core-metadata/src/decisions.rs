@@ -135,6 +135,41 @@ pub enum LoadError {
     Stored(String),
 }
 
+async fn loaded_of(
+    tx: &mut kn_db::TenantTx<'_>,
+    row: &sqlx::postgres::PgRow,
+    limits: &Limits,
+    currencies: Arc<CurrencyTable>,
+) -> Result<Loaded, LoadError> {
+    let tenant = tx.tenant().as_uuid();
+    let db = |e: sqlx::Error| LoadError::Db(kn_db::DbError::from(e));
+    let id: uuid::Uuid = row.try_get(0).map_err(db)?;
+    let name: String = row.try_get(1).map_err(db)?;
+    let mut attributes = Map::new();
+    attributes.insert("name".to_owned(), Value::String(name.clone()));
+    for (index, key) in [(2usize, "inputs"), (3, "outputs")] {
+        attributes.insert(key.to_owned(), row.try_get(index).map_err(db)?);
+    }
+    for (index, key) in [(4usize, "hitPolicy"), (5, "noMatch")] {
+        attributes.insert(key.to_owned(), Value::String(row.try_get(index).map_err(db)?));
+    }
+    for (index, key) in [(6usize, "rows"), (7, "tests")] {
+        attributes.insert(key.to_owned(), row.try_get(index).map_err(db)?);
+    }
+    let table = Table::from_attributes(&attributes, limits, currencies).map_err(|_| LoadError::Stored(name))?;
+    let version: Option<i32> =
+        sqlx::query_scalar("SELECT MAX(version_number) FROM record_version WHERE tenant_id = $1 AND record_id = $2")
+            .bind(tenant)
+            .bind(id)
+            .fetch_one(tx.conn())
+            .await
+            .map_err(db)?;
+    Ok(Loaded {
+        table,
+        version: i64::from(version.unwrap_or(1)),
+    })
+}
+
 /// The active table `name` of the transaction's tenant, compiled (R22, R28, R31), or `None`.
 ///
 /// # Errors
@@ -158,37 +193,37 @@ pub async fn load(
     else {
         return Ok(None);
     };
-    let id: uuid::Uuid = row.try_get(0).map_err(kn_db::DbError::from)?;
-    let mut attributes = Map::new();
-    attributes.insert(
-        "name".to_owned(),
-        Value::String(row.try_get(1).map_err(kn_db::DbError::from)?),
-    );
-    for (index, key) in [(2usize, "inputs"), (3, "outputs")] {
-        attributes.insert(key.to_owned(), row.try_get(index).map_err(kn_db::DbError::from)?);
+    loaded_of(tx, &row, limits, currencies).await.map(Some)
+}
+
+/// Every active table of the transaction's tenant that compiles (the registry's read, R26): a
+/// stored table that no longer compiles is logged and left out, never refused whole.
+///
+/// # Errors
+/// [`LoadError::Db`] on a failed read.
+pub async fn load_all(
+    tx: &mut kn_db::TenantTx<'_>,
+    limits: &Limits,
+    currencies: Arc<CurrencyTable>,
+) -> Result<Vec<Loaded>, LoadError> {
+    let tenant = tx.tenant().as_uuid();
+    let rows = sqlx::query(
+        "SELECT id, name, inputs, outputs, hit_policy, no_match, rows, tests \
+         FROM decision_table WHERE tenant_id = $1 AND active ORDER BY name",
+    )
+    .bind(tenant)
+    .fetch_all(tx.conn())
+    .await
+    .map_err(kn_db::DbError::from)?;
+    let mut loaded = Vec::with_capacity(rows.len());
+    for row in &rows {
+        match loaded_of(tx, row, limits, currencies.clone()).await {
+            Ok(table) => loaded.push(table),
+            Err(LoadError::Stored(name)) => tracing::warn!(table = %name, "a stored decision table does not compile"),
+            Err(error) => return Err(error),
+        }
     }
-    for (index, key) in [(4usize, "hitPolicy"), (5, "noMatch")] {
-        attributes.insert(
-            key.to_owned(),
-            Value::String(row.try_get(index).map_err(kn_db::DbError::from)?),
-        );
-    }
-    for (index, key) in [(6usize, "rows"), (7, "tests")] {
-        attributes.insert(key.to_owned(), row.try_get(index).map_err(kn_db::DbError::from)?);
-    }
-    let table =
-        Table::from_attributes(&attributes, limits, currencies).map_err(|_| LoadError::Stored(name.to_owned()))?;
-    let version: Option<i32> =
-        sqlx::query_scalar("SELECT MAX(version_number) FROM record_version WHERE tenant_id = $1 AND record_id = $2")
-            .bind(tenant)
-            .bind(id)
-            .fetch_one(tx.conn())
-            .await
-            .map_err(kn_db::DbError::from)?;
-    Ok(Some(Loaded {
-        table,
-        version: i64::from(version.unwrap_or(1)),
-    }))
+    Ok(loaded)
 }
 
 /// Binds the save check to `decision-tables`.
@@ -232,5 +267,119 @@ impl ValidatorHook for Rules {
 
     fn reads(&self, _collection: &core_model::Collection) -> Vec<StoredRead> {
         Vec::new()
+    }
+}
+
+/// One table of a tenant as `DECIDE` sees it: compiled, with the version it was loaded at.
+#[derive(Clone, Debug)]
+pub struct DecisionTables {
+    tables: std::collections::BTreeMap<String, Arc<Loaded>>,
+}
+
+impl Default for DecisionTables {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
+}
+
+impl DecisionTables {
+    /// The tenant's tables.
+    pub fn new(tables: Vec<Loaded>) -> Self {
+        Self {
+            tables: tables
+                .into_iter()
+                .map(|loaded| (loaded.table.definition().name.clone(), Arc::new(loaded)))
+                .collect(),
+        }
+    }
+
+    /// The table `name`.
+    pub fn get(&self, name: &str) -> Option<&Arc<Loaded>> {
+        self.tables.get(name)
+    }
+
+    /// Every table's name.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.tables.keys().map(String::as_str)
+    }
+
+    /// Answers one `DECIDE` call (R26): the output of the single matching row. The table is
+    /// pure, so the answer needs no read and is the same on every pod (R25).
+    pub fn decide(&self, call: &core_formula::DecideCall) -> core_formula::HostAnswer {
+        use core_formula::HostAnswer;
+        let Some(loaded) = self.tables.get(&call.table) else {
+            return HostAnswer::Failed("DECISION_NOT_FOUND");
+        };
+        let inputs: Map<String, Value> = call.inputs.iter().cloned().collect();
+        match loaded.table.evaluate(&inputs) {
+            Ok(outcome) => {
+                if !outcome.matched {
+                    return HostAnswer::NotFound;
+                }
+                match outcome.output(&call.output) {
+                    Value::Null => HostAnswer::NotFound,
+                    value => HostAnswer::Found(value),
+                }
+            }
+            Err(core_decisions::EvalError::NoMatch) => HostAnswer::Failed("DECISION_NO_MATCH"),
+            Err(core_decisions::EvalError::Ambiguous { .. }) => HostAnswer::Failed("DECISION_AMBIGUOUS"),
+            Err(core_decisions::EvalError::Limit) => HostAnswer::Failed("DECISION_LIMIT"),
+            Err(core_decisions::EvalError::InputInvalid { .. }) => HostAnswer::Failed("DECISION_INPUT_INVALID"),
+        }
+    }
+}
+
+impl DecisionTables {
+    /// Whether it holds no table.
+    pub fn is_empty(&self) -> bool {
+        self.tables.is_empty()
+    }
+}
+
+impl core_formula::DecideCatalog for DecisionTables {
+    fn resolve(
+        &self,
+        table: &str,
+        output: &str,
+        input_names: &[&str],
+    ) -> Result<core_formula::DecideSignature, core_formula::Refusal> {
+        use core_formula::Refusal;
+        let Some(loaded) = self.tables.get(table) else {
+            return Err(Refusal::new(
+                "DECIDE_TABLE",
+                format!("There is no decision table '{table}'"),
+            ));
+        };
+        let definition = loaded.table.definition();
+        if definition.hit_policy == core_decisions::HitPolicy::Collect {
+            return Err(Refusal::new(
+                "DECIDE_COLLECT",
+                format!("'{table}' collects every matching row: DECIDE reads a first or unique table"),
+            ));
+        }
+        let Some(result) = definition.outputs.iter().find(|o| o.name == output) else {
+            return Err(Refusal::new(
+                "DECIDE_TABLE",
+                format!("'{table}' has no output '{output}'"),
+            ));
+        };
+        let mut given: Vec<&str> = input_names.to_vec();
+        given.sort_unstable();
+        let mut declared: Vec<&str> = definition.inputs.iter().map(|i| i.name.as_str()).collect();
+        declared.sort_unstable();
+        if given != declared {
+            return Err(Refusal::new(
+                "DECIDE_INPUTS",
+                format!("DECIDE names exactly the inputs of '{table}': {}", declared.join(", ")),
+            ));
+        }
+        Ok(core_formula::DecideSignature {
+            result: result.kind.value_type(),
+            inputs: definition
+                .inputs
+                .iter()
+                .map(|i| (i.name.clone(), i.kind.value_type()))
+                .collect(),
+        })
     }
 }

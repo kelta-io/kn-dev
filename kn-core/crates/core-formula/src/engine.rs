@@ -473,6 +473,19 @@ impl Engine {
         parse().map_err(|error| Diagnostic::from_error(error, false))
     }
 
+    /// The lookup and decision-table calls of `expression` that name their table by a text
+    /// literal (kn-dev spec p10/05 R12): the edges a table, a field or a key has from formulas.
+    pub fn extract_host_refs(&self, expression: &str, limits: Limits) -> Result<Vec<crate::host::HostRef>, Diagnostic> {
+        let parse = || {
+            let limits = limits.validate()?;
+            if expression.len() > limits.max_expression_bytes as usize {
+                return Err(crate::limits::exceeded());
+            }
+            crate::parser::parse_with_limit(expression, limits.max_nesting).map(|ast| crate::host::host_refs(&ast))
+        };
+        parse().map_err(|error| Diagnostic::from_error(error, false))
+    }
+
     /// Evaluate records under one supplied environment, with one budget per record.
     pub fn evaluate_many(
         &self,

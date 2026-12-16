@@ -38,9 +38,9 @@ pub use module_bindings::{BindingKind, BindingSpec, ModuleBinding};
 pub use package::{Apply, Manifest, Package, PackageDocument, PlatformFile, RecordFile};
 pub use platform::{PlatformLookup, PlatformResource};
 pub use registry::{
-    AuthorizationVersion, ChildRollup, Collection, CollectionIdentity, Field, Lifecycle, LifecycleState, Need, Origin,
-    Pattern, RangeKey, RangeKind, RuleEvent, RuleSeverity, SealOperations, SealRule, SystemCollectionRegistry, ToMany,
-    Transition, UniqueKey, ValidationRule, to_many_of,
+    AuthorizationVersion, ChildRollup, Collection, CollectionIdentity, Field, HostSlot, Lifecycle, LifecycleState,
+    Need, Origin, Pattern, RangeKey, RangeKind, RuleEvent, RuleSeverity, SealOperations, SealRule,
+    SystemCollectionRegistry, ToMany, Transition, UniqueKey, ValidationRule, to_many_of,
 };
 pub use tree::{RangeItem, Tree, TreeReads, TreeScope, UniqueItem, UniqueScope};
 

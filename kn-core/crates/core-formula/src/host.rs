@@ -244,6 +244,65 @@ pub(crate) fn parse_tag(text: &str) -> Tag {
     }
 }
 
+/// What a formula names in a host call (kn-dev spec p10/05 R12): the edge of the dependency graph
+/// from the formula to a lookup table's fields or a decision table.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum HostRef {
+    /// `LOOKUP` or `LOOKUPREQUIRED`: the table, the result field and the key field names.
+    Lookup {
+        /// The collection name.
+        table: String,
+        /// The result field.
+        field: String,
+        /// The key field names, in source order.
+        keys: Vec<String>,
+        /// Whether the call is dated (its as-of is not the `NULL` literal).
+        dated: bool,
+    },
+    /// `DECIDE`: the decision table's name.
+    Decide {
+        /// The table name.
+        table: String,
+    },
+}
+
+/// The host calls of `ast` whose names are text literals, in source order (a call with a
+/// non-literal name is a compile error elsewhere and names nothing here).
+pub(crate) fn host_refs(ast: &Ast) -> Vec<HostRef> {
+    let mut out = Vec::new();
+    for node in &ast.nodes {
+        let Node::Call(name, args) = node else { continue };
+        let upper = name.to_ascii_uppercase();
+        if upper == DECIDE {
+            if let Some(table) = args.first().and_then(|id| literal_text(ast, *id)) {
+                out.push(HostRef::Decide {
+                    table: table.to_owned(),
+                });
+            }
+        } else if upper == "LOOKUP" || upper == "LOOKUPREQUIRED" {
+            if args.len() < 5 {
+                continue;
+            }
+            let (Some(table), Some(field)) = (literal_text(ast, args[0]), literal_text(ast, args[1])) else {
+                continue;
+            };
+            let keys = (3..args.len())
+                .step_by(2)
+                .filter_map(|i| literal_text(ast, args[i]))
+                .map(str::to_owned)
+                .collect();
+            let dated = !matches!(ast.nodes[args[2] as usize], Node::Literal(Value::Null));
+            out.push(HostRef::Lookup {
+                table: table.to_owned(),
+                field: field.to_owned(),
+                keys,
+                dated,
+            });
+        }
+    }
+    out
+}
+
 fn literal_text(ast: &Ast, id: NodeId) -> Option<&str> {
     match &ast.nodes[id as usize] {
         Node::Literal(Value::Text(text)) => Some(text),
@@ -544,6 +603,9 @@ fn failure_message(code: &str) -> &'static str {
         "DECISION_AMBIGUOUS" => "More than one row of the decision table matches",
         "DECISION_LIMIT" => "The decision table exceeded its evaluation limit",
         "DECISION_NOT_FOUND" => "The decision table does not exist",
+        "DECISION_INPUT_INVALID" => "An input of the decision table is not valid",
+        "LOOKUP_AMBIGUOUS" => "More than one record matches the lookup",
+        "LOOKUP_UNAVAILABLE" => "The lookup could not be read",
         _ => "A host function failed",
     }
 }

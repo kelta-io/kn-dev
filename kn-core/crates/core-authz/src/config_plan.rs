@@ -1169,7 +1169,11 @@ fn checked_steps<'p>(
     steps
         .iter()
         .filter(|step| matches!(step.action, Action::Create | Action::Update | Action::Replace))
-        .filter(|step| step.node.kind == "ui-views" || step.node.kind == core_model::kernel::FIELDS)
+        .filter(|step| {
+            step.node.kind == "ui-views"
+                || step.node.kind == core_model::kernel::FIELDS
+                || step.node.kind == core_metadata::decisions::DECISION_TABLES
+        })
         .filter(|step| !unwritable.iter().any(|entry| entry.node == step.node))
         .filter(|step| {
             desired
@@ -1219,12 +1223,14 @@ async fn save_problems(
         let limits = core_metadata::formulas::FormulaOptions::resolve(&state.settings, Some(tenant))
             .await?
             .limits;
+        let host = state.pipeline.host_data(tenant).await;
         let inputs = core_metadata::plan_checks::FieldInputs {
             registry,
             catalog: &catalog,
             stored: &stored,
             limits,
             api: true,
+            host: host.as_ref(),
         };
         for step in checked
             .iter()
@@ -1244,6 +1250,36 @@ async fn save_problems(
                 Err(error) => error,
             };
             problems.extend(write_problems(registry, source, &step.node, errors)?);
+        }
+    }
+    // Kn-dev spec p10/05 R34: a decision table's tests run on the plan as on the save.
+    let tables: Vec<&&Step> = checked
+        .iter()
+        .filter(|step| step.node.kind == core_metadata::decisions::DECISION_TABLES)
+        .collect();
+    if !tables.is_empty() {
+        let view = state
+            .settings
+            .tenant(tenant)
+            .await
+            .map_err(|_| ApiError::internal(&"decision settings unavailable"))?;
+        let limits = core_metadata::decisions::limits_of(&view);
+        for step in tables {
+            let Some(content) = desired.items.get(&step.node) else {
+                continue;
+            };
+            let mut attributes = (step.action == Action::Update)
+                .then(|| snapshot.items.get(&step.node))
+                .flatten()
+                .map(|item| item.record.clone())
+                .unwrap_or_default();
+            for (name, value) in content {
+                attributes.insert(name.clone(), value.clone());
+            }
+            let currencies = core_catalogs::money::CurrencyTable::current();
+            if let Err(refusal) = core_metadata::decisions::check(&attributes, &limits, currencies) {
+                problems.extend(write_problems(registry, source, &step.node, refusal.into())?);
+            }
         }
     }
     let views: Vec<&&Step> = checked.iter().filter(|step| step.node.kind == VIEWS).collect();

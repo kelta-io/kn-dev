@@ -248,7 +248,7 @@ pub trait RuleHook: Send + Sync {
     fn check<'a>(
         &'a self,
         context: HookContext<'a>,
-        tenant: Option<kn_db::TenantId>,
+        tx: &'a mut Tx<'_, '_>,
         create: bool,
         before: Option<&'a Record>,
         after: &'a Record,

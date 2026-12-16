@@ -279,6 +279,21 @@ paths:
   - path: /kn-core/crates/kn-core/src/config_git/transport.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-metadata/src/lookups.rs
+    spec: p10/05
+    reason: "a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants"
+  - path: /kn-core/crates/core-metadata/src/lookups/
+    spec: p10/05
+    reason: "a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants"
+  - path: /kn-core/crates/core-metadata/src/lookup_refs.rs
+    spec: p10/05
+    reason: "a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants"
+  - path: /kn-core/crates/kn-core/src/host_data.rs
+    spec: p10/05
+    reason: "the registry that gives formulas their tenant's lookup tables and decision tables (refreshed only from ConfigChanged)"
+  - path: /kn-core/crates/kn-core/src/lookup_tools.rs
+    spec: p10/05
+    reason: "the registry that gives formulas their tenant's lookup tables and decision tables (refreshed only from ConfigChanged)"
   - path: /kn-core/crates/core-metadata/src/pipeline.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"

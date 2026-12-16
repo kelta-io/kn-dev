@@ -87,8 +87,7 @@ pub async fn start(
         })
         .collect();
     let expressions: Vec<&str> = conditions.iter().map(|(_, c)| *c).collect();
-    let answers =
-        rules::evaluate_conditions(&approvals.settings, tx.tenant(), collection, record, &expressions).await?;
+    let answers = rules::evaluate_conditions(&approvals.settings, tx, collection, record, &expressions).await?;
     // Kn-dev spec p9/06 R28: the node the request sits at, the record's (a `root` collection's
     // record sits at the root).
     let node = id_of(record, core_model::tree::ORG_NODE_FIELD)

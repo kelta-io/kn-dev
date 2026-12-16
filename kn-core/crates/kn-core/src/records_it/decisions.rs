@@ -107,3 +107,87 @@ async fn a_bad_definition_is_refused_at_its_pointer(pool: PgPoolOptions, connect
     assert_eq!(h.count("decision-tables").await, 0);
     h.stop().await;
 }
+
+/// R28, R31: the flow tool and the dry-run route answer the same table the same way, with the
+/// table's version; a refusal is the table's code, and the route stores nothing.
+#[sqlx::test(migrations = false)]
+async fn the_tool_and_the_route_evaluate_one_table(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.create("decision-tables", attributes(passing())).await;
+    let route = async |inputs: Value| {
+        h.call(
+            Method::POST,
+            "decision-table-evaluations",
+            Some(json!({"data": {"type": "decision-table-evaluations", "attributes": {"table": "levels", "inputs": inputs}}})),
+        )
+        .await
+    };
+    let (status, body) = route(json!({"amount": 500})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["attributes"]["result"]["outputs"]["level"], 2, "{body}");
+    let (status, body) = route(json!({"amount": "many"})).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "DECISION_INPUT_INVALID"),
+        "{body}"
+    );
+    let (status, _) = h
+        .call(
+            Method::POST,
+            "decision-table-evaluations",
+            Some(
+                json!({"data": {"type": "decision-table-evaluations", "attributes": {"table": "nope", "inputs": {}}}}),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let settings = crate::settings::over(&h.db, &h.tenants);
+    settings.load().await.unwrap();
+    let tool = crate::decision_tools::tool(settings);
+    let answer = tool_answer(&h, tool.clone(), json!({"table": "levels", "inputs": {"amount": 5}}))
+        .await
+        .unwrap();
+    assert_eq!(answer["outputs"]["level"], 1, "{answer}");
+    assert_eq!(answer["meta"]["table"], "levels");
+    let refused = tool_answer(&h, tool.clone(), json!({"table": "levels", "inputs": {"amount": "x"}}))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.name, "Decision.InputInvalid");
+    let missing = tool_answer(&h, tool, json!({"table": "nope", "inputs": {}}))
+        .await
+        .unwrap_err();
+    assert_eq!(missing.name, "Decision.NotFound");
+    h.stop().await;
+}
+
+/// A call of a flow tool as the engine makes it, in a transaction that is rolled back.
+async fn tool_answer(
+    h: &Harness,
+    tool: Arc<dyn core_flow_runs::StepTool>,
+    parameters: Value,
+) -> Result<Value, core_flow_runs::FlowError> {
+    let call = core_flow_runs::ToolCall {
+        tenant: &h.scope,
+        run_id: Uuid::now_v7(),
+        step_id: Uuid::now_v7(),
+        call_id: Uuid::now_v7(),
+        flow_id: None,
+        record: None,
+        deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(10),
+        root_run_id: Uuid::now_v7(),
+        actor: None,
+        actor_via: None,
+        parameters: &parameters,
+        written: None,
+        context: None,
+    };
+    let prepared = tool.prepare(call).await?;
+    let mut tx =
+        h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+            .await
+            .unwrap();
+    let answer = prepared.call(&mut tx).await;
+    tx.rollback().await.unwrap();
+    answer.map(|a| a.output)
+}

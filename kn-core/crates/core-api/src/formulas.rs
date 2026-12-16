@@ -69,6 +69,8 @@ pub struct Projection<'a> {
     keys: Option<(&'a FieldKeys, Uuid)>,
     /// Leaves every encrypted value sealed instead of opening it ([`Projection::withholding`]).
     withhold: bool,
+    /// The request's environment with the host that answered the rows' lookups ([`Projection::warm`]).
+    hosted: Option<core_formula::Environment>,
 }
 impl<'a> Projection<'a> {
     /// Compile metadata once before rendering rows, after the access stage admitted the read.
@@ -85,7 +87,11 @@ impl<'a> Projection<'a> {
             let plan = CollectionFormulas::compile(collection, hard)
                 .map_err(|_| ApiError::internal(&"invalid served formula definition"))?;
             let schema = Arc::new(plan.schema().clone());
-            let engine = core_formula::Engine::default();
+            let engine = core_formula::Engine::with_capabilities(
+                core_metadata::lookups::HostData::of(collection)
+                    .map(core_metadata::lookups::HostData::capabilities)
+                    .unwrap_or_default(),
+            );
             for field in &collection.fields {
                 if let Some(formula) = &field.spec.formula
                     && let Err(error) =
@@ -108,7 +114,47 @@ impl<'a> Projection<'a> {
             compiler_failures,
             keys: None,
             withhold: false,
+            hosted: None,
         })
+    }
+
+    /// Reads the reference data `records`' formulas look up (kn-dev spec p10/05 R9, R11): one
+    /// batch for the response, so an identical tuple is read once and the per-request cap holds.
+    /// The rows then render synchronously from the answers. A collection with no reference data,
+    /// or no formula, costs nothing.
+    #[must_use]
+    pub async fn warm<'r>(
+        mut self,
+        tx: &mut kn_db::TenantTx<'_>,
+        records: impl IntoIterator<Item = &'r Record>,
+    ) -> Self {
+        let (Some(plan), Some(data)) = (&self.plan, core_metadata::lookups::HostData::of(self.collection)) else {
+            return self;
+        };
+        if data.lookups.is_empty() && data.decisions.is_empty() {
+            return self;
+        }
+        let records: Vec<&Record> = records.into_iter().collect();
+        let batch = data.batch();
+        let mut environment = self.context.environment.clone();
+        core_metadata::lookups::evaluate_hosted(tx, &data.lookups, &batch, data.limits.timeout, |host| {
+            let mut environment = environment.clone();
+            environment.host = Some(host);
+            for record in &records {
+                let _ = plan.evaluate_checked(
+                    record,
+                    None,
+                    |_| true,
+                    &environment,
+                    self.context.options.limits,
+                    &self.compiler_failures,
+                );
+            }
+        })
+        .await;
+        environment.host = Some(batch);
+        self.hosted = Some(environment);
+        self
     }
 
     /// Opens encrypted values with `keys`, for `tenant`, the transaction's: the one open site of
@@ -304,7 +350,7 @@ impl<'a> Projection<'a> {
                     opened.input.as_ref().unwrap_or(record),
                     fields.as_ref(),
                     formula_allowed,
-                    &self.context.environment,
+                    self.hosted.as_ref().unwrap_or(&self.context.environment),
                     self.context.options.limits,
                     &self.compiler_failures,
                 )

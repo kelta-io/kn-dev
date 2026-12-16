@@ -515,7 +515,11 @@ impl Harness {
         let scope = tenants.scope(tenant).await.unwrap().unwrap();
         let users = UserCollections::new(db.clone(), Arc::new(Scopes(tenants.clone())));
         users.load().await.unwrap();
-        let dispatcher = crate::settings::dispatcher(&settings, &tenants, &users);
+        let host =
+            crate::host_data::HostRegistry::new(db.clone(), tenants.clone(), settings.clone(), pipeline.registry_arc());
+        host.bind_users(users.clone());
+        let pipeline = pipeline.with_host_source(Arc::new(host.clone()));
+        let dispatcher = host.follow(crate::settings::dispatcher(&settings, &tenants, &users));
         let engine = Engine::new(pipeline.clone(), users)
             .with_cascade_authority(Arc::new(core_query::cascade::OpenCascadeAuthority));
         let rules = Arc::new(Mutex::new(Rules::default()));
@@ -1962,6 +1966,7 @@ mod conditional_fields;
 mod decisions;
 mod derived_values;
 mod lifecycles;
+mod lookups;
 mod rollups;
 mod rules;
 mod seal;

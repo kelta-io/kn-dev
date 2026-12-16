@@ -375,6 +375,37 @@ pub struct Collection {
     pub definition_stamp: Option<(Uuid, i32)>,
     /// A user collection's definition rows (spec p2/30 → Seams); `None` on a system collection.
     pub identity: Option<CollectionIdentity>,
+    /// The reference data a formula of this collection may read (kn-dev spec p10/05 R2, R26): the
+    /// tenant's lookup tables and decision tables as the registry held them when it resolved the
+    /// collection. Opaque here; `core-metadata` fills and reads it.
+    pub host_data: HostSlot,
+}
+
+/// An opaque, shared payload a [`Collection`] carries for a crate above `core-model` (kn-dev spec
+/// p10/05): `core-model` knows no formula types.
+#[derive(Clone, Default)]
+pub struct HostSlot(pub Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>);
+
+impl std::fmt::Debug for HostSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "HostSlot(set)"
+        } else {
+            "HostSlot(none)"
+        })
+    }
+}
+
+impl HostSlot {
+    /// The payload as `T`, when it is one.
+    pub fn get<T: Send + Sync + 'static>(&self) -> Option<&T> {
+        self.0.as_deref().and_then(|any| any.downcast_ref::<T>())
+    }
+
+    /// A slot holding `value`.
+    pub fn of<T: Send + Sync + 'static>(value: T) -> Self {
+        Self(Some(std::sync::Arc::new(value)))
+    }
 }
 
 /// The writes a validation rule runs on (spec p2/26).
@@ -1677,6 +1708,7 @@ fn resolve(
         lifecycles: Vec::new(),
         extensions: Vec::new(),
         definition_stamp: None,
+        host_data: HostSlot::default(),
         identity: None,
     };
     // Check 6.

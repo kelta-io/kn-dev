@@ -146,6 +146,10 @@ impl ValidatorHook for Rules {
             let stored_rules = definition::stored_rules(tenant_tx(tx)?, parent).await?;
             let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
             let options = FormulaOptions::resolve(&self.0, tx.tenant()).await?;
+            let host = match tx.tenant() {
+                Some(tenant) => context.pipeline.host_data(tenant).await,
+                None => None,
+            };
             Ok(judge(&Judged {
                 user,
                 rules: &stored_rules,
@@ -154,6 +158,7 @@ impl ValidatorHook for Rules {
                 limits: options.limits,
                 before,
                 after,
+                host: host.as_ref(),
             }))
         }
         .boxed()
@@ -227,6 +232,8 @@ pub(crate) struct Judged<'a> {
     pub before: Option<&'a Record>,
     /// The merged row.
     pub after: &'a Record,
+    /// The reference data the tenant's formulas may read (kn-dev spec p10/05 R8, R11 c).
+    pub host: Option<&'a crate::lookups::HostData>,
 }
 
 /// The formula check of one `fields` write (kn-dev spec p8/17 C3: the save's hook and the plan
@@ -258,7 +265,7 @@ pub(crate) fn judge(judged: &Judged<'_>) -> Vec<FieldError> {
     let (registry, limits) = (judged.registry, judged.limits);
     // Validate the actual prospective active graph first: deactivating a computed
     // source must not leave an active dependant referring to an absent field.
-    let checked = CollectionFormulas::compile_user(&user, registry, limits).and_then(|plan| {
+    let checked = CollectionFormulas::compile_user_with(&user, registry, limits, judged.host).and_then(|plan| {
         // Spec p2/26 C4: the change must leave every rule of the collection valid.
         let diagnostics = crate::rules::broken(&plan, judged.rules, limits);
         if !diagnostics.is_empty() {
@@ -270,7 +277,7 @@ pub(crate) fn judge(judged: &Judged<'_>) -> Vec<FieldError> {
             if let Some(field) = user.fields.iter_mut().find(|field| field.id == edited) {
                 field.active = true;
             }
-            CollectionFormulas::compile_user(&user, registry, limits).map(Ok)
+            CollectionFormulas::compile_user_with(&user, registry, limits, judged.host).map(Ok)
         } else {
             Ok(Ok(plan))
         }
