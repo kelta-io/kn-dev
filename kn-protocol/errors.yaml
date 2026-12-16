@@ -1499,7 +1499,7 @@ codes:
     title: Service Unavailable
     detail: "The analytics role is not safe; analytics is off"
     since: p10/17
-    description: "`kn_analytics_reader` or a login that holds it fails the contract of kn-dev spec p10/17 R22. Declarations stay stored with `status: blocked`; nothing else is affected. `meta.role` names the role or login and `meta.problem` the first problem (never a credential)."
+    description: "`kn_analytics_reader` or a login that holds it fails the contract of kn-dev spec p10/17 R22. Declarations stay stored with `status: blocked`; nothing else is affected."
   - code: ANALYTICS_CATALOG_UNSAFE
     status: 500
     title: Internal Server Error

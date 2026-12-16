@@ -509,6 +509,12 @@
 /kn-core/crates/core-jobs/ @cklinker
 # spec p10/06: canonical hashes of a run's inputs and results, its stages and failure policy: what replay and close rest on (R8, R24, R32)
 /kn-core/crates/core-calculations/ @cklinker
+# spec p10/17: decides which columns leave the platform: the secret, encrypted and server-only refusals, the pii and sensitive gates, redactions and the keyed pseudonym (R6-R10, R31)
+/kn-core/crates/core-analytics/ @cklinker
+# spec p10/17: renders the published views a read-only login reads, with the tenant baked in, and checks the reader role and the catalog (R13-R16, R21-R23, R38)
+/kn-sdk-rust/crates/kn-db/src/analytics.rs @cklinker
+# spec p10/17: the tombstone every hard delete writes in its own transaction (R16)
+/kn-core/crates/core-metadata/src/tombstone.rs @cklinker
 # spec p10/20: decides when scheduled jobs run, whether a day is a working day and when a period's cutoff passes (R10–R14, R21–R24)
 /kn-core/crates/core-calendars/ @cklinker
 # spec p10/20: the calendar evaluation route's read gate (R18)

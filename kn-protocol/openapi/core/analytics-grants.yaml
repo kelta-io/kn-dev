@@ -1,0 +1,227 @@
+# The platform admin's analytics grants (kn-dev spec p10/17 R24, R25), all `session-only`.
+openapi: 3.1.0
+info:
+  title: Kelta Next analytics grants
+  version: 1.0.0
+  description: 'Which login may read which tenant''s published analytics schemas (kn-dev spec p10/17 R24). Platform
+    tables written in a labelled `PlatformTx`. Every route is tagged `session-only`: the edge refuses a personal
+    access token, a guest and a missing `amr`, and core refuses them again (`403`). Only a platform admin
+    (`MANAGE_TENANTS` through the grant) is admitted. Creating a grant checks the role''s login rules (R22,
+    `503 ANALYTICS_ROLE_UNSAFE`: the role or the cluster contract is unsafe) and grants in the tenant''s DDL session; an `orgNode` names a node of the tenant (`400 reference`).'
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/admin/analytics-grants:
+    get:
+      operationId: listAnalyticsGrants
+      x-kn-agent: {expose: never, reason: platform}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: The grants, newest first.
+      parameters:
+      - name: filter[tenant]
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: filter[role]
+        in: query
+        required: false
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: The grant.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/platform/analytics-grants.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createAnalyticsGrant
+      x-kn-agent: {expose: never, reason: platform}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: Creates a grant.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/platform/analytics-grants.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The grant.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/platform/analytics-grants.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/analytics-grants/{id}:
+    get:
+      operationId: getAnalyticsGrant
+      x-kn-agent: {expose: never, reason: platform}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: One grant.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The grant.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/platform/analytics-grants.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    patch:
+      operationId: updateAnalyticsGrant
+      x-kn-agent: {expose: never, reason: platform}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: Changes a grant's declarations, expiry or note.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/platform/analytics-grants.v1.schema.json#/$defs/update
+      responses:
+        '200':
+          description: The grant.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/platform/analytics-grants.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    delete:
+      operationId: deleteAnalyticsGrant
+      x-kn-agent: {expose: never, reason: platform}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: Deletes a grant and revokes it.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Deleted; the role's grants on the tenant's schemas are revoked.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable

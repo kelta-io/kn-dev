@@ -1,6 +1,14 @@
 # P10.17 — Analytics extraction: declared, classified, versioned schemas for external replication
 
-> **Status:** ⚪ Draft (2026-12-15). **Security slice.** It changes `kn-sdk-rust/crates/kn-db/src/ddl.rs`
+> **Status:** 🟡 Partial (2026-12-16). **Security slice.** Built: the published-schema renderer, the
+> read-only role contract with its check (`kn-db` `analytics`, R12-R16, R21-R23, R38 at the database
+> level), migration 0320 (tables, key and hash function, grants table), the `analytics-schemas` config
+> type, permissions, settings, errors, the `core-analytics` planner (types, policy, redactions, contract
+> diff, keyed pseudonym, metrics), the tombstone of every hard delete of a user collection and the
+> write-time `updatedAt` stamp (R16, R17), the grants and contract schemas and the grants OpenAPI.
+> Not built: the apply hook that renders a saved declaration into the tenant's DDL session (R32), the
+> lifecycle jobs, the grants route's handler, health and the events, the seeded pages. See Implementation
+> outcomes. It changes `kn-sdk-rust/crates/kn-db/src/ddl.rs`
 > and `migrate.rs` (the DDL session and the role contract: `.github/security-paths.yaml`, spec p9/03),
 > adds a database role and grants that expose tenant data outside the application, touches field
 > classification (spec p2/21) and adds platform-admin routes. Craig reviews the spec; the reviewer bot
@@ -264,3 +272,40 @@ overlay); `kn-protocol/README.md`; `inventory/features.yaml` (the three new rows
 `core.query.changes-feed` note); `specs/p10/README.md` index; this status line. A **security PR**
 (`kn-db` DDL and migrate, `core-storage` delete path, the platform-admin routes, the role provisioning),
 so it waits for Craig's review.
+
+
+## 9. Implementation outcomes (2026-12-16)
+
+Open questions answered by this slice's recommendations, and what the code found:
+
+- **R12 shortening** uses `kn_db::names::bounded` (SHA-256 based), not md5: one function for every
+  generated identifier. The schema name is `an_<slug>__<name>_v<N>[__n<8hex>]`.
+- **Natural key separator** of `analytics-schemas` is `:` (`name:version`).
+- **R17 (`updated_at`)**: the stamp was `session.now()`, the application clock at session creation:
+  neither the transaction start nor the instant of the write, so a slow request could stamp earlier
+  than a commit a cursor had already passed. It is now `write_time(session.now())` in
+  `core-metadata/src/pipeline.rs` (a fresh clock at the write, microsecond-truncated, never before the
+  session's instant). The commit gap that remains is covered by `analytics.watermark-lag-seconds`
+  (60). Platform-origin collections already use the database `now()`.
+- **R16 and p10/08**: p10/08 builds no soft delete (its C9), so the soft-delete branch of R16 is
+  dropped: every hard delete of a user collection (and of `org-nodes` and `org-node-types`) writes a
+  `record_tombstone` row in the delete's transaction (`core-metadata/src/tombstone.rs`). It is
+  separate from p10/08's `erasure_tombstone`. The column naming the node is `node_id`.
+- **R38** reads "exactly one table" as exactly one data table, plus the allowed public sources
+  (`record_tombstone`, `org_node_closure`, `analytics_schema_change`).
+- **R22**: `kn migrate` logs `ANALYTICS_ROLE_UNSAFE` with the first problem and does not stop; core
+  keeps declarations `blocked` while the check fails.
+- **Quota**: `quota.analytics-schemas` (a count quota on the config type) replaces the spec's
+  `analytics.max-schemas-per-tenant`.
+- **Grants contract** lives at `openapi/core/analytics-grants.yaml` (the pattern of
+  `platform-credentials.yaml`), not `openapi/admin/`.
+- **Hash redaction (R10)**: HMAC-SHA-256 as `sha256(opad || sha256(ipad || value))` with the two padded
+  key halves stored in `analytics_key`; no extension and no loop. The function is SECURITY DEFINER and
+  only `kn_platform` (the views' owner) may execute it.
+
+Remaining for a later session: the `analytics-schemas` validator and apply effect (parse with
+`core_analytics::declaration`, plan with `core_analytics::plan`, apply with `DdlOp::Analytics` in
+`TenantTx::ddl`, store the applied contract and change rows), delete guards (R29, R25),
+lifecycle and `analytics.retire` (R30), the `analyticsExposable` collection attribute, the grants
+route handler, the jobs (`analytics.index`, `.health`, `.tombstone.prune`), audit and change events
+(R41), seeded pages (R43), the replica overlay and the `acceptance/analytics/` suite.

@@ -78,6 +78,7 @@ pub mod snapshots;
 pub mod store;
 pub mod theme;
 pub mod touch;
+pub mod tombstone;
 pub mod tree_scope;
 pub mod ui_messages;
 pub mod unique_constraints;

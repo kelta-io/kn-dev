@@ -132,18 +132,31 @@ fn redaction_fits(redaction: Redaction, ty: ColumnType) -> bool {
     }
 }
 
+/// What every view of one declaration is planned against.
+struct Context<'a> {
+    declaration: &'a Declaration,
+    sources: &'a dyn Sources,
+    filters: &'a dyn Filters,
+    switches: Switches,
+    previous: Option<&'a Contract>,
+    name: &'a str,
+}
+
 fn plan_view(
     index: usize,
     view: &View,
-    declaration: &Declaration,
-    sources: &dyn Sources,
-    filters: &dyn Filters,
-    switches: Switches,
-    previous: Option<&Contract>,
-    name: &str,
+    context: &Context<'_>,
     problems: &mut Vec<Problem>,
     blocked: &mut Vec<Blocked>,
 ) -> Option<(ContractView, DataView)> {
+    let Context {
+        declaration,
+        sources,
+        filters,
+        switches,
+        previous,
+        name,
+    } = *context;
     let at = format!("/views/{index}");
     let Some(source) = sources.source(&view.collection) else {
         problems.push(Problem::new(
@@ -395,21 +408,18 @@ pub fn plan(
             "more views than analytics.max-views allows",
         ));
     }
+    let context = Context {
+        declaration,
+        sources,
+        filters,
+        switches,
+        previous,
+        name,
+    };
     let mut contract = Contract::default();
     let mut views = Vec::new();
     for (index, view) in declaration.views.iter().enumerate() {
-        if let Some((c, v)) = plan_view(
-            index,
-            view,
-            declaration,
-            sources,
-            filters,
-            switches,
-            previous,
-            name,
-            &mut problems,
-            &mut blocked,
-        ) {
+        if let Some((c, v)) = plan_view(index, view, &context, &mut problems, &mut blocked) {
             contract.views.push(c);
             views.push(v);
         }

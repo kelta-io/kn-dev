@@ -47,6 +47,7 @@ fn built_from_embedded_package_without_db() {
             "org-node-types",
             "org-nodes",
             "org-assignments",
+            "org-assignment-nodes",
             "org-node-domains",
             "org-node-templates",
             "org-node-offboardings",
@@ -58,6 +59,8 @@ fn built_from_embedded_package_without_db() {
             "ui-slot-assignments",
             "currencies",
             "fx-rates",
+            "decision-tables",
+            "reach-relations",
             "lifecycles",
             "record-transitions",
             "seal-rules",
@@ -68,6 +71,8 @@ fn built_from_embedded_package_without_db() {
             "period-schedules",
             "cutoff-rules",
             "snapshot-specs",
+            "calculation-runs",
+            "calculation-kinds",
             "data-snapshots",
             "validation-rules",
             "job-types",
@@ -362,6 +367,7 @@ fn service_grantable_defaults_and_seeds() {
             "CUSTOMIZE_APPLICATION",
             "DELETE_DOCUMENTS",
             "GENERATE_DOCUMENTS",
+            "MANAGE_ANALYTICS",
             "MANAGE_CALENDARS",
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CONNECTORS",
@@ -427,6 +433,8 @@ fn every_permission_declares_delegation_grantable() {
             "MODIFY_ALL_DATA",
             "OFFBOARD_ORG_NODES",
             "OVERRIDE_SEAL",
+            "VIEW_AUDIT",
+            "WRITE_AUDIT",
         ]
     );
     for record in &core.records_of(PERMISSIONS).unwrap().records {

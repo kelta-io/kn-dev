@@ -986,6 +986,7 @@
     - "kn-acc:api/tests/endpoints/data-records.spec.ts › Endpoint index: generic collection routes › GET /api/{collection}/_changes"
   notes: |
     Feeds the offline replica (shell.offline-sync). INVALID_SINCE on a bad cursor.
+    p10/17 R16: every hard delete of a user collection writes a `record_tombstone` row in its transaction; the analytics views read it as `_deleted`.
     planned: api/ — `_changes` cursor returns writes and tombstones in order
 
 - id: core.query.aggregate
@@ -10050,3 +10051,75 @@
     - "kn-dev:specs/p10/11-dynamic-fields.md"
   tests: []
   notes: ""
+- id: analytics.extraction-schemas
+  name: "Declared, classified, versioned analytics schemas"
+  area: analytics
+  decision: change
+  decisionSource: reviewed
+  why: "A tenant declares which columns a replication tool may read; secret, encrypted and server-only fields can never be named (slice p10/17 R1-R11)"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "config-type:analytics-schemas"
+    - "table:analytics_schema"
+    - "table:analytics_schema_applied"
+    - "table:analytics_schema_change"
+    - "table:analytics_key"
+  docs:
+    - "kn-dev:specs/p10/17-analytics-extraction.md"
+    - "kn-dev:kn-core/docs/runbooks/analytics.md"
+  tests:
+    - "core-analytics:plan::tests::refusals_have_no_setting"
+    - "core-analytics:plan::tests::classified_columns_are_gated"
+    - "core-analytics:types::tests::mapping_is_closed"
+    - "core-analytics:contract::tests::append_only"
+    - "core-analytics:hash::tests::pads_make_hmac_sha256"
+    - "kn-db:analytics::tests::schema_name_is_computed_and_bounded"
+    - "kn-core:records_it::analytics::tombstone_is_written_in_the_delete_transaction"
+    - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
+  notes: |
+    Built: the collection, permissions, settings, the planner and the published-schema renderer. Not built: the apply hook (R32), lifecycle jobs and the seeded pages.
+
+- id: analytics.extraction-role
+  name: "Read-only extraction role and grants"
+  area: analytics
+  decision: change
+  decisionSource: reviewed
+  why: "The one database role a replication login holds, checked by kn migrate (slice p10/17 R21-R25)"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "role:kn_analytics_reader"
+    - "table:analytics_grant"
+    - "endpoint:worker:GET /api/admin/analytics-grants"
+    - "endpoint:worker:POST /api/admin/analytics-grants"
+    - "endpoint:worker:PATCH /api/admin/analytics-grants/{id}"
+    - "endpoint:worker:DELETE /api/admin/analytics-grants/{id}"
+  docs:
+    - "kn-dev:specs/p10/17-analytics-extraction.md"
+    - "kn-dev:kn-core/docs/runbooks/analytics.md"
+  tests:
+    - "kn-db:tests::analytics::analytics_role_must_have_the_exact_flags"
+    - "kn-db:tests::analytics::member_login_must_not_bypass_rls"
+    - "kn-db:tests::analytics::published_views_are_read_only_and_tenant_scoped"
+  notes: |
+    Built: the role contract, its provisioning in the init script and CI, the check and the contract. Not built: the grants route handler and its expiry job.
+
+- id: analytics.extraction-health
+  name: "Extraction health, drift and freshness"
+  area: analytics
+  decision: change
+  decisionSource: reviewed
+  why: "Replica lag, freshness and drift without tenant labels (slice p10/17 R34-R37)"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "metric:kn_analytics_replica_lag_seconds"
+    - "metric:kn_analytics_freshness_seconds"
+    - "metric:kn_analytics_drift"
+  docs:
+    - "kn-dev:specs/p10/17-analytics-extraction.md"
+  tests:
+    - "core-analytics:metrics::tests::no_tenant_view_or_column_label"
+  notes: |
+    Built: the metric names. Not built: the health job and events.

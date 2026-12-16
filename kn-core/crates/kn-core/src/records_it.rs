@@ -67,6 +67,7 @@ mod placement;
 mod reach;
 // Kn-dev spec p9/05.
 mod aggregate;
+mod analytics;
 mod range_keys;
 mod tree;
 mod tree_scope;
