@@ -1127,3 +1127,71 @@ async fn calendar_tools_answer_in_a_step(pool: PgPoolOptions, connect: PgConnect
     let run = ended(&h, &launch(&h, &early, user, json!({})).await).await;
     assert_eq!(error_name(&run), "Calendar.NotDefined", "{run}");
 }
+
+/// Kn-dev spec p10/07 R22, R23: `snapshot.capture` pins a record as the run's actor, once per
+/// step, and `snapshot.read` later serves the pinned value, not the live one; a record the actor
+/// cannot read fails the step with `Snapshot.Hidden`.
+#[sqlx::test(migrations = false)]
+async fn snapshot_tools_pin_and_read_in_a_step(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("widgets", json!([{"name": "title", "type": "STRING"}]))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, _, _, user) = author(&h, crud()).await;
+    let (status, body) = h.post(&h.b, h.b.admin, "widgets", json!({"title": "before"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let record = resource_id(&body);
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "snapshot-specs",
+            json!({"name": "pin", "records": [{"collection": "widgets", "id": record}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let capture = flow(&h, "snapshot-capture", task("snapshot.capture", json!({"spec": "pin"}))).await;
+    let run = ended(&h, &launch(&h, &capture, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let id = run["output"]["result"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(run["output"]["result"]["itemCount"], 1, "{run}");
+    let rows = h
+        .count("SELECT count(*) FROM data_snapshot WHERE tenant_id = $1", &h.b)
+        .await;
+    assert_eq!(rows, 1);
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, "widgets", &record, json!({"title": "after"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let read = flow(&h, "snapshot-read", task("snapshot.read", json!({"id": id}))).await;
+    let run = ended(&h, &launch(&h, &read, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let items = run["output"]["result"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{run}");
+    assert_eq!(items[0]["value"]["title"], "before", "{run}");
+    // A record the actor cannot read is not a gap in the pin.
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "snapshot-specs",
+            json!({"name": "gone", "records": [{"collection": "widgets", "id": Uuid::now_v7().to_string()}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let hidden = flow(&h, "snapshot-hidden", task("snapshot.capture", json!({"spec": "gone"}))).await;
+    let run = ended(&h, &launch(&h, &hidden, user, json!({})).await).await;
+    assert_eq!(run["status"], "FAILED", "{run}");
+    assert_eq!(error_name(&run), "Snapshot.Hidden", "{run}");
+    let rows = h
+        .count("SELECT count(*) FROM data_snapshot WHERE tenant_id = $1", &h.b)
+        .await;
+    assert_eq!(rows, 1);
+}

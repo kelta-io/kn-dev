@@ -343,3 +343,51 @@ async fn a_redacted_item_keeps_its_key_and_digest(pool: PgPoolOptions, connect: 
     assert_eq!(verified["data"]["attributes"]["matches"], true, "{verified}");
     assert_eq!(verified["data"]["attributes"]["redacted"], 1);
 }
+
+/// R12: a protected field holds no value in an item, the record still appears with its key, and a
+/// record names its data version where history is on.
+#[sqlx::test(migrations = false)]
+async fn a_protected_field_holds_no_value(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "taxId", "type": "STRING", "encrypted": true},
+    ]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("invoices", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "invoices",
+            json!({"title": "Acme", "taxId": "NL-SECRET-1"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let record = body["data"]["id"].as_str().unwrap().to_owned();
+    spec(
+        &h,
+        "inputs",
+        json!({"records": [{"collection": "invoices", "id": record}]}),
+    )
+    .await;
+    let (status, made) = capture(&h, h.b.admin, "inputs", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let id = made["data"]["id"].as_str().unwrap();
+    let (status, one) = h.get(&path(&h, &format!("/{id}")), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert!(!one.to_string().contains("NL-SECRET-1"), "{one}");
+    let items = one["data"]["attributes"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{one}");
+    assert_eq!(items[0]["value"]["title"], "Acme", "{one}");
+    assert!(items[0]["value"].get("taxId").is_none(), "{one}");
+    assert_eq!(items[0]["key"]["id"], json!(record), "{one}");
+}
