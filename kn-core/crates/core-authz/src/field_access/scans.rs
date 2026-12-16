@@ -468,6 +468,11 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/money.rs",
             "core-metadata/src/ceiling.rs",
             "core-metadata/src/node_bound.rs",
+            // Kn-dev spec p10/19 R10-R11: the touch hook reads the writer's `profile.touch_mode` and
+            // org-node closure; `audit.record` reads a tenant's `audit_custom_type` row; neither
+            // serves a record field.
+            "core-metadata/src/touch.rs",
+            "kn-core/src/record_tools/audit_record.rs",
             // Kn-dev spec p10/01 R17: the lifecycle engine appends the `record_transition` row of a
             // firing and looks a collection's id up by name; it serves no record field (the rows
             // are read through the collection's generic routes).
