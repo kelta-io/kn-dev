@@ -22,7 +22,7 @@ use super::*;
 /// Every core retention type and its seeded job row (spec p3/04 §1, C2; kn-dev spec p6/09 C15's
 /// bulk jobs, kn-dev spec p6/12's documents), and kn-identity's, which the platform package
 /// installs in every tenant (kn-dev spec p5/08 C24).
-const SEEDED_ROWS: [(&str, &str); 14] = [
+const SEEDED_ROWS: [(&str, &str); 16] = [
     ("job-runs-retention", "core.job-runs.retention"),
     ("flow-runs-retention", "core.flow-runs.retention"),
     ("history-retention", "core.history.retention"),
@@ -34,6 +34,8 @@ const SEEDED_ROWS: [(&str, &str); 14] = [
     ("documents-retention", "core.documents.retention"),
     ("snapshots-retention", "core.snapshots.retention"),
     ("calculations-retention", "core.calculations.retention"),
+    ("llm-calls-retention", "core.llm-calls.retention"),
+    ("connectors-retention", "core.connectors.retention"),
     ("atomic-idempotency-retention", "core.atomic.idempotency.retention"),
     ("authorization-retention", "kn-identity.authorization.retention"),
     ("lifecycle-transitions-retention", "core.lifecycles.retention"),

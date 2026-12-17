@@ -1031,6 +1031,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                             records.settings().clone(),
                         ),
                     ),
+                    // Kn-dev spec p10/12 R26: call rows and recordings past llm.calls.keep-days.
+                    (
+                        llm::retention::RETENTION_TYPE,
+                        llm::retention::Retention::new(records.db().clone(), records.settings().clone()),
+                    ),
                     // Kn-dev spec p10/16 R19: finished requests past their retention.
                     (
                         connectors::jobs::RETENTION_TYPE,

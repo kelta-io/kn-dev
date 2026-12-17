@@ -217,6 +217,34 @@ pub(crate) mod bodies {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
     }
 
+    /// R26: retention deletes a settled call older than `llm.calls.keep-days` and keeps a fresh one.
+    pub(crate) async fn retention_deletes_old_calls(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(pool, connect, &[]).await;
+        publish(&f, "p", json!({})).await;
+        f.api.answer("/v1/chat/completions", answer(r#"{"a":"x"}"#, 1, 1));
+        let flow = flow(&f, "ask", params()).await;
+        for _ in 0..2 {
+            let run = f.ended(&f.launch(&flow, json!({})).await).await;
+            assert_eq!(run["status"], "SUCCEEDED", "{run}");
+        }
+        let mut admin = f.h.tdb.admin().await;
+        sqlx::query(
+            "UPDATE llm_call SET created_at = now() - interval '400 days' \
+             WHERE id = (SELECT id FROM llm_call ORDER BY created_at LIMIT 1)",
+        )
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let handler = crate::llm::retention::Retention::new(
+            f.h.db.clone(),
+            crate::settings::over(&f.h.db, &TenantRegistry::new(f.h.db.clone())),
+        );
+        let scope = f.h.scope(f.tenant()).await;
+        let out = handler.sweep(&scope).await.unwrap();
+        assert_eq!(out.output["deleted"], 1, "{}", out.output);
+        assert_eq!(rows(&f).await.len(), 1);
+    }
+
     /// R9: a flow naming a literal prompt that does not exist, or is retired, is refused at save.
     pub(crate) async fn a_flow_naming_a_missing_prompt_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
         let f = fixture(pool, connect, &[]).await;
@@ -271,4 +299,5 @@ cases!(
     a_pat_manages_models_only_with_consent,
     a_host_or_credential_a_model_uses_is_kept,
     a_flow_naming_a_missing_prompt_is_refused,
+    retention_deletes_old_calls,
 );

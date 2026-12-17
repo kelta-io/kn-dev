@@ -11,6 +11,7 @@
 //! model and the audit events beyond the row's own record event.
 
 pub mod calls;
+pub mod retention;
 
 use std::sync::Arc;
 use std::time::Duration;
