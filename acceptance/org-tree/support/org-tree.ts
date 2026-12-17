@@ -214,6 +214,15 @@ export async function ownTenantId(request: APIRequestContext, client: Client): P
   return rows[0].id;
 }
 
+/** The caller’s root node, as an org-node wire ID. */
+export async function ownRootNodeId(request: APIRequestContext, client: Client): Promise<string> {
+  const result = await call(request, client, 'GET', `/api/${NODES}?filter[nodeType][eq]=${ROOT_TYPE}`);
+  expectStatus(result, 200);
+  const rows = resourcesOf(result);
+  expect(rows, 'a tenant has exactly one root node').toHaveLength(1);
+  return rows[0].id;
+}
+
 export function typeDocument(name: string, allowedParents: readonly string[], displayName = name): unknown {
   return { data: { type: TYPES, attributes: { name, displayName, allowedParents } } };
 }

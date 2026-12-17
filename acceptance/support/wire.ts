@@ -37,7 +37,7 @@ export function idPrefixFor(name: string, salt = 0): string {
   let prefix = '';
   for (let i = 0; i < 3; i += 1) {
     prefix += String.fromCharCode(97 + (hash % 26));
-    hash = Math.floor(hash / 26) ^ (hash << 5) >>> 0;
+    hash = (Math.floor(hash / 26) ^ (hash << 5)) >>> 0;
   }
   return prefix;
 }

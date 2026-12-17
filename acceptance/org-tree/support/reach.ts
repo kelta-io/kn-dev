@@ -21,7 +21,7 @@ import {
   createNode,
   createShapeTypes,
   isRecord,
-  ownTenantId,
+  ownRootNodeId,
   resourceOf,
   resourcesOf,
   RUN,
@@ -80,7 +80,7 @@ export interface World {
 export async function buildTree(request: APIRequestContext, tag: string): Promise<Tree> {
   const shape = shapeTypes(tag);
   await createShapeTypes(request, admin, shape);
-  const root = await ownTenantId(request, admin);
+  const root = await ownRootNodeId(request, admin);
   const a = await createNode(request, admin, `A ${tag} ${RUN}`, shape.reseller, root);
   const a1 = await createNode(request, admin, `A1 ${tag} ${RUN}`, shape.customer, a);
   const a2 = await createNode(request, admin, `A2 ${tag} ${RUN}`, shape.customer, a);

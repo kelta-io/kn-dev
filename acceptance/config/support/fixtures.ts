@@ -1,5 +1,6 @@
 /** The collections cases build on, through the same API a tenant uses. Returns ids by name. */
 import { expect, type APIRequestContext } from '@playwright/test';
+import { idPrefixFor } from '../../support/wire';
 import { admin, call, isRecord, show, uniqueName, type Client } from './api';
 
 export interface Built {
@@ -19,7 +20,7 @@ export async function createCollection(
   client: Client = admin,
   name = uniqueName(),
 ): Promise<Built> {
-  const body = { data: { type: 'collections', attributes: { name, displayName: name } } };
+  const body = { data: { type: 'collections', attributes: { name, displayName: name, idPrefix: idPrefixFor(name) } } };
   const created = await call(request, 'POST', '/api/collections', body, client);
   expect(created.status, show(created)).toBe(201);
   const built = { name, id: idOf(created.body.data) };

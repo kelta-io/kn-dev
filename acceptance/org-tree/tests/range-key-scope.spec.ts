@@ -16,7 +16,7 @@ test('node range keys permit the same period across nodes, tenant range keys ref
       expectStatus(await call(request, admin, 'POST', '/api/fields', {
         data: {
           type: 'fields',
-          attributes: { name, fieldType: 'DATE', required },
+          attributes: { name, displayName: name, fieldType: 'DATE', required },
           relationships: { collectionId: { data: { type: 'collections', id: rates.id } } },
         },
       }), 201);
