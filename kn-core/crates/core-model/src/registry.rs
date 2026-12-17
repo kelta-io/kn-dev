@@ -1083,10 +1083,12 @@ impl SystemCollectionRegistry {
         }
 
         // Kn-dev spec p10/09 R10: the system collections' prefixes, carried by each.
+        // The register's resources (record versions, tokens, …) join them (R11).
         let prefixes = std::sync::Arc::new(Prefixes::of(
             collections
                 .iter()
-                .filter_map(|c| Some((c.name(), c.spec.id_prefix.as_deref()?))),
+                .filter_map(|c| Some((c.name(), c.spec.id_prefix.as_deref()?)))
+                .chain(crate::prefixes::REGISTER.iter().copied()),
         ));
         for collection in &mut collections {
             collection.prefixes = prefixes.clone();

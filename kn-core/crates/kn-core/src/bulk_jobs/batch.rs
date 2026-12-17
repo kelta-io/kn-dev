@@ -293,7 +293,7 @@ impl Run<'_> {
                 let result = RowResult {
                     row,
                     action: Some(action),
-                    record_id: id.and_then(|id| id.parse().ok()),
+                    record_id: id.and_then(|id| kn_wire_id::decode(&id).ok().map(|(_, uuid)| uuid)),
                     errors: json!([]),
                 };
                 RowOutcome::Done(result, answer.pending)

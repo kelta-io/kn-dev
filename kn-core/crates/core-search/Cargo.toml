@@ -19,6 +19,7 @@ core-api.workspace = true
 core-catalogs.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
+kn-wire-id.workspace = true
 core-query.workspace = true
 core-settings.workspace = true
 core-storage.workspace = true

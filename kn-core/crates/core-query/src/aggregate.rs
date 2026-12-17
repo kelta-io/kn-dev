@@ -591,8 +591,17 @@ fn rendered(collection: &Collection, field: &QueryField, value: Value) -> Value 
     if value.is_null() {
         return value;
     }
+    // Kn-dev spec p10/09 R19: a group on `id` or a reference field serves wire ids.
+    if field.name == "id"
+        && let Value::String(id) = &value
+    {
+        return Value::String(collection.prefixes.wire(collection.name(), id));
+    }
     match collection.field(&field.name) {
-        Some(f) => f.storage().normalize(&f.config(), &value),
+        Some(f) => match (f.target(), f.storage().normalize(&f.config(), &value)) {
+            (Some(target), Value::String(id)) => Value::String(collection.prefixes.wire(target, &id)),
+            (_, other) => other,
+        },
         None => value,
     }
 }

@@ -35,6 +35,48 @@ pub fn record(
     Ok(value)
 }
 
+/// A stored record's values with the ids of `id` and of every reference field as wire ids (kn-dev
+/// spec p10/09 R18): the snapshot of a version and the sides of a diff. The collection's current
+/// definition reads them by field name.
+pub fn wire_values(collection: &Collection, values: &Map<String, Value>) -> Map<String, Value> {
+    values
+        .iter()
+        .map(|(name, value)| (name.clone(), wire_value(collection, name, value, values)))
+        .collect()
+}
+
+fn wire_value(collection: &Collection, name: &str, value: &Value, siblings: &Map<String, Value>) -> Value {
+    let Value::String(id) = value else {
+        return value.clone();
+    };
+    if name == "id" {
+        return Value::String(collection.prefixes.wire(collection.name(), id));
+    }
+    let Some(field) = collection.field(name) else {
+        return value.clone();
+    };
+    let target = field.target().map(str::to_owned).or_else(|| {
+        let sibling = field.type_field()?;
+        siblings.get(sibling)?.as_str().map(str::to_owned)
+    });
+    match target {
+        Some(target) => Value::String(collection.prefixes.wire(&target, id)),
+        None => value.clone(),
+    }
+}
+
+/// A diff's changes with each side served as [`wire_values`] serves it.
+fn wire_changes(collection: &Collection, changes: &[Change]) -> Vec<Change> {
+    changes
+        .iter()
+        .map(|c| Change {
+            field: c.field.clone(),
+            from: wire_value(collection, &c.field, &c.from, &Map::new()),
+            to: wire_value(collection, &c.field, &c.to, &Map::new()),
+        })
+        .collect()
+}
+
 /// One metadata version as a `record-versions` resource (kn-protocol record-version.v1; spec
 /// p2/40 A15): its foreign keys are relationships `collection`, `record` and `changedBy`.
 pub fn version(
@@ -48,33 +90,36 @@ pub fn version(
     let changed_by = version
         .changed_by
         .map(|id| Identifier::new("users", wire("users", id.to_string())));
-    let mut resource = Resource::new("record-versions", version.id.to_string())
-        .attribute("versionNumber", version.version_number)
-        .attribute("changeType", version.change_type.clone())
-        .attribute("changeSource", version.change_source.clone())
-        .attribute("applyId", version.apply_id.map(|id| id.to_string()))
-        .attribute("changedFields", json!(version.changed_fields))
-        .attribute("snapshot", Value::Object(version.snapshot.clone()))
-        .relationship(
-            "collection",
-            Relationship::to_one(Some(Identifier::new(
-                "collections",
-                wire("collections", version.collection_id.to_string()),
-            ))),
-        )
-        .relationship(
-            "record",
-            Relationship::to_one(Some(Identifier::new(
-                collection.name(),
-                wire(collection.name(), version.record_id.to_string()),
-            ))),
-        )
-        .self_link(links.path(&[
+    let mut resource = Resource::new(
+        "record-versions",
+        core_model::prefixes::register_wire("record-versions", version.id),
+    )
+    .attribute("versionNumber", version.version_number)
+    .attribute("changeType", version.change_type.clone())
+    .attribute("changeSource", version.change_source.clone())
+    .attribute("applyId", version.apply_id.map(|id| id.to_string()))
+    .attribute("changedFields", json!(version.changed_fields))
+    .attribute("snapshot", Value::Object(wire_values(collection, &version.snapshot)))
+    .relationship(
+        "collection",
+        Relationship::to_one(Some(Identifier::new(
+            "collections",
+            wire("collections", version.collection_id.to_string()),
+        ))),
+    )
+    .relationship(
+        "record",
+        Relationship::to_one(Some(Identifier::new(
             collection.name(),
-            record_id,
-            "_history",
-            &version.version_number.to_string(),
-        ]));
+            wire(collection.name(), version.record_id.to_string()),
+        ))),
+    )
+    .self_link(links.path(&[
+        collection.name(),
+        record_id,
+        "_history",
+        &version.version_number.to_string(),
+    ]));
     // Spec p2/24 §5.4: these two follow `updatedAt` and `updatedBy`.
     if !version.created_at.is_empty() {
         resource = resource.attribute("createdAt", version.created_at.clone());
@@ -101,7 +146,7 @@ pub fn version(
     if let Some(job) = version.bulk_job {
         resource = resource.relationship(
             "bulkJob",
-            Relationship::to_one(Some(Identifier::new("bulk-jobs", job.to_string()))),
+            Relationship::to_one(Some(Identifier::new("bulk-jobs", wire("bulk-jobs", job.to_string())))),
         );
     }
     // Kn-dev spec p3/11 C10: an approval outcome's write names its request.
@@ -143,7 +188,7 @@ pub fn diff(
     Resource::new("metadata-diffs", format!("{record_id}:{from}:{to_id}"))
         .attribute("fromVersion", from)
         .attribute("toVersion", to)
-        .attribute("changes", json!(changes))
+        .attribute("changes", json!(wire_changes(collection, changes)))
         .relationship(
             "record",
             Relationship::to_one(Some(Identifier::new(collection.name(), record_id))),

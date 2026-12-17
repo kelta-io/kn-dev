@@ -1751,6 +1751,7 @@ dependencies = [
  "kn-service",
  "kn-settings",
  "kn-telemetry",
+ "kn-wire-id",
  "opentelemetry",
  "sea-query",
  "sea-query-sqlx",

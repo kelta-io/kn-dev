@@ -3201,6 +3201,21 @@ impl<G: Gate> record_extension::Reader for CallerReader<'_, G> {
         })
     }
 
+    fn wire_id<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<String, ApiError>> {
+        Box::pin(async move {
+            match self.engine.resolve(tx, collection, Fresh::Registry).await {
+                Ok(resolved) => Ok(resolved.collection.prefixes.wire(collection, &id.to_string())),
+                Err(EngineError::CollectionNotFound(_)) => Ok(id.to_string()),
+                Err(error) => Err(error.into()),
+            }
+        })
+    }
+
     fn readable<'a>(
         &'a self,
         tx: &'a mut TenantTx<'_>,

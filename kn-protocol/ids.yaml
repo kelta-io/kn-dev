@@ -20,6 +20,8 @@ resources:
   - { type: operations, prefix: opn }
   - { type: launchable-flows, prefix: lfl }
   - { type: agent-views, prefix: avw }
+  - { type: search-reindexes, prefix: sri }
+  - { type: module-versions, prefix: mvr }
 events:
   - { name: event, prefix: evt }
   - { name: audit-entry, prefix: aud }

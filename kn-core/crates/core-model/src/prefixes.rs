@@ -7,6 +7,41 @@ use std::collections::BTreeMap;
 use kn_wire_id::{Prefix, WireIdError};
 use uuid::Uuid;
 
+/// The platform's register of non-collection resources that serve an id (kn-dev spec p10/09 R11;
+/// `kn-protocol/ids.yaml` is the source and `register_matches_ids_yaml` keeps this table equal).
+/// Every prefix here is reserved platform-wide: no collection may take one (R8).
+pub const REGISTER: &[(&str, &str)] = &[
+    ("record-versions", "rvn"),
+    ("personal-access-tokens", "pat"),
+    ("config-plans", "cpl"),
+    ("search-indexes", "six"),
+    ("search-reindexes", "sri"),
+    ("metadata-diffs", "mdf"),
+    ("audit-verifications", "avf"),
+    ("audit-exports", "aex"),
+    ("audit-signing-keys", "ask"),
+    ("calendar-evaluations", "cev"),
+    ("decision-table-evaluations", "dev"),
+    ("operations", "opn"),
+    ("launchable-flows", "lfl"),
+    ("agent-views", "avw"),
+    ("module-versions", "mvr"),
+    ("event", "evt"),
+    ("audit-entry", "aud"),
+];
+
+/// The register as a table: the resources that are no collection.
+pub fn register() -> &'static Prefixes {
+    static TABLE: std::sync::OnceLock<Prefixes> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| Prefixes::of(REGISTER.iter().copied()))
+}
+
+/// A stored id of the register resource `kind` as its wire id (R11, R12); text that is no UUID
+/// and a kind the register lacks keep their text.
+pub fn register_wire(kind: &str, stored: impl std::fmt::Display) -> String {
+    register().wire(kind, &stored.to_string())
+}
+
 /// Collection name to prefix and back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prefixes {
@@ -108,6 +143,34 @@ impl IdProblem {
 
 #[cfg(test)]
 mod tests {
+    /// R11: the table above is `kn-protocol/ids.yaml`.
+    #[test]
+    fn register_matches_ids_yaml() {
+        let text =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kn-protocol/ids.yaml")).unwrap();
+        let mut file = std::collections::BTreeMap::new();
+        for line in text.lines().filter(|l| l.trim_start().starts_with("- {")) {
+            let field = |key: &str| {
+                line.split(key).nth(1).map(|r| {
+                    r.trim_start_matches(':')
+                        .trim()
+                        .split([',', '}'])
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned()
+                })
+            };
+            let name = field("type").or_else(|| field("name")).unwrap();
+            file.insert(name, field("prefix").unwrap());
+        }
+        let table: std::collections::BTreeMap<String, String> = super::REGISTER
+            .iter()
+            .map(|(k, p)| ((*k).to_owned(), (*p).to_owned()))
+            .collect();
+        assert_eq!(table, file);
+    }
+
     use super::*;
 
     #[test]

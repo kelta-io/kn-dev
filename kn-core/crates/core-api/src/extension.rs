@@ -76,6 +76,17 @@ pub trait Reader: Send + Sync {
         collection: &'a str,
         ids: &'a [Uuid],
     ) -> BoxFuture<'a, Result<BTreeSet<Uuid>, ApiError>>;
+
+    /// The wire id (kn-dev spec p10/09 R14) of record `id` of `collection`, for a computed
+    /// attribute that serves a record's id; the plain UUID where the collection is unknown.
+    fn wire_id<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _collection: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<String, ApiError>> {
+        Box::pin(async move { Ok(id.to_string()) })
+    }
 }
 
 /// The reader of a read with no caller at hand: no user, no permission, no collection, no record.
