@@ -393,6 +393,12 @@ Kn-dev spec p9/11 R21: the postauth body carries the verified `nid` (`orgNodeId`
 the node key of the nearest `rate.node-share` (`LimitingKey::Node`); the edge never
 computes it, so `hold` keeps no memo for it. Tests `admission::it::{postauth_body_carries_the_node,
 node_share_denial_headers, exempt_drops_node_key}`, `usage::tests::calls_are_reported_per_node`.
+Kn-dev spec p10/15 R16-R18: the postauth body carries `appId` (the verified client id) for an
+`amr app` token, only when the setting `edge.rate-limit.app-per-minute` is a number (it is the switch;
+`null` means no per-app budget). Core adds the `app` key (`LimitingKey::App`), so an app token on a
+tenant with no daily budget still makes the one call; a denial of it renders `meta.budget: app`
+(`errors::tests::an_app_denial_names_its_budget`). A deprecated route's answer (`Deprecation`
+header from the service) sets the entry span field `kn.api.deprecated` (R28).
 
 ## P5/19 the CLI's files
 

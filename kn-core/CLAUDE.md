@@ -875,6 +875,15 @@ the generic once-only migrate step. The algorithm, policy parsing and wire types
   nearest first; `ledger::nearest_share` takes the first, a `null` there means no key, no value
   means no key, a value outside the schema answers stale. It is not in the edge's revision. No
   daily budget, no key (R19). A denial on it is `LimitingKey::Node`.
+- **App key** (kn-dev spec p10/15 R16-R18): a postauth body's `appId` adds `app:<client id>`
+  (`kn_rate::app_key`, kind `app`, migration `0415_rate_app_key.sql`) when the platform/tenant
+  setting `edge.rate-limit.app-per-minute` is a number; its value is the app's own
+  `rateLimitPerMinute` from `AppRegistry` (the `AppBudgets` trait, read in memory, rule 3), else the
+  setting. `null` means no app key. It can be the only key of a tenant with no daily budget. A
+  denial is `LimitingKey::App`. Tests `admission::it::app_*`.
+- **Deprecation layer** (R28): `kn_service::Deprecations` from `deprecations.json` (a symlink to
+  `kn-protocol/generated/`), wired with `Service::deprecations`; `app_origin_warnings` is the
+  `connected-apps` `meta.warnings` (`API_ORIGIN_NOT_ALLOWED`, R9).
 - **Usage per node** (R26): `POST /internal/quota-usage` entries may carry `orgNodeId`; core
   records the tenant's total in `quota_usage` as always and the node's row in
   `org_node_period_usage` (migration `0155`, `QuotaMeter::record_node_at`); a node the tenant no
