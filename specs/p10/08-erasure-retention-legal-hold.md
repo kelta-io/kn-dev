@@ -1,18 +1,15 @@
 # P10.08 — Erasure, retention and legal hold: anonymize or delete personal data, on schedule or on request
 
-> **Status:** 🟡 Partly built (2026-12-16, first piece). Built: the data model and migration `0360`
-> (field erasure attributes, retention policies, erasure rules and reasons, legal holds, erasure
-> requests and items, the tombstone proof columns on `record_tombstone`, `erasedAt`, `allowErasure`,
-> `erasureDeleteAllowed`), the permissions and the settings, the `ERASURE` history source and
-> `ERASED` change type, the hold check in the write pipeline (R30-R32), the erase operation
-> (`Pipeline::erase`, R11-R14, R16, R43, R44), the request, hold, policy and rule hooks (status
-> machine, session-only, quotas, audit), the three jobs (`core.retention.apply`, `core.erasure.plan`,
-> `core.erasure.execute`) and the 14 audit event types. Not built: the field checks of R1-R3 on
-> `fields` writes, the override permission of a delete erasure of a sealed record (a job answers
-> `sealed`), history and audit retention skipping held records (R33), the purge hold blocker
-> (R45), `kn erasure reapply` (R40), the user anonymization path of R18 and the audit redaction of
-> R46, the kn-files `attachments` consumer (R15), the generated report (R39), formula recompute on an
-> anonymizing write, and the shell pages. Draft of 2026-12-15. Security slice: it permanently destroys tenant data, changes
+> **Status:** 🟢 Built (2026-12-16, second pass), except the shell's pages beyond a read-and-edit
+> list, which are seeded data (`core.erasure` and its form and detail views) and are not yet
+> exercised by a Browser test. Built: the data model and migration `0360`, the permissions and
+> settings, the `ERASURE` history source and `ERASED` change type, the hold check (R30-R32), the erase
+> operation (`Pipeline::erase`, R11-R14, R16, R43, R44) with rollups recomputed, the request, hold,
+> policy and rule hooks, the three jobs, the audit events, the field checks of R1-R3, the seal
+> override of a delete erasure (R43), history and audit retention that keep held records (R33), the
+> purge's `legalHold` blocker (R45), `kn erasure reapply` (R40), the `users` path with audit
+> redaction (R18, R46), kn-files' `attachments` consumer (R15) and the generated report (R39). This
+> slice amends p2/47 R1 and R7 (R43) and p9/12 R40 and R54 (R45, R15). Draft of 2026-12-15. Security slice: it permanently destroys tenant data, changes
 > who may delete and what a delete means, and touches the record pipeline, history, search, files
 > and the audit trail. Craig reviews the spec; the reviewer bot reviews it too.
 > **Repos:** kn-core (`core-metadata`, `core-model`, `core-jobs`, `core-search`, `core-authz`,
@@ -328,3 +325,53 @@ erases data for good, so it waits for Craig's review (CLAUDE.md rule 10).
   delete's p10/17 tombstone gets the proof columns. Analytics' "deleted" source skips the
   `anonymize` rows.
 - **Writer.** `PlatformWriter::ERASURE` is held by `kn-core/src/erasure_jobs.rs` only (scan-pinned).
+
+## 9a. Implementation outcomes (second pass, 2026-12-16)
+
+- **R1-R3.** `core_metadata::erasure::field_problems` runs in the `fields` validator beside the
+  protection checks: `erasureReplacement` only with `replace` and only on a `string` or `text`
+  storage field, no more than 200 characters and no longer than `maxLength` with a nil id;
+  `keep` on a `secret` is `400`; an effective `clear` (explicit, or by classification) on a
+  `required` field is `400 ERASURE_REQUIRED_FIELD` at `erasureAction` with `meta.field`.
+- **Seal override (R43).** The confirm hook stores, in `erasure_request.override_permissions`, the
+  `overrideBy` permissions of the active seal rules of each collection in the plan that the
+  confirmer holds on that collection (from the confirm request's admissions). The execute job passes
+  them as `Cause.overrides`; the seal hook accepts them beside the caller's own for a delete
+  erasure. A retention job passes none, so it anonymizes a sealed record and never deletes it.
+- **Formulas and rollups (R12).** Formula fields are computed on read, so an anonymizing write needs
+  no recompute of them; the stored rollups of the record's parents are recomputed by the
+  pipeline's rollup stage in the erasing transaction (for a delete too), and its receipts join the
+  page's events.
+- **R33.** `core.history.retention` takes `held_set` (a collection hold names its whole collection
+  whatever its `condition`, which preserves more than the hold needs and never less; a subject
+  hold names the subject and every record below it over every reference field, to
+  `legal-hold.max-depth`, at most 1 000 000 records, past which the run fails and retries) and its
+  record-version selects skip them. `core.audit.retention` reads the active holds with
+  `suspend_audit_retention` and answers `held: true` with no deletion.
+- **R45.** `blockers::find` takes the settings and adds `{kind: "legalHold", name}` for each active
+  hold when a held record sits at a node of S (a collection hold counts when its collection has a
+  record in S, its condition not evaluated). A subject hold names itself whenever any held record
+  is in S, which can name a hold whose subject lies outside S: the purge is blocked either way
+  until the hold is released.
+- **R18, R46.** An erasure request on `users` plans one item (no walk), refuses at creation a
+  `delete` mode, a platform administrator, a `SERVICE` user and the requester
+  (`409 ERASURE_USER_ACTIVE`), and the job anonymizes with the same `users` update p9/12 R49 runs
+  (`PlatformWriter::ERASURE` is admitted by the grant-holder hook beside the purge's), then calls
+  `audit_chain::cli::redact_in` for the user's rows in the same transaction, writes one
+  `audit-row.redacted`, and a tombstone. A user the job finds ineligible (a race) is `failed`.
+- **R15.** The `records.erased` payload gains `mode`, `attachments`, `request` and `policy`
+  (kn-protocol `records-erased.v1`; `offboarding` is now optional). kn-files acts unless
+  `attachments` is `false`. A delete a ledger turns into an anonymization announces `anonymize`.
+- **R39.** `finish` writes `erasure::surfaces` into the request's `surfaces`; its `retainedBy` names
+  resolve to settings (`erasure::tests::retained_by_names_exist`).
+- **R40.** `kn erasure reapply` writes through the store under the root binding
+  `kn-core:erasure_reapply` (an operator command, listed with its reason in `scans`). The `migrate`
+  comparison of the newest tombstone with the newest `erasedAt` is an operator checklist item in the
+  restore runbook, not code (the comparison is not exact).
+- **Node binding.** The jobs keep the labelled root binding `kn-core:erasure_jobs`: the reach of
+  R22 is decided once, at the plan, at the requester's binding, and a record's node adds nothing to
+  a write the root binding already keeps checks on. Recorded in `scans::ROOT_BINDINGS` as a
+  background job.
+- **Shell.** Seeded data, no code: the route `core.erasure` (setup, `VIEW_SETUP`) with tabs for
+  requests, holds, policies, rules and tombstones, and the form, detail and config-editor views its
+  rows open.

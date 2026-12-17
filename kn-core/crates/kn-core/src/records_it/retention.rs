@@ -299,7 +299,7 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
                     (Extra::Texts(values), true) => query.bind(values.clone()),
                     _ => query,
                 };
-                let query = if select.contains("$7") {
+                let query = if select.contains("::uuid[]") {
                     query.bind(Vec::<Uuid>::new()).bind(Vec::<Uuid>::new())
                 } else {
                     query
@@ -603,6 +603,55 @@ async fn a_removed_version_is_404_on_history_and_diff(pool: PgPoolOptions, conne
     let (status, body) = h.call(Method::GET, &format!("gadgets/{id}/_history"), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"].as_array().unwrap().len(), 1, "{body}");
+    h.stop().await;
+}
+
+/// Kn-dev spec p10/08 R33: a collection hold keeps every version of its collection from the history
+/// retention job, and a subject hold keeps its subject's and its children's; both resume the
+/// sweep once released. `history_skips_held_versions`.
+#[sqlx::test(migrations = false)]
+async fn history_skips_held_versions(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    tracked(&h, fields()).await;
+    let id = h.create("gadgets", json!({"name": "a"})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for size in [1, 2] {
+        let (status, body) = h
+            .call(
+                Method::PATCH,
+                &format!("gadgets/{id}"),
+                Some(document(json!({"size": size}))),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    h.tdb
+        .run_as_platform(&format!(
+            "UPDATE data_record_version SET created_at = now() - interval '400 days' \
+             WHERE record_id = '{id}' AND version_number < 3"
+        ))
+        .await;
+    let hold = h
+        .create_document(
+            "legal-holds",
+            document(
+                json!({"name": "case 7", "scopeType": "subject", "subjectCollection": "gadgets", "subjectId": id}),
+            ),
+        )
+        .await;
+    let sweep = sweep_of(&h, History).await;
+    let out = sweep.sweep(&h.scope, yearly(), &Extra::Int(0)).await.unwrap();
+    assert_eq!(out.deleted, 0, "a held record keeps its versions");
+    let hold_id = hold["id"].as_str().unwrap();
+    let released = json!({"data": {"type": "legal-holds", "id": hold_id, "attributes": {"status": "RELEASED"}}});
+    let (status, body) = h
+        .call(Method::PATCH, &format!("legal-holds/{hold_id}"), Some(released))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let out = sweep.sweep(&h.scope, yearly(), &Extra::Int(0)).await.unwrap();
+    assert_eq!(out.deleted, 2, "released: the old versions go");
     h.stop().await;
 }
 

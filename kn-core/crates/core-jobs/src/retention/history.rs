@@ -41,7 +41,7 @@ macro_rules! not_newest {
 /// A held record's versions stay (kn-dev spec p10/08 R33): `$7` the held record ids, `$8` the held
 /// collections' ids.
 /// The age pass (`$held` is the clause that keeps a held record's versions, kn-dev spec p10/08 R33:
-/// `$7` the held record ids, `$8` the held collections' ids; empty for the config table): versions of `$table` created before the cutoff, never a record's newest; the
+/// the held record ids and the held collections' ids: `$6` and `$7` on the age pass, which takes no `$6` of its own, `$7` and `$8` on the cap pass; empty for the config table): versions of `$table` created before the cutoff, never a record's newest; the
 /// cutoff bounds the index range.
 macro_rules! by_age {
     ($table:literal, $held:literal) => {
@@ -81,12 +81,12 @@ macro_rules! by_cap {
 }
 
 macro_rules! tables {
-    ($table:literal, $held:literal) => {
+    ($table:literal, $age_held:literal, $cap_held:literal) => {
         [
             Table {
                 name: $table,
-                select: by_age!($table, $held),
-                select_locked: concat!(by_age!($table, $held), " FOR UPDATE OF v SKIP LOCKED"),
+                select: by_age!($table, $age_held),
+                select_locked: concat!(by_age!($table, $age_held), " FOR UPDATE OF v SKIP LOCKED"),
                 delete: concat!(
                     "DELETE FROM ",
                     $table,
@@ -96,8 +96,8 @@ macro_rules! tables {
             },
             Table {
                 name: $table,
-                select: by_cap!($table, $held),
-                select_locked: concat!(by_cap!($table, $held), " FOR UPDATE OF v SKIP LOCKED"),
+                select: by_cap!($table, $cap_held),
+                select_locked: concat!(by_cap!($table, $cap_held), " FOR UPDATE OF v SKIP LOCKED"),
                 delete: concat!(
                     "DELETE FROM ",
                     $table,
@@ -110,9 +110,10 @@ macro_rules! tables {
 }
 
 const TABLES: &[Table] = &{
-    let [config_age, config_cap] = tables!("record_version", "");
+    let [config_age, config_cap] = tables!("record_version", "", "");
     let [record_age, record_cap] = tables!(
         "data_record_version",
+        " AND NOT (v.record_id = ANY($6::uuid[]) OR v.collection_id = ANY($7::uuid[]))",
         " AND NOT (v.record_id = ANY($7::uuid[]) OR v.collection_id = ANY($8::uuid[]))"
     );
     [config_age, config_cap, record_age, record_cap]

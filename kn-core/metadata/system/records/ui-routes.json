@@ -2388,6 +2388,153 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.erasure",
+      "path": "/erasure",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure"
+      },
+      "title": "Erasure and retention",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 36,
+      "description": "Erasure requests, legal holds, retention policies and rules, and the tombstones of what was erased",
+      "icon": "eraser",
+      "setupCategory": "administration"
+    },
+    {
+      "name": "core.legal-holds.new",
+      "path": "/erasure/holds/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.legal-holds.new"
+      },
+      "title": "Place a legal hold",
+      "permissions": [
+        "MANAGE_LEGAL_HOLDS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.legal-holds.detail",
+      "path": "/erasure/holds/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.legal-holds.detail"
+      },
+      "title": "Legal hold",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.erasure-requests.new",
+      "path": "/erasure/requests/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure-requests.new"
+      },
+      "title": "Request an erasure",
+      "permissions": [
+        "ERASE_PERSONAL_DATA"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.erasure-requests.detail",
+      "path": "/erasure/requests/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure-requests.detail"
+      },
+      "title": "Erasure request",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.retention-policies.new",
+      "path": "/erasure/policies/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.retention-policies.new"
+      },
+      "title": "New retention policy",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.retention-policies.edit",
+      "path": "/erasure/policies/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.retention-policies.edit"
+      },
+      "title": "Retention policy",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.erasure-rules.new",
+      "path": "/erasure/rules/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure-rules.new"
+      },
+      "title": "New erasure rule",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.erasure-rules.edit",
+      "path": "/erasure/rules/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure-rules.edit"
+      },
+      "title": "Erasure rule",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

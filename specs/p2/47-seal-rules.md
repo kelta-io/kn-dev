@@ -1,6 +1,6 @@
 # P2.47 — Seal rules: refuse changes to a record by its stored state, and prior-value functions in validation rules
 
-> **Status:** 🟡 Built (2026-12-15), in the combined p10 PR, awaiting review. (Drafted 2026-12-15.) Security slice: it decides who may change which records, and
+> **Status:** 🟡 Built (2026-12-15), in the combined p10 PR, awaiting review. Amended by p10/08 R43 (2026-12-16): `seal-rules` gains `allowErasure`, an anonymizing erasure passes a rule that allows it, and a delete erasure is judged as a delete (R7, R9) with the confirmer's override permissions. (Drafted 2026-12-15.) Security slice: it decides who may change which records, and
 > adds a permission and a pipeline stage. Craig reviews the spec; the reviewer bot reviews it too.
 > **Repos:** kn-protocol, kn-core (`core-metadata`, `core-authz`, `core-formula`, `core-model`),
 > kn-sdk-rust (`kn-audit`), kn-sdk-web (`@kn/formula`, `@kn/blocks` client rules), kn-shell

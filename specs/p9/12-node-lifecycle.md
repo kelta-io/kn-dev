@@ -1,6 +1,6 @@
 # P9.12 — Node lifecycle
 
-> **Status:** 🔵 Implemented (2026-12-14, PR `feat(p9): p9/12 node lifecycle`), in review. §5 Q1–Q6
+> **Status:** 🔵 Implemented (2026-12-14, PR `feat(p9): p9/12 node lifecycle`), in review. Amended by p10/08 (2026-12-16): R40's blockers gain `legalHold` (R45) and `records.erased` carries `mode`, `attachments`, `request` and `policy` (R15). §5 Q1–Q6
 > are decided as recommended (Craig's standing approval, 2026-12-13). The reviewer bot's 36
 > findings are answered in §9 (kelta-io/kn-dev#1049). Rule numbers were kept through the review;
 > R57 and R58 were added by it and sit with the offboarding rules. The gaps the implementer decided

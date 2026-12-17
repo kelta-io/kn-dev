@@ -581,9 +581,28 @@ impl Erasure {
             .map(|(_, n)| n)
             .sum();
         let status = if done == total { "COMPLETED" } else { "PARTIAL" };
+        // R26, R39: the report names every surface and its bound.
+        let (mode, attachments, subject): (String, String, String) = sqlx::query_as(
+            "SELECT mode, attachments, subject_collection FROM erasure_request WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .fetch_one(tx.conn())
+        .await?;
+        let mode = if mode == "delete" {
+            Mode::Delete
+        } else {
+            Mode::Anonymize
+        };
+        let surfaces = erasure::surfaces(
+            mode,
+            mode == Mode::Delete || attachments == "delete",
+            subject == core_model::kernel::USERS,
+        );
         sqlx::query(
             "UPDATE erasure_request SET status = $3, finished_at = now(), updated_at = now(), \
-             counts = counts || jsonb_build_object('total', $4::bigint, 'erased', $5::bigint, 'outcomes', $6::jsonb) \
+             counts = counts || jsonb_build_object('total', $4::bigint, 'erased', $5::bigint, 'outcomes', $6::jsonb), \
+             surfaces = $7::jsonb \
              WHERE tenant_id = $1 AND id = $2 AND status = 'RUNNING'",
         )
         .bind(tx.tenant().as_uuid())
@@ -592,6 +611,7 @@ impl Erasure {
         .bind(total)
         .bind(done)
         .bind(Value::Object(counts))
+        .bind(surfaces)
         .execute(tx.conn())
         .await?;
         Ok(())

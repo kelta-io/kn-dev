@@ -216,6 +216,11 @@ A service's command joins `kn` the same way: its crate makes the types and runne
 command for the rate admission authority (spec p2/18, runbook kn-core
 `docs/runbooks/rate-admission.md`): `DATABASE_*` only, exit `0`, `1` or `2`. `check` is read-only.
 
+`kn erasure reapply [--tenant <slug>]` (spec p10/08 R40, `kn_core::erasure_cli`) re-applies every erasure
+tombstone to the rows of a restored database before it serves traffic: `DATABASE_*` only, exit `0`, `1`
+(a tombstone names a collection or field that no longer exists, nothing written for that tenant, or an
+unknown tenant) or `78`; idempotent; prints counts only. Run by kn-core `docs/runbooks/erasure.md`.
+
 `kn modules keys rotate [--purpose module-call|principal-grant] [--emergency] [--reason <text>]` is
 kn-core's rotation of the module signing rings (spec p4/02 C3, runbook kn-core
 `docs/runbooks/module-signing.md`), embedded as `kn_core::module_signing::cli::modules_with`

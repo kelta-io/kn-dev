@@ -122,7 +122,7 @@ pub struct Held {
 impl Table {
     /// Whether the selects take the holds' `$7` and `$8`.
     fn takes_held(&self) -> bool {
-        self.select.contains("$7")
+        self.select.contains("::uuid[]")
     }
 }
 
@@ -224,7 +224,7 @@ pub trait Log: Send + Sync + 'static {
         Extra::None
     }
     /// The rows a legal hold keeps (kn-dev spec p10/08 R33), read at the sweep's start: the
-    /// statements that take `$7` and `$8` skip them. `None` for a type no hold reaches.
+    /// statements that take them skip them. `None` for a type no hold reaches.
     fn held<'a>(
         &'a self,
         _db: &'a Db,

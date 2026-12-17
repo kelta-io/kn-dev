@@ -171,3 +171,55 @@ async fn a_hold_refuses_deletes_and_erasure(pool: PgPoolOptions, connect: PgConn
     assert_eq!(erase(&h, "people", &id, Mode::Anonymize).await, Outcome::Erased);
     h.stop().await;
 }
+
+/// R40: after a restore put an erased row's value back, `kn erasure reapply` clears it again,
+/// idempotently; a tombstone naming a field that no longer exists fails and writes nothing.
+/// `reapply_clears_a_restored_row_and_is_idempotent`, `reapply_fails_on_a_missing_field`.
+#[sqlx::test(migrations = false)]
+async fn reapply_clears_a_restored_row_and_is_idempotent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define("people", Some("city"), people_fields(), true).await;
+    let id = h.create("people", json!({"name": "Ada", "city": "London"})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(erase(&h, "people", &id, Mode::Anonymize).await, Outcome::Erased);
+    let table = {
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
+        let table = tx.user_table("people").unwrap().quoted();
+        tx.commit().await.unwrap();
+        table
+    };
+    // The restore: the backup still has the value and no `erasedAt`.
+    h.tdb
+        .run_as_platform(&format!(
+            "UPDATE {table} SET name = 'Ada', erased_at = NULL WHERE id = '{id}'"
+        ))
+        .await;
+    let registry = h.pipeline.registry();
+    let first = crate::erasure_cli::reapply_tenant(&h.db, registry, &h.scope)
+        .await
+        .unwrap();
+    assert_eq!((first.anonymized, first.deleted, first.problems.len()), (1, 0, 0));
+    let (_, body) = h.call(Method::GET, &format!("people/{id}"), None).await;
+    assert_eq!(body["data"]["attributes"]["name"], Value::Null, "{body}");
+    assert_eq!(body["data"]["attributes"]["city"], json!("London"), "{body}");
+    let again = crate::erasure_cli::reapply_tenant(&h.db, registry, &h.scope)
+        .await
+        .unwrap();
+    assert_eq!((again.anonymized, again.deleted), (0, 0));
+    // A restore from before a schema change: the tombstone names a field that is gone.
+    h.tdb
+        .run_as_platform(&format!(
+            "UPDATE record_tombstone SET erased_fields = '[\"ghost\"]'::jsonb WHERE record_id = '{id}'"
+        ))
+        .await;
+    let failed = crate::erasure_cli::reapply_tenant(&h.db, registry, &h.scope)
+        .await
+        .unwrap();
+    assert_eq!(failed.problems.len(), 1, "{failed:?}");
+    h.stop().await;
+}

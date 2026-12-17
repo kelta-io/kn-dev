@@ -94,3 +94,90 @@ fn follows_master_detail_and_rules() {
     assert!(follows(&note, &rules));
     assert!(!follows(&child, &rules));
 }
+
+fn row(value: serde_json::Value) -> Record {
+    value.as_object().unwrap().clone()
+}
+
+/// R1-R3: a replacement needs `replace` and a string field; a secret cannot be kept; a required
+/// field cannot be cleared, explicitly or by its classification (`ERASURE_REQUIRED_FIELD`,
+/// `meta.field`); `replace` with a replacement and an unclassified required field pass.
+#[test]
+fn erasure_attributes_are_validated() {
+    let codes = |value: serde_json::Value| -> Vec<(String, Option<String>)> {
+        field_problems(None, &row(value))
+            .into_iter()
+            .map(|e| (e.field.unwrap_or_default(), e.code))
+            .collect()
+    };
+    assert!(codes(json!({"name": "a", "classification": "pii"})).is_empty());
+    assert_eq!(
+        codes(json!({"name": "a", "erasureReplacement": "x"})),
+        vec![("erasureReplacement".to_owned(), Some("VALIDATION_FAILED".to_owned()))]
+    );
+    assert!(codes(json!({"name": "a", "erasureAction": "replace", "erasureReplacement": "erased-{id}"})).is_empty());
+    assert_eq!(codes(json!({"name": "a", "erasureAction": "replace"})).len(), 1);
+    assert_eq!(
+        codes(json!({"name": "a", "erasureAction": "replace", "erasureReplacement": "x".repeat(201)})).len(),
+        1
+    );
+    assert_eq!(
+        codes(json!({"name": "a", "classification": "secret", "erasureAction": "keep"})),
+        vec![("erasureAction".to_owned(), Some("VALIDATION_FAILED".to_owned()))]
+    );
+    let required = field_problems(
+        None,
+        &row(json!({"name": "email", "classification": "pii", "required": true})),
+    );
+    assert_eq!(required.len(), 1);
+    assert_eq!(required[0].code.as_deref(), Some("ERASURE_REQUIRED_FIELD"));
+    assert_eq!(required[0].meta.get("field"), Some(&json!("email")));
+    assert!(codes(json!({"name": "email", "required": true})).is_empty());
+    assert!(
+        codes(
+            json!({"name": "email", "classification": "pii", "required": true, "erasureAction": "replace",
+        "erasureReplacement": "gone"})
+        )
+        .is_empty()
+    );
+}
+
+/// R26, R39: every surface the report names has an entry, and every `retainedBy` is a setting that
+/// exists: the core's in `setting-definitions.json`, kn-notify's in its package.
+#[test]
+fn retained_by_names_exist() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let core = std::fs::read_to_string(root.join("kn-core/metadata/system/platform/setting-definitions.json")).unwrap();
+    let notify =
+        std::fs::read_to_string(root.join("kn-protocol/modules/kn-notify/package/platform/setting-definitions.json"))
+            .unwrap();
+    let report = surfaces(Mode::Anonymize, true, false);
+    for surface in [
+        "record",
+        "history",
+        "search",
+        "files",
+        "events",
+        "modules",
+        "audit",
+        "emailLog",
+        "flowRuns",
+        "generatedDocuments",
+        "exports",
+    ] {
+        assert!(report.get(surface).is_some(), "{surface}");
+    }
+    for key in RETAINED_BY {
+        assert!(
+            core.contains(&format!("\"{key}\"")) || notify.contains(&format!("\"{key}\"")),
+            "{key}"
+        );
+    }
+    for (_, entry) in report.as_object().unwrap() {
+        if let Some(by) = entry.get("retainedBy").and_then(Value::as_str)
+            && by.contains('.')
+        {
+            assert!(RETAINED_BY.contains(&by), "{by}");
+        }
+    }
+}

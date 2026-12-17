@@ -873,6 +873,12 @@
 /kn-core/crates/core-metadata/src/erasure/ @cklinker
 # spec p10/08: the retention, plan and execute jobs: the only holder of the erasure writer, which anonymizes and deletes records (R8, R20, R25)
 /kn-core/crates/kn-core/src/erasure_jobs.rs @cklinker
+# spec p10/08: kn erasure reapply: deletes and clears rows of a restored database from the tombstones, under a labelled root binding (R40)
+/kn-core/crates/kn-core/src/erasure_cli.rs @cklinker
+# spec p10/08: the purge's blockers, now including an active legal hold at the subtree (R45)
+/kn-core/crates/kn-core/src/org_lifecycle/blockers.rs @cklinker
+# spec p10/08: the history retention job keeps the versions of held records (R33)
+/kn-core/crates/core-jobs/src/retention/history.rs @cklinker
 # spec p10/08: the erasure tables, the tombstone proof columns and the ledger guard's single erasure write (R44)
 /kn-core/crates/kn-core/migrations/0360_erasure.sql @cklinker
 # spec p10/08: the erasure, retention and legal hold spec

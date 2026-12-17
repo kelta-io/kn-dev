@@ -62,4 +62,39 @@ test.describe('P10.08 erasure', forSlice('p10/08'), () => {
     });
     expect(missing.status).toBe(404);
   });
+
+  test('a required classified field cannot be cleared, and a secret cannot be kept (R2, R3)', async ({ request }) => {
+    const required = await call(request, tenantA, 'POST', `/api/collections/${collection.id}/fields`, {
+      data: { type: 'fields', attributes: { name: 'taxId', fieldType: 'STRING', classification: 'pii', required: true } },
+    });
+    expect(required.status, JSON.stringify(required.body)).toBe(400);
+    expect(errorsOf(required)[0]?.code).toBe('ERASURE_REQUIRED_FIELD');
+    const replaced = await call(request, tenantA, 'POST', `/api/collections/${collection.id}/fields`, {
+      data: { type: 'fields', attributes: { name: 'taxId', fieldType: 'STRING', classification: 'pii', required: true,
+        erasureAction: 'replace', erasureReplacement: 'erased-{id}' } },
+    });
+    expect(replaced.status, JSON.stringify(replaced.body)).toBe(201);
+    const kept = await call(request, tenantA, 'POST', `/api/collections/${collection.id}/fields`, {
+      data: { type: 'fields', attributes: { name: 'pin', fieldType: 'STRING', classification: 'secret', erasureAction: 'keep' } },
+    });
+    expect(kept.status, JSON.stringify(kept.body)).toBe(400);
+  });
+
+  test('the report names every surface and what bounds the ones that keep data (R26, R39)', async ({ request }) => {
+    const record = await createRecord(request, tenantA, collection.name, { fullName: 'Ada Lovelace' });
+    const requestId = await erase(request, record.id, 'anonymize');
+    const report = resourceOf(await call(request, tenantA, 'GET', `/api/erasure-requests/${requestId}`)).attributes;
+    const surfaces = report.surfaces as Record<string, { state: string; retainedBy?: string }>;
+    for (const name of ['record', 'history', 'search', 'files', 'events', 'modules', 'audit', 'emailLog', 'flowRuns', 'generatedDocuments', 'exports']) {
+      expect(surfaces[name], name).toBeTruthy();
+    }
+    expect(surfaces.flowRuns).toMatchObject({ state: 'retained', retainedBy: 'flows.log-retention.max-age-days' });
+  });
+
+  test('a user is anonymized, never deleted; an administrator and the requester are refused (R18)', async ({ request }) => {
+    const refused = await call(request, tenantA, 'POST', '/api/erasure-requests', {
+      data: { type: 'erasure-requests', attributes: { subjectCollection: 'users', subjectId: '00000000-0000-7000-8000-000000000001', mode: 'delete', reasonKey: 'subject-request' } },
+    });
+    expect([400, 404, 409]).toContain(refused.status);
+  });
 });

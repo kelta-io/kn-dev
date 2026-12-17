@@ -142,6 +142,40 @@ fn touchable(field: &Field) -> bool {
         && field.spec.auto_number.is_none()
 }
 
+/// The settings a [`surfaces`] report names as bounding a surface that keeps data (R26, R39).
+pub const RETAINED_BY: [&str; 4] = [
+    "flows.log-retention.max-age-days",
+    "notify.log-retention.max-age-days",
+    "documents.retention.max-age-days",
+    "events.stream.kelta-records.max-age-ms",
+];
+
+/// The report's `surfaces` for a run (R26, R39): what the platform erased, what it only announced
+/// and what a retention setting still bounds. Names and settings, never a value.
+pub fn surfaces(mode: Mode, attachments_go: bool, user_subject: bool) -> Value {
+    let erased = |note: &str| serde_json::json!({"state": "erased", "note": note});
+    let announced = |note: &str| serde_json::json!({"state": "announced", "note": note});
+    let retained = |by: &str| serde_json::json!({"state": "retained", "retainedBy": by});
+    serde_json::json!({
+        "record": erased(match mode {
+            Mode::Anonymize => "personal fields cleared or replaced",
+            Mode::Delete => "rows deleted",
+        }),
+        "history": erased("erased fields removed from every version"),
+        "search": erased("documents, retries and coverage removed"),
+        "files": if attachments_go { announced("kn-files deletes the attachments") } else {
+            serde_json::json!({"state": "retained", "retainedBy": "request attachments keep"}) },
+        "events": retained("events.stream.kelta-records.max-age-ms"),
+        "modules": announced("records.erased published for a module's own store"),
+        "audit": if user_subject { erased("personal members redacted to their commitments") } else {
+            serde_json::json!({"state": "retained", "retainedBy": "ids and field names only"}) },
+        "emailLog": retained("notify.log-retention.max-age-days"),
+        "flowRuns": retained("flows.log-retention.max-age-days"),
+        "generatedDocuments": retained("documents.retention.max-age-days"),
+        "exports": retained("documents.retention.max-age-days"),
+    })
+}
+
 /// The text a `replace` writes for record `id` (R2): `{id}` is the record id.
 pub fn replacement(field: &Field, id: Uuid) -> Option<String> {
     field
