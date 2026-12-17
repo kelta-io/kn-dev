@@ -101,6 +101,114 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/admin/audit-exports",
+      "method": "GET",
+      "operationId": "adminListAuditExports",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-exports",
+      "method": "POST",
+      "operationId": "adminStartAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-exports/{id}",
+      "method": "GET",
+      "operationId": "adminGetAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-exports/{id}",
+      "method": "DELETE",
+      "operationId": "adminEraseAuditExport",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-exports/{id}/parts/{n}",
+      "method": "GET",
+      "operationId": "adminDownloadAuditExportPart",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-signing-keys",
+      "method": "GET",
+      "operationId": "adminListAuditSigningKeys",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-verifications",
+      "method": "GET",
+      "operationId": "adminListAuditVerifications",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-verifications",
+      "method": "POST",
+      "operationId": "adminStartAuditVerification",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
+      "pattern": "/api/admin/audit-verifications/{id}",
+      "method": "GET",
+      "operationId": "adminGetAuditVerification",
+      "file": "openapi/core/audit-chain.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/admin/config/applies",
       "method": "GET",
       "operationId": "listConfigApplies",
@@ -4397,6 +4505,42 @@
       "file": "openapi/identity/oidc.yaml",
       "tree": {
         "scope": "public"
+      }
+    },
+    {
+      "owner": "kn-identity",
+      "base": "issuer",
+      "tenant": true,
+      "pattern": "/impersonations",
+      "method": "GET",
+      "operationId": "listImpersonations",
+      "file": "openapi/identity/impersonations.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "kn-identity",
+      "base": "issuer",
+      "tenant": true,
+      "pattern": "/impersonations",
+      "method": "POST",
+      "operationId": "openImpersonation",
+      "file": "openapi/identity/impersonations.yaml",
+      "tree": {
+        "scope": "subtree-admin"
+      }
+    },
+    {
+      "owner": "kn-identity",
+      "base": "issuer",
+      "tenant": true,
+      "pattern": "/impersonations/{id}",
+      "method": "DELETE",
+      "operationId": "endImpersonation",
+      "file": "openapi/identity/impersonations.yaml",
+      "tree": {
+        "scope": "subtree-admin"
       }
     },
     {

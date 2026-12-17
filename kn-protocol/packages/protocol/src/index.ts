@@ -946,6 +946,8 @@ export type CollectionSchema = {
   readOnly: boolean;
   /** The collection's icon, a name of the icon set (kn-dev spec p8/14 R10); null when it has none. */
   icon?: string | null;
+  /** The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated`; the API is unchanged. Absent means false. */
+  deprecated?: boolean;
   /** The name of the field that labels a record (a user collection's displayFieldId, a system collection's displayField); null when there is none, and a record's display value is then its id. */
   displayField: string | null;
   /** Whether the collection's records keep versions (spec p2/30). The shell shows a record's History tab from it. */
@@ -7505,6 +7507,8 @@ export type CollectionSchemaField = {
   unique: boolean;
   /** Set on create only; an update that changes it is refused. */
   immutable: boolean;
+  /** The field is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its property `deprecated`; the API is unchanged. Absent means false. */
+  deprecated?: boolean;
   isRelationship: boolean;
   description: string | null;
   systemMaintained: boolean;
@@ -7944,11 +7948,24 @@ export type PrincipalResource = {
  *
  * Source: `schemas/core/principal.v1.schema.json#/$defs/document`.
  */
-export type PrincipalDocument = JsonApiDocumentResourceDocument & {
+export type PrincipalDocument = JsonApiDocumentResourceDocument & ({
   data?: PrincipalResource;
   included?: PrincipalPermissionsResource[];
+  meta?: {
+    /** (kn-dev spec p10/14 R50) Present only on a request with an impersonation token: who acts as the caller and in which mode. Absent otherwise. `expiresAt` is not served: no assertion names it (deviation D1); the shell has it from the answer that opened the impersonation. */
+    impersonation?: {
+      by: {
+        /** The staff user. */
+        id: string;
+        /** Their display name, null if core cannot read them. */
+        displayName: string | null;
+      };
+      mode: "read-only" | "read-write";
+    };
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
-};
+});
 
 /** Source: `schemas/core/principal-permissions.v1.schema.json#/$defs/resource`. */
 export type PrincipalPermissionsResource = {

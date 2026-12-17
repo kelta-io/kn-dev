@@ -191,7 +191,7 @@ eventTypes:
     examples: [examples/audit.federated-user.remapped.json]
   - eventType: impersonation.started
     displayName: "Impersonation started"
-    description: "A staff user opened an impersonation of another user of the tenant (kn-dev spec p10/14 R49). The actor is the target with `via` the staff user. Never a token or its jti; never coalesced."
+    description: "A staff user opened an impersonation of another user of the tenant (kn-dev spec p10/14 R49). The actor is the staff user and `user` the target. Never a token or its jti; never coalesced."
     category: session
     payload: audit-event.v1.schema.json
     subject: kn.audit.<tenantId>.impersonation.started

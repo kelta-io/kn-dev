@@ -172,6 +172,78 @@
       "area": "core/audit-chain",
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/audit-exports",
+      "operationId": "adminListAuditExports",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/audit-exports",
+      "operationId": "adminStartAuditExport",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-exports/{id}",
+      "operationId": "adminGetAuditExport",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/audit-exports/{id}",
+      "operationId": "adminEraseAuditExport",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-signing-keys",
+      "operationId": "adminListAuditSigningKeys",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-verifications",
+      "operationId": "adminListAuditVerifications",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/audit-verifications",
+      "operationId": "adminStartAuditVerification",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-verifications/{id}",
+      "operationId": "adminGetAuditVerification",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/audit-custom-types",
       "operationId": "listAuditCustomTypes",
       "expose": "never",
@@ -3766,6 +3838,33 @@
       "operationId": "requestSignInLink",
       "expose": "never",
       "reason": "public"
+    },
+    {
+      "area": "identity/impersonations",
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/impersonations",
+      "operationId": "listImpersonations",
+      "expose": "never",
+      "reason": "caller-credential"
+    },
+    {
+      "area": "identity/impersonations",
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/impersonations",
+      "operationId": "openImpersonation",
+      "expose": "never",
+      "reason": "caller-credential"
+    },
+    {
+      "area": "identity/impersonations",
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/impersonations/{id}",
+      "operationId": "endImpersonation",
+      "expose": "never",
+      "reason": "caller-credential"
     },
     {
       "area": "identity/mfa-factors",

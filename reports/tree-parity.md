@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 67 | 44 | 29 | 186 | 4 | 330 |
+| core | 67 | 44 | 29 | 195 | 4 | 339 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
-| kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
+| kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
 | kn-notify | 0 | 8 | 0 | 7 | 4 | 19 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **76** | **59** | **42** | **209** | **38** | **424** |
+| **All** | **76** | **59** | **45** | **218** | **38** | **436** |
 
 ## What a non-root binding reaches today
 
-76 `reach` operations (on collections whose `treeScope` is not `root`: 28 of 116 system collections, and every user collection), 59 `self` operations and 42 `subtree-admin` operations.
+76 `reach` operations (on collections whose `treeScope` is not `root`: 28 of 116 system collections, and every user collection), 59 `self` operations and 45 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -81,6 +81,15 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
+| GET | `/{slug}/api/admin/audit-exports` | adminListAuditExports | root-only |  |
+| POST | `/{slug}/api/admin/audit-exports` | adminStartAuditExport | root-only |  |
+| GET | `/{slug}/api/admin/audit-exports/{id}` | adminGetAuditExport | root-only |  |
+| DELETE | `/{slug}/api/admin/audit-exports/{id}` | adminEraseAuditExport | root-only |  |
+| GET | `/{slug}/api/admin/audit-exports/{id}/parts/{n}` | adminDownloadAuditExportPart | root-only |  |
+| GET | `/{slug}/api/admin/audit-signing-keys` | adminListAuditSigningKeys | root-only |  |
+| GET | `/{slug}/api/admin/audit-verifications` | adminListAuditVerifications | root-only |  |
+| POST | `/{slug}/api/admin/audit-verifications` | adminStartAuditVerification | root-only |  |
+| GET | `/{slug}/api/admin/audit-verifications/{id}` | adminGetAuditVerification | root-only |  |
 | GET | `/{slug}/api/audit-custom-types` | listAuditCustomTypes | root-only |  |
 | POST | `/{slug}/api/audit-custom-types` | createAuditCustomType | root-only |  |
 | GET | `/{slug}/api/audit-custom-types/{id}` | getAuditCustomType | root-only |  |
@@ -742,6 +751,14 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `{issuer}/{slug}/bot-challenges` | issueBotChallenge | public |  |
 | POST | `{issuer}/{slug}/portal-signups` | requestPortalSignup | public |  |
 | POST | `{issuer}/{slug}/sign-in-links` | requestSignInLink | public |  |
+
+#### `openapi/identity/impersonations.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `{issuer}/{slug}/impersonations` | listImpersonations | subtree-admin |  |
+| POST | `{issuer}/{slug}/impersonations` | openImpersonation | subtree-admin |  |
+| DELETE | `{issuer}/{slug}/impersonations/{id}` | endImpersonation | subtree-admin |  |
 
 #### `openapi/identity/mfa-factors.yaml`
 

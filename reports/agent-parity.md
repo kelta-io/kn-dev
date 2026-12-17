@@ -10,15 +10,15 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-381 operations, 116 system collections.
+392 operations, 116 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 101 |
 | never (refused) | 84 |
-| never (platform) | 46 |
+| never (platform) | 54 |
 | tool plan | 35 |
-| never (caller-credential) | 27 |
+| never (caller-credential) | 30 |
 | tool write | 21 |
 | config read | 18 |
 | never (secret) | 10 |
@@ -73,6 +73,14 @@ tool serves it.
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
+| GET | `/api/admin/audit-exports` | adminListAuditExports | never (platform) |  |  |
+| POST | `/api/admin/audit-exports` | adminStartAuditExport | never (platform) |  |  |
+| GET | `/api/admin/audit-exports/{id}` | adminGetAuditExport | never (platform) |  |  |
+| DELETE | `/api/admin/audit-exports/{id}` | adminEraseAuditExport | never (platform) |  |  |
+| GET | `/api/admin/audit-signing-keys` | adminListAuditSigningKeys | never (platform) |  |  |
+| GET | `/api/admin/audit-verifications` | adminListAuditVerifications | never (platform) |  |  |
+| POST | `/api/admin/audit-verifications` | adminStartAuditVerification | never (platform) |  |  |
+| GET | `/api/admin/audit-verifications/{id}` | adminGetAuditVerification | never (platform) |  |  |
 | GET | `/api/audit-custom-types` | listAuditCustomTypes | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
 | POST | `/api/audit-custom-types` | createAuditCustomType | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
 | GET | `/api/audit-custom-types/{id}` | getAuditCustomType | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
@@ -682,6 +690,14 @@ tool serves it.
 | POST | `/{slug}/bot-challenges` | issueBotChallenge | never (public) |  |  |
 | POST | `/{slug}/portal-signups` | requestPortalSignup | never (public) |  |  |
 | POST | `/{slug}/sign-in-links` | requestSignInLink | never (public) |  |  |
+
+### identity/impersonations
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/{slug}/impersonations` | listImpersonations | never (caller-credential) |  |  |
+| POST | `/{slug}/impersonations` | openImpersonation | never (caller-credential) |  |  |
+| DELETE | `/{slug}/impersonations/{id}` | endImpersonation | never (caller-credential) |  |  |
 
 ### identity/mfa-factors
 

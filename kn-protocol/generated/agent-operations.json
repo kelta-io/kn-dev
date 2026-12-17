@@ -114,6 +114,102 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/audit-exports",
+      "operationId": "adminListAuditExports",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/audit-exports",
+      "operationId": "adminStartAuditExport",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-exports/{id}",
+      "operationId": "adminGetAuditExport",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/audit-exports/{id}",
+      "operationId": "adminEraseAuditExport",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-signing-keys",
+      "operationId": "adminListAuditSigningKeys",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-verifications",
+      "operationId": "adminListAuditVerifications",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/audit-verifications",
+      "operationId": "adminStartAuditVerification",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-verifications/{id}",
+      "operationId": "adminGetAuditVerification",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/config/applies",
       "operationId": "listConfigApplies",
       "caller": "admin",
@@ -5221,6 +5317,42 @@
       "operationId": "deleteFederatedIdentity",
       "caller": "member",
       "file": "openapi/identity/federated-identities.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/impersonations",
+      "operationId": "listImpersonations",
+      "caller": "member",
+      "file": "openapi/identity/impersonations.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/impersonations",
+      "operationId": "openImpersonation",
+      "caller": "member",
+      "file": "openapi/identity/impersonations.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/impersonations/{id}",
+      "operationId": "endImpersonation",
+      "caller": "member",
+      "file": "openapi/identity/impersonations.yaml",
       "agent": {
         "expose": "never",
         "reason": "caller-credential"
