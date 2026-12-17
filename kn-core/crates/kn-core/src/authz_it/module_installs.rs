@@ -31,7 +31,14 @@ const APPLIES: &str = "tenant-module-applies";
 const TOKEN_CANARY: &str = "p403-principal-token-canary";
 
 /// The module's tree file `records/<type>.json`.
-pub(super) fn records(kind: &str, rows: Value) -> Value {
+pub(super) fn records(kind: &str, mut rows: Value) -> Value {
+    if kind == "collections"
+        && let Some(rows) = rows.as_array_mut()
+    {
+        for row in rows {
+            crate::testing::add_id_prefix(row);
+        }
+    }
     json!({ "path": format!("records/{kind}.json"), "content": json!({ "collection": kind, "records": rows }).to_string() })
 }
 

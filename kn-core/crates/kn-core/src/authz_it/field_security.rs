@@ -549,6 +549,7 @@ impl World {
     /// The caller's read of the seed record on `running`.
     async fn read_on(&self, running: &Running) -> (StatusCode, Value) {
         let path = api_path(&self.h.b, &format!("{COLLECTION}/{}", self.record));
+        let path = crate::testing::wire_path(self.h.registry.prefixes(), &path);
         let assertion = running.assertion(self.h.b.uuid(), Some(self.user), "GET", &path);
         let response = self
             .h

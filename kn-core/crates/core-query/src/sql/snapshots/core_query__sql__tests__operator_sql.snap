@@ -1,5 +1,5 @@
 ---
-source: crates/core-query/src/sql/tests.rs
+source: kn-core/crates/core-query/src/sql/tests.rs
 expression: "lines.join(\"\\n\")"
 ---
 filter[name][eq]=a
@@ -71,12 +71,12 @@ filter[data][contains]=a
 filter[id][eq]=0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6
   "t"."tenant_id" = $1 AND "t"."id" = $2
   [Uuid(Some(0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6))]
-filter[owner][in]=0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6
+filter[owner][in]=usr_02y92jMBzpuyVNAm2mKVwk
   "t"."tenant_id" = $1 AND "t"."owner" IN ($2)
   [Uuid(Some(0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6))]
-filter[owner][eq]=nobody
-  "t"."tenant_id" = $1 AND $2
-  [Bool(Some(false))]
+filter[owner][eq]=usr_02y92jMBzpuyVNAm2mKVwk
+  "t"."tenant_id" = $1 AND "t"."owner" = $2
+  [Uuid(Some(0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6))]
 filter[colour][eq]=RED
   "t"."tenant_id" = $1 AND "t"."colour" = $2
   [String(Some("RED"))]

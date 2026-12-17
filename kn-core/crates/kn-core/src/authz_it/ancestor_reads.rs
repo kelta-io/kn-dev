@@ -152,6 +152,7 @@ impl Harness {
         rest: &str,
     ) -> (StatusCode, Value, reqwest::header::HeaderMap) {
         let path = api_path(&self.b, rest);
+        let path = crate::testing::wire_path(self.registry.prefixes(), &path);
         let assertion =
             self.running
                 .signer
