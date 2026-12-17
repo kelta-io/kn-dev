@@ -618,7 +618,7 @@ pub fn reads(collection: &Collection) -> Option<BTreeMap<String, BTreeSet<String
         .rules
         .iter()
         .map(|rule| {
-            let program = formulas.compile_rule_expression(&rule.expression, limits).ok()?;
+            let program = compile_validation_rule(&formulas, &rule.expression, limits).ok()?;
             Some((rule.name.clone(), formulas.closure(&program)))
         })
         .collect()

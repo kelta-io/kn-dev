@@ -47,7 +47,27 @@ test.describe('calendar formulas', forSlice('p10/20'), () => {
     collection = undefined;
   });
 
-  test('the functions work in validation rules and are refused outside rules', async ({ request }) => {
+  test('a validation rule uses the tenant calendar to admit working days', async ({ request }) => {
+    const owner = collection!;
+    const relationships = { collectionId: relationTo('collections', owner.id) };
+    const expression = `NOT(ISWORKINGDAY(due, '${name}'))`;
+    const addRule = (formula: string) => postRecord(request, tenantA, 'validation-rules', {
+      name: 'working-days', errorConditionFormula: formula, errorMessage: 'Choose a working day',
+    }, relationships);
+    const unknown = await addRule(`NOT(ISWORKINGDAY(due, '${name}-absent'))`);
+    expect(unknown.status, show(unknown)).toBe(400);
+    const checked = await addRule(expression);
+    expect(checked.status, show(checked)).toBe(201);
+    rows.push({ type: 'validation-rules', id: resourceOf(checked).id });
+
+    const monday = await postRecord(request, tenantA, owner.name, { title: 'Monday', due: '2026-01-05' });
+    expect(monday.status, show(monday)).toBe(201);
+    const weekend = await postRecord(request, tenantA, owner.name, { title: 'Weekend', due: '2026-01-03' });
+    expect(weekend.status, show(weekend)).toBe(422);
+    expect(errorsOf(weekend)[0]).toMatchObject({ code: 'VALIDATION_RULE_FAILED', detail: 'Choose a working day' });
+  });
+
+  test('calendar calls are refused in formula checks and derived fields', async ({ request }) => {
     const owner = collection!;
     const relationships = { collectionId: relationTo('collections', owner.id) };
     const expression = `NOT(ISWORKINGDAY(due, '${name}'))`;
@@ -63,21 +83,6 @@ test.describe('calendar formulas', forSlice('p10/20'), () => {
     expect(derived.status, show(derived)).toBe(400);
     expect(errorsOf(derived)[0]?.code).toBe('FORMULA_INVALID');
     expect(JSON.stringify(errorsOf(derived)[0]?.meta)).toContain('CALENDAR_UNAVAILABLE');
-
-    const addRule = (formula: string) => postRecord(request, tenantA, 'validation-rules', {
-      name: 'working-days', errorConditionFormula: formula, errorMessage: 'Choose a working day', errorField: 'due',
-    }, relationships);
-    const unknown = await addRule(`NOT(ISWORKINGDAY(due, '${name}-absent'))`);
-    expect(unknown.status, show(unknown)).toBe(400);
-    const checked = await addRule(expression);
-    expect(checked.status, show(checked)).toBe(201);
-    rows.push({ type: 'validation-rules', id: resourceOf(checked).id });
-
-    const weekend = await postRecord(request, tenantA, owner.name, { title: 'Weekend', due: '2026-01-03' });
-    expect(weekend.status, show(weekend)).toBe(422);
-    expect(errorsOf(weekend)[0]).toMatchObject({ code: 'VALIDATION_RULE_FAILED', detail: 'Choose a working day' });
-    const monday = await postRecord(request, tenantA, owner.name, { title: 'Monday', due: '2026-01-05' });
-    expect(monday.status, show(monday)).toBe(201);
   });
 
   test('a cutoff seals a past record and an undefined date fails closed', async ({ request }) => {
