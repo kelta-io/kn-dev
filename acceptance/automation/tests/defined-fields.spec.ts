@@ -202,14 +202,19 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
       { key: 'taxId', itemType: 'STRING', required: true, label: 'Tax id', order: 1 },
       { key: 'age', itemType: 'INTEGER', order: 2 },
     ]);
-    const ok = await call(api, admin, 'GET', `/api/${scratch.name}/_defined-fields/details?select[country]=DE`);
+    const resolve = (query: string) => until(
+      () => call(api, admin, 'GET', `/api/${scratch.name}/_defined-fields/details?${query}`),
+      (reply) => reply.status !== 503 || reply.headers['retry-after'] === undefined,
+      15_000,
+    );
+    const ok = await resolve('select[country]=DE');
     expect(ok.status, show(ok)).toBe(200);
     expect(resourceOf(ok).id).toBe(de);
     const included = (ok.body as { included: Array<{ attributes: { key: string } }> }).included;
     expect(included.map((i) => i.attributes.key)).toEqual(['taxId', 'age']);
-    const none = await call(api, admin, 'GET', `/api/${scratch.name}/_defined-fields/details?select[country]=ZZ`);
+    const none = await resolve('select[country]=ZZ');
     expectError(none, 404, 'definedNoSet');
-    expectError(await call(api, admin, 'GET', `/api/${scratch.name}/_defined-fields/details?select[planet]=X`), 400, 'INVALID_QUERY');
+    expectError(await resolve('select[planet]=X'), 400, 'INVALID_QUERY');
   });
 
   test('R34 filter and sort on a declared key; an undeclared key is 400', async ({ request: api }) => {
