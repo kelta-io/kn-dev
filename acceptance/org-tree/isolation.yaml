@@ -369,6 +369,7 @@ claims:
       - openapi/notify/push.yaml
       - openapi/notify/deliveries.yaml
       - openapi/notify/inbox.yaml
+      - getTenantOpenApi
       - listOwnTokens
       - mintOwnToken
       - getOwnToken
@@ -583,6 +584,10 @@ notClaimed:
   - id: root-only-logs
     statement: Telemetry, mail and push delivery logs are not divided by node.
     reason: They are root-only, so no node below the root reads them.
+  - id: impersonation
+    statement: A staff user's impersonation of a user, its list and its end are bounded by the staff user's reach and ceiling.
+    reason: Core decides each impersonation in its own transaction from the actor's binding (spec p10/14 R40, R44), proved by kn-core's `impersonation_checks::each_refusal_in_order` and the auth suite's impersonation cases, not by a sibling-blind case of the org-tree gate; an org-tree case is open work of that slice.
+    operations: [openapi/identity/impersonations.yaml]
   - id: defined-field-sets
     statement: Definition sets of dynamic fields (resolve, publish, re-validate) are not proven by a sibling-blind case in the org-tree gate.
     reason: A set is configuration read as the platform inside the writer's transaction, and a worker at one node pins a set authored at an ancestor (spec p10/11 R30). The set's own writes follow reach, as the records claim states; a dedicated org-tree case is open work of that slice.

@@ -61,10 +61,11 @@ public enum ComponentRegistry {
 /// `shell.switch-workspace` (kn-dev spec p8/03 R34, R44), `shell.switch-assignment` (kn-dev spec
 /// p9/13 R20, R21: a bounded picker of the live assignments and "All places…", switched in place
 /// by `WorkspaceAuth.switchAssignment`; a step-up signs in again with `prompt=select_account`), and
-/// `shell.api-tokens`, which opens its web page in the browser.
+/// `shell.api-tokens`, which opens its web page in the browser, and `shell.impersonate`, which the app
+/// claims but draws no row for: the Start dialog is a staff job of the web shell (kn-dev spec p10/14 R39).
 public enum MenuActionTable {
     public static let implemented: [String] = [
-        "shell.api-tokens", "shell.density", "shell.sign-out", "shell.switch-assignment", "shell.switch-workspace",
+        "shell.api-tokens", "shell.density", "shell.impersonate", "shell.sign-out", "shell.switch-assignment", "shell.switch-workspace",
         "shell.theme-mode",
     ]
 }
