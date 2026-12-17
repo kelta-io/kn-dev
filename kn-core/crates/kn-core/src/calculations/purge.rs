@@ -63,6 +63,7 @@ impl PurgeHandler {
                 acting: &acting,
                 run: run.id,
             };
+            let run_id = records.wire_id(super::CALCULATION_RUNS, run.id);
             for output in kind.outputs.as_array().map(Vec::as_slice).unwrap_or_default() {
                 let (Some(collection), Some(run_field)) = (
                     output.get("collection").and_then(Value::as_str),
@@ -77,7 +78,7 @@ impl PurgeHandler {
                             &mut tx,
                             collection,
                             vec![
-                                (format!("filter[{run_field}][eq]"), run.id.to_string()),
+                                (format!("filter[{run_field}][eq]"), run_id.clone()),
                                 ("page[size]".to_owned(), "200".to_owned()),
                                 ("page[number]".to_owned(), "1".to_owned()),
                             ],

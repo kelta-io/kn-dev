@@ -137,7 +137,11 @@ pub(crate) async fn open<'db>(state: &'db Documents, head: &RequestHead, write: 
 
 /// The document `id` as the reader reads it: `404` for one that does not exist or fails C24.
 async fn readable(state: &Documents, opened: &mut Opened<'_>, id: &str) -> Result<(Row, access::Decision), ApiError> {
-    let id: Uuid = id.parse().map_err(|_| not_found())?;
+    let id = state
+        .records
+        .stored_id(super::DOCUMENTS, id)
+        .or_else(|| Uuid::try_parse(id).ok())
+        .ok_or_else(not_found)?;
     let row = store::by_id(&mut opened.tx, id)
         .await
         .map_err(|e| ApiError::internal(&e))?
@@ -181,7 +185,7 @@ pub(crate) async fn get(
 /// The list's parameters.
 struct ListQuery {
     collection: String,
-    record: Uuid,
+    record: String,
     size: usize,
     after: Option<Uuid>,
 }
@@ -208,10 +212,7 @@ fn list_query(raw: Option<&str>) -> Result<ListQuery, ApiError> {
     }
     let collection = collection
         .ok_or_else(|| ApiError::required_parameter("filter[collection]", "filter[collection] is required"))?;
-    let record = record
-        .ok_or_else(|| ApiError::required_parameter("filter[record]", "filter[record] is required"))?
-        .parse::<Uuid>()
-        .map_err(|_| not_found())?;
+    let record = record.ok_or_else(|| ApiError::required_parameter("filter[record]", "filter[record] is required"))?;
     Ok(ListQuery {
         collection,
         record,
@@ -245,9 +246,11 @@ pub(crate) async fn list(
         let Some((collection, scope)) = scopes.get(&mut opened.tx, &query.collection).await?.cloned() else {
             return Err(not_found());
         };
+        let record = super::generate::record_uuid(&collection.prefixes, &query.collection, &query.record)
+            .ok_or_else(not_found)?;
         if !reader
             .engine
-            .readable(&mut opened.tx, &collection, &scope, query.record)
+            .readable(&mut opened.tx, &collection, &scope, record)
             .await
             .map_err(ApiError::from)?
         {
@@ -270,7 +273,7 @@ pub(crate) async fn list(
             let batch = store::of_record(
                 &mut opened.tx,
                 &query.collection,
-                query.record,
+                record,
                 cursor,
                 i64::try_from(query.size + 1).unwrap_or(101),
             )
@@ -297,7 +300,7 @@ pub(crate) async fn list(
         let base = format!(
             "/{slug}/api/documents?filter%5Bcollection%5D={}&filter%5Brecord%5D={}&page%5Bsize%5D={}",
             url::form_urlencoded::byte_serialize(query.collection.as_bytes()).collect::<String>(),
-            query.record,
+            record,
             query.size
         );
         let mut links =
@@ -638,7 +641,10 @@ mod tests {
             "filter[collection]=invoices&filter[record]={record}&page[size]=5"
         )))
         .unwrap();
-        assert_eq!((ok.collection.as_str(), ok.record, ok.size), ("invoices", record, 5));
+        assert_eq!(
+            (ok.collection.as_str(), ok.record.as_str(), ok.size),
+            ("invoices", record.to_string().as_str(), 5)
+        );
         assert!(
             list_query(Some(&format!(
                 "filter[collection]=i&filter[record]={record}&page[size]=101"

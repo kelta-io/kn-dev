@@ -50,8 +50,12 @@ fn not_found() -> ApiError {
     error(StatusCode::NOT_FOUND, "NOT_FOUND", "no such calculation run", &[])
 }
 
-fn parse_id(text: &str) -> Result<Uuid, ApiError> {
-    text.parse().map_err(|_| not_found())
+fn parse_id(state: &Calculations, text: &str) -> Result<Uuid, ApiError> {
+    state
+        .records
+        .stored_id(CALCULATION_RUNS, text)
+        .or_else(|| Uuid::try_parse(text).ok())
+        .ok_or_else(not_found)
 }
 
 /// One request's reader or writer.
@@ -106,7 +110,7 @@ impl Opened<'_> {
 
 /// The run `id` the caller may read (its kind's permission), `404` otherwise.
 async fn visible(state: &Calculations, opened: &mut Opened<'_>, id: &str) -> Result<Run, ApiError> {
-    let id = parse_id(id)?;
+    let id = parse_id(state, id)?;
     let run = store::get_run(&mut opened.tx, id)
         .await
         .map_err(|e| ApiError::internal(&e))?
@@ -171,7 +175,7 @@ pub(crate) fn resource(slug: &str, run: &Run, current: bool) -> Value {
     })
 }
 
-fn parse_create(bytes: &[u8]) -> Result<Request, ApiError> {
+fn parse_create(state: &Calculations, bytes: &[u8]) -> Result<Request, ApiError> {
     let document: Value = serde_json::from_slice(bytes).map_err(|_| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -202,7 +206,7 @@ fn parse_create(bytes: &[u8]) -> Result<Request, ApiError> {
         document
             .pointer(&format!("/data/relationships/{name}/data/id"))
             .and_then(Value::as_str)
-            .and_then(|s| s.parse().ok())
+            .and_then(|s| parse_id(state, s).ok())
     };
     for name in ["version", "status", "snapshot"] {
         if attributes.contains_key(name) {
@@ -236,7 +240,7 @@ pub(crate) async fn add(
     let ctx = core_api::records::context(request_id.clone(), &head, state.records.settings());
     let answer = async {
         let mut opened = open(&state, &head, true).await?;
-        let request = parse_create(&bytes)?;
+        let request = parse_create(&state, &bytes)?;
         let kind = store::kind(&mut opened.tx, &request.kind)
             .await
             .map_err(|e| ApiError::internal(&e))?
@@ -341,7 +345,7 @@ pub(crate) async fn list(
             after: None,
         };
         if let Some(after) = param(&pairs, "page[after]") {
-            let id = parse_id(after)?;
+            let id = parse_id(&state, after)?;
             filter.after = store::list_runs(
                 &mut opened.tx,
                 &store::Filter {

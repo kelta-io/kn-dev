@@ -2,14 +2,14 @@
 
 use super::*;
 
-/// C29: the parameters and their defaults; a record id that is no UUID is `Document.NotFound`.
+/// C29: the parameters and their defaults; a malformed record id is `Document.NotFound`.
 #[test]
 fn parameters_are_read_and_checked() {
     let id = Uuid::now_v7();
     let read = parameters(&json!({"template": "invoice", "record": id.to_string()})).unwrap();
     assert_eq!(
         (read.template.as_str(), read.record, read.collection),
-        ("invoice", id, None)
+        ("invoice", id.to_string(), None)
     );
     let read = parameters(&json!({"template": "invoice", "record": id.to_string(), "collection": "invoices"})).unwrap();
     assert_eq!(read.collection.as_deref(), Some("invoices"));

@@ -516,6 +516,18 @@ impl PlanHandler {
         limits: &CalcSettings,
     ) -> Result<(Vec<Uuid>, i32), ApiError> {
         let collection = kind.subject_collection.as_str();
+        let resolved = self
+            .state
+            .records
+            .engine()
+            .resolve(tx, collection, core_query::Fresh::Registry)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let prefixes = &resolved.collection.prefixes;
+        let stored_id = |resource: &Value| {
+            let id = resource.get("id")?.as_str()?;
+            prefixes.stored_or_bare(collection, id).ok()
+        };
         let size = 1000usize;
         if let Some(ids) = run.subjects.get("ids").and_then(Value::as_array) {
             let mut wanted: Vec<Uuid> = ids
@@ -526,16 +538,17 @@ impl PlanHandler {
             wanted.dedup();
             let mut found = Vec::new();
             for batch in wanted.chunks(200) {
-                let list = batch.iter().map(Uuid::to_string).collect::<Vec<_>>().join(",");
+                let list = batch
+                    .iter()
+                    .map(|id| prefixes.wire(collection, &id.to_string()))
+                    .collect::<Vec<_>>()
+                    .join(",");
                 let params = vec![
                     ("filter[id][in]".to_owned(), list),
                     ("page[size]".to_owned(), "200".to_owned()),
                 ];
-                for resource in reader.list(tx, collection, params).await? {
-                    if let Some(id) = resource.get("id").and_then(Value::as_str).and_then(|s| s.parse().ok()) {
-                        found.push(id);
-                    }
-                }
+                let page = reader.list(tx, collection, params).await?;
+                found.extend(page.iter().filter_map(stored_id));
             }
             found.sort();
             let skipped = i32::try_from(wanted.len().saturating_sub(found.len())).unwrap_or(i32::MAX);
@@ -555,10 +568,7 @@ impl PlanHandler {
             params.push(("page[number]".to_owned(), number.to_string()));
             let page = reader.list(tx, collection, params).await?;
             let count = page.len();
-            found.extend(
-                page.iter()
-                    .filter_map(|r| r.get("id").and_then(Value::as_str).and_then(|s| s.parse::<Uuid>().ok())),
-            );
+            found.extend(page.iter().filter_map(stored_id));
             if count < size || u64::try_from(found.len()).unwrap_or(u64::MAX) > limits.max_subjects {
                 break;
             }
@@ -576,8 +586,17 @@ impl PlanHandler {
         subject: Uuid,
         pinned: &Value,
     ) -> Result<Option<Value>, ApiError> {
+        let collection = &kind.subject_collection;
+        let resolved = self
+            .state
+            .records
+            .engine()
+            .resolve(tx, collection, core_query::Fresh::Registry)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let id = resolved.collection.prefixes.wire(collection, &subject.to_string());
         let params = vec![
-            ("filter[id][eq]".to_owned(), subject.to_string()),
+            ("filter[id][eq]".to_owned(), id),
             ("page[size]".to_owned(), "1".to_owned()),
         ];
         let Some(resource) = reader

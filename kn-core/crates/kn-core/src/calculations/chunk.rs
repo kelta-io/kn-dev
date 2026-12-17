@@ -529,6 +529,18 @@ impl ChunkHandler {
         subject: Uuid,
         rows: &Rows,
     ) -> Result<Vec<PendingReceipt>, ApiError> {
+        let records = &self.state.records;
+        let run_id = records.wire_id(CALCULATION_RUNS, run.id);
+        let subject_collection = &kind.subject_collection;
+        let resolved = records
+            .engine()
+            .resolve(tx, subject_collection, core_query::Fresh::Registry)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let subject_id = resolved
+            .collection
+            .prefixes
+            .wire(subject_collection, &subject.to_string());
         let mut receipts = Vec::new();
         let mut lines = vec![0u64; declared.len()];
         for (index, row) in rows {
@@ -541,11 +553,11 @@ impl ChunkHandler {
             let mut relationships = Map::new();
             relationships.insert(
                 output.run_field.to_owned(),
-                json!({"data": {"type": CALCULATION_RUNS, "id": run.id.to_string()}}),
+                json!({"data": {"type": CALCULATION_RUNS, "id": run_id}}),
             );
             relationships.insert(
                 output.subject_field.to_owned(),
-                json!({"data": {"type": kind.subject_collection, "id": subject.to_string()}}),
+                json!({"data": {"type": subject_collection, "id": subject_id}}),
             );
             let document = json!({"data": {
                 "type": output.collection,
