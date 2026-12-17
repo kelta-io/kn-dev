@@ -40,6 +40,10 @@
       "maxLength": 50,
       "description": "The collection's icon, a name of the icon set (kn-dev spec p8/14 R10); null when it has none."
     },
+    "deprecated": {
+      "type": "boolean",
+      "description": "The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated`; the API is unchanged. Absent means false."
+    },
     "displayField": {
       "type": [
         "string",
@@ -225,6 +229,10 @@
         "immutable": {
           "type": "boolean",
           "description": "Set on create only; an update that changes it is refused."
+        },
+        "deprecated": {
+          "type": "boolean",
+          "description": "The field is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its property `deprecated`; the API is unchanged. Absent means false."
         },
         "isRelationship": {
           "type": "boolean"

@@ -714,6 +714,10 @@ pub struct FieldSpec {
     /// A `field-types` key, canonical (no alias).
     #[serde(rename = "type")]
     pub type_key: String,
+    /// The field is deprecated (kn-dev spec p10/15 R27, R28): the document marks its property
+    /// `deprecated`; the API is unchanged.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deprecated: bool,
     /// The column; default the snake_case of `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = r"^[a-z_][a-z0-9_]{0,62}$"))]
@@ -956,6 +960,7 @@ impl FieldSpec {
             filled: false,
             principal_email: false,
             icon: false,
+            deprecated: false,
             access: Access::Always(false),
         }
     }
@@ -1100,6 +1105,10 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 50))]
     pub icon: Option<String>,
+    /// The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant OpenAPI document marks
+    /// its operations `deprecated` and the definition serves the flag; nothing else changes.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deprecated: bool,
     /// With `treeScope: node` (kn-dev spec p9/07 R14), its `treeReads` (`down` or `down-and-up`); absent is `down`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = "^(down|down-and-up)$"))]

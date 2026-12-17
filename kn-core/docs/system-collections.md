@@ -209,6 +209,7 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
 | `description` | `STRING` | `description` | ≤ 500 chars | Free-text description of what this record is for. |
 | `icon` | `STRING` | `icon` | ≤ 50 chars | The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own. |
+| `deprecated` | `BOOLEAN` | `deprecated` | default `false` | Whether the collection is deprecated: its operations are marked deprecated in the tenant's OpenAPI document and the definition serves the flag. Nothing else changes. |
 | `treeScope` | `STRING` | `tree_scope` | default `"node"`, one of node, tenant, root, ≤ 10 chars | Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them). |
 | `treeReads` | `STRING` | `tree_reads` | one of down, down-and-up, ≤ 20 chars | On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection. |
 | `path` | `STRING` | `path` | system-maintained, ≤ 255 chars | API path the collection's records are served at. |
@@ -270,6 +271,7 @@ Immutable: `collectionId`, `columnName`.
 | `referenceCollectionId` | `LOOKUP` → `collections` | `reference_collection_id` |  | Id of the collection a relationship field points at. |
 | `hierarchical` | `BOOLEAN` | `hierarchical` | default `false` | Whether a LOOKUP on its own collection is a tree: the ancestorsOf and descendantOf filters, the cycle check on writes and the tree picker. |
 | `trackHistory` | `BOOLEAN` | `track_history` | default `false` | Whether value changes are recorded in field history. |
+| `deprecated` | `BOOLEAN` | `deprecated` | default `false` | Whether the field is deprecated: its property is marked deprecated in the tenant's OpenAPI document and the definition serves the flag. The API is unchanged. |
 | `systemMaintained` | `BOOLEAN` | `system_maintained` | default `false` | Whether only flows and other internal paths may set or change the value; an API write that sets or changes it is rejected with 400. |
 | `searchable` | `BOOLEAN` | `searchable` | default `false` | Whether the field's values are indexed for full-text search. |
 | `immutable` | `BOOLEAN` | `immutable` | default `false` | Whether an update may resend the stored value but never change it. |

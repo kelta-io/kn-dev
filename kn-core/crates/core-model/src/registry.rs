@@ -1053,6 +1053,7 @@ impl SystemCollectionRegistry {
                 flow_access: crate::FlowAccess::None,
                 agent: None,
                 icon: None,
+                deprecated: false,
                 fields: resource.fields.clone(),
             };
             let collection = resolve(

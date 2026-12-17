@@ -191,6 +191,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         flow_access: FlowAccess::None,
         agent: None,
         icon: None,
+        deprecated: false,
         fields,
     }
 }
@@ -487,6 +488,11 @@ fn collections_collection() -> CollectionSpec {
                     "The collection's icon, a name of the icon set: drawn beside its records' header, reference \
                      chips, related lists and menu links without an icon of their own.",
                 ),
+                // Kn-dev spec p10/15 R27, R28.
+                field("deprecated", "BOOLEAN").default_value(json!(false)).describe(
+                    "Whether the collection is deprecated: its operations are marked deprecated in the tenant's \
+                     OpenAPI document and the definition serves the flag. Nothing else changes.",
+                ),
                 // Kn-dev spec p9/03 R13, R14: where the collection's rows sit in the org tree.
                 field("treeScope", "STRING")
                     .max(10)
@@ -755,6 +761,11 @@ fn fields() -> CollectionSpec {
                 field("trackHistory", "BOOLEAN")
                     .default_value(json!(false))
                     .describe("Whether value changes are recorded in field history."),
+                // Kn-dev spec p10/15 R27, R28.
+                field("deprecated", "BOOLEAN").default_value(json!(false)).describe(
+                    "Whether the field is deprecated: its property is marked deprecated in the tenant's OpenAPI \
+                     document and the definition serves the flag. The API is unchanged.",
+                ),
                 field("systemMaintained", "BOOLEAN")
                     .default_value(json!(false))
                     .describe(

@@ -182,6 +182,46 @@ mod tests {
         }
     }
 
+    /// Kn-dev spec p10/15 R27, R28: the process's router puts the deprecation layer on the
+    /// services' routes. A fixture operation named by the table answers `Deprecation`, `Sunset`
+    /// and `Link`, on the router the listener serves; its replacement and a probe answer none.
+    #[tokio::test]
+    async fn a_deprecated_fixture_operation_answers_its_headers_on_the_listener_router() {
+        let table = crate::deprecation::Deprecations::parse(
+            r#"{"operations": [{"method": "GET", "path": "/api/fixture-old/{id}", "operationId": "getFixtureOld",
+                "sunset": "2027-06-30", "replacedBy": {"operationId": "getFixtureNew", "path": "/api/fixture-new/{id}"}}]}"#,
+        )
+        .unwrap();
+        let state = Arc::new(HealthState::default());
+        state.readiness.mark_ready();
+        let routes = Routes::new()
+            .get("/api/fixture-old/{id}", || async { "old" })
+            .get("/api/fixture-new/{id}", || async { "new" });
+        let router = listener_router(routes, None, Limits::default(), state, None, Some(Arc::new(table)));
+        let call = |path: &'static str| {
+            let router = router.clone();
+            async move {
+                router
+                    .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap()
+            }
+        };
+        let old = call("/api/fixture-old/3").await;
+        assert_eq!(old.status(), 200);
+        assert_eq!(old.headers()["deprecation"], "true");
+        assert_eq!(old.headers()["sunset"], "Wed, 30 Jun 2027 00:00:00 GMT");
+        assert_eq!(
+            old.headers()["link"],
+            "</api/fixture-new/{id}>; rel=\"successor-version\""
+        );
+        for path in ["/api/fixture-new/3", health::HEALTH] {
+            let other = call(path).await;
+            assert!(other.headers().get("deprecation").is_none(), "{path}");
+            assert!(other.headers().get("sunset").is_none(), "{path}");
+        }
+    }
+
     /// Spec p1/08 C4, R3: every service response carries the request id (the header's when
     /// valid), the fallback answers an unmatched path and the 405 fallback a wrong method, both
     /// inside the request-id layer; the handler sees the same id.

@@ -267,6 +267,10 @@
           "description": "A system collection an `analytics-schemas` view may read (kn-dev spec p10/17 R2): core's\npackage sets it for `org-nodes` and `org-node-types` only. A user collection is always\nexposable by the tenant; this attribute is closed on every other system collection.",
           "type": "boolean"
         },
+        "deprecated": {
+          "description": "The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant OpenAPI document marks\nits operations `deprecated` and the definition serves the flag; nothing else changes.",
+          "type": "boolean"
+        },
         "description": {
           "description": "What the collection holds.",
           "maxLength": 500,
@@ -557,6 +561,10 @@
         },
         "default": {
           "description": "Filled on create when absent."
+        },
+        "deprecated": {
+          "description": "The field is deprecated (kn-dev spec p10/15 R27, R28): the document marks its property\n`deprecated`; the API is unchanged.",
+          "type": "boolean"
         },
         "derived": {
           "description": "Computed from other attributes: a write may send only the computed value; never in the\nitem form (spec p2/08).",

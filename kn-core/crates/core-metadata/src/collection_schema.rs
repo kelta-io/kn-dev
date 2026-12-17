@@ -793,6 +793,8 @@ fn build(
             json!(entry_unique || row.get("uniqueConstraint").and_then(Value::as_bool).unwrap_or(false)),
         );
         field.insert("immutable".into(), flag("immutable"));
+        // Kn-dev spec p10/15 R28.
+        field.insert("deprecated".into(), flag("deprecated"));
         field.insert("isRelationship".into(), json!(relationship.is_some()));
         field.insert(
             "description".into(),
@@ -932,6 +934,8 @@ fn build(
         "systemCollection": system,
         "readOnly": read_only,
         "icon": icon,
+        // Kn-dev spec p10/15 R28: a flag, `false` when unset.
+        "deprecated": collection.get("deprecated").and_then(Value::as_bool).unwrap_or(false),
         "displayField": display_field,
         "trackHistory": collection.get("trackHistory").and_then(Value::as_bool).unwrap_or(false),
         "kind": kind,

@@ -747,7 +747,7 @@
       "title": "classification",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 34
+      "x-kn-order": 35
     },
     "collectionId": {
       "description": "Collection this row belongs to.",
@@ -771,7 +771,7 @@
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-immutable": true,
-      "x-kn-order": 32
+      "x-kn-order": 33
     },
     "constraints": {
       "description": "JSON validation constraints for the field.",
@@ -784,6 +784,14 @@
       "title": "defaultValue",
       "x-kn-field-type": "JSON",
       "x-kn-order": 8
+    },
+    "deprecated": {
+      "default": false,
+      "description": "Whether the field is deprecated: its property is marked deprecated in the tenant's OpenAPI document and the definition serves the flag. The API is unchanged.",
+      "title": "deprecated",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 29
     },
     "derive": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json",
@@ -821,7 +829,7 @@
       "title": "encrypted",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 33
+      "x-kn-order": 34
     },
     "erasureAction": {
       "description": "What an erasure does to the value: clear, replace or keep. Blank: clear for a classified field, keep for any other.",
@@ -833,7 +841,7 @@
       "title": "erasureAction",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 35
+      "x-kn-order": 36
     },
     "erasureReplacement": {
       "description": "The value replace writes; {id} is the record id. Only with erasureAction replace.",
@@ -841,7 +849,7 @@
       "title": "erasureReplacement",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 36
+      "x-kn-order": 37
     },
     "fieldOrder": {
       "description": "Ordinal position of the field within the collection.",
@@ -895,7 +903,7 @@
       "title": "immutable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 31
+      "x-kn-order": 32
     },
     "indexed": {
       "default": false,
@@ -997,7 +1005,7 @@
       "title": "searchable",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 30
+      "x-kn-order": 31
     },
     "systemMaintained": {
       "default": false,
@@ -1005,7 +1013,7 @@
       "title": "systemMaintained",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 29
+      "x-kn-order": 30
     },
     "trackHistory": {
       "default": false,

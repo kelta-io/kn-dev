@@ -29,12 +29,13 @@ use crate::store::{self, Record, Tx};
 pub const RESOURCE_TYPE: &str = "collection-definitions";
 
 /// The collection keys a tenant may set.
-pub const COLLECTION_KEYS: [&str; 12] = [
+pub const COLLECTION_KEYS: [&str; 13] = [
     "name",
     "displayName",
     "description",
     "active",
     "icon",
+    "deprecated",
     "treeScope",
     "treeReads",
     "displayField",
@@ -45,7 +46,7 @@ pub const COLLECTION_KEYS: [&str; 12] = [
 ];
 
 /// The field keys a tenant may set.
-pub const FIELD_KEYS: [&str; 23] = [
+pub const FIELD_KEYS: [&str; 24] = [
     "name",
     "type",
     "displayName",
@@ -69,6 +70,7 @@ pub const FIELD_KEYS: [&str; 23] = [
     "derive",
     "money",
     "display",
+    "deprecated",
 ];
 
 /// The keys of a field's `reference`.
@@ -321,6 +323,7 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("derive", "derive"),
         ("money", "money"),
         ("display", "display"),
+        ("deprecated", "deprecated"),
     ] {
         if let Some(value) = field.get(key) {
             body.insert(attribute.into(), value.clone());
@@ -596,6 +599,7 @@ pub async fn define(
         "description",
         "active",
         "icon",
+        "deprecated",
         "treeScope",
         "treeReads",
     ] {
