@@ -57,9 +57,7 @@ describe('fields', () => {
   it('uses the collection label without a human-readable display value', () => {
     expect(displayValue(resource('readings', 'r1', {}), READINGS)).toBe('Readings');
     expect(displayValue(resource('tasks', 't1', { title: null }), TASKS)).toBe('Tasks');
-    expect(displayValue(resource('tasks', 't1', { title: '0190a000-0000-7000-8000-000000000001' }), TASKS)).toBe(
-      'Tasks',
-    );
+    expect(displayValue(resource('tasks', 't1', { title: 'tsk_02y92jMBzpuyVNAm2mKVwk' }), TASKS)).toBe('Tasks');
     expect(displayValue(resource('tasks', 't1', { title: 'A' }), TASKS)).toBe('A');
   });
 

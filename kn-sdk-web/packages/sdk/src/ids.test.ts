@@ -1,14 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeWireId, encodeWireId, isWireId, wireIdPrefix } from './ids.ts';
-
-const vectors = JSON.parse(
-  readFileSync(new URL('../../../../kn-protocol/ids.vectors.json', import.meta.url), 'utf8'),
-) as {
-  encode: { prefix: string; uuid: string; wire: string }[];
-  malformed: string[];
-  bareUuid: string[];
-};
+import vectors from './schemas/ids.vectors.json' with { type: 'json' };
 
 describe('wire ids', () => {
   it('the same vectors as kn-wire-id', () => {

@@ -248,6 +248,9 @@ jobs:
       - name: CODEOWNERS is generated and every path matches (D11, T15)
         timeout-minutes: 2
         run: python3 scripts/codeowners.py --check
+      - name: Install Python dependencies for the wire ID lint
+        timeout-minutes: 2
+        run: python3 -m pip install --require-hashes -r scripts/requirements-distribution.txt
       - name: Wire ids in the contracts are classified (p10/09 R41)
         timeout-minutes: 2
         run: python3 scripts/lint-ids.py

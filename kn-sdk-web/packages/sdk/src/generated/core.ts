@@ -7,7 +7,7 @@
  * auth-methods: 0411aedd7dc93c7c34cb1b13c91c87ec640b9989b55706a2d72ddb5974576b26
  * calculation-kinds: 8043d8d4051492de14036635e9d24690ae1a8b5e5dd3556b961d3b118498b8ff
  * channel-providers: 111ba0d91eca0baf9a91eff04f383fd8bb2d996cbdd6a6e2319567348e39efc8
- * collections: 5fed7b291258a9608712512bbca8949a324e898871fb8e85445df95a1a11e663
+ * collections: 2edea798cec07a53395b74dcef03706285d5282305eaa831a58998a2415af68c
  * components: a183059e887d5134f7caca427ce6921ccca90ef4a435945ee93f0be12ace0b87
  * connected-apps: 90e343a686bc90768f30c64250c6acf75109383321b41713614b6ac98956767f
  * connectors: 2cc43550a691d39dcfd9703c5da058ba252f5f510265f5bd6e61c40ef507a70e
@@ -1319,6 +1319,13 @@ export interface CollectionsAttributes {
    */
   readonly name: string;
   /**
+   * idPrefix
+   * The prefix of the collection's wire ids (`<prefix>_<22 characters>`): three lowercase letters, unique in the tenant over every collection, set at creation, never changed.
+   * @x-kn-immutable true
+   * @maxLength 3
+   */
+  readonly idPrefix: string;
+  /**
    * displayName
    * Label shown in the UI instead of the raw name.
    * @maxLength 100
@@ -1480,6 +1487,13 @@ export interface CollectionsCreate {
    * @maxLength 100
    */
     readonly name: string;
+  /**
+   * idPrefix
+   * The prefix of the collection's wire ids (`<prefix>_<22 characters>`): three lowercase letters, unique in the tenant over every collection, set at creation, never changed.
+   * @x-kn-immutable true
+   * @maxLength 3
+   */
+    readonly idPrefix: string;
   /**
    * displayName
    * Label shown in the UI instead of the raw name.

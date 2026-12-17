@@ -141,7 +141,7 @@ test('the codes reach, placement and the tree settings answer (p9/03 C16)', () =
 
 test('a collection has tree settings, a unique key a scope (p9/03 R13, R14, R31)', () => {
   const check = metadataAjv().getSchema('https://schemas.kelta.io/kn-protocol/schemas/metadata/collection-definition.v1.schema.json')
-  const define = (attributes) => ({ data: { type: 'collection-definitions', attributes: { name: 'shared_rates', ...attributes } } })
+  const define = (attributes) => ({ data: { type: 'collection-definitions', attributes: { name: 'shared_rates', idPrefix: 'srt', ...attributes } } })
   assert.ok(check(define({})), 'both are optional')
   assert.ok(check(define({ treeScope: 'node', treeReads: 'down-and-up' })))
   assert.ok(check(define({ treeScope: 'tenant', treeReads: null })))

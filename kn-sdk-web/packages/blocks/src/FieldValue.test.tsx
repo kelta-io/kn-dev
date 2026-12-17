@@ -103,7 +103,7 @@ describe('FieldValue', () => {
   it('shows a reference by its display value, or an unavailable label, and links it with a record route', async () => {
     renderBlock(
       <>
-        <FieldValue field={fieldOf('owner')} value="0190a000-0000-7000-8000-000000000001" testId="bare" />
+        <FieldValue field={fieldOf('owner')} value="usr_02y92jMBzpuyVNAm2mKVwk" testId="bare" />
         <FieldValue
           field={fieldOf('owner')}
           value="p1"
