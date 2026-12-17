@@ -119,6 +119,8 @@ impl ActorKind {
             "app" => Some(ActorKind::App),
             "service" => Some(ActorKind::Service),
             "delegated" => Some(ActorKind::Delegated),
+            // A staff user acting as the user: the actor is the user, `via` names the staff.
+            "impersonation" => Some(ActorKind::Person),
             _ => None,
         }
     }
@@ -228,6 +230,9 @@ impl ViaKind {
 pub enum ViaType {
     /// A module install's service principal.
     Module,
+    /// A staff user acting as the `user` actor through an impersonation token (kn-dev spec
+    /// p10/14 R49).
+    Staff,
 }
 
 impl Actor {
@@ -292,6 +297,20 @@ impl Actor {
             via: Some(Via {
                 via_type: ViaType::Module,
                 user_id: principal,
+                module: None,
+                kind: None,
+            }),
+            ..Self::user(id)
+        }
+    }
+
+    /// A user of the event's tenant whom the staff user `staff` acts as, through an impersonation
+    /// token (kn-dev spec p10/14 R49): a `person` whose `via` is `{type: staff, userId}`.
+    pub fn user_via_staff(id: Uuid, staff: Uuid) -> Self {
+        Self {
+            via: Some(Via {
+                via_type: ViaType::Staff,
+                user_id: staff,
                 module: None,
                 kind: None,
             }),

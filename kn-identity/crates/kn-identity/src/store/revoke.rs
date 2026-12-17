@@ -165,6 +165,14 @@ pub enum Reason {
     /// The identity provider's back-channel logout token ended the session (kn-dev spec p10/14
     /// R22).
     IdpLogout,
+    /// The actor or a manager ended a staff impersonation (kn-dev spec p10/14 R44).
+    ImpersonationEnded,
+    /// A staff user's new impersonation ended their oldest (R43).
+    ImpersonationSuperseded,
+    /// The tenant turned impersonation off (R53).
+    ImpersonationDisabled,
+    /// The staff user lost the permission an impersonation needs (R53).
+    ImpersonationPermissionLost,
 }
 
 impl Reason {
@@ -202,11 +210,15 @@ impl Reason {
             Self::MethodRemoved => "method-removed",
             Self::UserAnonymized => "user-anonymized",
             Self::IdpLogout => "idp-logout",
+            Self::ImpersonationEnded => "impersonation-ended",
+            Self::ImpersonationSuperseded => "impersonation-superseded",
+            Self::ImpersonationDisabled => "impersonation-disabled",
+            Self::ImpersonationPermissionLost => "impersonation-permission-lost",
         }
     }
 
     /// Every reason.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 35] = [
         Self::SignOut,
         Self::RefreshReuse,
         Self::CodeReuse,
@@ -238,6 +250,10 @@ impl Reason {
         Self::MethodRemoved,
         Self::UserAnonymized,
         Self::IdpLogout,
+        Self::ImpersonationEnded,
+        Self::ImpersonationSuperseded,
+        Self::ImpersonationDisabled,
+        Self::ImpersonationPermissionLost,
     ];
 }
 
@@ -287,6 +303,13 @@ const UPDATE_SOURCED: &str = "UPDATE identity.grant SET revoked_at = now(), revo
      WHERE tenant_id = $1 AND user_id = $2 AND source_type = 'access-token' AND revoked_at IS NULL \
      AND source_ref IN (SELECT access_jti::text FROM identity.grant_token WHERE tenant_id = $1 AND grant_id = ANY($4)) \
      RETURNING id, client_id";
+/// Kn-dev spec p10/14 R53: the staff impersonations whose source is one of the lock user's grants
+/// `$4`: a sign-out, a revoke or an inactive actor ends the sessions opened through it. Their
+/// `user_id` is the target, not the lock user: the mint holds both users' locks, so this lock
+/// alone serializes the revoke with every mint the actor is in.
+const UPDATE_IMPERSONATIONS: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND source_type = 'impersonation' AND source_grant_id = ANY($4) \
+     AND actor_user_id = $2 AND revoked_at IS NULL RETURNING id, client_id, user_id";
 /// C16: the delegated grants in which the lock user acts, of any caller.
 const UPDATE_ACTING: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
      WHERE tenant_id = $1 AND actor_user_id = $2 AND revoked_at IS NULL RETURNING id, client_id, user_id";
@@ -406,6 +429,20 @@ impl Revocations {
                 revoked.push(RevokedGrant {
                     id: row.try_get("id")?,
                     user_id: user,
+                    client_id: row.try_get("client_id")?,
+                    reason,
+                    markers: 0,
+                });
+            }
+        }
+        // Kn-dev spec p10/14 R53: the impersonations the lock user's revoked grants opened.
+        if !revoked.is_empty() {
+            let own: Vec<Uuid> = revoked.iter().map(|g| g.id).collect();
+            let opened = base(UPDATE_IMPERSONATIONS).bind(&own).fetch_all(tx.conn()).await?;
+            for row in &opened {
+                revoked.push(RevokedGrant {
+                    id: row.try_get("id")?,
+                    user_id: row.try_get("user_id")?,
                     client_id: row.try_get("client_id")?,
                     reason,
                     markers: 0,

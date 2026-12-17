@@ -798,7 +798,31 @@ async fn me(
     if !include.is_empty() {
         document_ = document_.include([permissions_resource(&state, &caller, &links).await?]);
     }
-    Ok(document(StatusCode::OK, document_.to_value()))
+    let mut body = document_.to_value();
+    // Kn-dev spec p10/14 R50: on an impersonation token, who acts and how. `expiresAt` is the
+    // token's own, which only the opener's answer carries (deviation D1: no assertion names it).
+    if let Some(staff) = caller.principal.staff {
+        let mut tx = state
+            .db
+            .begin_tenant(&caller.tenant.scope(), caller.node_binding())
+            .await?;
+        let by = crate::principal::read_bound(
+            &mut tx,
+            staff.actor,
+            false,
+            core_identity_data::assignments::Bound::Unbound,
+        )
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+        tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
+        body["meta"] = serde_json::json!({
+            "impersonation": {
+                "by": {"id": staff.actor, "displayName": by.map(|p| p.display_name)},
+                "mode": if staff.read_only { "read-only" } else { "read-write" },
+            }
+        });
+    }
+    Ok(document(StatusCode::OK, body))
 }
 
 /// `GET /{slug}/api/me/org-assignments` (kn-dev spec p9/02 R27): the caller's live assignments
@@ -1565,6 +1589,10 @@ async fn create_tenant(
         // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
         Some(kn_service::assertion::Amr::Delegated) => {
             return Err(ApiError::forbidden("A delegated token cannot provision a tenant"));
+        }
+        // An impersonation never provisions a tenant (kn-dev spec p10/14 R47).
+        Some(kn_service::assertion::Amr::Impersonation) => {
+            return Err(ApiError::forbidden("An impersonation cannot provision a tenant"));
         }
         None => return Err(ApiError::busy(&"verified provision provenance unavailable")),
     };

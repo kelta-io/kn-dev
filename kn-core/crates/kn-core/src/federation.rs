@@ -22,6 +22,7 @@
 //!   redirect URI the admin registers at the provider; null when core has no issuer base.
 
 pub mod discovery;
+pub mod impersonation;
 pub mod job;
 pub mod provision;
 
@@ -221,6 +222,7 @@ where
     routes
         .post_api(PATH, &kn_jsonapi::Policy::NONE, rediscover)
         .post(provision::PATH, provision::route)
+        .post(impersonation::PATH, impersonation::route)
 }
 
 /// `POST /{slug}/api/oidc-provider-discoveries`.

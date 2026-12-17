@@ -935,6 +935,16 @@ details! {
     /// `federation.backchannel-logout` (kn-dev spec p10/14 R24): the provider, the sessions ended
     /// and whether the token named a `sid`. Never the token, `jti`, `sub` or `sid`.
     "federation.backchannel-logout" => FederationBackchannelLogout { provider: String, sessions_ended: u32, sid_present: bool }
+    /// `impersonation.started` (kn-dev spec p10/14 R49): the staff user's stated reason, the mode,
+    /// the target's bound assignment, the expiry and the lifetime. Never a token or its `jti`.
+    "impersonation.started" => ImpersonationStarted { reason: String, mode: String, assignment: Uuid, expires_at: String, ttl_seconds: u32 }
+    /// `impersonation.ended` (kn-dev spec p10/14 R49): why it ended (`expired`, `ended`,
+    /// `superseded`, `actor-ended`, `actor-inactive`, `target-inactive`, `actor-session-ended`,
+    /// `permission-lost`, `disabled`, `user-anonymized`).
+    "impersonation.ended" => ImpersonationEnded { reason: String }
+    /// `impersonation.refused` (kn-dev spec p10/14 R49): the refusal's code, coalesced per actor
+    /// per minute.
+    "impersonation.refused" => ImpersonationRefused { reason: String }
     /// `federated-user.remapped` (kn-dev spec p5/07 C14): the changed fields, the profile names
     /// when the profile changed, the skipped attributes.
     "federated-user.remapped" => FederatedUserRemapped {

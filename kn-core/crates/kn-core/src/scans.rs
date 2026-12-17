@@ -353,6 +353,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:federation", ROUTE),
     ("kn-core:federation/job", BACKGROUND),
     ("kn-core:federation/provision", INTERNAL),
+    ("kn-core:federation/impersonation", INTERNAL),
     ("kn-core:flow_events", BACKGROUND),
     ("kn-core:flow_records", BACKGROUND),
     ("kn-core:internal/email_verifications", INTERNAL),

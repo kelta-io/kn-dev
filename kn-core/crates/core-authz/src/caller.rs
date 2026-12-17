@@ -248,6 +248,9 @@ impl Authenticator {
         }
         match read {
             Some(mut principal) if principal.status == ACTIVE => {
+                // Kn-dev spec p10/14 R48: an impersonation is decided as the target; the staff
+                // user rides along for attribution.
+                principal.staff = impersonation_staff(&assertion)?;
                 // Kn-dev spec p8/06 R4: a read-only grant passes only a read, decided here from
                 // the verified method and path, once.
                 if principal.delegation.is_some() {
@@ -320,6 +323,24 @@ pub fn bound_live(principal: &core_identity_data::me::Principal, binding: &kn_se
 pub fn delegated_via(assertion: &Assertion) -> Result<Option<uuid::Uuid>, Refusal> {
     match assertion.amr {
         Some(kn_service::assertion::Amr::Delegated) => assertion.actor.map(Some).ok_or(Refusal::Forbidden),
+        _ => Ok(None),
+    }
+}
+
+/// The staff user and `ro` of an `amr` `impersonation` assertion (kn-dev spec p10/14 R45, R48),
+/// `None` on every other. An impersonation assertion without `act` fails closed (`403`); the
+/// verifier refuses one already.
+pub fn impersonation_staff(assertion: &Assertion) -> Result<Option<core_identity_data::me::Staff>, Refusal> {
+    match assertion.amr {
+        Some(kn_service::assertion::Amr::Impersonation) => assertion
+            .actor
+            .map(|actor| {
+                Some(core_identity_data::me::Staff {
+                    actor,
+                    read_only: assertion.read_only,
+                })
+            })
+            .ok_or(Refusal::Forbidden),
         _ => Ok(None),
     }
 }

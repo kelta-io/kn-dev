@@ -111,6 +111,7 @@ impl Identity {
                 id: actor,
                 platform_admin: false,
                 via,
+                staff: None,
                 binding: None,
                 run: true,
             }),
@@ -192,6 +193,8 @@ struct User {
     platform_admin: bool,
     /// The verified `act` claim of a delegated assertion (kn-dev spec p5/01 C11).
     via: Option<Uuid>,
+    /// The staff user and `ro` of an `amr` `impersonation` assertion (kn-dev spec p10/14 R45).
+    staff: Option<core_identity_data::me::Staff>,
     /// The assertion's `nid` and `aid` (kn-dev spec p9/02 R26); `None` for a run, which reads
     /// its actor at the root.
     binding: Option<kn_service::assertion::Binding>,
@@ -854,6 +857,8 @@ impl Gate for RecordGate {
             // Kn-dev spec p10/19 R1: the audit actor's kind follows the verified credential.
             if let Some(principal) = &mut read {
                 principal.credential = identity.amr.map(kn_service::assertion::Amr::as_str);
+                // Kn-dev spec p10/14 R48: the request is the target's; the staff user rides along.
+                principal.staff = user.staff;
             }
             match (read, user.via) {
                 (Some(principal), None) if principal.status == ACTIVE => Ok(RecordCaller::User(Box::new(principal))),
@@ -1192,6 +1197,8 @@ impl Gate for RecordGate {
             kn_service::assertion::Amr::Delegated => None,
             // An app acting for a user is held like a PAT (kn-dev spec p5/08 C17).
             kn_service::assertion::Amr::App => Some(core_events::invitations::Initiator::Pat { tenant_id, user_id }),
+            // A staff impersonation mints no invitation (kn-dev spec p10/14 R47).
+            kn_service::assertion::Amr::Impersonation => None,
         }
     }
 
@@ -1316,8 +1323,12 @@ impl Gate for RecordGate {
             RecordCaller::User(principal) => Some(Actor::User {
                 tenant_id: principal.tenant_id,
                 user_id: principal.user_id,
-                via: principal.via(),
-                credential: principal.credential.and_then(core_metadata::Amr::of_name),
+                // Kn-dev spec p10/14 R48: `changedVia` is the staff user on an impersonation.
+                via: principal.via().or(principal.staff.map(|staff| staff.actor)),
+                credential: match principal.staff {
+                    Some(staff) if staff.read_only => Some(core_metadata::Amr::ImpersonationReadOnly),
+                    _ => principal.credential.and_then(core_metadata::Amr::of_name),
+                },
             }),
             RecordCaller::Guest { tenant } => Some(Actor::Guest { tenant_id: *tenant }),
             RecordCaller::Anonymous => None,
@@ -1654,6 +1665,7 @@ impl core_metadata::UserAuthorization for VerifiedUser {
             Some(kn_service::assertion::Amr::Service) => core_metadata::Amr::Service,
             Some(kn_service::assertion::Amr::Delegated) => core_metadata::Amr::Delegated,
             Some(kn_service::assertion::Amr::App) => core_metadata::Amr::App,
+            Some(kn_service::assertion::Amr::Impersonation) => core_metadata::Amr::Impersonation,
             Some(kn_service::assertion::Amr::Pat) | None => core_metadata::Amr::Pat,
         }
     }
@@ -2194,6 +2206,7 @@ impl RecordGate {
         // as many concurrent requests as the pool has connections would each wait for a
         // second until the acquire timeout.
         let via = crate::caller::delegated_via(&assertion).map_err(refusal)?;
+        let staff = crate::caller::impersonation_staff(&assertion).map_err(refusal)?;
         let user = match assertion.subject {
             Some(id) => {
                 // Kn-dev spec p9/02 R26: `sub` comes with `nid` and `aid`, and the grant
@@ -2203,11 +2216,13 @@ impl RecordGate {
                     id,
                     // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
                     platform_admin: via.is_none()
+                        && staff.is_none()
                         && binding.is_root(tenant.id.as_uuid())
                         && principal::grant_held(&self.db, tenant.id, id)
                             .await
                             .map_err(|e| ApiError::busy(&e.to_string()))?,
                     via,
+                    staff,
                     binding: Some(binding),
                     run: false,
                 })

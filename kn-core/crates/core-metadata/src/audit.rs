@@ -53,11 +53,17 @@ pub fn audit_actor(actor: &Actor) -> (AuditActor, Option<PlatformActor>) {
 pub fn user_actor(user: uuid::Uuid, via: Option<uuid::Uuid>, credential: Option<crate::Amr>) -> AuditActor {
     use crate::Amr;
     use kn_audit::ActorKind;
+    // Kn-dev spec p10/14 R49: the actor is the target, `via` names the staff user.
+    if let (Some(staff), Some(Amr::Impersonation | Amr::ImpersonationReadOnly)) = (via, credential) {
+        return AuditActor::user_via_staff(user, staff);
+    }
     let kind = match credential {
         Some(Amr::Pat) => ActorKind::Token,
         Some(Amr::App) => ActorKind::App,
         Some(Amr::Service) => ActorKind::Service,
-        Some(Amr::Delegated) | Some(Amr::Oidc) | None => ActorKind::Person,
+        Some(Amr::Delegated) | Some(Amr::Oidc) | Some(Amr::Impersonation) | Some(Amr::ImpersonationReadOnly) | None => {
+            ActorKind::Person
+        }
     };
     match via {
         Some(via) => {

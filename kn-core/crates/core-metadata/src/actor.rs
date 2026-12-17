@@ -36,12 +36,19 @@ pub enum Amr {
     /// A user's token issued to a connected app by the code flow (kn-dev spec p5/08 C17): a
     /// person acts through an app. Every rule that refuses or limits [`Amr::Pat`] binds it too.
     App,
+    /// A staff impersonation token (kn-dev spec p10/14 R41): a staff user acting as the caller,
+    /// read and write. Every rule that refuses or limits [`Amr::Pat`] binds it too.
+    Impersonation,
+    /// A `read-only` staff impersonation (kn-dev spec p10/14 R46): the write pipeline refuses
+    /// every write of it, whatever the route. Never an assertion value: [`Amr::Impersonation`]
+    /// with `ro`.
+    ImpersonationReadOnly,
 }
 
 impl Amr {
     /// The assertion's `amr` claim values (kn-protocol `kn-assertion.v1`): the audit actor's kind is
     /// a function of one of them (kn-dev spec p10/19 R1).
-    pub const NAMES: [&'static str; 5] = ["oidc", "pat", "service", "delegated", "app"];
+    pub const NAMES: [&'static str; 6] = ["oidc", "pat", "service", "delegated", "app", "impersonation"];
 
     /// The method of an `amr` claim value; `None` for one the schema does not list.
     pub fn of_name(name: &str) -> Option<Self> {
@@ -51,6 +58,7 @@ impl Amr {
             "service" => Some(Self::Service),
             "delegated" => Some(Self::Delegated),
             "app" => Some(Self::App),
+            "impersonation" => Some(Self::Impersonation),
             _ => None,
         }
     }
@@ -634,6 +642,18 @@ impl Actor {
             Actor::User { tenant_id, user_id, .. } if *tenant_id == tenant => Some(*user_id),
             _ => None,
         }
+    }
+
+    /// Whether this actor is a `read-only` staff impersonation (kn-dev spec p10/14 R46): the
+    /// write pipeline refuses every write of it.
+    pub fn is_read_only_impersonation(&self) -> bool {
+        matches!(
+            self,
+            Actor::User {
+                credential: Some(Amr::ImpersonationReadOnly),
+                ..
+            }
+        )
     }
 
     /// The service principal stamped into `changed_via` and set as the envelope's `via` (kn-dev

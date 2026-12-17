@@ -171,6 +171,8 @@ pub const AUTH_METHOD_DELEGATED: &str = "delegated";
 /// `auth_method` of a user token a connected app holds (kn-dev spec p5/08 C17): the edge signs
 /// `amr` `app`, which every rule written `amr != oidc` binds.
 pub const AUTH_METHOD_APP: &str = "app";
+/// The `auth_method` of a staff impersonation token (kn-dev spec p10/14 R41).
+pub const AUTH_METHOD_IMPERSONATION: &str = "impersonation";
 /// The one scope that reaches the API for a connected app (kn-dev spec p5/08 C15).
 pub const API_SCOPE: &str = "api";
 
@@ -196,6 +198,9 @@ struct Access<'a> {
     ttl_seconds: u64,
     /// `act` and `source`: only on a delegated token.
     delegation: Option<(Uuid, Value)>,
+    /// `mode` of an impersonation token (kn-dev spec p10/14 R41): with `delegation`, whose
+    /// `source` is then `null` and left out.
+    mode: Option<&'a str>,
 }
 
 /// An access token, its `jti` and its `exp`.
@@ -228,7 +233,12 @@ fn access_token(keys: &SigningKeys, a: &Access<'_>) -> (String, Uuid, Timestamp)
         map.retain(|_, v| !v.is_null());
         if let Some((actor, source)) = &a.delegation {
             map.insert("act".into(), json!({ "sub": actor }));
-            map.insert("source".into(), source.clone());
+            if !source.is_null() {
+                map.insert("source".into(), source.clone());
+            }
+        }
+        if let Some(mode) = a.mode {
+            map.insert("mode".into(), json!(mode));
         }
     }
     (keys.sign(Typ::AccessToken, &access), jti, exp)
@@ -287,6 +297,7 @@ pub fn issue_service(keys: &SigningKeys, issue: &ServiceIssue<'_>) -> ServiceIss
             issued_at: issue.issued_at,
             ttl_seconds,
             delegation: None,
+            mode: None,
         },
     );
     ServiceIssued {
@@ -338,6 +349,7 @@ pub fn issue_machine(keys: &SigningKeys, issue: &MachineIssue<'_>) -> ServiceIss
             issued_at: issue.issued_at,
             ttl_seconds,
             delegation: None,
+            mode: None,
         },
     );
     ServiceIssued {
@@ -408,6 +420,59 @@ pub fn issue_delegated(keys: &SigningKeys, issue: &DelegatedIssue<'_>) -> Servic
             issued_at: issue.issued_at,
             ttl_seconds,
             delegation: Some((issue.actor, issue.source.claim())),
+            mode: None,
+        },
+    );
+    ServiceIssued {
+        access_token: kn_config::Secret::new(token),
+        access_jti: jti,
+        access_expires_at: exp,
+        expires_in: ttl_seconds,
+    }
+}
+
+/// What an impersonation token needs (kn-dev spec p10/14 R41).
+#[derive(Debug)]
+pub struct ImpersonationIssue<'a> {
+    /// `I`: `{issuer base}/{slug}`.
+    pub issuer: &'a str,
+    /// `tenant_id`.
+    pub tenant_id: Uuid,
+    /// The target, without email: `sub`, `profile_id`, `profile_name`, `user_type`, the binding.
+    pub subject: &'a Subject,
+    /// `act.sub`: the staff user.
+    pub actor: Uuid,
+    /// `read-only` or `read-write`.
+    pub mode: &'a str,
+    /// `iat` (the database clock under both users' locks).
+    pub issued_at: Timestamp,
+    /// The lifetime: the earlier of the request's and the setting's, and the actor's grant's.
+    pub ttl: Duration,
+}
+
+/// Issues an impersonation token: the ordinary `at+jwt` with `aud` `["I/api"]`, `client_id`
+/// `kn-impersonation`, `scope` `[]`, `auth_method` `impersonation`, `act` (only `sub`) and `mode`.
+/// No `email`, no `sid`; no ID token, no refresh token.
+pub fn issue_impersonation(keys: &SigningKeys, issue: &ImpersonationIssue<'_>) -> ServiceIssued {
+    let ttl_seconds = issue.ttl.as_secs().min(MAX_ACCESS_TTL_SECONDS);
+    let subject = Subject {
+        email: None,
+        ..issue.subject.clone()
+    };
+    let (token, jti, exp) = access_token(
+        keys,
+        &Access {
+            issuer: issue.issuer,
+            audience: format!("{}/api", issue.issuer),
+            client_id: crate::clients::IMPERSONATION_CLIENT,
+            scope: &[],
+            tenant_id: issue.tenant_id,
+            subject: &subject,
+            auth_method: AUTH_METHOD_IMPERSONATION,
+            issued_at: issue.issued_at,
+            ttl_seconds,
+            delegation: Some((issue.actor, Value::Null)),
+            mode: Some(issue.mode),
         },
     );
     ServiceIssued {
@@ -446,6 +511,7 @@ pub fn issue(keys: &SigningKeys, issue: &Issue<'_>) -> Issued {
             issued_at: iat,
             ttl_seconds: access_ttl,
             delegation: None,
+            mode: None,
         },
     );
 

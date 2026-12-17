@@ -97,6 +97,7 @@ fn caller(tenant: TenantId, profile: Uuid, delegation: Option<Uuid>) -> Principa
         }),
         read_only_system: std::collections::BTreeSet::new(),
         read_intent: false,
+        staff: None,
         credential: None,
         assignment: None,
     }

@@ -131,6 +131,28 @@ impl Provisioning {
     }
 }
 
+impl Provisioning {
+    /// The internal token, for [`super::impersonation`]'s route.
+    pub(crate) fn token(&self) -> &Secret<String> {
+        &self.token
+    }
+
+    /// The tenants.
+    pub(crate) fn tenants(&self) -> &TenantRegistry {
+        &self.tenants
+    }
+
+    /// The settings.
+    pub(crate) fn settings(&self) -> &kn_settings::Settings {
+        &self.settings
+    }
+
+    /// The database.
+    pub(crate) fn db(&self) -> &Db {
+        &self.db
+    }
+}
+
 /// `kn.core.federated_users{mode,outcome}`: an outcome or a refusal code; no tenant label.
 #[derive(Clone, Debug)]
 pub struct Metrics(Counter<u64>);
@@ -458,7 +480,7 @@ pub fn attribute_ok(field: &str, value: &str) -> bool {
 }
 
 /// The JSON answer, `no-store`.
-fn plain(body: Value) -> Response {
+pub(super) fn plain(body: Value) -> Response {
     let mut response = (StatusCode::OK, axum::Json(body)).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -574,7 +596,7 @@ async fn provider(tx: &mut TenantTx<'_>, name: &str, issuer: &str) -> Result<Pro
 }
 
 /// The `ACTIVE` tenant `raw` names (`404 TENANT_NOT_FOUND` otherwise).
-fn active(tenants: &TenantRegistry, raw: &str) -> Result<kn_db::TenantScope, ApiError> {
+pub(super) fn active(tenants: &TenantRegistry, raw: &str) -> Result<kn_db::TenantScope, ApiError> {
     TenantId::parse(raw)
         .ok()
         .and_then(|id| tenants.get(id))

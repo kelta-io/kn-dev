@@ -189,6 +189,51 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["provider", "changed", "skipped"], "properties": {"provider": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$", "maxLength": 63}, "changed": {"type": "array", "minItems": 1, "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "enum": ["profileId", "firstName", "lastName", "locale", "timezone"]}}, "fromProfile": {"type": ["string", "null"], "maxLength": 255, "description": "When the profile changed: the previous profile's name."}, "toProfile": {"type": "string", "maxLength": 255, "description": "When the profile changed: the new profile's name."}, "skipped": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ["firstName", "lastName", "locale", "timezone"]}}, "orgNode": {"type": "string", "format": "uuid", "description": "kn-dev spec p9/09 R17: a node-bound provider's reapply, the verified domain's node whose assignment was judged."}, "assignment": {"type": ["string", "null"], "format": "uuid", "description": "kn-dev spec p9/09 R17: the user's assignment at orgNode, or null when the user has none there."}}}
     since: p5/07
     examples: [examples/audit.federated-user.remapped.json]
+  - eventType: impersonation.started
+    displayName: "Impersonation started"
+    description: "A staff user opened an impersonation of another user of the tenant (kn-dev spec p10/14 R49). The actor is the target with `via` the staff user. Never a token or its jti; never coalesced."
+    category: session
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.impersonation.started
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason", "mode", "assignment", "expiresAt", "ttlSeconds"], "properties": {"reason": {"type": "string", "minLength": 10, "maxLength": 500}, "mode": {"type": "string", "enum": ["read-only", "read-write"]}, "assignment": {"type": "string", "format": "uuid"}, "expiresAt": {"type": "string", "format": "date-time"}, "ttlSeconds": {"type": "integer", "minimum": 60}}}
+    since: p10/14
+    examples: [examples/audit.impersonation.started.json]
+  - eventType: impersonation.ended
+    displayName: "Impersonation ended"
+    description: "An impersonation ended (kn-dev spec p10/14 R44, R49, R53); never coalesced."
+    category: session
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.impersonation.ended
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "enum": ["expired", "ended", "superseded", "actor-ended", "actor-inactive", "target-inactive", "actor-session-ended", "permission-lost", "disabled", "user-anonymized"]}}}
+    since: p10/14
+    examples: [examples/audit.impersonation.ended.json]
+  - eventType: impersonation.refused
+    displayName: "Impersonation refused"
+    description: "A staff user's request to impersonate was refused (kn-dev spec p10/14 R49); coalesced per actor per minute."
+    category: session
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.impersonation.refused
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 63}}}
+    since: p10/14
+    examples: [examples/audit.impersonation.refused.json]
   - eventType: federated-user.activated
     displayName: "Federated user activated"
     description: "A federated sign-in activated an invited (PENDING_ACTIVATION) user because the provider has activatePending and the verified email matched exactly that user (kn-dev spec p10/14 R3, R4). The actor is `system`, the user the entry's user. Never the email, the subject or its hash."

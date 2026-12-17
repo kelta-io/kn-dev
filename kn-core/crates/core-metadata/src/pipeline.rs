@@ -1497,6 +1497,13 @@ impl Pipeline {
     /// entry for `collection`, whose closure flags may close the write. The record routes answer
     /// these first with their pointers; this is the assertion a path that skipped them meets.
     fn admit(&self, request: &Request<'_>, collection: &Collection, write: Option<Write>) -> Result<(), WriteError> {
+        // Kn-dev spec p10/14 R46: a `read-only` impersonation writes nothing, whatever the route.
+        if request.actor.is_read_only_impersonation() {
+            return Err(WriteError::Refused {
+                code: "IMPERSONATION_READ_ONLY",
+                detail: "This support session can only read".into(),
+            });
+        }
         module_host_scope(request.actor, collection)?;
         native_module_scope(request.actor, collection)?;
         connected_apps_scope(request.actor, collection)?;
