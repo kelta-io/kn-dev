@@ -3693,6 +3693,7 @@ dependencies = [
  "kn-outbox",
  "kn-service",
  "kn-telemetry",
+ "kn-wire-id",
  "mimalloc",
  "p256",
  "rcgen",

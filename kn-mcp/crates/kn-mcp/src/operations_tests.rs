@@ -14,6 +14,10 @@ use http::StatusCode;
 
 const UUID: &str = "0190f5c4-1111-7000-8000-000000000001";
 
+const FLOW_RUN_ID: &str = "frn_02y92jMBzpuyVNAm2mKVwk";
+const FLOW_SIGNAL_ID: &str = "fsi_02y92jMBzpuyVNAm2mKVwk";
+const COLLECTION_ID: &str = "col_02y92jMBzpuyVNAm2mKVwk";
+
 /// Every entry of `agent-tools.json`, each of which parses.
 fn all() -> Vec<&'static Operation> {
     ALL.iter()
@@ -532,7 +536,7 @@ fn body_as_attributes_and_relationships() {
     );
     let request = request_of(
         signal,
-        &json!({"attributes": {"name": "go"}, "relationships": {"run": UUID}}),
+        &json!({"attributes": {"name": "go"}, "relationships": {"run": FLOW_RUN_ID}}),
     )
     .unwrap();
     assert_eq!(request.method, Method::POST);
@@ -541,13 +545,13 @@ fn body_as_attributes_and_relationships() {
         request.body,
         Some(
             json!({"data": {"type": "flow-signals", "attributes": {"name": "go"},
-            "relationships": {"run": {"data": {"type": "flow-runs", "id": UUID}}}}})
+            "relationships": {"run": {"data": {"type": "flow-runs", "id": FLOW_RUN_ID}}}}})
         )
     );
     // A body the contract refuses is INVALID_ARGUMENT at the argument's pointer.
     let refused = request_of(
         signal,
-        &json!({"attributes": {"name": "Not A Name"}, "relationships": {"run": UUID}}),
+        &json!({"attributes": {"name": "Not A Name"}, "relationships": {"run": FLOW_RUN_ID}}),
     )
     .unwrap_err();
     assert_eq!(refused.structured["errors"][0]["code"], INVALID_ARGUMENT);
@@ -582,12 +586,12 @@ fn reference_attributes_are_relationships() {
     let request = request_of(
         view,
         &json!({"attributes": {"name": "mine", "displayName": "Mine", "columns": ["title"]},
-            "relationships": {"collectionId": UUID}}),
+            "relationships": {"collectionId": COLLECTION_ID}}),
     )
     .unwrap();
     assert_eq!(
         request.body.unwrap()["data"]["relationships"]["collectionId"],
-        json!({"data": {"type": "collections", "id": UUID}})
+        json!({"data": {"type": "collections", "id": COLLECTION_ID}})
     );
 }
 
@@ -837,19 +841,19 @@ fn request_from_arguments() {
     );
     let cancel = request_of(
         op("cancelFlowRun"),
-        &json!({"id": UUID, "attributes": {"status": "CANCELLED"}}),
+        &json!({"id": FLOW_RUN_ID, "attributes": {"status": "CANCELLED"}}),
     )
     .unwrap();
     assert_eq!(cancel.method, Method::PATCH);
     assert_eq!(
         cancel.body,
         Some(
-            json!({"data": {"type": "flow-runs", "id": UUID, "attributes": {"status": "CANCELLED"}}})
+            json!({"data": {"type": "flow-runs", "id": FLOW_RUN_ID, "attributes": {"status": "CANCELLED"}}})
         )
     );
     let fields = request_of(
         op("getFlowSignal"),
-        &json!({"id": UUID, "fields": {"flow-signals": ["name", "status"]}}),
+        &json!({"id": FLOW_SIGNAL_ID, "fields": {"flow-signals": ["name", "status"]}}),
     )
     .unwrap();
     assert_eq!(

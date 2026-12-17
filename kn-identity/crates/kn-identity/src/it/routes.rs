@@ -82,7 +82,9 @@ fn hidden(answer: &Answer, what: &str) {
 }
 
 fn sign_out(user: Uuid) -> Option<Value> {
-    Some(json!({"data": {"type": "user-sign-outs", "attributes": {"userId": user}}}))
+    Some(
+        json!({"data": {"type": "user-sign-outs", "attributes": {"userId": crate::wire::wire(crate::wire::USER, user)}}}),
+    )
 }
 
 /// R24, R25: an admin bound at a customer node, whose node profile holds `MANAGE_USERS`, reaches
@@ -116,13 +118,31 @@ async fn other_user_branches_ask_core(pool: PgPoolOptions, connect: PgConnectOpt
         let s = &s;
         async move { s.send_claims(method, &path, admin.user_id, held.jti, extra, body).await }
     };
-    let factors = |user: Uuid| format!("/{SLUG}/mfa-factors?filter%5Buser%5D={user}");
-    let links = |user: Uuid| format!("/{SLUG}/federated-identities?filter%5Buser%5D={user}");
-    let sessions = |user: Uuid| format!("/{SLUG}/device-sessions?filter%5Buser%5D={user}");
+    let factors = |user: Uuid| {
+        format!(
+            "/{SLUG}/mfa-factors?filter%5Buser%5D={}",
+            crate::wire::wire(crate::wire::USER, user)
+        )
+    };
+    let links = |user: Uuid| {
+        format!(
+            "/{SLUG}/federated-identities?filter%5Buser%5D={}",
+            crate::wire::wire(crate::wire::USER, user)
+        )
+    };
+    let sessions = |user: Uuid| {
+        format!(
+            "/{SLUG}/device-sessions?filter%5Buser%5D={}",
+            crate::wire::wire(crate::wire::USER, user)
+        )
+    };
     let unknown = Uuid::now_v7();
     let factor = format!("/{SLUG}/mfa-factors/{}", ada.factor);
     let link = format!("/{SLUG}/federated-identities/{}", ada.link);
-    let session = format!("/{SLUG}/device-sessions/{}", ada.session);
+    let session = format!(
+        "/{SLUG}/device-sessions/{}",
+        crate::wire::wire(crate::wire::DEVICE_SESSION, ada.session)
+    );
 
     // Ada is not owned (her assignment is the root's): lists are empty, the rest `404`.
     let before = s.h.core.security_requests().len();
@@ -162,7 +182,10 @@ async fn other_user_branches_ask_core(pool: PgPoolOptions, connect: PgConnectOpt
         ("DELETE", session.clone(), None, "session end"),
         (
             "DELETE",
-            format!("/{SLUG}/device-sessions/{unknown}"),
+            format!(
+                "/{SLUG}/device-sessions/{}",
+                crate::wire::wire(crate::wire::DEVICE_SESSION, unknown)
+            ),
             None,
             "unknown session",
         ),

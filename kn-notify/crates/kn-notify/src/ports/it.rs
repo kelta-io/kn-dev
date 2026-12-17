@@ -57,7 +57,7 @@ fn body(from: &From, call_id: Uuid, input: Value) -> Value {
 fn invite() -> Value {
     json!({"to": "ada@example.com", "templateKey": "user.invite", "locale": "en",
         "variables": {"firstName": "Ada", "actionUrl": "https://example.com/claim#SECRET-LINK"},
-        "record": {"type": "users", "id": Uuid::now_v7()}})
+        "record": {"type": "users", "id": kn_wire_id::encode(kn_wire_id::Prefix::parse("usr").unwrap(), Uuid::now_v7())}})
 }
 
 fn case(to: &str) -> Value {

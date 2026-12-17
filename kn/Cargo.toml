@@ -83,6 +83,7 @@ kn-telemetry = {workspace = true}
 kn-identity = {workspace = true, features = ["testing"]}
 # tests/notify.rs: a `Kn-System-Call` signed with the stack's identity key (spec p4/07 C9).
 kn-jose = {workspace = true}
+kn-wire-id = {workspace = true}
 kn-nats = {workspace = true, features = ["testing"]}
 # A fresh edge signing key per test (`kn_edge_core::testing::signing_key_pem`).
 kn-edge-core = {workspace = true, features = ["testing"]}

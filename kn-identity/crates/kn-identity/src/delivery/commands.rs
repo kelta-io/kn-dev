@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn fixed_commands_refuse_delivery_overrides_duplicates_and_null_tenant() {
         for command in [Command::Invite, Command::Reset] {
-            let good = json!({"data":{"type":command.resource_type(),"attributes":{"userId":Uuid::from_u128(1)}}});
+            let good = json!({"data":{"type":command.resource_type(),"attributes":{"userId":crate::wire::wire(crate::wire::USER, Uuid::from_u128(1))}}});
             assert_eq!(parse(&good.to_string(), command).unwrap().user, Uuid::from_u128(1));
             for name in [
                 "to",

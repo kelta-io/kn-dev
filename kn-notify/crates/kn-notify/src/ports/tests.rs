@@ -34,7 +34,7 @@ fn send_v2_members_checked_against_their_grammar() {
         2,
         json!({
             "to": "ada@example.com", "templateKey": "kn_support.reply",
-            "record": {"type": "kn_support_threads", "id": Uuid::now_v7()},
+            "record": {"type": "kn_support_threads", "id": kn_wire_id::encode(kn_wire_id::Prefix::parse("thr").unwrap(), Uuid::now_v7())},
             "replyTo": "support+r.k1@reply.example.com", "fromName": "Example Support",
             "inReplyTo": "<CAF1x2y3@mail.example.net>",
             "references": ["<0a1b@mail.example.net>", "<CAF1x2y3@mail.example.net>"],
@@ -133,7 +133,7 @@ fn send_v2_members_checked_against_their_grammar() {
     // `email-message.v1` `$defs/recordIdentifier`), in version 1 too; another grammar is not.
     let record = |kind: &str| {
         let mut input = with("locale", json!("en"));
-        input["record"] = json!({"type": kind, "id": Uuid::now_v7()});
+        input["record"] = json!({"type": kind, "id": kn_wire_id::encode(kn_wire_id::Prefix::parse("thr").unwrap(), Uuid::now_v7())});
         input
     };
     assert!(checked(1, record("kn_support_threads")).is_ok());

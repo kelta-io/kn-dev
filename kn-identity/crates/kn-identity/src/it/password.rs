@@ -136,7 +136,7 @@ fn assert_password_change(answer: &Answer) {
     let data = &document["data"];
     assert_eq!(document["jsonapi"], json!({"version": "1.1"}));
     assert_eq!(data["type"], "password-changes");
-    let id = Uuid::parse_str(data["id"].as_str().unwrap()).unwrap();
+    let id = crate::wire::stored(crate::wire::PASSWORD_CHANGE, data["id"].as_str().unwrap()).unwrap();
     assert_eq!(id.get_version_num(), 7);
     let changed_at = data["attributes"]["changedAt"].as_str().unwrap();
     assert!(changed_at.parse::<jiff::Timestamp>().is_ok(), "{changed_at}");

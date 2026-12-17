@@ -370,7 +370,8 @@ pub(crate) async fn fixture_command_manager(s: &Stack) -> Principal {
     caller
 }
 pub(crate) async fn command(s: &Stack, caller: Uuid, target: Uuid, kind: &str) -> Answer {
-    let body = json!({"data":{"type":kind,"attributes":{"userId":target}}}).to_string();
+    let body =
+        json!({"data":{"type":kind,"attributes":{"userId":crate::wire::wire(crate::wire::USER, target)}}}).to_string();
     s.send(
         "POST",
         &format!("/{SLUG}/{kind}"),
@@ -603,7 +604,7 @@ async fn authorized_command_tenant_registry_lag_is_unavailable_never_false_not_f
         .bind(user).bind(tenant).execute(&mut admin).await.unwrap();
     drop(admin);
     assert!(s.h.state.tenants.by_id(tenant).is_none());
-    let body = json!({"data":{"type":"user-invitations","attributes":{"userId":user,"tenantId":tenant}}}).to_string();
+    let body = json!({"data":{"type":"user-invitations","attributes":{"userId":crate::wire::wire(crate::wire::USER, user),"tenantId":crate::wire::wire(crate::wire::TENANT, tenant)}}}).to_string();
     let answer = s
         .send(
             "POST",
@@ -710,7 +711,7 @@ async fn signed_pat_or_service_origin_is_refused_before_core_or_target_on_every_
         if let Some(kind) = kind {
             request = request
                 .header("content-type", "application/vnd.api+json")
-                .body(json!({"data":{"type":kind,"attributes":{"userId":Uuid::now_v7()}}}).to_string());
+                .body(json!({"data":{"type":kind,"attributes":{"userId":crate::wire::wire(crate::wire::USER, Uuid::now_v7())}}}).to_string());
         }
         assert_eq!(request.send().await.unwrap().status(), 403, "{amr} {method} {path}");
     }
@@ -1288,7 +1289,7 @@ async fn blocked_recovery_tenant_does_not_block_new_broker_work_for_other_tenant
         .bind(ready).bind(other).execute(&mut admin).await.unwrap();
     drop(admin);
     s.h.core.put_user(other, ready, "recovery-ready@example.test");
-    let body = json!({"data":{"type":"user-invitations","attributes":{"tenantId":other,"userId":ready}}}).to_string();
+    let body = json!({"data":{"type":"user-invitations","attributes":{"tenantId":crate::wire::wire(crate::wire::TENANT, other),"userId":crate::wire::wire(crate::wire::USER, ready)}}}).to_string();
     let answer = s
         .send(
             "POST",

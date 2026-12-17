@@ -65,7 +65,8 @@ async fn a_module_attaches_to_its_own_record_and_not_to_others(
     );
 
     let created = output(&s.port(principal, "create", create_input("mine")).await);
-    let id = Uuid::parse_str(created["id"].as_str().unwrap()).unwrap();
+    let wire_id = created["id"].as_str().unwrap();
+    let id = crate::wire::stored(crate::wire::ATTACHMENT, wire_id).unwrap();
     assert_eq!(created["status"], "PENDING");
     assert_eq!(created["upload"]["method"], "PUT");
     assert!(created.get("key").is_none() && created.get("objectKey").is_none());
@@ -78,9 +79,12 @@ async fn a_module_attaches_to_its_own_record_and_not_to_others(
             .unwrap();
     assert_eq!((kind.as_str(), by), ("module", principal));
     s.store.put(&s.key(id), PDF);
-    let stored = output(&s.port(principal, "complete", json!({"id": id})).await);
+    let stored = output(&s.port(principal, "complete", json!({"id": wire_id})).await);
     assert_eq!(stored["status"], "STORED");
-    let link = output(&s.port(principal, "download-link", json!({"id": id})).await);
+    let link = output(
+        &s.port(principal, "download-link", json!({"id": wire_id}))
+            .await,
+    );
     assert!(
         link["url"]
             .as_str()
@@ -98,7 +102,15 @@ async fn a_module_attaches_to_its_own_record_and_not_to_others(
     );
     for op in ["get", "complete", "download-link", "delete"] {
         assert_eq!(
-            error(&s.port(principal, op, json!({"id": users.id})).await).0,
+            error(
+                &s.port(
+                    principal,
+                    op,
+                    json!({"id": crate::wire::wire(crate::wire::ATTACHMENT, users.id)})
+                )
+                .await
+            )
+            .0,
             "Files.NotFound",
             "{op}"
         );
@@ -121,7 +133,7 @@ async fn a_module_attaches_to_its_own_record_and_not_to_others(
         .await,
     );
     assert_eq!(listed["attachments"].as_array().unwrap().len(), 1);
-    output(&s.port(principal, "delete", json!({"id": id})).await);
+    output(&s.port(principal, "delete", json!({"id": wire_id})).await);
     assert_eq!(s.status(id).await.as_deref(), Some("DELETING"));
 }
 

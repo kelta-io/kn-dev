@@ -297,18 +297,16 @@ impl Client {
     }
 }
 
-/// The request body: the frozen bytes with `timeoutMs` appended as their last member, so every
-/// member kn-identity froze is sent byte for byte. The budget is clamped into core's bounds;
-/// the local deadline stays the attempt's own.
+/// Converts the stored user linkage to the Notify port's wire ID and adds the attempt budget.
+/// The encrypted request and its idempotency key stay stable across retries.
 fn body(request: &FrozenRequest, timeout: Duration) -> Result<Vec<u8>, Unavailable> {
-    let frozen = request.bytes();
-    let Some((b'}', head)) = frozen.split_last() else {
-        return Err(Unavailable);
-    };
+    let mut body: serde_json::Value = serde_json::from_slice(request.bytes()).map_err(|_| Unavailable)?;
+    let id = &mut body["input"]["record"]["id"];
+    let user = id.as_str().and_then(|id| Uuid::parse_str(id).ok()).ok_or(Unavailable)?;
+    *id = serde_json::json!(crate::wire::wire(crate::wire::USER, user));
     let millis = timeout.as_millis().clamp(*TIMEOUT_MS.start(), *TIMEOUT_MS.end());
-    let mut body = head.to_vec();
-    body.extend_from_slice(format!(",\"timeoutMs\":{millis}}}").as_bytes());
-    Ok(body)
+    body["timeoutMs"] = serde_json::json!(millis);
+    serde_json::to_vec(&body).map_err(|_| Unavailable)
 }
 
 /// The answer mapping (spec p4/07 C25): the message id when core answered `200` with
@@ -629,7 +627,11 @@ mod tests {
         for call in &calls {
             assert_eq!(call.tenant, tenant());
             // Keep byte assertions opaque: a failure must not print credential-bearing bodies.
-            assert!(call.body == request.bytes());
+            let mut expected: serde_json::Value = serde_json::from_slice(request.bytes()).unwrap();
+            let id = &mut expected["input"]["record"]["id"];
+            let user = Uuid::parse_str(id.as_str().unwrap()).unwrap();
+            *id = serde_json::json!(crate::wire::wire(crate::wire::USER, user));
+            assert!(call.body == serde_json::to_vec(&expected).unwrap());
             assert_eq!(call.timeout_ms, 2000);
         }
         let sent: serde_json::Value = serde_json::from_slice(request.bytes()).unwrap();

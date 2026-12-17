@@ -60,7 +60,7 @@ async fn the_cli_exports_through_the_edge(pool: PgPoolOptions, connect: PgConnec
         .post(format!("{}/{}/api/collections", common::origin(port), common::SLUG))
         .bearer_auth(&access)
         .header("content-type", "application/vnd.api+json")
-        .body(r#"{"data":{"type":"collections","attributes":{"name":"exported","displayName":"Exported"}}}"#)
+        .body(r#"{"data":{"type":"collections","attributes":{"name":"exported","idPrefix":"exp","displayName":"Exported"}}}"#)
         .send()
         .await
         .unwrap();

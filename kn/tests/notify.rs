@@ -1193,7 +1193,7 @@ async fn a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener(
     assert_eq!(log["data"]["attributes"]["source"], "flow", "{log}");
     assert_eq!(
         log["data"]["relationships"]["flowRun"]["data"]["id"],
-        json!(run),
+        json!(kn_wire_id::decode_as(kn_wire_id::Prefix::parse("frn").unwrap(), &run).unwrap()),
         "{log}"
     );
     serve.stop();

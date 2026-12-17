@@ -972,7 +972,9 @@ mod tests {
     #[test]
     fn mint_body() {
         let user = Uuid::now_v7();
-        let body = serde_json::json!({"data": {"type": "claim-links", "attributes": {"userId": user}}}).to_string();
+        let wire_user = crate::wire::wire(crate::wire::USER, user);
+        let body =
+            serde_json::json!({"data": {"type": "claim-links", "attributes": {"userId": wire_user}}}).to_string();
         assert_eq!(
             parse_body(&body).unwrap(),
             MintBody {
@@ -996,7 +998,7 @@ mod tests {
         );
         assert_eq!(
             refused(&format!(
-                r#"{{"data":{{"type":"claim-links","id":"x","attributes":{{"userId":"{user}"}}}}}}"#
+                r#"{{"data":{{"type":"claim-links","id":"x","attributes":{{"userId":"{wire_user}"}}}}}}"#
             )),
             (403, "CLIENT_ID_UNSUPPORTED".to_owned(), at("/data/id"))
         );
@@ -1007,7 +1009,7 @@ mod tests {
         );
         assert_eq!(
             refused(&format!(
-                r#"{{"data":{{"type":"claim-links","attributes":{{"userId":"{user}","tenantId":"no"}}}}}}"#
+                r#"{{"data":{{"type":"claim-links","attributes":{{"userId":"{wire_user}","tenantId":"no"}}}}}}"#
             )),
             (400, "type".to_owned(), at("/data/attributes/tenantId"))
         );

@@ -486,7 +486,7 @@ impl Stack {
     }
 
     pub(crate) async fn mint(&self, caller: Uuid, target: Uuid) -> Answer {
-        let body = json!({ "data": { "type": "claim-links", "attributes": { "userId": target } } });
+        let body = json!({ "data": { "type": "claim-links", "attributes": { "userId": crate::wire::wire(crate::wire::USER, target) } } });
         self.send(
             "POST",
             &format!("/{SLUG}/claim-links"),

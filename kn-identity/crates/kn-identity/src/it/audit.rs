@@ -20,7 +20,10 @@ async fn device_session_revoked_by_admin(pool: PgPoolOptions, connect: PgConnect
     let listed = s
         .send_as(
             "GET",
-            &format!("/{SLUG}/device-sessions?filter%5Buser%5D={}", ada.user_id),
+            &format!(
+                "/{SLUG}/device-sessions?filter%5Buser%5D={}",
+                crate::wire::wire(crate::wire::USER, ada.user_id)
+            ),
             admin.user_id,
             held.jti,
             None,
@@ -29,13 +32,19 @@ async fn device_session_revoked_by_admin(pool: PgPoolOptions, connect: PgConnect
     assert_eq!(listed.status, 200, "{}", listed.body);
     let rows = listed.json()["data"].as_array().unwrap().clone();
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0]["id"], native.grant.to_string());
+    assert_eq!(
+        rows[0]["id"],
+        crate::wire::wire(crate::wire::DEVICE_SESSION, native.grant)
+    );
     assert_eq!(rows[0]["attributes"]["current"], false);
 
     let deleted = s
         .send_as(
             "DELETE",
-            &format!("/{SLUG}/device-sessions/{}", native.grant),
+            &format!(
+                "/{SLUG}/device-sessions/{}",
+                crate::wire::wire(crate::wire::DEVICE_SESSION, native.grant)
+            ),
             admin.user_id,
             held.jti,
             None,
@@ -64,7 +73,10 @@ async fn another_users_session_is_not_found(pool: PgPoolOptions, connect: PgConn
     let refused = s
         .send_as(
             "DELETE",
-            &format!("/{SLUG}/device-sessions/{}", native.grant),
+            &format!(
+                "/{SLUG}/device-sessions/{}",
+                crate::wire::wire(crate::wire::DEVICE_SESSION, native.grant)
+            ),
             bob.user_id,
             held.jti,
             None,
@@ -112,7 +124,10 @@ async fn no_event_holds_a_token_code_or_thumbprint(pool: PgPoolOptions, connect:
     let ended = s
         .send_as(
             "DELETE",
-            &format!("/{SLUG}/device-sessions/{}", second.grant),
+            &format!(
+                "/{SLUG}/device-sessions/{}",
+                crate::wire::wire(crate::wire::DEVICE_SESSION, second.grant)
+            ),
             ada.user_id,
             held.jti,
             None,
@@ -126,7 +141,7 @@ async fn no_event_holds_a_token_code_or_thumbprint(pool: PgPoolOptions, connect:
             &format!("/{SLUG}/user-sign-outs"),
             ada.user_id,
             held.jti,
-            Some(json!({"data": {"type": "user-sign-outs", "attributes": {"userId": ada.user_id}}})),
+            Some(json!({"data": {"type": "user-sign-outs", "attributes": {"userId": crate::wire::wire(crate::wire::USER, ada.user_id)}}})),
         )
         .await;
     assert_eq!(everywhere.status, 201, "{}", everywhere.body);

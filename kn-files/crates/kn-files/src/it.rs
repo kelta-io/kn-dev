@@ -712,7 +712,9 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned();
-        s.store.put(&s.key(Uuid::parse_str(&id).unwrap()), PDF);
+        let stored_id = crate::wire::stored(crate::wire::ATTACHMENT, &id).unwrap();
+        let key = s.key(stored_id);
+        s.store.put(&key, PDF);
         let completed = s
             .route(
                 "completions",
@@ -736,11 +738,7 @@ mod tests {
             .unwrap()
             .to_owned();
         let text = String::from_utf8_lossy(&logs.lock().unwrap()).into_owned();
-        for secret in [
-            upload.as_str(),
-            download.as_str(),
-            &format!("t/{}/a/{id}", s.tenant.as_uuid()),
-        ] {
+        for secret in [upload.as_str(), download.as_str(), key.as_str()] {
             assert!(!text.contains(secret), "{secret} logged");
         }
         assert!(!text.contains("report.pdf"));
