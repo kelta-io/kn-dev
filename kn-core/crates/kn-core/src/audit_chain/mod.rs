@@ -19,6 +19,7 @@ pub mod export;
 pub mod keys;
 pub mod metrics;
 pub mod platform;
+pub mod port;
 pub mod record;
 pub mod retention;
 pub mod rows;
@@ -198,6 +199,16 @@ where
         .get(api::PART_PATH, api::part)
         .delete(api::EXPORT_PATH, api::delete_export)
         .get_api(api::KEYS_PATH, &LIST, api::list_keys)
+        // R40: the platform chain's, for a platform admin.
+        .post_api(api::ADMIN_VERIFICATIONS_PATH, &NONE, api::admin_start_verification)
+        .get_api(api::ADMIN_VERIFICATIONS_PATH, &LIST, api::admin_list_verifications)
+        .get_api(api::ADMIN_VERIFICATION_PATH, &GET, api::admin_one_verification)
+        .post_api(api::ADMIN_EXPORTS_PATH, &NONE, api::admin_start_export)
+        .get_api(api::ADMIN_EXPORTS_PATH, &LIST, api::admin_list_exports)
+        .get_api(api::ADMIN_EXPORT_PATH, &GET, api::admin_one_export)
+        .get(api::ADMIN_PART_PATH, api::admin_part)
+        .delete(api::ADMIN_EXPORT_PATH, api::admin_delete_export)
+        .get_api(api::ADMIN_KEYS_PATH, &LIST, api::admin_list_keys)
         .post_api(record::RECORDS_PATH, &NONE, record::record)
         .post_api(record::TYPES_PATH, &NONE, record::create_type)
         .get_api(record::TYPES_PATH, &LIST, record::list_types)

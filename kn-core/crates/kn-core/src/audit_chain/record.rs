@@ -304,7 +304,7 @@ pub(crate) async fn delete_type(
     let mut a = admitted_for(&records, &identity, Operation::Delete, CUSTOMIZE_APPLICATION).await?;
     let tenant = a.tx.tenant().as_uuid();
     let name: Option<String> =
-        sqlx::query_scalar("SELECT name FROM audit_custom_type WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        sqlx::query_scalar("SELECT name FROM audit_custom_type WHERE tenant_id = $1 AND id = $2 AND owner_module IS NULL FOR UPDATE")
             .bind(tenant)
             .bind(id)
             .fetch_optional(a.tx.conn())
@@ -351,7 +351,7 @@ pub struct Recording {
 }
 
 /// The target of a recording: `type` a name, `id` and an optional `name`, nothing else.
-fn target_of(value: &Value) -> Result<Target, ApiError> {
+pub(super) fn target_of(value: &Value) -> Result<Target, ApiError> {
     let pointer = "/data/attributes/target";
     let Some(object) = value.as_object() else {
         return Err(invalid("target is an object", pointer));
@@ -457,7 +457,7 @@ pub(crate) async fn record(
     let mut a = admitted_for(&records, &identity, Operation::Create, WRITE_AUDIT).await?;
     let tenant = a.tx.tenant().as_uuid();
     let schema: Option<Value> =
-        sqlx::query_scalar("SELECT details_schema FROM audit_custom_type WHERE tenant_id = $1 AND name = $2")
+        sqlx::query_scalar("SELECT details_schema FROM audit_custom_type WHERE tenant_id = $1 AND name = $2 AND owner_module IS NULL")
             .bind(tenant)
             .bind(&recording.event_type)
             .fetch_optional(a.tx.conn())

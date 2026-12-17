@@ -1194,7 +1194,7 @@ impl Gate for RecordGate {
             // C18): the create is refused.
             kn_service::assertion::Amr::Service => None,
             // A module acting for a user starts no invitation (kn-dev spec p5/01 C12).
-            kn_service::assertion::Amr::Delegated => None,
+            kn_service::assertion::Amr::Delegated | kn_service::assertion::Amr::Impersonation => None,
             // An app acting for a user is held like a PAT (kn-dev spec p5/08 C17).
             kn_service::assertion::Amr::App => Some(core_events::invitations::Initiator::Pat { tenant_id, user_id }),
             // A staff impersonation mints no invitation (kn-dev spec p10/14 R47).
@@ -1314,6 +1314,69 @@ impl Gate for RecordGate {
                 }
                 None => tx.rollback().await.map_err(|e| ApiError::busy(&e.to_string()))?,
             }
+            Ok(())
+        })
+    }
+
+    /// Kn-dev spec p10/19 R12: the record-read touch of a get by a profile marked
+    /// `reads-and-writes`, coalesced per `audit.touch.read-window-seconds`.
+    fn record_read<'a>(
+        &'a self,
+        identity: &'a Identity,
+        pipeline: &'a core_metadata::Pipeline,
+        rows: core_api::records::NodeRows,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            let (Some(touch), Some(actor)) = (rows.touch, rows.actor.as_ref()) else {
+                return Ok(());
+            };
+            if identity.run {
+                return Ok(());
+            }
+            let tenant = identity.tenant.id;
+            let (min, max, default) = core_metadata::touch::READ_WINDOW_BOUNDS;
+            let seconds = match &self.settings {
+                Some(settings) => settings
+                    .tenant(tenant)
+                    .await
+                    .map_err(|e| ApiError::busy(&e.to_string()))?
+                    .u64_or(core_metadata::touch::READ_WINDOW, default),
+                None => default,
+            }
+            .clamp(min, max);
+            let emitter = pipeline.emitter();
+            // Fails closed: a touch that is due and no audit log to take it is a `503`.
+            let Some(queue) = emitter.audit() else {
+                return Err(ApiError::busy("the audit log is not wired"));
+            };
+            let mut tx = self
+                .db
+                .begin_tenant(&identity.tenant.scope(), self.binding(identity))
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?;
+            let pending = match core_metadata::touch::record_read(
+                queue,
+                &mut tx,
+                actor,
+                touch,
+                &rows.collection,
+                rows.correlation.as_deref(),
+                rows.client.as_ref(),
+                seconds,
+            )
+            .await
+            {
+                Ok(pending) => pending,
+                Err(error) => {
+                    let _ = tx.rollback().await;
+                    return Err(ApiError::from(error));
+                }
+            };
+            emitter
+                .outbox()
+                .commit(tx, pending)
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?;
             Ok(())
         })
     }
@@ -1663,7 +1726,9 @@ impl core_metadata::UserAuthorization for VerifiedUser {
         match self.amr {
             Some(kn_service::assertion::Amr::Oidc) => core_metadata::Amr::Oidc,
             Some(kn_service::assertion::Amr::Service) => core_metadata::Amr::Service,
-            Some(kn_service::assertion::Amr::Delegated) => core_metadata::Amr::Delegated,
+            Some(kn_service::assertion::Amr::Delegated | kn_service::assertion::Amr::Impersonation) => {
+                core_metadata::Amr::Delegated
+            }
             Some(kn_service::assertion::Amr::App) => core_metadata::Amr::App,
             Some(kn_service::assertion::Amr::Impersonation) => core_metadata::Amr::Impersonation,
             Some(kn_service::assertion::Amr::Pat) | None => core_metadata::Amr::Pat,

@@ -25,7 +25,7 @@ fn sealer(f: &Fixture) -> Arc<Sealer> {
         f.db.clone(),
         f.settings.clone(),
         Arc::new(core_protection::FieldKeys::new([7; 32], Vec::new()).unwrap()),
-        f.queue.outbox().clone(),
+        f.queue.clone(),
     )
 }
 

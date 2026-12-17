@@ -23,7 +23,7 @@ const COMPLETED: &str = "audit-verification.completed";
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// A row's status, class and block range.
-type Pending = (String, Option<String>, Option<i64>, Option<i64>, Option<i32>);
+type Pending = (String, Option<String>, Option<i64>, Option<i64>, Option<i32>, String);
 
 /// The verify job.
 #[derive(Clone)]
@@ -55,14 +55,14 @@ impl Verification {
         let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
         let tenant = tx.tenant().as_uuid();
         let row: Option<Pending> = sqlx::query_as(
-            "SELECT status, class, from_block, to_block, sample_rows FROM audit_verification \
-             WHERE tenant_id = $1 AND id = $2 AND scope = 'tenant' FOR UPDATE",
+            "SELECT status, class, from_block, to_block, sample_rows, scope FROM audit_verification \
+             WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(tenant)
         .bind(id)
         .fetch_optional(tx.conn())
         .await?;
-        let Some((status, class, from, to, sample)) = row else {
+        let Some((status, class, from, to, sample, scope)) = row else {
             job.complete(&mut tx).await?;
             tx.commit().await?;
             return Ok(());
@@ -74,6 +74,16 @@ impl Verification {
         }
         let classes: Vec<String> = match class {
             Some(class) => vec![class],
+            None if scope == "platform" => {
+                // R40: the platform chain's classes, read in a labelled platform read.
+                let mut platform = db.begin_platform_read("audit-verify-platform").await?;
+                let mut found: Vec<String> = sqlx::query_scalar("SELECT DISTINCT class FROM platform_audit_block")
+                    .fetch_all(platform.conn())
+                    .await?;
+                platform.rollback().await?;
+                found.sort();
+                found
+            }
             None => {
                 let mut found: Vec<String> =
                     sqlx::query_scalar("SELECT DISTINCT class FROM audit_block WHERE tenant_id = $1")
@@ -88,17 +98,17 @@ impl Verification {
         let (mut blocks, mut rows, mut failure) = (0_u64, 0_u64, None);
         let mut budget = sample.and_then(|n| u64::try_from(n).ok());
         for class in classes {
-            let verdict = verify_tenant(
-                db,
-                &job.tenant,
-                &Request {
-                    class,
-                    from_block: from.and_then(|n| u64::try_from(n).ok()),
-                    to_block: to.and_then(|n| u64::try_from(n).ok()),
-                    sample_rows: budget,
-                },
-            )
-            .await?;
+            let request = Request {
+                class,
+                from_block: from.and_then(|n| u64::try_from(n).ok()),
+                to_block: to.and_then(|n| u64::try_from(n).ok()),
+                sample_rows: budget,
+            };
+            let verdict = if scope == "platform" {
+                super::platform::verify(db, &request).await?
+            } else {
+                verify_tenant(db, &job.tenant, &request).await?
+            };
             blocks += verdict.checked_blocks;
             // The sample is one budget over every class of the run.
             budget = budget.map(|left| left.saturating_sub(verdict.checked_rows));

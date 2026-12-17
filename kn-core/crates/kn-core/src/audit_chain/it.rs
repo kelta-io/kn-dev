@@ -21,7 +21,7 @@ fn sealer(f: &Fixture) -> Arc<Sealer> {
         f.db.clone(),
         f.settings.clone(),
         Arc::new(core_protection::FieldKeys::new([7; 32], Vec::new()).unwrap()),
-        f.queue.outbox().clone(),
+        f.queue.clone(),
     )
 }
 
@@ -248,7 +248,7 @@ async fn export_parts_are_digested_and_verify_offline(pool: PgPoolOptions, conne
         f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))
             .await
             .unwrap();
-    let (blocks, rows) = super::export::write_bundle(&f.db, &mut tx, export, "default", None, None, u64::MAX)
+    let (blocks, rows) = super::export::write_bundle(&f.db, &mut tx, export, "default", None, None, u64::MAX, false)
         .await
         .unwrap();
     tx.commit().await.unwrap();

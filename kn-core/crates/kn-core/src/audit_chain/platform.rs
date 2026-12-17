@@ -209,6 +209,9 @@ pub async fn verify(db: &Db, request: &verify::Request) -> Result<Verdict, verif
         statement: STATEMENT.to_owned(),
     };
     let mut walker = Walker::new(&manifest);
+    if let Some(rows) = request.sample_rows {
+        walker = walker.sample_rows(rows);
+    }
     let blocks = sqlx::query(BLOCKS)
         .bind(&request.class)
         .bind(from)

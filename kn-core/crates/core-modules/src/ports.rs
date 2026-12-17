@@ -783,6 +783,25 @@ pub fn body(
     Sensitive::new(Bytes::from(out))
 }
 
+/// The module id of the ports core provides itself (kn-dev spec p10/19 R16): the first segment of
+/// `kn-core.audit`.
+pub const CORE_MODULE: &str = "kn-core";
+
+/// A port core provides in process, with no native address (kn-dev spec p10/19 R16). It is called
+/// after the caller's own checks (C8): the requester is verified, its consent names the port. A
+/// refusal is the broker's error, never a body.
+pub trait CorePort: Send + Sync {
+    /// One call of `request` (its port's first segment is [`CORE_MODULE`]) by `requester` in
+    /// `tenant`, at the `version` the caller's consent requires.
+    fn call<'a>(
+        &'a self,
+        tenant: &'a Tenant,
+        requester: &'a Requester,
+        version: u64,
+        request: &'a PortRequest,
+    ) -> futures::future::BoxFuture<'a, Result<Answer, PortError>>;
+}
+
 /// The provider's `200` answer (C12).
 pub enum Answer {
     /// `{"output": <object>}`: the object's bytes as the provider sent them.
@@ -955,6 +974,9 @@ pub async fn call(
     request: &PortRequest,
     traceparent: Option<&str>,
 ) -> Result<Outcome, PortError> {
+    if provider_of(&request.port) == CORE_MODULE {
+        return core_call(state, tenant, requester, version, request).await;
+    }
     let provider = find(state, tenant, &request.port, version, &request.op).await?;
     let call_id = call_id(
         tenant.id.as_uuid(),
@@ -985,6 +1007,42 @@ pub async fn call(
         provider: provider.module_id,
         answer,
         duration,
+    })
+}
+
+/// C6-C12 for a port core provides itself (kn-dev spec p10/19 R16): no provider lookup, no
+/// transport; the handler answers in process within the same deadline.
+async fn core_call(
+    state: &ModulesState,
+    tenant: &Tenant,
+    requester: &Requester,
+    version: u64,
+    request: &PortRequest,
+) -> Result<Outcome, PortError> {
+    let Some(port) = state.core_port() else {
+        crate::metrics::call("port", "not-deployed", Duration::ZERO);
+        return Err(PortError::Unavailable(Unavailable::NotDeployed));
+    };
+    let call_id = call_id(
+        tenant.id.as_uuid(),
+        &requester.key(),
+        &request.port,
+        &request.op,
+        request.idempotency_key.as_deref(),
+    );
+    let timeout = deadline(DEFAULT_TIMEOUT_MS, request.timeout_ms);
+    let started = Instant::now();
+    let answer = tokio::time::timeout(timeout, port.call(tenant, requester, version, request))
+        .await
+        .unwrap_or(Err(PortError::Timeout))?;
+    Ok(Outcome {
+        call_id,
+        port: request.port.clone(),
+        op: request.op.clone(),
+        version,
+        provider: CORE_MODULE.to_owned(),
+        answer,
+        duration: started.elapsed(),
     })
 }
 

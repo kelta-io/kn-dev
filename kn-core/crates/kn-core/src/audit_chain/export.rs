@@ -76,6 +76,99 @@ pub async fn range(
     Ok((first, last, rows))
 }
 
+/// [`range`] over the platform chain (R40): read in a labelled platform read.
+pub async fn platform_range(
+    db: &kn_db::Db,
+    class: &str,
+    from: Option<jiff::Timestamp>,
+    to: Option<jiff::Timestamp>,
+) -> Result<(i64, i64, i64), BoxError> {
+    let mut tx = db.begin_platform_read("audit-export-platform").await?;
+    let (first, last): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(min(block_no), 0), COALESCE(max(block_no), 0) FROM platform_audit_event \
+         WHERE retention_class = $1 AND block_no IS NOT NULL \
+         AND ($2::text IS NULL OR occurred_at >= $2::text::timestamptz) \
+         AND ($3::text IS NULL OR occurred_at < $3::text::timestamptz)",
+    )
+    .bind(class)
+    .bind(from.map(|t| t.to_string()))
+    .bind(to.map(|t| t.to_string()))
+    .fetch_one(tx.conn())
+    .await?;
+    if first == 0 {
+        tx.rollback().await?;
+        return Ok((0, 0, 0));
+    }
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(leaf_count), 0)::bigint FROM platform_audit_block \
+         WHERE class = $1 AND block_no BETWEEN $2 AND $3",
+    )
+    .bind(class)
+    .bind(first)
+    .bind(last)
+    .fetch_one(tx.conn())
+    .await?;
+    tx.rollback().await?;
+    Ok((first, last, rows))
+}
+
+/// What the platform chain holds of a range, read in one platform read (R40).
+struct PlatformRead {
+    anchor: Option<(i64, Vec<u8>, i64)>,
+    first_stored: i64,
+    blocks: Vec<sqlx::postgres::PgRow>,
+    events: std::collections::BTreeMap<i64, Vec<Value>>,
+}
+
+async fn platform_read(db: &kn_db::Db, class: &str, first: i64, last: i64) -> Result<PlatformRead, BoxError> {
+    let mut tx = db.begin_platform_read("audit-export-platform").await?;
+    let anchor = sqlx::query_as(
+        "SELECT through_block_no, through_block_hash, deleted_rows FROM platform_audit_chain_anchor WHERE class = $1",
+    )
+    .bind(class)
+    .fetch_optional(tx.conn())
+    .await?;
+    let first_stored: i64 =
+        sqlx::query_scalar("SELECT COALESCE(min(block_no), 0) FROM platform_audit_block WHERE class = $1")
+            .bind(class)
+            .fetch_one(tx.conn())
+            .await?;
+    let blocks = if first == 0 {
+        Vec::new()
+    } else {
+        sqlx::query(
+            "SELECT block_no, prev_hash, leaf_count, root, \
+             to_char(sealed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), signer_kid, block_hash, signature \
+             FROM platform_audit_block WHERE class = $1 AND block_no >= $2 AND block_no <= $3 ORDER BY block_no",
+        )
+        .bind(class)
+        .bind(first)
+        .bind(last)
+        .fetch_all(tx.conn())
+        .await?
+    };
+    let mut events = std::collections::BTreeMap::new();
+    for block in &blocks {
+        let no: i64 = sqlx::Row::try_get(block, 0)?;
+        let stored = sqlx::query(rows::PLATFORM_BLOCK_SQL)
+            .bind(class)
+            .bind(no)
+            .fetch_all(tx.conn())
+            .await?;
+        events.insert(
+            no,
+            stored.iter().map(rows::platform_row).collect::<Result<Vec<_>, _>>()?,
+        );
+    }
+    tx.rollback().await?;
+    Ok(PlatformRead {
+        anchor,
+        first_stored,
+        blocks,
+        events,
+    })
+}
+
 /// Erases export `id` in `tx` (R36): its parts deleted, the row `ERASED`, audited `reason` (the
 /// requester's actor when there is one, else the system).
 pub async fn erase_in(
@@ -188,6 +281,7 @@ impl Writer<'_, '_> {
 /// Writes export `id`'s parts in `tx` (R36): the whole bundle of `class` over `from..to`, bounded
 /// by `max_bytes` for the tenant's held parts (`Err(TOO_LARGE)` past it). The blocks and rows
 /// written.
+#[allow(clippy::too_many_arguments)]
 pub async fn write_bundle(
     db: &kn_db::Db,
     tx: &mut TenantTx<'_>,
@@ -196,39 +290,59 @@ pub async fn write_bundle(
     from: Option<jiff::Timestamp>,
     to: Option<jiff::Timestamp>,
     max_bytes: u64,
+    platform: bool,
 ) -> Result<(u64, u64), BoxError> {
     let tenant = tx.tenant().as_uuid();
-    let (first, last, _) = range(tx, class, from, to).await?;
+    let (first, last, _) = if platform {
+        platform_range(db, class, from, to).await?
+    } else {
+        range(tx, class, from, to).await?
+    };
+    let (read, mut events) = match platform {
+        true => {
+            let read = platform_read(db, class, first, last).await?;
+            let events = read.events;
+            (Some((read.anchor, read.first_stored, read.blocks)), Some(events))
+        }
+        false => (None, None),
+    };
     let held: i64 = sqlx::query_scalar(
         "SELECT COALESCE(sum(octet_length(bytes)), 0)::bigint FROM audit_export_part WHERE tenant_id = $1",
     )
     .bind(tenant)
     .fetch_one(tx.conn())
     .await?;
-    let anchor: Option<(i64, Vec<u8>, i64)> = sqlx::query_as(
-        "SELECT through_block_no, through_block_hash, deleted_rows FROM audit_chain_anchor \
-             WHERE tenant_id = $1 AND class = $2",
-    )
-    .bind(tenant)
-    .bind(class)
-    .fetch_optional(tx.conn())
-    .await?;
-    let first_stored: i64 =
-        sqlx::query_scalar("SELECT COALESCE(min(block_no), 0) FROM audit_block WHERE tenant_id = $1 AND class = $2")
+    let (anchor, first_stored, block_rows) = match read {
+        Some(read) => read,
+        None => {
+            let anchor: Option<(i64, Vec<u8>, i64)> = sqlx::query_as(
+                "SELECT through_block_no, through_block_hash, deleted_rows FROM audit_chain_anchor \
+                 WHERE tenant_id = $1 AND class = $2",
+            )
+            .bind(tenant)
+            .bind(class)
+            .fetch_optional(tx.conn())
+            .await?;
+            let first_stored: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(min(block_no), 0) FROM audit_block WHERE tenant_id = $1 AND class = $2",
+            )
             .bind(tenant)
             .bind(class)
             .fetch_one(tx.conn())
             .await?;
-    let block_rows = if first == 0 {
-        Vec::new()
-    } else {
-        sqlx::query(verify::BLOCKS)
-            .bind(tenant)
-            .bind(class)
-            .bind(first)
-            .bind(last)
-            .fetch_all(tx.conn())
-            .await?
+            let block_rows = if first == 0 {
+                Vec::new()
+            } else {
+                sqlx::query(verify::BLOCKS)
+                    .bind(tenant)
+                    .bind(class)
+                    .bind(first)
+                    .bind(last)
+                    .fetch_all(tx.conn())
+                    .await?
+            };
+            (anchor, first_stored, block_rows)
+        }
     };
     let blocks = block_rows
         .iter()
@@ -273,14 +387,24 @@ pub async fn write_bundle(
     }
     let (mut buffer, mut in_part, mut part_no, mut row_count) = (Vec::new(), 0_u64, 1_u32, 0_u64);
     for block in &blocks {
-        let stored = sqlx::query(rows::TENANT_BLOCK_SQL)
-            .bind(tenant)
-            .bind(class)
-            .bind(i64::try_from(block.block_no).unwrap_or(i64::MAX))
-            .fetch_all(writer.tx.conn())
-            .await?;
-        for r in &stored {
-            buffer.extend(serde_json::to_vec(&rows::tenant_row(r, tenant)?)?);
+        let no = i64::try_from(block.block_no).unwrap_or(i64::MAX);
+        let lines: Vec<Value> = match &mut events {
+            Some(events) => events.remove(&no).unwrap_or_default(),
+            None => {
+                let stored = sqlx::query(rows::TENANT_BLOCK_SQL)
+                    .bind(tenant)
+                    .bind(class)
+                    .bind(no)
+                    .fetch_all(writer.tx.conn())
+                    .await?;
+                stored
+                    .iter()
+                    .map(|r| rows::tenant_row(r, tenant))
+                    .collect::<Result<Vec<_>, _>>()?
+            }
+        };
+        for line in &lines {
+            buffer.extend(serde_json::to_vec(line)?);
             buffer.push(b'\n');
             in_part += 1;
             row_count += 1;
@@ -312,7 +436,7 @@ pub async fn write_bundle(
     let use_anchor = anchor.filter(|(through, _, _)| first != 0 && *through + 1 == first && first == first_stored);
     let manifest = Manifest {
         format: FORMAT.to_owned(),
-        tenant_id: tenant,
+        tenant_id: if platform { Uuid::nil() } else { tenant },
         class: class.to_owned(),
         from_block: u64::try_from(first.max(1)).unwrap_or(1),
         to_block: u64::try_from(last).unwrap_or(0),
@@ -362,7 +486,7 @@ fn id_of(job: &Job) -> Option<Uuid> {
         .and_then(|s| Uuid::parse_str(s).ok())
 }
 
-type Pending = (String, Option<String>, Option<String>, Option<String>);
+type Pending = (String, Option<String>, Option<String>, Option<String>, String);
 
 impl Export {
     /// The handler over `records`.
@@ -377,14 +501,14 @@ impl Export {
         let row: Option<Pending> = sqlx::query_as(
             "SELECT status, class, \
              to_char(range_from AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
-             to_char(range_to AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM audit_export \
-             WHERE tenant_id = $1 AND id = $2 AND scope = 'tenant' FOR UPDATE",
+             to_char(range_to AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), scope FROM audit_export \
+             WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
         )
         .bind(tenant)
         .bind(id)
         .fetch_optional(tx.conn())
         .await?;
-        let Some((status, class, from, to)) = row else {
+        let Some((status, class, from, to, scope)) = row else {
             job.complete(&mut tx).await?;
             tx.commit().await?;
             return Ok(());
@@ -404,7 +528,17 @@ impl Export {
             .await
             .unwrap_or_else(|_| self.records.settings().platform().clone());
         let max_bytes = view.u64_or("audit.export.max-bytes", 2_147_483_648);
-        let (block_count, row_count) = write_bundle(db, &mut tx, id, &class, parse(from), parse(to), max_bytes).await?;
+        let (block_count, row_count) = write_bundle(
+            db,
+            &mut tx,
+            id,
+            &class,
+            parse(from),
+            parse(to),
+            max_bytes,
+            scope == "platform",
+        )
+        .await?;
         sqlx::query(
             "UPDATE audit_export SET status = 'COMPLETE', block_count = $3, row_count = $4, completed_at = now() \
              WHERE tenant_id = $1 AND id = $2",

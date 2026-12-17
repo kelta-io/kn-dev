@@ -851,7 +851,13 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     // Kn-dev spec p4/11 → Install checks: a JavaScript bundle's check is the engine's compile.
     .with_bundle_check(module_bindings.clone())
     // Kn-dev spec p6/08 C16: module quotas consume through the period meter.
-    .with_quota_meter(QuotaMeter::new(quotas.clone()));
+    .with_quota_meter(QuotaMeter::new(quotas.clone()))
+    // Kn-dev spec p10/19 R16: the port `kn-core.audit`, which core provides in process.
+    .with_core_port(Arc::new(audit_chain::port::AuditPort::new(
+        db.clone(),
+        settings.clone(),
+        audit_queue.clone(),
+    )));
     // Kn-dev spec p4/07 C9: the port broker's route for system modules, verifying kn-identity's
     // system calls with its own JWKS.
     let internal_calls = internal::InternalCalls::new(
@@ -964,7 +970,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                             db.clone(),
                             settings.clone(),
                             field_keys.clone(),
-                            outbox.clone(),
+                            audit_queue.clone(),
                         ),
                     ),
                     (

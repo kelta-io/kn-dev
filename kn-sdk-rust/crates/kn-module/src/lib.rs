@@ -17,6 +17,7 @@
 //! past it (M13, C24).
 
 pub mod actions;
+pub mod audit;
 pub mod call;
 pub mod client;
 pub mod config;

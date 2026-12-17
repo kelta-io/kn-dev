@@ -133,4 +133,53 @@ test.describe('P10.19 recording and touch', forSlice('p10/19'), () => {
     expect(tools.status).toBe(200);
     expect((tools.body.data as unknown[]).length).toBe(1);
   });
+
+  test('a record get under reads-and-writes coalesces to one touch per window; a list and a 404 emit none', async ({
+    request,
+  }) => {
+    // The admin's profile is marked for this case only through a dedicated profile and user is outside this
+    // suite: it reads the touch events the admin's own gets produce once the admin's profile is marked
+    // `reads-and-writes` (AUDIT_TOUCH_READS=1 says the environment did that).
+    test.skip(process.env.AUDIT_TOUCH_READS !== '1', 'the admin profile is not marked reads-and-writes');
+    const tag = suffix();
+    const made = await call(request, admin, 'POST', '/api/collections', {
+      data: { type: 'collections', attributes: { name: `touch-${tag}`, displayName: `Touch ${tag}` } },
+    });
+    expect(made.status).toBe(201);
+    const created = await call(request, admin, 'POST', `/api/touch-${tag}`, {
+      data: { type: `touch-${tag}`, attributes: {} },
+    });
+    const id = (created.body.data as { id: string }).id;
+    for (let n = 0; n < 3; n += 1) {
+      expect((await call(request, admin, 'GET', `/api/touch-${tag}/${id}`)).status).toBe(200);
+    }
+    await call(request, admin, 'GET', `/api/touch-${tag}`);
+    expectError(await call(request, admin, 'GET', `/api/touch-${tag}/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}`), 404);
+    const reads = await until(async () => {
+      const read = await call(
+        request,
+        admin,
+        'GET',
+        `/api/audit-events?filter[eventType]=touch.record-read&filter[targetId]=${id}&page[size]=10`,
+      );
+      const rows = read.body.data as Array<{ attributes: { details: { coalescing?: { phase: string } } } }>;
+      return rows.length > 0 ? rows : undefined;
+    });
+    expect(reads.filter((r) => r.attributes.details.coalescing?.phase === 'first')).toHaveLength(1);
+  });
+
+  test('a record’s trail needs read access to the record, else 404', async ({ request }) => {
+    const trail = (collection: string, id: string) =>
+      `/api/audit-events?filter[targetType]=record&filter[targetId]=${id}&filter[targetName]=${collection}`;
+    const missing = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f99';
+    expectError(await call(request, admin, 'GET', trail('users', missing)), 404);
+    expectError(await call(request, admin, 'GET', trail('no-such-collection', missing)), 404);
+    const nameless = await call(
+      request,
+      admin,
+      'GET',
+      `/api/audit-events?filter[targetType]=record&filter[targetId]=${missing}`,
+    );
+    expectError(nameless, 404);
+  });
 });

@@ -15,7 +15,7 @@ use kn_audit::block::Header;
 use kn_audit::leaf::hex;
 use kn_audit::merkle;
 use kn_db::{Db, TenantScope};
-use kn_outbox::{Outbox, OutboxMessage, PartitionKey, Subject};
+use kn_outbox::{OutboxMessage, PartitionKey, Subject};
 use kn_settings::Settings;
 use serde_json::json;
 use uuid::Uuid;
@@ -75,7 +75,7 @@ pub struct Sealer {
     db: Db,
     settings: Settings,
     keys: Arc<FieldKeys>,
-    outbox: Outbox,
+    queue: kn_audit::AuditQueue,
 }
 
 impl std::fmt::Debug for Sealer {
@@ -90,13 +90,33 @@ fn db_err(e: impl std::fmt::Display) -> SealError {
 
 impl Sealer {
     /// A sealer over `db`, signing with the ring sealed under `keys`.
-    pub fn new(db: Db, settings: Settings, keys: Arc<FieldKeys>, outbox: Outbox) -> Arc<Self> {
+    pub fn new(db: Db, settings: Settings, keys: Arc<FieldKeys>, queue: kn_audit::AuditQueue) -> Arc<Self> {
         Arc::new(Self {
             db,
             settings,
             keys,
-            outbox,
+            queue,
         })
+    }
+
+    /// Closes the tenant's record-read touch windows past their deadline (R12): one `closed` event
+    /// each, in the tenant's own transaction.
+    pub async fn close_touch_windows(&self, tenant: &TenantScope) -> Result<usize, SealError> {
+        let mut tx = self
+            .db
+            .begin_tenant(tenant, kn_db::NodeBinding::root("kn-core:audit_chain/seal"))
+            .await
+            .map_err(db_err)?;
+        let pending = core_metadata::touch::close_due(&self.queue, &mut tx, 500)
+            .await
+            .map_err(db_err)?;
+        let closed = pending.len();
+        if closed == 0 {
+            tx.rollback().await.map_err(db_err)?;
+        } else {
+            self.queue.outbox().commit(tx, pending).await.map_err(db_err)?;
+        }
+        Ok(closed)
     }
 
     /// Seals what is due in `tenant`'s chains.
@@ -259,8 +279,8 @@ impl Sealer {
             partition,
         )
         .with_org_node(Some(tenant_id));
-        let receipt = self.outbox.enqueue(&mut tx, message).await.map_err(db_err)?;
-        self.outbox.commit(tx, vec![receipt]).await.map_err(db_err)?;
+        let receipt = self.queue.outbox().enqueue(&mut tx, message).await.map_err(db_err)?;
+        self.queue.outbox().commit(tx, vec![receipt]).await.map_err(db_err)?;
         Ok(Some(leaves.len() as u64))
     }
 }
@@ -275,6 +295,10 @@ impl TypeHandler for Sealer {
                 Err(SealError::Key(e)) => return Err(TypeFailure::Failed(e.to_string())),
                 Err(e) => return Err(TypeFailure::Transient(e.to_string())),
             };
+            // Kn-dev spec p10/19 R12: the record-read windows past their deadline close with the seal.
+            if let Err(error) = self.close_touch_windows(run.tenant).await {
+                tracing::warn!(error = %error, "closing audit touch windows failed");
+            }
             match self.seal_tenant(run.tenant).await {
                 Ok(sealed) => Ok(TypeOutput {
                     output: json!({

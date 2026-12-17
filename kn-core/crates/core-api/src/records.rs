@@ -497,6 +497,19 @@ pub trait Gate: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         Box::pin(async { Ok(()) })
     }
+
+    /// Kn-dev spec p10/19 R12: the `touch.record-read` of a record get by a profile marked
+    /// `reads-and-writes`, coalesced per window, in a write transaction of its own after the read
+    /// committed and before its answer is sent. A refused enqueue fails the read. A gate without
+    /// the audit log writes nothing.
+    fn record_read<'a>(
+        &'a self,
+        _identity: &'a Self::Identity,
+        _pipeline: &'a core_metadata::Pipeline,
+        _rows: NodeRows,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// What an HTTP list, get or `include` returned at org nodes (kn-dev spec p9/06 R57): the node
@@ -514,6 +527,9 @@ pub struct NodeRows {
     pub correlation: Option<String>,
     /// The request's client.
     pub client: Option<kn_audit::Client>,
+    /// A record get by a person whose profile is marked `reads-and-writes`: the record-read touch
+    /// (kn-dev spec p10/19 R12), written after the read committed.
+    pub touch: Option<core_metadata::touch::ReadTouch>,
 }
 
 impl NodeRows {
@@ -1560,11 +1576,19 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         Entered::Read(mut answer) => {
             tx.commit().await.map_err(db_error)?;
             // Kn-dev spec p9/06 R57, R58: audited before the answer is sent, or not sent.
-            if let Some(rows) = answer.rows.take().filter(|rows| !rows.nodes.is_empty()) {
+            if let Some(rows) = answer
+                .rows
+                .take()
+                .filter(|rows| !rows.nodes.is_empty() || rows.touch.is_some())
+            {
                 state
                     .gate
-                    .ancestor_read(identity, state.engine.pipeline(), *rows)
+                    .ancestor_read(identity, state.engine.pipeline(), (*rows).clone())
                     .await?;
+                // Kn-dev spec p10/19 R12: the record-read touch, also before the answer is sent.
+                if rows.touch.is_some() {
+                    state.gate.record_read(identity, state.engine.pipeline(), *rows).await?;
+                }
             }
             return Ok(answer.respond(ctx));
         }
@@ -2104,6 +2128,45 @@ async fn record_metas<G: Gate>(
     Ok(())
 }
 
+/// The audit log's collection (kn-dev spec p10/19 R20).
+const AUDIT_EVENTS: &str = "audit-events";
+
+/// What a request for a record's trail names (kn-dev spec p10/19 R20).
+#[derive(Debug, PartialEq, Eq)]
+enum Trail {
+    /// `filter[targetType]=record` with the record's collection (`filter[targetName]`) and id.
+    Record { collection: String, id: Uuid },
+    /// A trail request whose target does not name one readable record.
+    Unreadable,
+}
+
+/// The value of `filter[<name>]` or `filter[<name>][eq]`, last wins.
+fn filter_value<'a>(params: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    let plain = format!("filter[{name}]");
+    let eq = format!("filter[{name}][eq]");
+    params
+        .iter()
+        .rev()
+        .find(|(key, _)| *key == plain || *key == eq)
+        .map(|(_, value)| value.as_str())
+}
+
+/// R20: a list of `audit-events` filtered to one record's trail (`targetType` `record` with a
+/// `targetId`): the record's collection is `targetName`. `None` for any other list.
+fn trail_target(params: &[(String, String)]) -> Option<Trail> {
+    if filter_value(params, "targetType") != Some("record") {
+        return None;
+    }
+    let id = filter_value(params, "targetId")?;
+    let (Some(collection), Ok(id)) = (filter_value(params, "targetName"), Uuid::parse_str(id)) else {
+        return Some(Trail::Unreadable);
+    };
+    Some(Trail::Record {
+        collection: collection.to_owned(),
+        id,
+    })
+}
+
 /// Kn-dev spec p10/01 R19: whether a list asks for `meta.transitions` (`withTransitions=true`).
 fn wants_transitions(params: &[(String, String)]) -> bool {
     params
@@ -2300,9 +2363,28 @@ async fn perform<G: Gate>(
         actor: actor.cloned(),
         correlation: Some(ctx.request_id.as_str().to_owned()),
         client: client.clone(),
+        touch: None,
     });
     let written = match op {
         Op::List => {
+            // Kn-dev spec p10/19 R20: a record's trail needs read access to that record, else `404`.
+            if collection.name() == AUDIT_EVENTS
+                && let Some(trail) = trail_target(params)
+            {
+                let readable = match &trail {
+                    Trail::Record { collection: target, id } => record_extension::Reader::readable(&lookups, tx, target, &[*id])
+                        .await?
+                        .contains(id),
+                    Trail::Unreadable => false,
+                };
+                if !readable {
+                    return Err(EngineError::RecordNotFound {
+                        collection: "audit-events".to_owned(),
+                        id: filter_value(params, "targetId").unwrap_or_default().to_owned(),
+                    }
+                    .into());
+                }
+            }
             // 9.
             let in_max = usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX);
             // Spec p2/03: the include paths, resolved before any query runs.
@@ -2594,6 +2676,25 @@ async fn perform<G: Gate>(
             let mut document = json!({ "data": data });
             if let Some(rows) = rows.as_mut() {
                 rows.add(collection, std::slice::from_ref(&record));
+                // Kn-dev spec p10/19 R12: a get by a profile marked `reads-and-writes`.
+                if collection.origin == core_model::Origin::User
+                    && let Some(Actor::User { user_id, .. }) = actor
+                    && let Ok(record_id) = Uuid::parse_str(id)
+                    && core_metadata::touch::tenant_mode_of(tx, *user_id)
+                        .await
+                        .map_err(|e| ApiError::busy(&e.to_string()))?
+                        >= core_metadata::touch::READS_AND_WRITES
+                {
+                    rows.touch = Some(core_metadata::touch::ReadTouch {
+                        user: *user_id,
+                        record: record_id,
+                        node: record
+                            .get(core_model::tree::ORG_NODE_FIELD)
+                            .and_then(Value::as_str)
+                            .and_then(|node| Uuid::parse_str(node).ok())
+                            .unwrap_or_else(|| tx.node()),
+                    });
+                }
             }
             if let Some(included) = included {
                 included
@@ -5168,4 +5269,49 @@ async fn seed_attempt<G: Gate>(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod trail_tests {
+    use super::*;
+
+    fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    }
+
+    /// R20: only a list filtered to `targetType` `record` and a `targetId` is a trail; one without
+    /// the record's collection or with an id that is no id is refused as unreadable.
+    #[test]
+    fn a_trail_names_one_record() {
+        let id = Uuid::now_v7();
+        let found = trail_target(&params(&[
+            ("filter[targetType][eq]", "record"),
+            ("filter[targetId]", &id.to_string()),
+            ("filter[targetName]", "widgets"),
+        ]));
+        assert_eq!(
+            found,
+            Some(Trail::Record {
+                collection: "widgets".into(),
+                id
+            })
+        );
+        assert_eq!(trail_target(&params(&[("filter[eventType]", "x")])), None);
+        assert_eq!(trail_target(&params(&[("filter[targetType]", "record")])), None);
+        assert_eq!(
+            trail_target(&params(&[
+                ("filter[targetType]", "record"),
+                ("filter[targetId]", &id.to_string())
+            ])),
+            Some(Trail::Unreadable)
+        );
+        assert_eq!(
+            trail_target(&params(&[
+                ("filter[targetType]", "record"),
+                ("filter[targetId]", "nope"),
+                ("filter[targetName]", "widgets")
+            ])),
+            Some(Trail::Unreadable)
+        );
+    }
 }

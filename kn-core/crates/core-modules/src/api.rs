@@ -120,6 +120,9 @@ pub struct ModulesState {
     /// The `period` quota meter module quotas consume through (kn-dev spec p6/08 C16); `None`
     /// where no consume route is served.
     meter: Option<core_settings::quota::QuotaMeter>,
+    /// The ports core provides in process (kn-dev spec p10/19 R16: `kn-core.audit`); `None` where
+    /// none is wired, and a call of one is then `503 PORT_PROVIDER_UNAVAILABLE` `not-deployed`.
+    core_port: Option<Arc<dyn crate::ports::CorePort>>,
 }
 
 /// What calling a module needs beside the install parts (kn-dev spec p4/04): the signed call
@@ -162,7 +165,19 @@ impl ModulesState {
             invocation: None,
             code: None,
             meter: None,
+            core_port: None,
         }
+    }
+
+    /// The state with the ports core provides in process (kn-dev spec p10/19 R16).
+    #[must_use]
+    pub fn with_core_port(mut self, port: Arc<dyn crate::ports::CorePort>) -> Self {
+        self.core_port = Some(port);
+        self
+    }
+
+    pub(crate) fn core_port(&self) -> Option<&Arc<dyn crate::ports::CorePort>> {
+        self.core_port.as_ref()
     }
 
     /// The state with the quota meter module quotas consume through (kn-dev spec p6/08 C16).

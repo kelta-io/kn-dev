@@ -37,6 +37,18 @@ pub const EXPORT_PATH: &str = "/{slug}/api/audit-exports/{id}";
 pub const PART_PATH: &str = "/{slug}/api/audit-exports/{id}/parts/{n}";
 /// `GET`: the public keys.
 pub const KEYS_PATH: &str = "/{slug}/api/audit-signing-keys";
+/// R40: the platform chain's routes, for a platform admin.
+pub const ADMIN_VERIFICATIONS_PATH: &str = "/{slug}/api/admin/audit-verifications";
+/// `GET` one.
+pub const ADMIN_VERIFICATION_PATH: &str = "/{slug}/api/admin/audit-verifications/{id}";
+/// `POST` and `GET`.
+pub const ADMIN_EXPORTS_PATH: &str = "/{slug}/api/admin/audit-exports";
+/// `GET` one and `DELETE`.
+pub const ADMIN_EXPORT_PATH: &str = "/{slug}/api/admin/audit-exports/{id}";
+/// `GET` a part.
+pub const ADMIN_PART_PATH: &str = "/{slug}/api/admin/audit-exports/{id}/parts/{n}";
+/// `GET`.
+pub const ADMIN_KEYS_PATH: &str = "/{slug}/api/admin/audit-signing-keys";
 
 /// The permission of every route (R21).
 pub const VIEW_AUDIT: &str = "VIEW_AUDIT";
@@ -81,6 +93,80 @@ pub(super) fn session(identity: &core_authz::records::Identity) -> Result<(), Ap
         ));
     }
     Ok(())
+}
+
+/// Whose chain a route reads: the tenant's, or the platform's (R40: the same resources under
+/// `/{slug}/api/admin/audit-*`, the rows kept in the platform admin's home tenant with `scope`
+/// `platform`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scope {
+    /// `/api/audit-*`: a user with `VIEW_AUDIT`.
+    Tenant,
+    /// `/api/admin/audit-*`: a platform admin.
+    Platform,
+}
+
+impl Scope {
+    /// The `scope` column's value.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Tenant => "tenant",
+            Self::Platform => "platform",
+        }
+    }
+}
+
+/// The label of the platform admin's transaction on its home tenant.
+const ADMIN_BINDING: &str = "kn-core:audit_chain/admin";
+
+/// The caller of a route of `scope`, in the request's own transaction. `acts` is a request that
+/// needs a signed-in session and no delegation (`agent`: why an agent is refused).
+pub(super) async fn enter<'a>(
+    scope: Scope,
+    records: &'a RecordsState<RecordGate>,
+    authz: &AuthzState,
+    head: &RequestHead,
+    identity: &'a mut Option<core_authz::records::Identity>,
+    operation: Operation,
+    acts: Option<&str>,
+) -> Result<Admitted<'a>, ApiError> {
+    match scope {
+        Scope::Tenant => {
+            let found = caller(records, head).await?;
+            if let Some(agent) = acts {
+                if found.is_delegated() {
+                    return Err(ApiError::forbidden(agent));
+                }
+                session(&found)?;
+            }
+            let found = identity.insert(found);
+            admitted(records, found, operation).await
+        }
+        Scope::Platform => {
+            let admin = authz.platform_admin(head).await?;
+            if acts.is_some() && admin.amr != Some(kn_service::assertion::Amr::Oidc) {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    NEEDS_SESSION,
+                    "Verifying, exporting and fetching the audit log need a signed-in session",
+                ));
+            }
+            let tx = records
+                .db()
+                .begin_tenant(&admin.tenant.scope(), kn_db::NodeBinding::root(ADMIN_BINDING))
+                .await
+                .map_err(database)?;
+            Ok(Admitted {
+                tx,
+                actor: core_metadata::Actor::PlatformAdmin {
+                    user_id: admin.principal.user_id,
+                    home_tenant_id: admin.principal.tenant_id,
+                },
+                user: admin.principal.user_id,
+                assignment: Some(admin.binding.assignment),
+            })
+        }
+    }
 }
 
 /// What a caller of a route is: the transaction, the actor, the user and the bound assignment.
@@ -297,7 +383,26 @@ pub(crate) async fn start_verification(
     head: RequestHead,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
-    let identity = caller(&records, &head).await?;
+    start_verification_in(Scope::Tenant, &records, &authz, head, bytes).await
+}
+
+/// `POST /{slug}/api/admin/audit-verifications` (R40): the platform chain's.
+pub(crate) async fn admin_start_verification(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    head: RequestHead,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    start_verification_in(Scope::Platform, &records, &authz, head, bytes).await
+}
+
+async fn start_verification_in(
+    scope: Scope,
+    records: &RecordsState<RecordGate>,
+    authz: &AuthzState,
+    head: RequestHead,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
     let attrs = parse_body(&bytes, VERIFICATIONS, &["class", "fromBlock", "toBlock", "sampleRows"])?;
     let class = class_name(&attrs)?;
     let from = number(&attrs, "fromBlock", 1, i64::MAX as u64)?;
@@ -307,19 +412,26 @@ pub(crate) async fn start_verification(
     {
         return Err(invalid("fromBlock is not after toBlock", "/data/attributes/fromBlock"));
     }
-    if identity.is_delegated() {
-        return Err(ApiError::forbidden("An agent never verifies the audit chain"));
-    }
-    session(&identity)?;
-    let mut a = admitted(&records, &identity, Operation::Create).await?;
-    let max_sample = setting(&records, &a.tx, "audit.verify.max-sample-rows", 100_000).await;
+    let mut holder = None;
+    let mut a = enter(
+        scope,
+        records,
+        authz,
+        &head,
+        &mut holder,
+        Operation::Create,
+        Some("An agent never verifies the audit chain"),
+    )
+    .await?;
+    let max_sample = setting(records, &a.tx, "audit.verify.max-sample-rows", 100_000).await;
     let sample = number(&attrs, "sampleRows", 0, max_sample)?;
-    let max_concurrent = setting(&records, &a.tx, "audit.verify.max-concurrent", 1).await;
+    let max_concurrent = setting(records, &a.tx, "audit.verify.max-concurrent", 1).await;
     let tenant = a.tx.tenant().as_uuid();
     let running: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM audit_verification WHERE tenant_id = $1 AND scope = 'tenant' AND status = 'PENDING'",
+        "SELECT count(*) FROM audit_verification WHERE tenant_id = $1 AND scope = $2 AND status = 'PENDING'",
     )
     .bind(tenant)
+    .bind(scope.name())
     .fetch_one(a.tx.conn())
     .await
     .map_err(database)?;
@@ -333,7 +445,7 @@ pub(crate) async fn start_verification(
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO audit_verification (id, tenant_id, scope, class, from_block, to_block, sample_rows, status, requested_by) \
-         VALUES ($1, $2, 'tenant', $3, $4, $5, $6, 'PENDING', $7)",
+         VALUES ($1, $2, $8, $3, $4, $5, $6, 'PENDING', $7)",
     )
     .bind(id)
     .bind(tenant)
@@ -342,6 +454,7 @@ pub(crate) async fn start_verification(
     .bind(to.map(|n| n as i64))
     .bind(sample.map(|n| n as i32))
     .bind(a.user)
+    .bind(scope.name())
     .execute(a.tx.conn())
     .await
     .map_err(database)?;
@@ -380,19 +493,41 @@ pub(crate) async fn start_verification(
 /// `GET /{slug}/api/audit-verifications/{id}`.
 pub(crate) async fn one_verification(
     State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
     head: RequestHead,
     Path((_slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
-    let identity = caller(&records, &head).await?;
-    let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
-    let mut a = admitted(&records, &identity, Operation::Read).await?;
+    one_verification_in(Scope::Tenant, &records, &authz, head, &id).await
+}
+
+/// `GET /{slug}/api/admin/audit-verifications/{id}` (R40).
+pub(crate) async fn admin_one_verification(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    head: RequestHead,
+    Path((_slug, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    one_verification_in(Scope::Platform, &records, &authz, head, &id).await
+}
+
+async fn one_verification_in(
+    scope: Scope,
+    records: &RecordsState<RecordGate>,
+    authz: &AuthzState,
+    head: RequestHead,
+    id: &str,
+) -> Result<Response, ApiError> {
+    let id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let mut holder = None;
+    let mut a = enter(scope, records, authz, &head, &mut holder, Operation::Read, None).await?;
     let row: Option<Row> = sqlx::query_as(concat!(
         "SELECT ",
         verification_columns!(),
-        " FROM audit_verification WHERE tenant_id = $1 AND id = $2 AND scope = 'tenant'"
+        " FROM audit_verification WHERE tenant_id = $1 AND id = $2 AND scope = $3"
     ))
     .bind(a.tx.tenant().as_uuid())
     .bind(id)
+    .bind(scope.name())
     .fetch_optional(a.tx.conn())
     .await
     .map_err(database)?;
@@ -412,19 +547,41 @@ pub(super) fn page_size(query: &HashMap<String, String>) -> i64 {
 /// `GET /{slug}/api/audit-verifications`: newest first.
 pub(crate) async fn list_verifications(
     State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
     head: RequestHead,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    let identity = caller(&records, &head).await?;
-    let mut a = admitted(&records, &identity, Operation::Read).await?;
+    list_verifications_in(Scope::Tenant, &records, &authz, head, &query).await
+}
+
+/// `GET /{slug}/api/admin/audit-verifications` (R40).
+pub(crate) async fn admin_list_verifications(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    head: RequestHead,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response, ApiError> {
+    list_verifications_in(Scope::Platform, &records, &authz, head, &query).await
+}
+
+async fn list_verifications_in(
+    scope: Scope,
+    records: &RecordsState<RecordGate>,
+    authz: &AuthzState,
+    head: RequestHead,
+    query: &HashMap<String, String>,
+) -> Result<Response, ApiError> {
+    let mut holder = None;
+    let mut a = enter(scope, records, authz, &head, &mut holder, Operation::Read, None).await?;
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "SELECT ",
         verification_columns!(),
-        " FROM audit_verification WHERE tenant_id = $1 AND scope = 'tenant' \
+        " FROM audit_verification WHERE tenant_id = $1 AND scope = $3 \
          ORDER BY created_at DESC, id DESC LIMIT $2"
     ))
     .bind(a.tx.tenant().as_uuid())
-    .bind(page_size(&query))
+    .bind(page_size(query))
+    .bind(scope.name())
     .fetch_all(a.tx.conn())
     .await
     .map_err(database)?;
@@ -483,7 +640,28 @@ pub(crate) async fn start_export(
     head: RequestHead,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
-    let identity = caller(&records, &head).await?;
+    start_export_in(Scope::Tenant, &records, &authz, request_id, head, bytes).await
+}
+
+/// `POST /{slug}/api/admin/audit-exports` (R40).
+pub(crate) async fn admin_start_export(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    request_id: RequestId,
+    head: RequestHead,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    start_export_in(Scope::Platform, &records, &authz, request_id, head, bytes).await
+}
+
+async fn start_export_in(
+    scope: Scope,
+    records: &RecordsState<RecordGate>,
+    authz: &AuthzState,
+    request_id: RequestId,
+    head: RequestHead,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
     let attrs = parse_body(&bytes, EXPORTS, &["class", "from", "to", "format"])?;
     let class = class_name(&attrs)?.unwrap_or_else(|| "default".to_owned());
     let from = timestamp(&attrs, "from")?;
@@ -499,14 +677,28 @@ pub(crate) async fn start_export(
             "/data/attributes/format",
         ));
     }
-    if identity.is_delegated() {
-        return Err(ApiError::forbidden("An agent never exports the audit log"));
-    }
-    session(&identity)?;
-    let mut a = admitted(&records, &identity, Operation::Create).await?;
+    let mut holder = None;
+    let mut a = enter(
+        scope,
+        records,
+        authz,
+        &head,
+        &mut holder,
+        Operation::Create,
+        Some("An agent never exports the audit log"),
+    )
+    .await?;
     let tenant = a.tx.tenant().as_uuid();
-    let max_rows = setting(&records, &a.tx, "audit.export.max-rows", 5_000_000).await;
-    let (_, _, count) = export::range(&mut a.tx, &class, from, to).await.map_err(database)?;
+    let max_rows = setting(records, &a.tx, "audit.export.max-rows", 5_000_000).await;
+    let count = match scope {
+        Scope::Tenant => export::range(&mut a.tx, &class, from, to).await.map_err(database)?.2,
+        Scope::Platform => {
+            export::platform_range(records.db(), &class, from, to)
+                .await
+                .map_err(database)?
+                .2
+        }
+    };
     if u64::try_from(count).unwrap_or(0) > max_rows {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -515,10 +707,10 @@ pub(crate) async fn start_export(
         ));
     }
     let id = Uuid::now_v7();
-    let keep_days = setting(&records, &a.tx, "audit.export.keep-days", 7).await.clamp(1, 90);
+    let keep_days = setting(records, &a.tx, "audit.export.keep-days", 7).await.clamp(1, 90);
     sqlx::query(
         "INSERT INTO audit_export (id, tenant_id, scope, class, range_from, range_to, format, status, requested_by, expires_at) \
-         VALUES ($1, $2, 'tenant', $3, $4::timestamptz, $5::timestamptz, $6, 'PENDING', $7, now() + make_interval(days => $8::int))",
+         VALUES ($1, $2, $9, $3, $4::timestamptz, $5::timestamptz, $6, 'PENDING', $7, now() + make_interval(days => $8::int))",
     )
     .bind(id)
     .bind(tenant)
@@ -528,6 +720,7 @@ pub(crate) async fn start_export(
     .bind(export::FORMAT)
     .bind(a.user)
     .bind(i32::try_from(keep_days).unwrap_or(7))
+    .bind(scope.name())
     .execute(a.tx.conn())
     .await
     .map_err(database)?;
@@ -587,14 +780,15 @@ pub(crate) async fn start_export(
 }
 
 /// The export `id` of the requester, `404` for anyone else (R36).
-async fn own_export(tx: &mut TenantTx<'_>, user: Uuid, id: Uuid) -> Result<ExportRow, ApiError> {
+async fn own_export(tx: &mut TenantTx<'_>, scope: Scope, user: Uuid, id: Uuid) -> Result<ExportRow, ApiError> {
     let row: Option<ExportRow> = sqlx::query_as(concat!(
         "SELECT ",
         export_columns!(),
-        " FROM audit_export WHERE tenant_id = $1 AND id = $2 AND scope = 'tenant' FOR UPDATE"
+        " FROM audit_export WHERE tenant_id = $1 AND id = $2 AND scope = $3 FOR UPDATE"
     ))
     .bind(tx.tenant().as_uuid())
     .bind(id)
+    .bind(scope.name())
     .fetch_optional(tx.conn())
     .await
     .map_err(database)?;
@@ -607,13 +801,34 @@ async fn own_export(tx: &mut TenantTx<'_>, user: Uuid, id: Uuid) -> Result<Expor
 /// `GET /{slug}/api/audit-exports/{id}`: the requester's own.
 pub(crate) async fn one_export(
     State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
     head: RequestHead,
     Path((_slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
-    let identity = caller(&records, &head).await?;
-    let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
-    let mut a = admitted(&records, &identity, Operation::Read).await?;
-    let row = own_export(&mut a.tx, a.user, id).await;
+    one_export_in(Scope::Tenant, &records, &authz, head, &id).await
+}
+
+/// `GET /{slug}/api/admin/audit-exports/{id}` (R40).
+pub(crate) async fn admin_one_export(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    head: RequestHead,
+    Path((_slug, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    one_export_in(Scope::Platform, &records, &authz, head, &id).await
+}
+
+async fn one_export_in(
+    scope: Scope,
+    records: &RecordsState<RecordGate>,
+    authz: &AuthzState,
+    head: RequestHead,
+    id: &str,
+) -> Result<Response, ApiError> {
+    let id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let mut holder = None;
+    let mut a = enter(scope, records, authz, &head, &mut holder, Operation::Read, None).await?;
+    let row = own_export(&mut a.tx, scope, a.user, id).await;
     a.tx.rollback().await.map_err(database)?;
     Ok(document(StatusCode::OK, json!({ "data": export_resource(row?) })))
 }
@@ -621,20 +836,42 @@ pub(crate) async fn one_export(
 /// `GET /{slug}/api/audit-exports`: the requester's own, newest first.
 pub(crate) async fn list_exports(
     State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
     head: RequestHead,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Response, ApiError> {
-    let identity = caller(&records, &head).await?;
-    let mut a = admitted(&records, &identity, Operation::Read).await?;
+    list_exports_in(Scope::Tenant, &records, &authz, head, &query).await
+}
+
+/// `GET /{slug}/api/admin/audit-exports` (R40).
+pub(crate) async fn admin_list_exports(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    head: RequestHead,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response, ApiError> {
+    list_exports_in(Scope::Platform, &records, &authz, head, &query).await
+}
+
+async fn list_exports_in(
+    scope: Scope,
+    records: &RecordsState<RecordGate>,
+    authz: &AuthzState,
+    head: RequestHead,
+    query: &HashMap<String, String>,
+) -> Result<Response, ApiError> {
+    let mut holder = None;
+    let mut a = enter(scope, records, authz, &head, &mut holder, Operation::Read, None).await?;
     let rows: Vec<ExportRow> = sqlx::query_as(concat!(
         "SELECT ",
         export_columns!(),
-        " FROM audit_export WHERE tenant_id = $1 AND scope = 'tenant' AND requested_by = $2 \
+        " FROM audit_export WHERE tenant_id = $1 AND scope = $4 AND requested_by = $2 \
          ORDER BY created_at DESC, id DESC LIMIT $3"
     ))
     .bind(a.tx.tenant().as_uuid())
     .bind(a.user)
-    .bind(page_size(&query))
+    .bind(page_size(query))
+    .bind(scope.name())
     .fetch_all(a.tx.conn())
     .await
     .map_err(database)?;
@@ -646,19 +883,48 @@ pub(crate) async fn list_exports(
 /// `GET /{slug}/api/audit-exports/{id}/parts/{n}`: one stored part (R36), audited before the body.
 pub(crate) async fn part(
     State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
     request_id: RequestId,
     head: RequestHead,
     Path((_slug, id, n)): Path<(String, String, String)>,
 ) -> Result<Response, ApiError> {
-    let identity = caller(&records, &head).await?;
-    let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
+    part_in(Scope::Tenant, &records, &authz, request_id, head, &id, &n).await
+}
+
+/// `GET /{slug}/api/admin/audit-exports/{id}/parts/{n}` (R40).
+pub(crate) async fn admin_part(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((_slug, id, n)): Path<(String, String, String)>,
+) -> Result<Response, ApiError> {
+    part_in(Scope::Platform, &records, &authz, request_id, head, &id, &n).await
+}
+
+async fn part_in(
+    scope: Scope,
+    records: &RecordsState<RecordGate>,
+    authz: &AuthzState,
+    request_id: RequestId,
+    head: RequestHead,
+    id: &str,
+    n: &str,
+) -> Result<Response, ApiError> {
+    let id = Uuid::parse_str(id).map_err(|_| not_found())?;
     let n: i32 = n.parse().ok().filter(|n| *n >= 1).ok_or_else(not_found)?;
-    session(&identity)?;
-    if identity.is_delegated() {
-        return Err(ApiError::forbidden("An agent never fetches an audit export"));
-    }
-    let mut a = admitted(&records, &identity, Operation::Read).await?;
-    let row = own_export(&mut a.tx, a.user, id).await?;
+    let mut holder = None;
+    let mut a = enter(
+        scope,
+        records,
+        authz,
+        &head,
+        &mut holder,
+        Operation::Read,
+        Some("An agent never fetches an audit export"),
+    )
+    .await?;
+    let row = own_export(&mut a.tx, scope, a.user, id).await?;
     if row.1 != "COMPLETE" {
         return Err(not_found());
     }
@@ -724,14 +990,41 @@ pub(crate) async fn delete_export(
     head: RequestHead,
     Path((_slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
-    let identity = caller(&records, &head).await?;
-    let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
-    session(&identity)?;
-    if identity.is_delegated() {
-        return Err(ApiError::forbidden("An agent never erases an audit export"));
-    }
-    let mut a = admitted(&records, &identity, Operation::Delete).await?;
-    let row = own_export(&mut a.tx, a.user, id).await?;
+    delete_export_in(Scope::Tenant, &records, &authz, request_id, head, &id).await
+}
+
+/// `DELETE /{slug}/api/admin/audit-exports/{id}` (R40).
+pub(crate) async fn admin_delete_export(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((_slug, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    delete_export_in(Scope::Platform, &records, &authz, request_id, head, &id).await
+}
+
+async fn delete_export_in(
+    scope: Scope,
+    records: &RecordsState<RecordGate>,
+    authz: &AuthzState,
+    request_id: RequestId,
+    head: RequestHead,
+    id: &str,
+) -> Result<Response, ApiError> {
+    let id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let mut holder = None;
+    let mut a = enter(
+        scope,
+        records,
+        authz,
+        &head,
+        &mut holder,
+        Operation::Delete,
+        Some("An agent never erases an audit export"),
+    )
+    .await?;
+    let row = own_export(&mut a.tx, scope, a.user, id).await?;
     if row.1 == "ERASED" {
         return Err(not_found());
     }
@@ -769,10 +1062,29 @@ pub(crate) async fn delete_export(
 /// `GET /{slug}/api/audit-signing-keys` (R27): the public halves, for any caller with `VIEW_AUDIT`.
 pub(crate) async fn list_keys(
     State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
     head: RequestHead,
 ) -> Result<Response, ApiError> {
-    let identity = caller(&records, &head).await?;
-    let a = admitted(&records, &identity, Operation::Read).await?;
+    list_keys_in(Scope::Tenant, &records, &authz, head).await
+}
+
+/// `GET /{slug}/api/admin/audit-signing-keys` (R40): the same keys, for a platform admin.
+pub(crate) async fn admin_list_keys(
+    State(records): State<RecordsState<RecordGate>>,
+    State(authz): State<AuthzState>,
+    head: RequestHead,
+) -> Result<Response, ApiError> {
+    list_keys_in(Scope::Platform, &records, &authz, head).await
+}
+
+async fn list_keys_in(
+    scope: Scope,
+    records: &RecordsState<RecordGate>,
+    authz: &AuthzState,
+    head: RequestHead,
+) -> Result<Response, ApiError> {
+    let mut holder = None;
+    let a = enter(scope, records, authz, &head, &mut holder, Operation::Read, None).await?;
     a.tx.rollback().await.map_err(database)?;
     let rows = keys::public_keys(records.db()).await.map_err(database)?;
     let data: Vec<Value> = rows

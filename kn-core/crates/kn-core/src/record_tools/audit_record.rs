@@ -74,7 +74,7 @@ impl Prepared for Ready {
                 .ok_or_else(|| FlowError::new(ACTOR_UNAVAILABLE, "the run has no user to act as"))?;
             let tenant = tx.tenant().as_uuid();
             let schema: Option<Value> =
-                sqlx::query_scalar("SELECT details_schema FROM audit_custom_type WHERE tenant_id = $1 AND name = $2")
+                sqlx::query_scalar("SELECT details_schema FROM audit_custom_type WHERE tenant_id = $1 AND name = $2 AND owner_module IS NULL")
                     .bind(tenant)
                     .bind(&self.recording.event_type)
                     .fetch_optional(tx.conn())
