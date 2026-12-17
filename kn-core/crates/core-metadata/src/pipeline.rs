@@ -1395,6 +1395,24 @@ impl Pipeline {
         &self.registry
     }
 
+    /// The wire id (kn-dev spec p10/09 R14) of the stored id `id` of the system collection or
+    /// register resource `collection`.
+    pub fn wire_id(&self, collection: &str, id: impl std::fmt::Display) -> String {
+        self.registry.prefixes().wire(collection, &id.to_string())
+    }
+
+    /// A hand-built resource object with its ids as wire ids (see [`core_model::Prefixes::wire_resource`]).
+    pub fn wire_resource(&self, resource: &mut serde_json::Value, attributes: &[(&str, &str)]) {
+        self.registry.prefixes().wire_resource(resource, attributes);
+    }
+
+    /// The stored UUID of a request's wire id of the system collection or register resource
+    /// `collection` (R21): `None` for a malformed, wrong-prefix or bare id, which the caller answers
+    /// as an unknown record.
+    pub fn stored_id(&self, collection: &str, text: &str) -> Option<Uuid> {
+        self.registry.prefixes().stored(collection, text).ok()
+    }
+
     /// The system collections, shared.
     pub fn registry_arc(&self) -> Arc<SystemCollectionRegistry> {
         self.registry.clone()

@@ -639,6 +639,19 @@ impl<G: Gate> RecordsState<G> {
             .wire(collection, &id.to_string())
     }
 
+    /// The stored UUID of a path id of the system collection or register resource `collection`
+    /// (kn-dev spec p10/09 R21): `None` for a malformed, wrong-prefix or bare id, which the caller
+    /// answers as an unknown record.
+    #[must_use]
+    pub fn stored_id(&self, collection: &str, text: &str) -> Option<Uuid> {
+        self.engine
+            .pipeline()
+            .registry()
+            .prefixes()
+            .stored(collection, text)
+            .ok()
+    }
+
     /// The state: `gate` admits callers, `engine` runs the requests in `db`'s transactions,
     /// `settings` holds the limits, `dispatcher` echoes a committed write's `ConfigChanged`.
     pub fn new(gate: G, engine: Engine, db: Db, settings: Settings, dispatcher: ConfigDispatcher) -> Self {

@@ -364,6 +364,8 @@ macro_rules! verification_columns {
 
 fn verification_resource(row: Row) -> Value {
     let (id, status, class, from, to, sample, blocks, rows, failure, created, completed) = row;
+    // Kn-dev spec p10/09 R11: the id is the register's wire id.
+    let id = core_model::prefixes::register_wire(VERIFICATIONS, id);
     json!({
         "type": VERIFICATIONS,
         "id": id.to_string(),
@@ -517,7 +519,7 @@ async fn one_verification_in(
     head: RequestHead,
     id: &str,
 ) -> Result<Response, ApiError> {
-    let id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let id = records.stored_id(VERIFICATIONS, id).ok_or_else(not_found)?;
     let mut holder = None;
     let mut a = enter(scope, records, authz, &head, &mut holder, Operation::Read, None).await?;
     let row: Option<Row> = sqlx::query_as(concat!(
@@ -621,8 +623,10 @@ macro_rules! export_columns {
     };
 }
 
-fn export_resource(row: ExportRow) -> Value {
+fn export_resource(records: &RecordsState<RecordGate>, row: ExportRow) -> Value {
     let (id, status, error, class, from, to, blocks, rows, created, completed, expires, by) = row;
+    let id = core_model::prefixes::register_wire(EXPORTS, id);
+    let by = records.wire_id("users", by);
     json!({
         "type": EXPORTS,
         "id": id.to_string(),
@@ -775,7 +779,7 @@ async fn start_export_in(
         .map_err(database)?;
     authz.echo(&receipts).await;
     wake(&core_jobs::engine::queue());
-    let mut response = document(StatusCode::CREATED, json!({ "data": export_resource(row) }));
+    let mut response = document(StatusCode::CREATED, json!({ "data": export_resource(records, row) }));
     if let Ok(value) = HeaderValue::from_str(&format!("/api/{EXPORTS}/{id}")) {
         response.headers_mut().insert(header::LOCATION, value);
     }
@@ -828,12 +832,15 @@ async fn one_export_in(
     head: RequestHead,
     id: &str,
 ) -> Result<Response, ApiError> {
-    let id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let id = records.stored_id(EXPORTS, id).ok_or_else(not_found)?;
     let mut holder = None;
     let mut a = enter(scope, records, authz, &head, &mut holder, Operation::Read, None).await?;
     let row = own_export(&mut a.tx, scope, a.user, id).await;
     a.tx.rollback().await.map_err(database)?;
-    Ok(document(StatusCode::OK, json!({ "data": export_resource(row?) })))
+    Ok(document(
+        StatusCode::OK,
+        json!({ "data": export_resource(records, row?) }),
+    ))
 }
 
 /// `GET /{slug}/api/audit-exports`: the requester's own, newest first.
@@ -879,7 +886,7 @@ async fn list_exports_in(
     .await
     .map_err(database)?;
     a.tx.rollback().await.map_err(database)?;
-    let data: Vec<Value> = rows.into_iter().map(export_resource).collect();
+    let data: Vec<Value> = rows.into_iter().map(|row| export_resource(records, row)).collect();
     Ok(document(
         StatusCode::OK,
         json!({ "links": {"self": head.uri.path()}, "data": data }),
@@ -917,7 +924,7 @@ async fn part_in(
     id: &str,
     n: &str,
 ) -> Result<Response, ApiError> {
-    let id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let id = records.stored_id(EXPORTS, id).ok_or_else(not_found)?;
     let n: i32 = n.parse().ok().filter(|n| *n >= 1).ok_or_else(not_found)?;
     let mut holder = None;
     let mut a = enter(
@@ -1018,7 +1025,7 @@ async fn delete_export_in(
     head: RequestHead,
     id: &str,
 ) -> Result<Response, ApiError> {
-    let id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let id = records.stored_id(EXPORTS, id).ok_or_else(not_found)?;
     let mut holder = None;
     let mut a = enter(
         scope,

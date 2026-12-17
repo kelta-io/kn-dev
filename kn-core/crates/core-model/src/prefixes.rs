@@ -25,6 +25,7 @@ pub const REGISTER: &[(&str, &str)] = &[
     ("operations", "opn"),
     ("launchable-flows", "lfl"),
     ("agent-views", "avw"),
+    ("platform-admins", "pad"),
     ("module-versions", "mvr"),
     ("event", "evt"),
     ("audit-entry", "aud"),
@@ -89,6 +90,44 @@ impl Prefixes {
         match (self.prefix_of(collection), Uuid::try_parse(stored)) {
             (Some(prefix), Ok(uuid)) => kn_wire_id::encode(prefix, uuid),
             _ => stored.to_owned(),
+        }
+    }
+
+    /// A hand-built resource object served with wire ids (kn-dev spec p10/09 R14, R33): its `id` by
+    /// its `type`, every occurrence of that id in its `links`, and each of `attributes` (an
+    /// attribute name and the collection its UUID value names) in `attributes`. An id that is no
+    /// UUID, or a type with no prefix, stays.
+    pub fn wire_resource(&self, resource: &mut serde_json::Value, attributes: &[(&str, &str)]) {
+        let Some(kind) = resource
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        if let Some(stored) = resource
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+        {
+            let wire = self.wire(&kind, &stored);
+            if wire != stored {
+                if let Some(links) = resource.get_mut("links").and_then(serde_json::Value::as_object_mut) {
+                    for link in links.values_mut() {
+                        if let Some(text) = link.as_str() {
+                            *link = serde_json::Value::String(text.replace(&stored, &wire));
+                        }
+                    }
+                }
+                resource["id"] = serde_json::Value::String(wire);
+            }
+        }
+        for (name, target) in attributes {
+            if let Some(value) = resource.pointer_mut(&format!("/attributes/{name}"))
+                && let Some(text) = value.as_str()
+            {
+                *value = serde_json::Value::String(self.wire(target, text));
+            }
         }
     }
 
