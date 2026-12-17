@@ -345,6 +345,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:documents/retention", BACKGROUND),
     ("kn-core:org_lifecycle/export", BACKGROUND),
     ("kn-core:erasure_jobs", BACKGROUND),
+    ("kn-core:erasure_reapply", OPERATOR),
     ("kn-core:org_lifecycle/erase", BACKGROUND),
     ("offboarding-blockers", BACKGROUND),
     ("org-node-purge", BACKGROUND),

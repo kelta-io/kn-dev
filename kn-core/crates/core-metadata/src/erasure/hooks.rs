@@ -154,6 +154,19 @@ async fn subject_exists(tx: &mut Tx<'_, '_>, collection: &str, id: Uuid) -> Resu
     Ok(row.is_some())
 }
 
+/// A user's type and whether a platform-admin grant is live on it (R18); `None` when there is none.
+async fn user_state(tx: &mut Tx<'_, '_>, id: Uuid) -> Result<Option<(String, bool)>, WriteError> {
+    let Some(tenant) = tx.tenant() else { return Ok(None) };
+    let query = sqlx::query_as::<_, (String, bool)>(
+        "SELECT u.user_type, EXISTS (SELECT 1 FROM platform_admin p WHERE p.grantee_tenant_id = u.tenant_id \
+           AND p.grantee_user_id = u.id AND p.revoked_at IS NULL) \
+         FROM platform_user u WHERE u.tenant_id = $1 AND u.id = $2",
+    )
+    .bind(tenant.as_uuid())
+    .bind(id);
+    Ok(on_conn!(tx, |conn| query.fetch_optional(conn).await)?)
+}
+
 async fn collection_named(tx: &mut Tx<'_, '_>, name: &str) -> Result<Option<Uuid>, WriteError> {
     let Some(tenant) = tx.tenant() else { return Ok(None) };
     let query = sqlx::query_scalar::<_, Uuid>(
@@ -242,6 +255,26 @@ impl ValidatorHook for Hooks {
                             return Err(quota(MAX_OPEN_REQUESTS.0, max));
                         }
                         let found = match (text(after, "subjectCollection"), uuid(after, "subjectId")) {
+                            (Some(collection), Some(id)) if collection == core_model::kernel::USERS => {
+                                // R18: a user is anonymized (never deleted), and not one who holds a
+                                // platform-admin grant, is a service user or is the requester.
+                                if text(after, "mode") == Some("delete") {
+                                    errors.push(invalid_at("mode", "A user is anonymized, never deleted"));
+                                }
+                                match user_state(tx, id).await? {
+                                    None => false,
+                                    Some((kind, admin)) => {
+                                        if admin || kind == "SERVICE" || user(&context) == Some(id) {
+                                            return Err(WriteError::Conflict {
+                                                code: "ERASURE_USER_ACTIVE",
+                                                detail: "This user cannot be erased".to_owned(),
+                                                meta: serde_json::Map::new(),
+                                            });
+                                        }
+                                        true
+                                    }
+                                }
+                            }
                             (Some(collection), Some(id)) => subject_exists(tx, collection, id).await?,
                             _ => false,
                         };

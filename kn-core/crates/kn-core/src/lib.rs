@@ -34,6 +34,7 @@ pub mod documents;
 pub mod domains;
 pub mod edge;
 pub mod email_domains;
+pub mod erasure_cli;
 pub mod erasure_jobs;
 pub mod extensions;
 pub mod federation;

@@ -160,6 +160,93 @@ impl Erasure {
     }
 }
 
+const PERSONAL: &[&str] = &["email", "username", "firstName", "lastName", "phone"];
+
+impl Erasure {
+    /// R18, R46: each user of `ids` anonymized (the one function p9/12 R49 runs: `status`
+    /// `ANONYMIZED`, the personal attributes null, the personal rows and receipts gone), its audit
+    /// rows redacted to their commitments, and a tombstone, all in one transaction. A user who holds
+    /// a platform-admin grant, is `SERVICE` or is the requester is `failed`.
+    async fn erase_users(
+        &self,
+        tenant: &TenantScope,
+        request: Uuid,
+        requester: Option<Uuid>,
+        ids: &[Uuid],
+    ) -> Result<Vec<(Uuid, Outcome)>, BoxError> {
+        let pipeline = self.records.engine().pipeline();
+        let collection = pipeline
+            .registry()
+            .get(core_model::kernel::USERS)
+            .ok_or("users is not in the registry")?;
+        let writer = Request::platform(PlatformWriter::ERASURE, None, None);
+        let mut tx = self.begin(tenant).await?;
+        let tenant_id = tx.tenant().as_uuid();
+        let (mut outcomes, mut pending, mut rows_changed) = (Vec::new(), Vec::new(), 0_i64);
+        for user in ids {
+            let found: Option<(String, String, bool)> = sqlx::query_as(
+                "SELECT u.user_type, u.status, EXISTS (SELECT 1 FROM platform_admin p \
+                   WHERE p.grantee_tenant_id = u.tenant_id AND p.grantee_user_id = u.id AND p.revoked_at IS NULL) \
+                 FROM platform_user u WHERE u.tenant_id = $1 AND u.id = $2 FOR UPDATE OF u",
+            )
+            .bind(tenant_id)
+            .bind(user)
+            .fetch_optional(tx.conn())
+            .await?;
+            let outcome = match found {
+                None => Outcome::SkippedAlready,
+                Some((_, status, _)) if status == "ANONYMIZED" => Outcome::SkippedAlready,
+                Some((kind, _, admin)) if admin || kind == "SERVICE" || Some(*user) == requester => Outcome::Failed,
+                Some(_) => {
+                    let mut changes = core_metadata::store::Record::new();
+                    changes.insert("status".into(), json!("ANONYMIZED"));
+                    let mut names = Vec::new();
+                    for field in PERSONAL {
+                        if collection.own_field(field).is_some() {
+                            changes.insert((*field).into(), Value::Null);
+                            names.push((*field).to_owned());
+                        }
+                    }
+                    let written = pipeline
+                        .update(&mut Tx::Tenant(&mut tx), &writer, collection, *user, changes)
+                        .await
+                        .map_err(|e| format!("anonymizing a user: {e:?}"))?;
+                    pending.extend(written.pending);
+                    let inval = core_identity_data::users::principal_inval(*user).map_err(|e| e.to_string())?;
+                    pending.push(pipeline.emitter().emit(&mut tx, &EventContext::default(), inval).await?);
+                    // R46: the audit rows of this user keep their commitments and lose the members.
+                    let (_, changed) = crate::audit_chain::cli::redact_in(&mut tx, tenant_id, *user, None).await?;
+                    rows_changed += changed;
+                    let cause = Cause {
+                        request: Some(request),
+                        policy: None,
+                        overrides: None,
+                    };
+                    erasure::tombstone(&mut Tx::Tenant(&mut tx), collection, *user, None, "anonymize", &names, cause)
+                        .await?;
+                    Outcome::Erased
+                }
+            };
+            outcomes.push((*user, outcome));
+        }
+        if rows_changed > 0
+            && let Some(queue) = pipeline.emitter().audit()
+        {
+            let event = kn_audit::AuditEvent::builder("audit-row.redacted")
+                .details(&kn_audit::details::AuditRowRedacted {
+                    rows: u64::try_from(rows_changed).unwrap_or(0),
+                    members: ["actorLogin", "clientIp", "userAgent", "targetName"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                })
+                .build()?;
+            pending.push(kn_audit::enqueue(queue, &mut tx, event).await?);
+        }
+        self.commit(tx, pending).await?;
+        Ok(outcomes)
+    }
+}
+
 /// One of the three job types' handler.
 pub struct Job {
     state: Arc<Erasure>,
@@ -224,14 +311,23 @@ impl Erasure {
             };
             let rules = self.rules(&mut tx).await?;
             let subject = subject_id.parse::<Uuid>()?;
-            let set = erasure::erasure_set(
-                &mut Tx::Tenant(&mut tx),
-                (&subject_collection, subject),
-                &rules,
-                u32::try_from(max_depth).unwrap_or(5),
-                usize::try_from(max_size).unwrap_or(100_000),
-            )
-            .await?;
+            // R18: a user is anonymized alone; its references are stamps and audit ids, kept.
+            let set = if subject_collection == core_model::kernel::USERS {
+                Ok(vec![erasure::Member {
+                    depth: 0,
+                    collection: subject_collection.clone(),
+                    id: subject,
+                }])
+            } else {
+                erasure::erasure_set(
+                    &mut Tx::Tenant(&mut tx),
+                    (&subject_collection, subject),
+                    &rules,
+                    u32::try_from(max_depth).unwrap_or(5),
+                    usize::try_from(max_size).unwrap_or(100_000),
+                )
+                .await?
+            };
             match set {
                 Err(erasure::SetError::TooLarge) => {
                     sqlx::query(
@@ -256,19 +352,20 @@ impl Erasure {
                         }
                         let entry = per.entry(member.collection.clone()).or_default();
                         entry.0 += 1;
-                        let (Some(Some(collection)), Some(settings)) =
+                        if let (Some(Some(collection)), Some(settings)) =
                             (cache.get(&member.collection), Some(self.records.settings()))
-                        else {
-                            continue;
-                        };
-                        let mut inner = Tx::Tenant(&mut tx);
-                        if let Some(record) = store::find(&mut inner, collection, member.id, false).await?
-                            && erasure::matching(&mut inner, collection, &record, settings)
-                                .await?
-                                .is_some()
                         {
-                            entry.1 += 1;
-                            held_total += 1;
+                            let mut inner = Tx::Tenant(&mut tx);
+                            if let Some(record) = store::find(&mut inner, collection, member.id, false).await?
+                                && erasure::matching(&mut inner, collection, &record, settings)
+                                    .await?
+                                    .is_some()
+                            {
+                                entry.1 += 1;
+                                held_total += 1;
+                            }
+                        } else if member.collection != core_model::kernel::USERS {
+                            continue;
                         }
                         sqlx::query(
                             "INSERT INTO erasure_request_item (id, tenant_id, request_id, collection, record_id, depth) \
@@ -337,8 +434,8 @@ impl Erasure {
                 .execute(tx.conn())
                 .await?;
                 // R43: the permissions the confirmer's override stands on, per collection.
-                let held: Value = sqlx::query_scalar(
-                    "SELECT override_permissions FROM erasure_request WHERE tenant_id = $1 AND id = $2",
+                let (held, requester): (Value, Option<Uuid>) = sqlx::query_as(
+                    "SELECT override_permissions, requested_by FROM erasure_request WHERE tenant_id = $1 AND id = $2",
                 )
                 .bind(tx.tenant().as_uuid())
                 .bind(id)
@@ -384,6 +481,9 @@ impl Erasure {
                 let collection = self.collection(&mut read, &first).await?;
                 read.commit().await?;
                 let outcomes = match collection {
+                    _ if first == core_model::kernel::USERS => {
+                        self.erase_users(tenant, id, requester, &ids).await?
+                    }
                     Some(collection) => {
                         let cause = Cause {
                             request: Some(id),

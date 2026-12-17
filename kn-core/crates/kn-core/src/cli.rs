@@ -100,6 +100,12 @@ pub enum Command {
         #[command(subcommand)]
         command: crate::node_usage::OrgTreeCommand,
     },
+    /// Erasure (kn-dev spec p10/08 R40): `erasure reapply`.
+    Erasure {
+        /// What to do.
+        #[command(subcommand)]
+        command: crate::erasure_cli::ErasureCommand,
+    },
     /// The audit chain (kn-dev spec p10/19 R37, R42): `audit verify`, `audit redact`.
     Audit {
         /// What to do.
@@ -308,7 +314,38 @@ pub fn main() -> ExitCode {
         Command::Config { command } => config(command),
         Command::OrgTree { command } => org_tree_with(command, &[crate::config::VARS]),
         Command::Audit { command } => audit_with(command, &[crate::config::VARS]),
+        Command::Erasure { command } => erasure_with(command, &[crate::config::VARS]),
     }
+}
+
+/// `erasure reapply [--tenant <slug>]` (kn-dev spec p10/08 R40): the `DATABASE_*` values only. Exit
+/// `0` done, `1` a tombstone names a collection or field that no longer exists (nothing written for
+/// that tenant) or the tenant is unknown, `78` on a config problem.
+pub fn erasure_with(command: crate::erasure_cli::ErasureCommand, declared: &[ServiceVars]) -> ExitCode {
+    let crate::erasure_cli::ErasureCommand::Reapply { tenant } = command;
+    let config = match database_config(declared) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    if let Err(code) = load_distribution(&config.database) {
+        return code;
+    }
+    let registry = match crate::wiring::registry() {
+        Ok(registry) => registry,
+        Err(problems) => {
+            for problem in problems {
+                eprintln!("error: {problem}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    run_command(async move {
+        let db = Db::connect(&config.database, DbOptions::default())?;
+        let done =
+            crate::erasure_cli::reapply(&db, &registry, tenant.as_deref(), &mut std::io::stdout().lock()).await;
+        db.close().await;
+        done
+    })
 }
 
 /// `audit verify <export>` (no configuration at all) and `audit redact --tenant … --user …`

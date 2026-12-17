@@ -789,6 +789,9 @@ pub enum Outcome {
     Locked,
     /// A record outside the set references it with a restrict reference (R20).
     BlockedInUse,
+    /// The record may not be erased: a user who holds a platform-admin grant, is a service user or is
+    /// the requester (R18).
+    Failed,
 }
 
 impl Outcome {
@@ -802,6 +805,7 @@ impl Outcome {
             Outcome::Sealed => "sealed",
             Outcome::Locked => "locked",
             Outcome::BlockedInUse => "blocked-in-use",
+            Outcome::Failed => "failed",
         }
     }
 }

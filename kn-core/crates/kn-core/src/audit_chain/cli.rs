@@ -106,6 +106,34 @@ const MEMBERS: [&str; 4] = ["actorLogin", "clientIp", "userAgent", "targetName"]
 const SUBJECT_ROWS: &str = "SELECT id FROM audit_event WHERE tenant_id = $1 \
      AND (user_id = $2 OR actor_id = $2 OR ($3::text IS NOT NULL AND actor_login = $3)) AND cardinality(redacted) < 4";
 
+/// R42, and kn-dev spec p10/08 R46: redacts the rows of `user` (as actor or subject, or by `login`)
+/// of `tenant_id` through `audit_redact`, in `tx`. The rows seen and the members changed.
+pub async fn redact_in(
+    tx: &mut kn_db::TenantTx<'_>,
+    tenant_id: Uuid,
+    user: Uuid,
+    login: Option<&str>,
+) -> Result<(usize, i64), Box<dyn std::error::Error + Send + Sync>> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(SUBJECT_ROWS)
+        .bind(tenant_id)
+        .bind(user)
+        .bind(login)
+        .fetch_all(tx.conn())
+        .await?;
+    let members: Vec<String> = MEMBERS.iter().map(|m| (*m).to_owned()).collect();
+    let mut changed = 0_i64;
+    for id in &ids {
+        let n: i32 = sqlx::query_scalar("SELECT audit_redact($1, $2, $3)")
+            .bind(tenant_id)
+            .bind(id)
+            .bind(&members)
+            .fetch_one(tx.conn())
+            .await?;
+        changed += i64::from(n);
+    }
+    Ok((ids.len(), changed))
+}
+
 /// `redact`: the rows of `user` in `slug`'s tenant, redacted through `audit_redact`.
 pub async fn redact(
     db: &kn_db::Db,
@@ -126,23 +154,8 @@ pub async fn redact(
     let mut tx = db
         .begin_tenant(&scope, kn_db::NodeBinding::root("kn:audit-redact"))
         .await?;
-    let ids: Vec<Uuid> = sqlx::query_scalar(SUBJECT_ROWS)
-        .bind(tenant_id)
-        .bind(user)
-        .bind(login)
-        .fetch_all(tx.conn())
-        .await?;
+    let (rows, changed) = redact_in(&mut tx, tenant_id, user, login).await?;
     let members: Vec<String> = MEMBERS.iter().map(|m| (*m).to_owned()).collect();
-    let mut changed = 0_i64;
-    for id in &ids {
-        let n: i32 = sqlx::query_scalar("SELECT audit_redact($1, $2, $3)")
-            .bind(tenant_id)
-            .bind(id)
-            .bind(&members)
-            .fetch_one(tx.conn())
-            .await?;
-        changed += i64::from(n);
-    }
     // R42: the redaction is audited (member names and a count, never a value), in the same
     // transaction, so a redaction without its entry cannot commit.
     let queue = crate::audit::queue(crate::audit::outbox());
@@ -158,8 +171,7 @@ pub async fn redact(
     super::metrics::redacted(u64::try_from(changed).unwrap_or(0));
     writeln!(
         out,
-        "redacted {changed} of {} audit rows of user {user} in tenant {slug}",
-        ids.len()
+        "redacted {changed} of {rows} audit rows of user {user} in tenant {slug}"
     )?;
     Ok(true)
 }
