@@ -121,6 +121,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "R3's write path and the assignment rules",
     ),
     (
+        "kn-core/src/federation/impersonation.rs",
+        Reads::Bound,
+        "kn-dev spec p10/14 R40: the actor's and the target's profile come from their assignments at the stated nodes; platform_user only for the status and the type",
+    ),
+    (
         "kn-core/src/federation/provision.rs",
         Reads::Root,
         "JIT provisioning writes users.profileId, the root assignment (R3)",
