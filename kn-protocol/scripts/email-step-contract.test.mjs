@@ -37,7 +37,7 @@ const entry = () => read(`${notify}/records/flow-tools.json`).records.find((reco
 test("kn-notify's package has one flow tool, kn-notify.email, an action it owns (C1, C2; p4/07 C20)", () => {
   const { collection, records } = read(`${notify}/records/flow-tools.json`)
   assert.equal(collection, 'flow-tools')
-  assert.deepEqual(records.map((record) => record.key), ['kn-notify.email'])
+  assert.deepEqual(records.map((record) => record.key), ['kn-notify.email', 'kn-notify.notify'])
   const email = entry()
   assert.ok(checkTool(email), JSON.stringify(checkTool.errors))
   assert.equal(email.kind, 'module')
@@ -50,7 +50,7 @@ test("kn-notify's package has one flow tool, kn-notify.email, an action it owns 
   assert.deepEqual([email.timeoutSeconds, email.maxTimeoutSeconds, email.idempotent], [10, 30, true])
   assert.deepEqual(email.retry, [{ errorEquals: ['Module.Unavailable', 'States.Timeout'], maxRetries: 2 }])
   const [email_] = manifest.actions
-  assert.deepEqual(manifest.actions.map((a) => a.key), ['email'])
+  assert.deepEqual(manifest.actions.map((a) => a.key), ['email', 'notify'])
   assert.equal(email.key, `${manifest.id}.${email_.key}`, "spec p4/04 C1's `<moduleId>.<key>`")
   assert.equal(email_.runtime, 'native')
   assert.ok(email.maxTimeoutSeconds * 1000 <= email_.timeoutMs, 'the row\'s largest timeout fits the action\'s deadline')

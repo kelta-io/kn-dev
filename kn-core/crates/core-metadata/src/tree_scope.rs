@@ -228,7 +228,20 @@ mod tests {
             .collect();
         assert_eq!(
             written,
-            ["list-views", "ui-hierarchies"],
+            [
+                "list-views",
+                "ui-hierarchies",
+                "currencies",
+                "fx-rates",
+                "calendars",
+                "calendar-rules",
+                "calendar-days",
+                "period-schedules",
+                "cutoff-rules",
+                "notification-destinations",
+                "notification-preferences",
+                "notifications"
+            ],
             "only the packaged rows that declare it are root-write"
         );
         // Kn-dev spec p9/07 R14: `org-assignments` is placed in the tree; kn-dev spec p9/06: so is
@@ -238,10 +251,22 @@ mod tests {
             "approval-requests",
             "bulk-job-results",
             "bulk-jobs",
+            // Spec p10/07: a snapshot is written at the node that took it.
+            "data-snapshots",
             "flow-run-steps",
             "flow-runs",
             "flow-signals",
             "org-assignments",
+            // Spec p10/10, p10/06, p10/11: the extra nodes, the runs and the definitions sit at a node.
+            "org-assignment-nodes",
+            "calculation-runs",
+            "field-definition-sets",
+            "defined-value-revalidation-results",
+            "field-definitions",
+            // Spec p10/01: a transition is written at the node of the record it moves.
+            "record-transitions",
+            // Spec p10/12: a model call is written at the node of its caller.
+            "llm-calls",
         ];
         for name in placed {
             assert_eq!(

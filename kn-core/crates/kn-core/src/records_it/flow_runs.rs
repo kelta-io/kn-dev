@@ -108,7 +108,7 @@ async fn steps(h: &Harness, id: &str) -> Vec<(String, String, i32, bool)> {
         "SELECT state_name, status, attempt, retrying FROM flow_run_step WHERE run_id = $1 \
          ORDER BY sequence, attempt",
     )
-    .bind(Uuid::parse_str(id).unwrap())
+    .bind(crate::testing::parse_any(id).unwrap())
     .fetch_all(&mut admin)
     .await
     .unwrap()
@@ -118,7 +118,7 @@ async fn steps(h: &Harness, id: &str) -> Vec<(String, String, i32, bool)> {
 async fn children(h: &Harness, id: &str) -> Vec<(Uuid, String)> {
     let mut admin = h.tdb.admin().await;
     sqlx::query_as("SELECT id, status FROM flow_run WHERE parent_run_id = $1 ORDER BY child_index, id")
-        .bind(Uuid::parse_str(id).unwrap())
+        .bind(crate::testing::parse_any(id).unwrap())
         .fetch_all(&mut admin)
         .await
         .unwrap()
@@ -841,4 +841,5 @@ async fn map_items_have_their_own_call_ids(pool: PgPoolOptions, connect: PgConne
     h.stop().await;
 }
 
+mod connector_wait;
 mod waits;

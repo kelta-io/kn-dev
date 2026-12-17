@@ -216,9 +216,89 @@ impl WriteError {
     }
 }
 
+/// `409 LEDGER_APPEND_ONLY` (kn-dev spec p10/04 R3): an entry is never edited or deleted.
+pub const LEDGER_APPEND_ONLY: &str = "LEDGER_APPEND_ONLY";
+/// `409 LEDGER_UNBALANCED` (kn-dev spec p10/04 R9): a group whose currency sums are not zero.
+pub const LEDGER_UNBALANCED: &str = "LEDGER_UNBALANCED";
+
+impl WriteError {
+    /// `409 NUMBER_RETAINED` (kn-dev spec p10/04 R27): a record that holds a number of a gapless
+    /// series is not deleted; `meta.field` names the series' field.
+    pub fn number_retained(field: &str) -> Self {
+        WriteError::Conflict {
+            code: crate::auto_number::NUMBER_RETAINED,
+            detail: "A record that holds a gapless number is never deleted: void it by status".to_owned(),
+            meta: Map::from_iter([("field".to_owned(), Value::String(field.to_owned()))]),
+        }
+    }
+
+    /// `409 RECORD_ON_HOLD` (kn-dev spec p10/08 R31, R32): `meta.hold` is the first matching hold's
+    /// name, never its reason.
+    pub fn record_on_hold(hold: &str) -> Self {
+        WriteError::Conflict {
+            code: crate::erasure::RECORD_ON_HOLD,
+            detail: "The record is on legal hold".to_owned(),
+            meta: Map::from_iter([("hold".to_owned(), Value::String(hold.to_owned()))]),
+        }
+    }
+
+    /// `409 RECORD_ERASED` (kn-dev spec p10/08 R37): `meta.fields` names the refused fields.
+    pub fn record_erased(fields: Vec<String>) -> Self {
+        WriteError::Conflict {
+            code: crate::erasure::RECORD_ERASED,
+            detail: "The personal data of this record was erased; new data is a new record".to_owned(),
+            meta: Map::from_iter([("fields".to_owned(), Value::from(fields))]),
+        }
+    }
+
+    /// `409 LEDGER_APPEND_ONLY` for `collection` (`meta.collection`, no record values); an empty
+    /// name when a trigger refused a statement the caller never named.
+    pub fn ledger_append_only(collection: &str) -> Self {
+        let mut meta = Map::new();
+        if !collection.is_empty() {
+            meta.insert("collection".to_owned(), Value::String(collection.to_owned()));
+        }
+        WriteError::Conflict {
+            code: LEDGER_APPEND_ONLY,
+            detail: "An entry of a ledger is never edited or deleted: post a contrary entry".to_owned(),
+            meta,
+        }
+    }
+
+    /// `409 LEDGER_UNBALANCED`: `group` (the posting key, when known) and the non-zero `imbalance`
+    /// (a list of `{currency, amount}` money objects).
+    pub fn ledger_unbalanced(group: Option<&str>, imbalance: Vec<Value>) -> Self {
+        let mut meta = Map::new();
+        if let Some(group) = group {
+            meta.insert("group".to_owned(), Value::String(group.to_owned()));
+        }
+        if !imbalance.is_empty() {
+            meta.insert("imbalance".to_owned(), Value::Array(imbalance));
+        }
+        WriteError::Conflict {
+            code: LEDGER_UNBALANCED,
+            detail: "The entries of a group do not sum to zero in every currency".to_owned(),
+            meta,
+        }
+    }
+
+    /// The write error of a ledger trigger's refusal.
+    pub fn ledger_refusal(refusal: kn_db::LedgerRefusal) -> Self {
+        match refusal {
+            kn_db::LedgerRefusal::AppendOnly => Self::ledger_append_only(""),
+            kn_db::LedgerRefusal::Unbalanced => Self::ledger_unbalanced(None, Vec::new()),
+        }
+    }
+}
+
 /// Kn-dev spec p9/12 R27: the freeze trigger's `KN409` is the write's `409`, however it arrives.
+/// Kn-dev spec p10/04 R3: a ledger trigger's `P0001` is `409 LEDGER_APPEND_ONLY` or
+/// `LEDGER_UNBALANCED`.
 impl From<sqlx::Error> for WriteError {
     fn from(error: sqlx::Error) -> Self {
+        if let Some(refusal) = kn_db::ledger_refusal(&error) {
+            return WriteError::ledger_refusal(refusal);
+        }
         match kn_db::frozen_by(&error) {
             Some(offboarding) => WriteError::frozen(&offboarding, None),
             None => WriteError::Database(error),
@@ -230,6 +310,7 @@ impl From<kn_db::DbError> for WriteError {
     fn from(error: kn_db::DbError) -> Self {
         match error {
             kn_db::DbError::OrgNodeOffboarding { offboarding } => WriteError::frozen(&offboarding, None),
+            kn_db::DbError::Ledger(refusal) => WriteError::ledger_refusal(refusal),
             kn_db::DbError::Database(inner) => WriteError::from(inner),
             other => WriteError::Db(other),
         }

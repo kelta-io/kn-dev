@@ -3,6 +3,7 @@
   "displayName": "Org node templates",
   "description": "What a new node of the tenant's org tree starts with (kn-dev spec p9/12 R1-R6): its type, its node values and its seed records. `POST /api/org-node-provisions` makes a node from one. Read with MANAGE_ORG_TREE or VIEW_SETUP, at the root and by a node admin below it; written with MANAGE_ORG_TREE at the root only. A change never touches a node provisioned before it.",
   "table": "org_node_template",
+  "idPrefix": "ont",
   "fieldGrants": false,
   "naturalKey": [
     "name"

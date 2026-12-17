@@ -3,9 +3,11 @@
  * percent-encoded segment. Empty, `.`, `..`, or a value holding `/`, `\` or a control character is
  * `INVALID_ARGUMENTS` before any request.
  */
+import { isWireId } from '@kn/sdk';
 import { CliError } from '../../errors.ts';
 
-export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A wire id (kn-dev spec p10/09 R1): every id the API serves and takes. Case sensitive (R3). */
+export const WIRE_ID = { test: (value: string): boolean => isWireId(value) };
 
 /** `value` checked and encoded as one path segment. */
 export function segment(value: string, what: string): string {

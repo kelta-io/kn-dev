@@ -3,6 +3,7 @@
   "displayName": "Approval processes",
   "description": "How a user collection's records are approved (kn-dev spec p3/11 C1, C2, C9): which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer (C12). Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).",
   "table": "approval_process",
+  "idPrefix": "app",
   "naturalKey": [
     "name"
   ],
@@ -135,6 +136,13 @@
       "access": true,
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/$defs/fieldUpdates",
       "description": "What each outcome (submit, approve, reject, recall) writes on the record, through the write pipeline with the acting user's attribution (C9, C10)."
+    },
+    {
+      "name": "outcomeTransitions",
+      "type": "JSON",
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/$defs/outcomeTransitions",
+      "description": "The lifecycle transition each outcome (submit, approve, reject, recall) fires on the record, as the approval's own write (kn-dev spec p10/01 R22)."
     },
     {
       "name": "steps",

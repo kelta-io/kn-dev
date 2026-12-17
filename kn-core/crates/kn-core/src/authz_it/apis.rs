@@ -203,22 +203,7 @@ pub(crate) async fn as_amr(
     amr: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    let now = jiff::Timestamp::now().as_second();
-    let assertion = h.running.sign_bound(&json!({
-        "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
-        "tid": tenant.uuid().to_string(), "sub": user.to_string(), "amr": amr,
-        "htm": method.as_str(), "htu": path,
-    }));
-    let mut request = h
-        .http
-        .request(method, h.running.url(path))
-        .header(kn_service::assertion::HEADER, assertion);
-    if let Some(body) = body {
-        request = request
-            .header("content-type", "application/vnd.api+json")
-            .body(body.to_string());
-    }
-    read(request.send().await.unwrap()).await
+    super::apply_prereqs::with_amr(h, amr, method, path, tenant, user, body).await
 }
 
 impl Harness {
@@ -501,7 +486,7 @@ async fn user_with(h: &Harness, name: &str, email: &str, permissions: &[&str]) -
 }
 
 /// Enables `config.apply.destructive-by-pat` for `tenant` (spec p2/31 R49).
-async fn pat_consent(h: &Harness, tenant: &T) {
+pub(crate) async fn pat_consent(h: &Harness, tenant: &T) {
     let body = json!({"data": {"type": "setting-values", "attributes": {
         "key": "config.apply.destructive-by-pat", "scope": "tenant", "value": true}}});
     let (status, body) = as_amr(
@@ -517,7 +502,7 @@ async fn pat_consent(h: &Harness, tenant: &T) {
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
-async fn audited(h: &Harness, tenant: &T, event_type: &str, expected: usize) -> Vec<Value> {
+pub(crate) async fn audited(h: &Harness, tenant: &T, event_type: &str, expected: usize) -> Vec<Value> {
     let mut last = Vec::new();
     for _ in 0..100 {
         let mut admin = h.tdb.admin().await;
@@ -759,7 +744,16 @@ async fn second_pod(h: &Harness) -> Running {
 }
 
 /// A signed request to `pod`.
-async fn on_pod(pod: &Running, method: Method, path: &str, tenant: &T, body: Option<Value>) -> (StatusCode, Value) {
+async fn on_pod(
+    h: &Harness,
+    pod: &Running,
+    method: Method,
+    path: &str,
+    tenant: &T,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let path = &crate::testing::wire_path(h.registry.prefixes(), path);
+    let body = body.map(|body| crate::testing::wire_body(h.registry.prefixes(), &body));
     let assertion = pod.assertion(tenant.uuid(), Some(tenant.admin), method.as_str(), path);
     let mut request = reqwest::Client::new()
         .request(method, pod.url(path))
@@ -797,6 +791,7 @@ async fn a_second_pod_sees_a_new_operation_after_config_changed(pool: PgPoolOpti
     let mut last = Value::Null;
     for _ in 0..100 {
         let (status, body) = on_pod(
+            h,
             &pod,
             Method::POST,
             &api_path(&h.a, "flows"),
@@ -825,7 +820,7 @@ async fn a_second_pod_refuses_a_removed_host_after_config_changed(pool: PgPoolOp
     f.admin_sql("DELETE FROM egress_host").await;
     let body = json!({"data": {"type": "flow-runs", "attributes": {"input": {}},
         "relationships": {"flow": {"data": {"type": "flows", "id": flow}}}}});
-    let (status, body) = on_pod(&pod, Method::POST, &api_path(&h.a, "flow-runs"), &h.a, Some(body)).await;
+    let (status, body) = on_pod(h, &pod, Method::POST, &api_path(&h.a, "flow-runs"), &h.a, Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let run = f.ended(&resource_id(&body)).await;
     assert_eq!(error_name(&run), "Api.DestinationBlocked", "{run}");

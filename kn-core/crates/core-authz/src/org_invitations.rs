@@ -234,7 +234,12 @@ fn payload(detail: impl Into<String>, pointer: &str) -> ApiError {
     ApiError::at(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail, pointer)
 }
 
-fn relationship(relationships: &Map<String, Value>, name: &str, kind: &str) -> Result<Uuid, ApiError> {
+fn relationship(
+    prefixes: &core_model::Prefixes,
+    relationships: &Map<String, Value>,
+    name: &str,
+    kind: &str,
+) -> Result<Uuid, ApiError> {
     let pointer = format!("/data/relationships/{name}");
     let data = relationships
         .get(name)
@@ -245,7 +250,7 @@ fn relationship(relationships: &Map<String, Value>, name: &str, kind: &str) -> R
     }
     data.get("id")
         .and_then(Value::as_str)
-        .and_then(|id| Uuid::parse_str(id).ok())
+        .and_then(|id| prefixes.stored(kind, id).ok().or_else(|| Uuid::try_parse(id).ok()))
         .ok_or_else(|| payload(format!("{name} names no id"), &pointer))
 }
 
@@ -329,6 +334,10 @@ pub fn invitee(attributes: &Map<String, Value>, base: &str) -> Result<Invitee, A
 /// The body of `POST /{slug}/api/org-node-invitations` (kn-protocol `org-node-invitation.v1`'s
 /// `create`): every other member is refused.
 pub fn parse(bytes: &[u8]) -> Result<Invitation, ApiError> {
+    parse_with_prefixes(bytes, &core_model::Prefixes::default())
+}
+
+fn parse_with_prefixes(bytes: &[u8], prefixes: &core_model::Prefixes) -> Result<Invitation, ApiError> {
     let body: Value =
         serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not a JSON:API document"))?;
     let data = body
@@ -381,8 +390,8 @@ pub fn parse(bytes: &[u8]) -> Result<Invitation, ApiError> {
         email: invitee.email,
         given: invitee.given,
         user_type: invitee.user_type,
-        org_node: relationship(relationships, "orgNode", "org-nodes")?,
-        profile: relationship(relationships, "profile", "profiles")?,
+        org_node: relationship(prefixes, relationships, "orgNode", "org-nodes")?,
+        profile: relationship(prefixes, relationships, "profile", "profiles")?,
     })
 }
 
@@ -489,7 +498,7 @@ pub(crate) async fn create(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let caller = open(&state, &head).await?;
-    let invitation = parse(&bytes)?;
+    let invitation = parse_with_prefixes(&bytes, state.pipeline.registry().prefixes())?;
     let correlation = request_id.to_string();
     let mut tx = begin(&state, &caller).await?;
     let (sent, pending) = send(
@@ -692,6 +701,7 @@ pub async fn send(
         tenant_id: caller.tenant.id,
         user_id: inviter,
         via: None,
+        credential: Default::default(),
     };
     let event = core_metadata::audit::builder(SENT, &actor, Some(&correlation), caller.client.as_ref())
         .user(Some(user))

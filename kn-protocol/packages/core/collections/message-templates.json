@@ -4,6 +4,7 @@
   "description": "Tenant email templates; packaged defaults may be overridden with version history.",
   "moduleWrite": "user",
   "table": "message_template",
+  "idPrefix": "mte",
   "fieldGrants": false,
   "naturalKey": [
     "key",

@@ -169,7 +169,7 @@ pub(super) struct Tree {
 }
 
 fn id_in(body: &Value) -> Uuid {
-    Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()
 }
 
 fn ids(body: &Value) -> Vec<Uuid> {
@@ -177,7 +177,7 @@ fn ids(body: &Value) -> Vec<Uuid> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|row| Uuid::parse_str(row["id"].as_str().unwrap()).unwrap())
+        .map(|row| crate::testing::parse_any(row["id"].as_str().unwrap()).unwrap())
         .collect()
 }
 
@@ -798,8 +798,10 @@ async fn choices_follow_the_node(pool: PgPoolOptions, connect: PgConnectOptions)
     let h = Harness::new(pool, connect).await;
     let tree = Tree::new(&h).await;
     let t = &h.b;
-    let choices =
-        |key: &str, node: Uuid| api_path(t, &format!("setting-choices?filter[key]={key}&filter[orgNode]={node}"));
+    let choices = |key: &str, node: Uuid| {
+        let node = h.registry.prefixes().wire("org-nodes", &node.to_string());
+        api_path(t, &format!("setting-choices?filter[key]={key}&filter[orgNode]={node}"))
+    };
     // Without the key's write permission: `403`.
     let (status, body) = tree
         .call(&h, Method::GET, &choices("ui.theme.active", tree.north_1), None)

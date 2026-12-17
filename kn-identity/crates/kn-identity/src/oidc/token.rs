@@ -640,7 +640,15 @@ async fn redeem(
     // 4. The grant and its generation-0 token, `iat` on the transaction's clock.
     let issued_at = sql::now(&mut tx).await.map_err(|_| TokenError::Unavailable)?;
     let refresh_token = if client.refresh_tokens {
-        let (expires_at, family_expires_at) = refresh::lifetimes(&values, issued_at, None);
+        let (expires_at, family_expires_at) = refresh::lifetimes_for(&values, client, issued_at, None);
+        // Kn-dev spec p10/14 R29: the provider's cap ends the family early, never later.
+        let (expires_at, family_expires_at) = match code.refresh_cap_seconds {
+            Some(cap) => {
+                let capped = issued_at + std::time::Duration::from_secs(cap);
+                (expires_at.min(capped), family_expires_at.min(capped))
+            }
+            None => (expires_at, family_expires_at),
+        };
         Some((refresh::new_token(), expires_at, family_expires_at))
     } else {
         None
@@ -826,6 +834,7 @@ mod tests {
 
     fn code(challenge: Option<&str>) -> Code {
         Code {
+            refresh_cap_seconds: None,
             tenant_id: Uuid::from_u128(1),
             grant: Grant {
                 client_id: "spa".into(),

@@ -8,9 +8,9 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    favorites, image, layout, map, menu_tree, module_route_button, org_node_usage, record_detail,
-    record_form, record_input, record_list, record_page, row_actions, signature, split_view,
-    stage_path, timeline, tree_block, upload_button, value_input, wizard,
+    defined_values, favorites, image, layout, map, menu_tree, module_route_button, org_node_usage,
+    record_detail, record_form, record_input, record_list, record_page, row_actions, signature,
+    split_view, stage_path, timeline, tree_block, upload_button, value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -37,6 +37,7 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | signature::KEY
             // kn-dev spec p2/45: an attachment's links, the map's view and its location.
             | image::KEY
+            | defined_values::KEY
             | map::KEY
             // Spec p2/45: the wizard's submit run, the split view's `ui.layout.split` write.
             | "kn.wizard"
@@ -84,6 +85,7 @@ pub(crate) fn block_model(
         }
         signature::KEY => signature::model(controller, node, props, env),
         image::KEY => image::model(controller, node, props, env),
+        defined_values::KEY => defined_values::model(controller, props, env),
         map::KEY => map::model(controller, node, props, env),
         "kn.wizard" => wizard::model(controller, node, env),
         "kn.split-view" => split_view::model(controller, node, props, env),
@@ -342,6 +344,7 @@ pub(crate) fn event(
         }
         signature::KEY => signature::event(controller, io, env, node, props, name, payload),
         image::KEY => image::event(controller, io, env, node, props, name),
+        defined_values::KEY => defined_values::event(controller, io, props, name, payload),
         map::KEY => map::event(controller, io, env, node, props, name, payload),
         "kn.wizard" => wizard::event(controller, io, env, node, name),
         "kn.split-view" => split_view::event(controller, io, env, node, props, name, payload),

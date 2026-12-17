@@ -435,7 +435,10 @@ async fn a_child_cannot_be_hung_on_a_foreign_parent(pool: PgPoolOptions, connect
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let (status, answer) = w.part(w.first, &foreign).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
-    let (status, missing) = w.part(w.first, &Uuid::now_v7().to_string()).await;
+    let prefix = crate::testing::test_prefix("notes");
+    let prefixes = core_model::Prefixes::of([("notes", prefix.as_str())]);
+    let missing_id = prefixes.wire("notes", &Uuid::now_v7().to_string());
+    let (status, missing) = w.part(w.first, &missing_id).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{missing}");
     assert_eq!(code(&answer), code(&missing));
     assert_eq!(
@@ -839,6 +842,8 @@ async fn the_route_table_refuses_a_subject_less_assertion_alike(pool: PgPoolOpti
             .map(|segment| match segment {
                 "{slug}" => w.h.b.slug.to_owned(),
                 "{collection}" => COLLECTION.to_owned(),
+                // A number in the path (an export part), not an id.
+                "{n}" => "1".to_owned(),
                 s if s.starts_with('{') => id.clone(),
                 s => s.to_owned(),
             })
@@ -976,7 +981,7 @@ impl World {
         sqlx::query("SELECT pg_temp.hold($1, $2, $3)")
             .bind(scope.data_schema().as_str())
             .bind(table)
-            .bind(Uuid::parse_str(record).unwrap())
+            .bind(crate::testing::parse_any(record).unwrap())
             .execute(&mut sql)
             .await
             .unwrap();
@@ -990,8 +995,8 @@ impl World {
             .bind(scope.data_schema().as_str())
             .bind(table)
             .bind(column)
-            .bind(Uuid::parse_str(value).unwrap())
-            .bind(Uuid::parse_str(record).unwrap())
+            .bind(crate::testing::parse_any(value).unwrap())
+            .bind(crate::testing::parse_any(record).unwrap())
             .execute(&mut sql)
             .await
             .unwrap();
@@ -1178,6 +1183,8 @@ async fn name_pass_then_scope_then_if_match_then_owner(pool: PgPoolOptions, conn
     assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
 
     let (path, body) = update(&own, json!({"title": "x"}), Some(w.second));
+    let path = crate::testing::wire_path(w.h.registry.prefixes(), &path);
+    let body = crate::testing::wire_body(w.h.registry.prefixes(), &body);
     let assertion = w.h.running.assertion(w.h.b.uuid(), Some(w.first), "PATCH", &path);
     let response =
         w.h.http

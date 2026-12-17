@@ -169,6 +169,7 @@ impl Fixture {
             tenant_id: tenant.id(),
             user_id,
             via: None,
+            credential: Default::default(),
         }
     }
 
@@ -1032,6 +1033,7 @@ fn context<'a>(registry: &'a SystemCollectionRegistry, collection: &str, actor: 
         emitter: &EMITTER,
         pipeline,
         in_cascade: false,
+        calculation: false,
     }
 }
 

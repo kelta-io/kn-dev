@@ -79,7 +79,7 @@ pub(crate) async fn put(
         .bind(tenant)
         .bind(credential)
         .bind(sealed.envelope.as_slice())
-        .bind(sealed.kid.0.as_slice())
+        .bind(sealed.dek.bytes().as_slice())
         .bind(by);
     match tx {
         Tx::Tenant(tx) => query.execute(tx.conn()).await?,
@@ -164,7 +164,7 @@ pub(crate) async fn put_platform(
     sqlx::query(PUT_P)
         .bind(credential)
         .bind(sealed.envelope.as_slice())
-        .bind(sealed.kid.0.as_slice())
+        .bind(sealed.dek.bytes().as_slice())
         .bind(by)
         .execute(tx.conn())
         .await?;
@@ -733,7 +733,7 @@ pub(crate) async fn reseal(tx: &mut Tx<'_, '_>, credential: Uuid, sealed: &Seale
     let query = owned!(tx, query, RESEAL_T, RESEAL_P)
         .bind(credential)
         .bind(sealed.envelope.as_slice())
-        .bind(sealed.kid.0.as_slice());
+        .bind(sealed.dek.bytes().as_slice());
     on!(tx, query, execute)?;
     Ok(())
 }
@@ -874,6 +874,29 @@ pub(crate) async fn api_credential(tx: &mut TenantTx<'_>, name: &str) -> Result<
             secret_set,
         },
     ))
+}
+
+/// The vault's reader of a credential's state for the connector rules (kn-dev spec p10/16 R2).
+pub(crate) struct Credentials;
+
+impl core_metadata::connectors::CredentialReader for Credentials {
+    fn read<'a>(
+        &'a self,
+        tx: &'a mut Tx<'_, '_>,
+        name: &'a str,
+    ) -> futures::future::BoxFuture<'a, Result<Option<core_metadata::connectors::Credential>, WriteError>> {
+        Box::pin(async move {
+            let Tx::Tenant(tx) = tx else { return Ok(None) };
+            Ok(api_credential(tx, name)
+                .await?
+                .map(|row| core_metadata::connectors::Credential {
+                    kind: row.credential_type,
+                    active: row.active,
+                    secret_set: row.secret_set,
+                    properties: row.properties,
+                }))
+        })
+    }
 }
 
 /// A credential row an api tool reads (kn-dev spec p6/10 C6): no secret.

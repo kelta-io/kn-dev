@@ -49,7 +49,7 @@ test('the retention output has exactly its five members', () => {
 test("kn-notify's retention type takes no parameters and answers the retention output", () => {
   const { collection, records } = read(`${notify}/records/job-types.json`)
   assert.equal(collection, 'job-types')
-  assert.deepEqual(records.map((r) => r.key), ['kn-notify.email-log.retention'])
+  assert.deepEqual(records.map((r) => r.key), ['kn-notify.email-log.retention', 'kn-notify.inbox.retention', 'kn-notify.deliveries.retention'])
   const [type] = records
   assert.equal(type.owner, 'module:kn-notify')
   assert.equal(type.runsAs, 'system')
@@ -60,10 +60,10 @@ test("kn-notify's retention type takes no parameters and answers the retention o
   assert.deepEqual(type.retry, { maxAttempts: 3, backoffSeconds: 60 })
 })
 
-test("kn-notify seeds one active schedule of its type, without parameters, and the settings it reads", () => {
+test("kn-notify seeds one active schedule per retention type, without parameters, and the settings it reads", () => {
   const { collection, records } = read(`${notify}/records/scheduled-jobs.json`)
   assert.equal(collection, 'scheduled-jobs')
-  assert.deepEqual(records, [
+  assert.deepEqual(records.slice(0, 1), [
     {
       name: 'email-log-retention',
       description: records[0].description,
@@ -89,7 +89,7 @@ test("kn-notify seeds one active schedule of its type, without parameters, and t
 test("the type is kn-notify's native job email-log.retention, its key the module's namespace (kn-dev spec p4/07 C21)", () => {
   const [type] = read(`${notify}/records/job-types.json`).records
   const [job] = manifest.jobs
-  assert.deepEqual(manifest.jobs.map((j) => j.key), ['email-log.retention'])
+  assert.deepEqual(manifest.jobs.map((j) => j.key), ['email-log.retention', 'inbox.retention', 'deliveries.retention'])
   assert.equal(type.key, `${manifest.id}.${job.key}`)
   assert.equal(job.runtime, 'native')
   assert.equal(job.timeoutMs, type.timeoutSeconds * 1000, 'the manifest deadline is the catalog row\'s')

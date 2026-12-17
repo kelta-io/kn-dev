@@ -885,12 +885,15 @@ mod tests {
             [
                 "core.api",
                 "core.api.manifest",
+                // Kn-dev spec p10/15: the tenant's OpenAPI document, a guest route.
+                "core.api.openapi",
                 "core.api.definition",
                 "core.api.admin",
                 "core.api.tenants",
                 "core.api.tenants.one",
                 "realtime.socket",
                 "flows.webhook",
+                "connectors.events",
                 "core.me.org-assignments",
                 "core.api.me.tokens.mint",
                 "core.api.admin.users.tokens.mint",
@@ -914,6 +917,9 @@ mod tests {
                 "core.module-credential-reads",
                 "core.module-events",
                 "core.port-calls",
+                "core.connector-calls",
+                "core.connector-inbound",
+                "core.connector-tests",
                 "core.module-quota-consumptions",
                 "core.module-actions",
                 "core.module-action-calls",
@@ -925,6 +931,8 @@ mod tests {
                 "core.modules.jwks",
                 "core.api.admin.module-signing-keys",
                 "core.api.admin.module-signing-key-rotations",
+                "core.api.admin.data-keys",
+                "core.api.admin.data-key-actions",
                 "core.modules.routes"
             ]
         );
@@ -991,7 +999,7 @@ mod tests {
                 continue;
             }
             assert!(route.tenant);
-            if route.id == "flows.webhook" {
+            if route.id == "flows.webhook" || route.id == "connectors.events" {
                 // Spec p3/14 C6: a sender holds no token; the receiver authenticates the
                 // signature. The edge forwards no credential and caps the body at the
                 // setting's ceiling.
@@ -1007,7 +1015,7 @@ mod tests {
                 Auth::Optional
             } else if matches!(
                 route.id.as_str(),
-                "core.api" | "core.api.manifest" | "core.api.definition"
+                "core.api" | "core.api.manifest" | "core.api.openapi" | "core.api.definition"
             ) {
                 // Spec p2/18: guests reach the API, including metadata reads, under their own budgets.
                 Auth::Guest

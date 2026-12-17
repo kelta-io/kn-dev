@@ -23,6 +23,12 @@ pub const ASSIGNABLE_PROFILES_SCHEMA_ID: &str =
 pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
+/// `ledger.v1`: the value of `collections.ledger` (kn-dev spec p10/04).
+pub const LEDGER_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json";
+/// `range-keys.v1`: the value of `collections.rangeKeys` (kn-dev spec p2/48).
+pub const RANGE_KEYS_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json";
+
 /// `field-display.v1`: the value of `fields.display` (kn-dev spec p8/14 R17).
 pub const FIELD_DISPLAY_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json";
@@ -34,8 +40,12 @@ pub const COLUMN_DISPLAY_SCHEMA_ID: &str =
 /// `derive.v1`: the value of `fields.derive` (kn-dev spec p8/16).
 pub const DERIVE_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/derive.v1.schema.json";
 
+/// `money-field.v1`: the value of `fields.money` (kn-dev spec p10/03 R2).
+pub const MONEY_FIELD_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json";
+
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 51] = [
+const FILES: [(&str, &str); 56] = [
     (
         "config/org-node-template-seed.v1.schema.json",
         include_str!("../../../schemas/config/org-node-template-seed.v1.schema.json"),
@@ -47,6 +57,10 @@ const FILES: [(&str, &str); 51] = [
     (
         "config/org-node-type-parents.v1.schema.json",
         include_str!("../../../schemas/config/org-node-type-parents.v1.schema.json"),
+    ),
+    (
+        "metadata/money-field.v1.schema.json",
+        include_str!("../../../schemas/metadata/money-field.v1.schema.json"),
     ),
     (
         "metadata/derive.v1.schema.json",
@@ -120,6 +134,16 @@ const FILES: [(&str, &str); 51] = [
         "metadata/unique-constraints.v1.schema.json",
         include_str!("../../../schemas/metadata/unique-constraints.v1.schema.json"),
     ),
+    // Kn-dev spec p2/48: `collections.rangeKeys`.
+    (
+        "metadata/range-keys.v1.schema.json",
+        include_str!("../../../schemas/metadata/range-keys.v1.schema.json"),
+    ),
+    // Kn-dev spec p10/04: `collections.ledger`.
+    (
+        "metadata/ledger.v1.schema.json",
+        include_str!("../../../schemas/metadata/ledger.v1.schema.json"),
+    ),
     // Kn-dev spec p9/07 R5: `profiles.assignableProfiles`.
     (
         "authz/assignable-profiles.v1.schema.json",
@@ -177,6 +201,16 @@ const FILES: [(&str, &str); 51] = [
     (
         "approvals/approval-process.v1.schema.json",
         include_str!("../../../schemas/approvals/approval-process.v1.schema.json"),
+    ),
+    // Kn-dev spec p10/05: the four JSON fields of `decision-tables`.
+    (
+        "decisions/decision-table.v1.schema.json",
+        include_str!("../../../schemas/decisions/decision-table.v1.schema.json"),
+    ),
+    // Kn-dev spec p10/01: the states and transitions of `lifecycles`.
+    (
+        "lifecycles/lifecycle.v1.schema.json",
+        include_str!("../../../schemas/lifecycles/lifecycle.v1.schema.json"),
     ),
     // Kn-dev spec p5/02: the two JSON fields of `auth-methods`.
     (

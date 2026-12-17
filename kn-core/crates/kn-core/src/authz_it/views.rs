@@ -30,7 +30,7 @@ impl Harness {
             .call(Method::POST, &path, tenant, Some(tenant.admin), Some(page(name, extra)))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()
+        crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()
     }
 
     async fn render(&self, tenant: &T, user: Uuid, name: &str) -> (StatusCode, Value) {

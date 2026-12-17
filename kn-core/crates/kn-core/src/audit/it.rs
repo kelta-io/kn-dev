@@ -421,6 +421,7 @@ async fn capacity_unavailable_before_lookup_has_uniform_503(pool: PgPoolOptions,
             tenant_id: f.a.id,
             user_id: f.a.admin,
             via: None,
+            credential: Default::default(),
         },
         &attributes("closed"),
         Limits::default(),
@@ -449,6 +450,7 @@ async fn audit_persistence_failure_rolls_back_action(pool: PgPoolOptions, connec
             tenant_id: f.a.id,
             user_id: f.a.admin,
             via: None,
+            credential: Default::default(),
         },
         &attributes("gone"),
         Limits::default(),
@@ -570,6 +572,7 @@ async fn pat_churn_past_the_limit_answers_429_and_commits_nothing(pool: PgPoolOp
         tenant_id: f.a.id,
         user_id: f.a.admin,
         via: None,
+        credential: Default::default(),
     };
     let mut tx =
         f.db.begin_tenant(&f.a.scope, kn_db::NodeBinding::root("test"))

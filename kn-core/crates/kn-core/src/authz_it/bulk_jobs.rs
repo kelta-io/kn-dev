@@ -148,6 +148,7 @@ async fn an_insert_runs_every_row_and_records_each_result(pool: PgPoolOptions, c
     assert_eq!(data[1]["attributes"]["errors"][0]["pointer"], json!("/age"), "{body}");
 
     let path = api_path(&h.b, &format!("{JOBS}/{id}/results"));
+    let path = crate::testing::wire_path(h.registry.prefixes(), &path);
     let assertion = h.running.assertion(h.b.uuid(), Some(h.b.admin), "GET", &path);
     let response = h
         .http
@@ -446,7 +447,7 @@ async fn retention_now(h: &Harness) -> (String, Value) {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    let run = Uuid::parse_str(&resource_id(&created)).unwrap();
+    let run = crate::testing::parse_any(&resource_id(&created)).unwrap();
     let mut admin = h.tdb.admin().await;
     for _ in 0..600 {
         let row: (String, Option<String>, Option<Value>) =
@@ -1058,6 +1059,7 @@ async fn the_results_csv_streams_page_by_page(pool: PgPoolOptions, connect: PgCo
     let done = finished(&h, &id).await;
     assert_eq!(done["rowsSucceeded"], json!(2_001), "{done}");
     let path = api_path(&h.b, &format!("{JOBS}/{id}/results"));
+    let path = crate::testing::wire_path(h.registry.prefixes(), &path);
     let assertion = h.running.assertion(h.b.uuid(), Some(h.b.admin), "GET", &path);
     let response = h
         .http
@@ -1118,7 +1120,7 @@ async fn contact_at(h: &Harness, name: &str, node: Uuid) -> Uuid {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    Uuid::parse_str(&resource_id(&body)).unwrap()
+    crate::testing::parse_any(&resource_id(&body)).unwrap()
 }
 
 /// Kn-dev spec p9/06 R30, R31: a job sits at its creator's bound node and acts through their
@@ -1138,12 +1140,12 @@ async fn batch_checks_the_context(pool: PgPoolOptions, connect: PgConnectOptions
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let at_north = kn_service::assertion::Binding {
         node: north,
-        assignment: Uuid::parse_str(&resource_id(&body)).unwrap(),
+        assignment: crate::testing::parse_any(&resource_id(&body)).unwrap(),
     };
     let in_north = contact_at(&h, "N", north).await;
     let in_south = contact_at(&h, "S", south).await;
 
-    let csv = format!("id,name\n{in_south},S2\n{in_north},N2\n");
+    let csv = crate::testing::rewire(&format!("id,name\n{in_south},S2\n{in_north},N2\n"));
     let (status, body) = h
         .call_bound(
             at_north,

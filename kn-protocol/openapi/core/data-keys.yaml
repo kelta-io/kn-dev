@@ -1,0 +1,394 @@
+# The data-key admin API (kn-dev spec p10/18 R26-R32), all `session-only`.
+openapi: 3.1.0
+info:
+  title: Kelta Next data keys
+  version: 1.0.0
+  description: 'The URL tenant''s data keys (DEKs) and the log of actions on them (kn-dev spec p10/18). `data-keys` is a
+    read-only collection: it serves ids, purposes, states, the provider, the `kekRef`, dates, the approximate seal
+    count and `cacheTtlSeconds` (the bound on how long a revoke takes to reach every pod, R19), and never a key byte
+    or a wrapped value. `data-key-actions` is a log collection (kind `log`): `POST` runs an action (`revoke`,
+    `restore`, `rotate`, `destroy`, `rewrap-keys`) and answers `201` with the finished row; a row is never updated or
+    deleted. Only a platform admin on a signed-in session may call either: the routes are tagged `session-only` and
+    `root-only`, a tenant admin has no route here (R31), and the agent tier is `never`.'
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/admin/data-keys:
+    get:
+      operationId: listDataKeys
+      x-kn-agent: {expose: never, reason: refused}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: The tenant's data keys, newest first (R32).
+      description: |
+        Tagged `session-only` (kn-dev spec p9/04) and `root-only`: the edge's `pat-no-session-only` refuses a personal access token,
+        a guest and a missing `amr`, and core refuses any `amr` but `oidc` again (`403`). Only a platform admin is admitted. Filter by `filter[purpose]` and `filter[state]`.
+      parameters:
+      - name: filter[purpose]
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: '^[a-z][a-z0-9-]{0,31}$'
+      - name: filter[state]
+        in: query
+        required: false
+        schema:
+          enum: [ACTIVE, DECRYPT_ONLY, REVOKED, DESTROYED]
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of data keys.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DataKey'
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/data-keys/{id}:
+    parameters:
+    - $ref: '#/components/parameters/id'
+    get:
+      operationId: getDataKey
+      x-kn-agent: {expose: never, reason: refused}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: One data key (R32).
+      description: |
+        Tagged `session-only` (kn-dev spec p9/04) and `root-only`: the edge's `pat-no-session-only` refuses a personal access token,
+        a guest and a missing `amr`, and core refuses any `amr` but `oidc` again (`403`). Only a platform admin is admitted.
+      responses:
+        '200':
+          description: The data key.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/DataKey'
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/data-key-actions:
+    get:
+      operationId: listDataKeyActions
+      x-kn-agent: {expose: never, reason: refused}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: The actions log, newest first (R28).
+      description: |
+        Tagged `session-only` (kn-dev spec p9/04) and `root-only`: the edge's `pat-no-session-only` refuses a personal access token,
+        a guest and a missing `amr`, and core refuses any `amr` but `oidc` again (`403`). Only a platform admin is admitted.
+      parameters:
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of actions.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/DataKeyAction'
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createDataKeyAction
+      x-kn-agent: {expose: never, reason: refused}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: Runs an action on the tenant's keys and logs it (R27, R28, R30).
+      description: |
+        `revoke` sets the tenant's keys (one `purpose`, or every purpose) `REVOKED` in one transaction: no seal
+        succeeds from the commit on and no open succeeds past `cacheTtlSeconds` (R19, R27); nothing is deleted.
+        `restore` brings revoked keys back to the state they had, after the provider's `check` (`409
+        KEY_PROVIDER_REFUSES` when the KMS no longer allows the KEK, `409 DATA_KEY_DESTROYED` when the keys are
+        gone). `rotate` makes a new `ACTIVE` key of a purpose and the previous one `DECRYPT_ONLY` (R22).
+        `rewrap-keys` moves the tenant's keys to the effective `protection.kek-ref` (R21). `destroy` (crypto-shredding,
+        R30) empties the wrapped bytes of the revoked keys: `confirmDekIds` must list exactly the tenant's revoked key
+        ids (else `409 CONFIRMATION_MISMATCH`, also when they were revoked fewer than
+        `protection.destroy.min-revoked-days` days ago), and a key with a value still sealed under it is `409
+        DATA_KEY_IN_USE`. It is irreversible and the row's `detail` says so. A refused action is logged `FAILED` with
+        its `errorCode`. Every action is audited (`data-key.*`, R34) in the transaction of its state change.
+        Tagged `session-only` (kn-dev spec p9/04) and `root-only`: the edge's `pat-no-session-only` refuses a personal access token,
+        a guest and a missing `amr`, and core refuses any `amr` but `oidc` again (`403`). Only a platform admin is admitted.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: '#/components/schemas/DataKeyActionCreate'
+      responses:
+        '201':
+          description: The finished action.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/DataKeyAction'
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/data-key-actions/{id}:
+    parameters:
+    - $ref: '#/components/parameters/id'
+    get:
+      operationId: getDataKeyAction
+      x-kn-agent: {expose: never, reason: refused}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: One action (its `links.self`, the create's `Location`).
+      description: |
+        An action is kept and never edited or deleted. Tagged `session-only` (kn-dev spec p9/04) and `root-only`: the edge's `pat-no-session-only` refuses a personal access token,
+        a guest and a missing `amr`, and core refuses any `amr` but `oidc` again (`403`). Only a platform admin is admitted.
+      responses:
+        '200':
+          description: The action.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/DataKeyAction'
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    DataKey:
+      type: object
+      required: [type, id, attributes, links]
+      additionalProperties: false
+      properties:
+        type:
+          const: data-keys
+        id:
+          type: string
+          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: from-type
+          description: The DEK id (the 16 bytes an envelope's header names).
+        attributes:
+          type: object
+          required: [purpose, state, provider, kekRef, createdAt, activatedAt, revokedAt, destroyAfter, sealCount, cacheTtlSeconds]
+          additionalProperties: false
+          properties:
+            purpose:
+              type: string
+              pattern: '^[a-z][a-z0-9-]{0,31}$'
+            state:
+              enum: [ACTIVE, DECRYPT_ONLY, REVOKED, DESTROYED]
+            provider:
+              enum: [local, kms]
+            kekRef:
+              type: string
+              minLength: 1
+              maxLength: 512
+              description: The key-encryption key that wraps it. A name, not a secret.
+            createdAt:
+              type: string
+              format: date-time
+            activatedAt:
+              type: [string, 'null']
+              format: date-time
+            revokedAt:
+              type: [string, 'null']
+              format: date-time
+            destroyAfter:
+              type: [string, 'null']
+              format: date-time
+              description: The earliest a destroy is allowed (revoked plus `protection.destroy.min-revoked-days`).
+            sealCount:
+              type: integer
+              minimum: 0
+              description: The approximate number of seals under the key (R23).
+            cacheTtlSeconds:
+              type: integer
+              minimum: 0
+              description: How long a pod may keep an unwrapped key after a revoke it missed (R19).
+        links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              type: string
+    DataKeyActionCreate:
+      type: object
+      required: [data]
+      additionalProperties: false
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          additionalProperties: false
+          properties:
+            type:
+              const: data-key-actions
+            attributes:
+              type: object
+              required: [action]
+              additionalProperties: false
+              properties:
+                action:
+                  enum: [revoke, restore, rotate, destroy, rewrap-keys]
+                purpose:
+                  type: string
+                  pattern: '^[a-z][a-z0-9-]{0,31}$'
+                  description: One purpose; omitted, every purpose of the tenant. Not with `destroy`.
+                confirmDekIds:
+                  type: array
+                  maxItems: 64
+                  uniqueItems: true
+                  items:
+                    type: string
+                    format: uuid
+                  description: '`destroy` only: exactly the ids of the tenant''s revoked keys.'
+    DataKeyAction:
+      type: object
+      required: [type, id, attributes, links]
+      additionalProperties: false
+      properties:
+        type:
+          const: data-key-actions
+        id:
+          type: string
+          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: from-type
+        attributes:
+          type: object
+          required: [action, purpose, tenant, status, errorCode, detail, keysChanged, actor, createdAt]
+          additionalProperties: false
+          properties:
+            action:
+              enum: [revoke, restore, rotate, destroy, rewrap-keys]
+            purpose:
+              type: [string, 'null']
+            tenant:
+              type: string
+              format: uuid
+            status:
+              enum: [DONE, FAILED]
+            errorCode:
+              type: [string, 'null']
+              description: The refusal's code on `FAILED` (`CONFIRMATION_MISMATCH`, `DATA_KEY_IN_USE`, ...).
+            detail:
+              type: [string, 'null']
+              description: '`destroy` says it is irreversible.'
+            keysChanged:
+              type: integer
+              minimum: 0
+            actor:
+              type: [string, 'null']
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+        links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              type: string

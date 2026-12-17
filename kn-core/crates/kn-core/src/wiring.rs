@@ -66,6 +66,17 @@ pub fn reserved_segments() -> Vec<String> {
     kernel.insert(crate::org_lifecycle::OFFBOARDINGS.to_owned());
     // `/api/org-node-email-domain-checks` (`POST`, kn-dev spec p9/09 R9): the same.
     kernel.insert(crate::email_domains::CHECKS.to_owned());
+    // `/api/record-transitions` (`POST`, kn-dev spec p10/01 R14): the same; its reads are the generic
+    // record routes.
+    kernel.insert(core_model::RECORD_TRANSITIONS.to_owned());
+    // `/api/data-snapshots` and its sub-routes (kn-dev spec p10/07 R8, R15-R19): the snapshots' own
+    // routes; the collection exists so a `LOOKUP` can name it (R26).
+    kernel.insert(crate::data_snapshots::DATA_SNAPSHOTS.to_owned());
+    // `/api/calculation-runs` and its sub-routes (kn-dev spec p10/06 R6, R15-R21): the runs' own routes.
+    kernel.insert(crate::calculations::CALCULATION_RUNS.to_owned());
+    // `/api/field-definition-sets/{id}/_publish` (`POST`, kn-dev spec p10/11 R6): that collection's own
+    // route; its reads and writes stay the generic record routes.
+    kernel.insert(core_metadata::defined_sets::SETS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),
@@ -207,6 +218,13 @@ fn bind_authorization(
             None => Arc::new(core_authz::CollectionPermission),
         },
     );
+    // Kn-dev spec p10/06 R4: a kind's collections and fields, its unique key and its references.
+    let builder = crate::calculations::kinds::bind(builder);
+    // Kn-dev spec p10/06 R5: an output collection's rows change only through a calculation run.
+    let builder = builder.access_every(
+        crate::calculations::derived::NAME,
+        Arc::new(crate::calculations::derived::OutputGuard),
+    );
     // Spec p2/31 R49: these read the gate's evidence, as the Cedar hook does.
     let builder = match authorization {
         Some(_) => core_authz::hooks::bind(builder, registry, settings),
@@ -244,11 +262,23 @@ fn bind_authorization(
         builder,
         core_metadata::definitions::Config {
             lock_timeout: crate::settings::ddl_lock_timeout(settings),
+            settings: settings.clone(),
             reserved_segments: reserved_segments().into_iter().collect(),
         },
     );
     let builder = core_metadata::formulas::bind(builder, settings);
     let builder = core_metadata::rules::bind(builder, settings);
+    let builder = core_metadata::seal::bind(builder, settings);
+    let builder = core_metadata::erasure::hooks::bind(builder, settings);
+    let builder = core_metadata::currencies::bind(builder);
+    let builder = core_metadata::money::bind(builder);
+    let builder = core_metadata::lifecycles::bind(builder, settings);
+    // Kn-dev spec p10/05 R33: a decision table is saved with its tests passing.
+    let builder = core_metadata::decisions::bind(builder, settings);
+    // Kn-dev spec p10/07 R2, R5-R7: the snapshot specs' save rules and audit.
+    let builder = core_metadata::snapshots::hooks::bind(builder, settings);
+    // Kn-dev spec p10/05 R12: a table, field or decision a formula names cannot be deleted.
+    let builder = core_metadata::lookup_refs::bind(builder);
     // Kn-dev spec p8/13: the `fields` condition checks and write stage 8a′.
     let builder = core_metadata::conditions::bind(builder, settings);
     // Kn-dev spec p8/16: the `fields` derivation checks and write stage 6c.
@@ -268,9 +298,16 @@ fn bind_authorization(
         Some(authorization) => core_authz::menu_counts::MenuCounts::bind(builder, authorization),
         None => builder,
     };
+    // Kn-dev spec p10/05 R11: a lookup's table and result field are ones its author can read.
+    let builder = match authorization {
+        Some(authorization) => core_authz::lookup_reads::LookupReads::bind(builder, authorization),
+        None => builder,
+    };
     let builder = core_metadata::theme::Rules::bind(builder);
     // Kn-dev spec p2/42 C1: the shape and level order of `ui-hierarchies`.
     let builder = core_metadata::hierarchies::Rules::bind(builder);
+    // Kn-dev spec p10/11: the definition sets' and items' seal, publish and item rules.
+    let builder = core_metadata::defined_sets::Rules::bind(builder);
     // Kn-dev spec p9/01: the org tree's lock, root, checks, closure and audit, and its types.
     let builder = core_org_tree::bind(
         builder,
@@ -306,13 +343,29 @@ fn bind_authorization(
     // Kn-dev spec p6/10: approved hosts, then APIs and the flow tools derived from their
     // operations, and the audit of a host's approval and removal (C17).
     let builder = core_metadata::egress_hosts::Rules::bind(builder, settings);
+    // Kn-dev spec p10/17: the declaration's rules and apply, and the guards of the fields, collections
+    // and nodes it names.
+    let builder = core_analytics::rules::bind(builder, settings, crate::settings::ddl_lock_timeout(settings));
+    // Kn-dev spec p10/19 R10, R11: a record write under a touch profile or place is a touch event.
+    let builder = core_metadata::touch::Touch::bind(builder, settings);
     let builder = core_metadata::apis::Rules::bind(builder, settings);
+    let builder = core_metadata::llm::Rules::bind(builder, settings);
+    // Kn-dev spec p10/16 R1, R2: the connector rules.
+    let builder = core_metadata::connectors::Rules::bind(builder, settings, Arc::new(crate::vault::store::Credentials));
     // Spec p3/06 C12: the record tools' literal names, after the definition rules.
     let builder = crate::record_tools::literals::Literals::bind(builder, settings);
     let builder = core_metadata::ui_messages::Rules::bind(builder);
     let builder = core_jobs::hooks::bind(builder, settings, core_jobs::engine::queue());
+    // Kn-dev spec p10/20: calendar rules, the rescan after a calendar edit, the jobs' calendar.
+    let builder = core_calendars::hooks::bind(builder, settings, core_jobs::engine::queue());
     // Spec p3/03: launch, retry and cancel of flow runs; a flow's delete guard; `flow.run` jobs.
     let builder = core_flow_runs::hooks::bind(builder, settings, core_jobs::engine::queue());
+    // Kn-dev spec p10/16 R26: a cancelled run cancels the connector requests its tasks await.
+    let builder = builder.effect(
+        core_flow_runs::FLOW_RUNS,
+        crate::connectors::run_cancel::NAME,
+        std::sync::Arc::new(crate::connectors::run_cancel::CancelAwaited),
+    );
     // Spec p3/06 C17 (c): a row that runs as another user needs the writer to hold their rights;
     // spec p3/03 C13: so does a retry of another user's run.
     let builder = match authorization {
@@ -452,6 +505,33 @@ mod tests {
         let tier = |spec: &core_model::CollectionSpec| spec.agent.as_ref().map(|a| (a.read, a.write));
         assert_eq!(tier(assignments), tier(users));
         assert_eq!(tier(assignments), Some((true, core_model::spec::AgentWrite::Plan)));
+    }
+
+    /// Kn-dev spec p10/01 R31 (CLAUDE.md rule 3): a lifecycle belongs to its collection's
+    /// definition, which a pod reloads only in the `ConfigChanged` handler of the definition
+    /// registry; the lifecycle module holds no registry of its own and never writes one.
+    #[test]
+    fn lifecycle_registry_mutates_only_in_config_changed() {
+        let handler = include_str!("../../core-storage/src/registry.rs");
+        assert!(
+            handler.contains("Some(LIFECYCLES)"),
+            "a lifecycle change reloads the definition"
+        );
+        let module = include_str!("../../core-metadata/src/lifecycles.rs");
+        let code = module.split("#[cfg(test)]").next().unwrap();
+        for forbidden in [
+            "registry.insert",
+            "registry.set",
+            "registry.replace",
+            "UserCollections",
+            "OnceLock",
+            "static mut",
+        ] {
+            assert!(
+                !code.contains(forbidden),
+                "lifecycles.rs must not hold or mutate a registry: {forbidden}"
+            );
+        }
     }
 
     #[test]
@@ -810,5 +890,28 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("kn-extra@1.0.0") && error.contains("restart"), "{error}");
+    }
+    /// Kn-dev spec p10/07 R30: a capture reads its spec from the database in its own transaction
+    /// and keeps no registry of specs, so no spec cache can be refreshed on one pod only.
+    #[test]
+    fn snapshot_spec_registry_mutates_only_in_config_changed() {
+        for (name, text) in [
+            ("data_snapshots.rs", include_str!("data_snapshots.rs")),
+            ("data_snapshots/capture.rs", include_str!("data_snapshots/capture.rs")),
+            ("data_snapshots/read.rs", include_str!("data_snapshots/read.rs")),
+            ("data_snapshots/store.rs", include_str!("data_snapshots/store.rs")),
+            (
+                "data_snapshots/retention.rs",
+                include_str!("data_snapshots/retention.rs"),
+            ),
+            (
+                "core-metadata snapshots/hooks.rs",
+                include_str!("../../core-metadata/src/snapshots/hooks.rs"),
+            ),
+        ] {
+            for banned in ["OnceLock", "RwLock", "Mutex", "ArcSwap", "lazy_static", "thread_local"] {
+                assert!(!text.contains(banned), "{name} holds shared state ({banned})");
+            }
+        }
     }
 }

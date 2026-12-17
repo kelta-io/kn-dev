@@ -72,7 +72,7 @@ async fn provision(db: &Db, slug: &str) -> kn_db::TenantId {
     };
     let mut tx = db.begin_platform(PROVISION_TX).await.unwrap();
     let done = provisioner.provision(&mut tx, &PROVISIONING, None, new).await.unwrap();
-    let id = Uuid::parse_str(done.tenant["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(done.tenant["id"].as_str().unwrap()).unwrap();
     emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
     kn_db::TenantId::from_uuid(id).unwrap()
 }

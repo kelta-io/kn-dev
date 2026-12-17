@@ -1,0 +1,93 @@
+{
+  "name": "defined-value-revalidation-results",
+  "displayName": "Defined value re-validation results",
+  "description": "One record a re-validation run could not move to the set it resolves now (kn-dev spec p10/11 R39): the run, the record, the set it stayed on, the set it failed against and the errors, in the write's error shape. Written by the run of a real (not dry) re-validation; the API only reads them.",
+  "table": "defined_value_revalidation_result",
+  "idPrefix": "dvr",
+  "kind": "log",
+  "readOnly": true,
+  "readPermission": [
+    "CUSTOMIZE_APPLICATION",
+    "VIEW_SETUP"
+  ],
+  "treeScope": "node",
+  "treeReads": "down",
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "A re-validation run records the records it could not move."
+  },
+  "fields": [
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "org-nodes",
+        "relationshipName": "Org Node"
+      },
+      "description": "The org node of the record that failed."
+    },
+    {
+      "name": "run",
+      "type": "STRING",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The run: the request id of the re-validation call."
+    },
+    {
+      "name": "recordCollection",
+      "type": "STRING",
+      "column": "record_collection",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The collection of the record that failed."
+    },
+    {
+      "name": "record",
+      "type": "STRING",
+      "column": "record_id",
+      "required": true,
+      "systemMaintained": true,
+      "description": "The id of the record that failed (with recordCollection, a polymorphic reference)."
+    },
+    {
+      "name": "field",
+      "type": "STRING",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The DEFINED_VALUES field of the record."
+    },
+    {
+      "name": "fromSet",
+      "type": "STRING",
+      "column": "from_set_id",
+      "systemMaintained": true,
+      "description": "The set the record is pinned to."
+    },
+    {
+      "name": "toSet",
+      "type": "STRING",
+      "column": "to_set_id",
+      "systemMaintained": true,
+      "description": "The set the run resolved now, when it resolved one."
+    },
+    {
+      "name": "errors",
+      "type": "JSON",
+      "systemMaintained": true,
+      "description": "The refusal, in the write's error shape: an array of error objects."
+    }
+  ]
+}

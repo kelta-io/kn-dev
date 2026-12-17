@@ -1,6 +1,5 @@
 ---
-source: crates/core-catalogs/src/storage.rs
-assertion_line: 346
+source: kn-core/crates/core-catalogs/src/storage.rs
 expression: "names.join(\"\\n\")"
 ---
 string
@@ -16,3 +15,4 @@ uuid
 vector
 bytes
 reference
+money

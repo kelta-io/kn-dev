@@ -94,6 +94,7 @@ import {
 } from '../support/flows';
 import { removeTenantSetting, writeTenantSetting } from '../support/retention';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const MEMBER_PROFILE = 'Standard User';
 const MARKUP = '#pagebreak() #panic("x") *b* _i_ $x$ @ref <b>t</b> #import "@preview/cetz:0.3.0": *';
@@ -474,7 +475,7 @@ test.describe('P6.12 documents', forSlice('p6/12'), () => {
         const record = await postRecord(request, admin, closed, { title: 'members cannot read me' });
         const input = { template: keyOf(closedTemplate), collection: closed.name, record: record.id };
         expectError(await generate(request, asMember, input), 404, 'NOT_FOUND');
-        expectError(await generate(request, admin, { ...input, record: '01900000-0000-7000-8000-000000000000' }), 404, 'NOT_FOUND');
+        expectError(await generate(request, admin, { ...input, record: wire('rec', '01900000-0000-7000-8000-000000000000') }), 404, 'NOT_FOUND');
         expect((await generate(request, anonymous, input)).status).toBe(401);
       });
     });

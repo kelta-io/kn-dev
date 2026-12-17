@@ -172,7 +172,11 @@ impl Answers<'_> {
     /// `201` with the `password-changes` resource (spec p2/40 A22): a new UUIDv7 and
     /// `changedAt`; no `Location`, no `links` (no read URL).
     fn changed(&self, at: jiff::Timestamp) -> Response {
-        let resource = Resource::new(TYPE, uuid::Uuid::now_v7().to_string()).attribute("changedAt", at.to_string());
+        let resource = Resource::new(
+            TYPE,
+            crate::wire::wire(crate::wire::PASSWORD_CHANGE, uuid::Uuid::now_v7()),
+        )
+        .attribute("changedAt", at.to_string());
         api_created(self.request_id, self.path, resource)
     }
 }

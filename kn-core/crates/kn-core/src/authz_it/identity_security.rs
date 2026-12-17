@@ -427,7 +427,7 @@ async fn ordinary_runtime_user_creation_commits_canonical_id_only_trigger_with_f
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let user = body["data"]["id"].as_str().unwrap();
     let work = &body["data"]["meta"]["identityWork"];
-    assert!(Uuid::parse_str(work["id"].as_str().unwrap()).is_ok());
+    assert!(crate::testing::parse_any(work["id"].as_str().unwrap()).is_ok());
     assert!(!work["subjectGeneration"].as_str().unwrap().is_empty());
     let mut admin = h.tdb.admin().await;
     let queued:Vec<Value>=sqlx::query_scalar("SELECT convert_from(payload,'UTF8')::jsonb FROM outbox WHERE tenant_id=$1 AND kind LIKE 'kn.identity.invitation-requested.%'").bind(h.b.uuid()).fetch_all(&mut admin).await.unwrap();
@@ -442,7 +442,7 @@ async fn ordinary_runtime_user_creation_commits_canonical_id_only_trigger_with_f
     drop(admin);
     assert_eq!(
         work["subjectGeneration"],
-        json!(stamp(&h.db, &h.scope(&h.b).await, Uuid::parse_str(user).unwrap()).await)
+        json!(stamp(&h.db, &h.scope(&h.b).await, crate::testing::parse_any(user).unwrap()).await)
     );
     let request_id = Uuid::now_v7();
     let mut receipt =
@@ -612,7 +612,7 @@ async fn two_of_two_concurrent_production_user_disables_keep_one_effective_admin
 async fn custom_administrator_profile(h: &Harness, t: &T, name: &str) -> (Uuid, String) {
     let (status, body) = h.post(t, t.admin, "profiles", json!({"name":name})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let profile = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let profile = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let mut api = String::new();
     for permission in ["API_ACCESS", "MANAGE_USERS", "CUSTOMIZE_APPLICATION"] {
         let (status, body) = h
@@ -1125,8 +1125,9 @@ async fn public_pat_and_oidc_creations_preserve_verified_origin_for_user_and_fir
                 })
             );
             assert_eq!(receipt["subjectGeneration"], work["subjectGeneration"]);
-            let target_tenant = TenantId::from_uuid(Uuid::parse_str(target.as_str().unwrap()).unwrap()).unwrap();
-            let target_user = Uuid::parse_str(user.as_str().unwrap()).unwrap();
+            let target_tenant =
+                TenantId::from_uuid(crate::testing::parse_any(target.as_str().unwrap()).unwrap()).unwrap();
+            let target_user = crate::testing::parse_any(user.as_str().unwrap()).unwrap();
             let mut observation =
                 h.db.begin_platform_read("test: final source generation after profile effects")
                     .await
@@ -1205,6 +1206,7 @@ async fn actual_prepared_user_write_rejects_late_footprint_and_rolls_back_prior_
         tenant_id: h.b.id,
         user_id: h.b.admin,
         via: None,
+        credential: Default::default(),
     };
     let request = Request::testing(&actor, None, None);
     pipeline
@@ -1384,6 +1386,7 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
         tenant_id: h.a.id,
         user_id: h.a.admin,
         via: None,
+        credential: Default::default(),
     };
     let written = pipeline
         .create(
@@ -1394,7 +1397,7 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
         )
         .await
         .unwrap();
-    let user = Uuid::parse_str(written.record["id"].as_str().unwrap()).unwrap();
+    let user = crate::testing::parse_any(written.record["id"].as_str().unwrap()).unwrap();
     let created = written.creation_identity().unwrap();
     assert!(gate.invitation_source_unprotected(&tx, evidence.as_deref(), created, user));
     assert!(

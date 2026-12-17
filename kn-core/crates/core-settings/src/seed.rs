@@ -215,6 +215,169 @@ mod tests {
         ),
         ("query.metrics.drivers-top", r#"5"#, "P T N", "platform", false),
         ("calendar.week-start", r#"1"#, "P T N", "client", false),
+        // Kn-dev spec p10/08 C10: retention, erasure and legal hold.
+        (
+            "retention.max-policies-per-collection",
+            r#"10"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("retention.policies.dry-run", r#"true"#, "P N", "admin", false),
+        ("erasure.grace-days", r#"0"#, "P T N", "admin", false),
+        ("erasure.max-set-size", r#"100000"#, "P T N", "admin", false),
+        ("erasure.max-depth", r#"5"#, "P T N", "admin", false),
+        ("erasure.max-open-requests", r#"5"#, "P T N", "admin", false),
+        ("erasure.batch-size", r#"100"#, "P T N", "admin", false),
+        ("legal-hold.max-active", r#"100"#, "P T N", "admin", false),
+        ("legal-hold.max-depth", r#"5"#, "P T N", "admin", false),
+        // Kn-dev spec p10/17 C9.
+        ("analytics.enabled", r#"false"#, "P", "platform", false),
+        ("analytics.pii.allowed", r#"false"#, "P T N", "admin", true),
+        ("analytics.sensitive.allowed", r#"false"#, "P T N", "admin", true),
+        ("analytics.tombstone.retention-days", r#"90"#, "P T N", "admin", false),
+        ("analytics.max-views", r#"50"#, "P T N", "admin", false),
+        ("analytics.max-columns", r#"200"#, "P T N", "admin", false),
+        ("analytics.deprecation.min-days", r#"30"#, "P T N", "admin", false),
+        ("analytics.watermark-lag-seconds", r#"60"#, "P T N", "admin", false),
+        (
+            "analytics.reader.max-statement-seconds",
+            r#"300"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("analytics.changes.retention-days", r#"365"#, "P T N", "admin", false),
+        ("analytics.health.interval-seconds", r#"60"#, "P", "platform", false),
+        ("analytics.replica.max-lag-seconds", r#"300"#, "P", "platform", false),
+        ("analytics.freshness.stale-seconds", r#"86400"#, "P T N", "admin", false),
+        ("analytics.drift.auto-repair", r#"true"#, "P", "platform", false),
+        ("analytics.index.sync-rows", r#"5000000"#, "P", "platform", false),
+        ("analytics.max-node-grants", r#"20"#, "P T N", "admin", false),
+        ("quota.analytics-schemas", r#"10"#, "P T N", "admin", true),
+        // Kn-dev spec p10/20 R28.
+        ("calendar.default", r#"null"#, "P T N O", "client", false),
+        ("calendar.max-depth", r#"5"#, "P", "platform", false),
+        ("calendar.max-range-days", r#"3660"#, "P T N", "admin", false),
+        ("calendar.max-shift-days", r#"31"#, "P T N", "admin", false),
+        ("calendar.max-list", r#"366"#, "P T N", "admin", false),
+        ("calendar.max-batch", r#"200"#, "P T N", "admin", false),
+        ("quota.calendars", r#"200"#, "P T N", "admin", true),
+        ("quota.calendar-rules-per-calendar", r#"500"#, "P T N", "admin", true),
+        ("quota.calendar-days-per-calendar", r#"5000"#, "P T N", "admin", true),
+        ("quota.schedules-per-calendar", r#"50"#, "P T N", "admin", true),
+        ("quota.cutoff-rules-per-calendar", r#"100"#, "P T N", "admin", true),
+        // Kn-dev spec p10/07 R11, R20, R29: data snapshots.
+        ("snapshots.max-items", r#"500"#, "P T N", "admin", false),
+        ("snapshots.max-bytes", r#"1048576"#, "P T N", "admin", false),
+        ("snapshots.max-records-per-selector", r#"200"#, "P T N", "admin", false),
+        ("snapshots.max-selectors", r#"50"#, "P T N", "admin", false),
+        ("snapshots.capture-deadline-ms", r#"10000"#, "P", "admin", false),
+        ("snapshots.max-retain-days", r#"0"#, "P T N", "admin", false),
+        ("snapshots.default-retain-days", r#"0"#, "P T N", "admin", false),
+        ("snapshots.min-age-before-delete-days", r#"1"#, "P T N", "admin", false),
+        (
+            "snapshots.max-bytes-per-tenant",
+            r#"1073741824"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        // Kn-dev spec p10/12 R22-R26, R30: the LLM step.
+        ("llm.platform-enabled", r#"true"#, "P", "platform", false),
+        ("llm.enabled", r#"false"#, "P T N", "admin", true),
+        ("llm.replay.mode", r#""off""#, "P N", "admin", true),
+        ("llm.calls.record-content", r#""output""#, "P T N", "admin", false),
+        ("llm.max-calls-per-minute", r#"60"#, "P T", "platform", false),
+        ("llm.max-deferrals", r#"10"#, "P T", "platform", false),
+        ("llm.max-calls-per-run", r#"50"#, "P T N", "admin", false),
+        ("llm.max-input-bytes", r#"262144"#, "P T N", "admin", false),
+        ("llm.call.default-timeout-seconds", r#"60"#, "P", "platform", false),
+        ("llm.call.max-timeout-seconds", r#"120"#, "P", "platform", false),
+        ("llm.call.connect-timeout-ms", r#"5000"#, "P", "platform", false),
+        ("llm.call.max-response-bytes", r#"1048576"#, "P", "platform", false),
+        ("llm.max-repair-attempts", r#"1"#, "P T N", "admin", false),
+        ("llm.calls.max-content-bytes", r#"65536"#, "P T N", "admin", false),
+        ("llm.calls.keep-days", r#"365"#, "P T N", "admin", false),
+        ("llm.recordings.max-per-tenant", r#"2000"#, "P T N", "admin", false),
+        ("quota.llm-tokens-per-month", r#"null"#, "P T N", "admin", true),
+        ("quota.llm-models", r#"20"#, "P T N", "admin", true),
+        ("quota.llm-prompts", r#"500"#, "P T N", "admin", true),
+        // Kn-dev spec p10/06 R26, R28: calculation runs.
+        // Kn-dev spec p10/10 R2, R8, R11: reach relations and an assignment's extra nodes.
+        ("reach.relations.max", r#"20"#, "P T N", "admin", false),
+        ("reach.resolve.max-rows", r#"1000"#, "P T N", "admin", false),
+        ("org-tree.assignment-nodes.max", r#"5000"#, "P T N", "admin", false),
+        ("calc.max-subjects", r#"500000"#, "P T N", "admin", false),
+        ("calc.chunk-size", r#"200"#, "P T N", "admin", false),
+        ("calc.max-parallel-chunks", r#"4"#, "P T N", "admin", false),
+        ("calc.max-active-runs", r#"2"#, "P T N", "admin", false),
+        ("calc.subject-timeout-ms", r#"5000"#, "P T N", "admin", false),
+        // Kn-dev spec p10/16 C10.
+        (
+            "connectors.call.default-timeout-seconds",
+            r#"30"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("connectors.call.max-timeout-seconds", r#"120"#, "P", "platform", false),
+        ("connectors.call.max-per-minute", r#"3000"#, "P T", "platform", false),
+        ("connectors.call.max-in-flight", r#"256"#, "P", "platform", false),
+        ("connectors.call.honor-retry-after", r#"true"#, "P", "platform", false),
+        ("connectors.call.max-pause-seconds", r#"300"#, "P", "platform", false),
+        ("connectors.record.max-bytes", r#"16384"#, "P", "platform", false),
+        ("connectors.poll.min-seconds", r#"5"#, "P", "platform", false),
+        (
+            "connectors.callback.max-timeout-seconds",
+            r#"2592000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("connectors.inbound.max-body-bytes", r#"262144"#, "P", "platform", false),
+        (
+            "connectors.inbound.max-tolerance-seconds",
+            r#"900"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "connectors.inbound.audit-window-seconds",
+            r#"300"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("connectors.oauth2.skew-seconds", r#"60"#, "P", "platform", false),
+        ("connectors.oauth2.max-ttl-seconds", r#"3600"#, "P", "platform", false),
+        ("connectors.double.allowed", r#"true"#, "P T N", "platform", false),
+        ("connectors.requests.retention-days", r#"90"#, "P T N", "admin", false),
+        ("connectors.events.max-orphans", r#"1000"#, "P", "platform", false),
+        ("connectors.system-callers", r#"["kn-notify"]"#, "P", "platform", false),
+        ("quota.connectors", r#"50"#, "P T N", "admin", true),
+        ("calc.chunk-timeout-seconds", r#"120"#, "P T N", "admin", false),
+        ("calc.chunk-max-attempts", r#"5"#, "P", "platform", false),
+        ("calc.max-input-bytes", r#"262144"#, "P T N", "admin", false),
+        ("calc.max-run-input-bytes", r#"4294967296"#, "P T N", "admin", false),
+        ("calc.max-output-bytes", r#"1048576"#, "P T N", "admin", false),
+        ("calc.max-rows-per-commit", r#"2000"#, "P", "platform", false),
+        ("calc.max-trace-bytes", r#"65536"#, "P T N", "admin", false),
+        ("calc.plan-batch-size", r#"2000"#, "P", "platform", false),
+        ("calc.max-explicit-subjects", r#"10000"#, "P T N", "admin", false),
+        ("calc.queue-timeout-minutes", r#"1440"#, "P T N", "admin", false),
+        ("calc.verify.max-differences", r#"50"#, "P T N", "admin", false),
+        ("calc.retention.max-age-days", r#"0"#, "P T N", "admin", false),
+        ("calc.inputs.keep-days-after-close", r#"0"#, "P T N", "admin", false),
+        ("calc.verify.sample-percent", r#"1"#, "P T N", "admin", false),
+        (
+            "quota.calculation-subjects-per-month",
+            r#"null"#,
+            "P T N",
+            "admin",
+            true,
+        ),
         ("api.request-timeout-seconds", r#"25"#, "P", "platform", false),
         ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
         ("api.authz-refresh-wait-ms", r#"5000"#, "P", "platform", false),
@@ -528,6 +691,21 @@ mod tests {
         ("apis.call.max-deferrals", r#"10"#, "P T", "platform", false),
         ("quota.apis", r#"50"#, "P T N", "admin", true),
         ("quota.egress-hosts", r#"20"#, "P T N", "admin", true),
+        // Kn-dev spec p10/02 R2, R12, R19, R20: atomic requests.
+        ("atomic.max-operations", r#"100"#, "P T N", "admin", false),
+        ("atomic.max-body-bytes", r#"1048576"#, "P", "platform", false),
+        ("atomic.max-written-rows", r#"1000"#, "P T N", "admin", false),
+        ("atomic.deadline-ms", r#"20000"#, "P", "platform", false),
+        ("atomic.max-errors", r#"50"#, "P", "platform", false),
+        ("atomic.idempotency-ttl-hours", r#"24"#, "P N", "admin", false),
+        (
+            "atomic.idempotency-retention.dry-run",
+            r#"false"#,
+            "P N",
+            "admin",
+            false,
+        ),
+        ("atomic.max-stored-response-bytes", r#"262144"#, "P", "platform", false),
         // Kn-dev spec p6/09 C13, C15.
         ("bulk.max-rows", r#"10000"#, "P T N", "admin", false),
         ("bulk.max-columns", r#"200"#, "P T N", "admin", false),
@@ -602,6 +780,8 @@ mod tests {
             false,
         ),
         ("bulk.max-concurrent-creates", r#"2"#, "P", "platform", false),
+        // Kn-dev spec p10/15 R23.
+        ("api.openapi-max-bytes", r#"8388608"#, "P", "platform", false),
         (
             "bulk.xlsx.max-uncompressed-bytes",
             r#"104857600"#,
@@ -633,6 +813,20 @@ mod tests {
         // Spec p2/06 C12a.
         ("tenancy.request-concurrency-wait-ms", r#"2000"#, "P T N", "admin", true),
         ("audit.retention-days", r#"365"#, "P T N", "admin", false),
+        ("audit.chain.max-block-rows", r#"10000"#, "P T N", "admin", false),
+        ("audit.chain.seal-seconds", r#"60"#, "P T N", "admin", false),
+        ("audit.chain.max-blocks-per-run", r#"10"#, "P", "platform", false),
+        ("audit.chain.signing-key-max-age-days", r#"365"#, "P", "platform", false),
+        ("audit.retention.by-class", r#"{}"#, "P T N", "admin", false),
+        ("audit.verify.max-sample-rows", r#"100000"#, "P T N", "admin", false),
+        ("audit.verify.max-concurrent", r#"1"#, "P", "platform", false),
+        ("audit.export.max-rows", r#"5000000"#, "P", "platform", false),
+        ("audit.export.max-bytes", r#"2147483648"#, "P", "platform", false),
+        ("audit.export.keep-days", r#"7"#, "P T N", "admin", false),
+        ("audit.touch.read-window-seconds", r#"600"#, "P T N", "admin", false),
+        ("audit.touch.ancestor-actor", r#"false"#, "P T N", "admin", false),
+        ("audit.record.max-skew-seconds", r#"300"#, "P T N", "admin", false),
+        ("audit.custom-types.max", r#"50"#, "P T N", "admin", false),
         ("audit.queue.max-bytes", r#"268435456"#, "P", "platform", false),
         (
             "events.stream.kn-audit.duplicate-window-ms",
@@ -650,6 +844,20 @@ mod tests {
         ("audit.capacity.refresh-ms", r#"1000"#, "P", "platform", false),
         ("audit.pending.republish-seconds", r#"600"#, "P", "platform", false),
         ("audit.event.charge-bytes", r#"1024"#, "P", "platform", false),
+        // Kn-dev spec p10/18 C6: the key hierarchy.
+        ("protection.kek-ref", r#""default""#, "P T N", "platform", true),
+        ("protection.dek.max-age-days", r#"365"#, "P T N", "admin", false),
+        ("protection.dek.max-seals", r#"1073741824"#, "P T N", "platform", false),
+        ("protection.dek.count-flush-seconds", r#"30"#, "P", "platform", false),
+        ("protection.dek-cache.max-entries", r#"10000"#, "P", "platform", false),
+        ("protection.dek-cache.ttl-seconds", r#"300"#, "P", "platform", false),
+        ("protection.dek-cache.stale-seconds", r#"900"#, "P", "platform", false),
+        ("protection.dek-cache.verify-state", r#"false"#, "P T N", "admin", false),
+        ("protection.destroy.min-revoked-days", r#"7"#, "P", "platform", true),
+        ("kms.timeout-ms", r#"2000"#, "P", "platform", false),
+        ("kms.max-concurrent-calls", r#"16"#, "P", "platform", false),
+        ("kms.breaker.failures", r#"5"#, "P", "platform", false),
+        ("kms.breaker.open-seconds", r#"15"#, "P", "platform", false),
         // Kn-dev spec p9/06 R59: the ancestor-read audit, tenant scope only.
         ("audit.ancestor-reads", r#""on""#, "N", "admin", true),
         ("audit.ancestor-reads.max-nodes", r#"20"#, "P", "platform", false),
@@ -677,6 +885,58 @@ mod tests {
             "admin",
             false,
         ),
+        // Kn-dev spec p2/47 R2.
+        ("metadata.seal-rules.max-per-collection", r#"10"#, "N", "admin", false),
+        // Kn-dev spec p10/03 R15, R28.
+        ("money.fx.default-source", r#"null"#, "N", "admin", false),
+        (
+            "query.aggregate.money-rounding",
+            r#""HALF_EVEN""#,
+            "P N",
+            "admin",
+            false,
+        ),
+        // Kn-dev spec p10/01 C7.
+        ("lifecycles.max-per-collection", r#"5"#, "N", "admin", false),
+        ("lifecycles.max-states", r#"50"#, "N", "admin", false),
+        ("lifecycles.max-transitions", r#"200"#, "N", "admin", false),
+        ("lifecycles.in-use-count-cap", r#"10000"#, "N", "admin", false),
+        ("lifecycles.max-list-transitions", r#"100"#, "N", "admin", false),
+        ("lifecycles.transition-retention-days", r#"0"#, "P N", "admin", false),
+        (
+            "lifecycles.transition-retention.dry-run",
+            r#"false"#,
+            "P N",
+            "admin",
+            false,
+        ),
+        // Kn-dev spec p10/04 R8, R22, R30.
+        ("ledger.max-group-entries", r#"200"#, "P N", "admin", false),
+        ("ledger.running-balance.max-rows", r#"50000"#, "P N", "admin", false),
+        (
+            "records.auto-number.max-scopes-per-field",
+            r#"10000"#,
+            "P N",
+            "admin",
+            false,
+        ),
+        // Kn-dev spec p10/11 R4, R39.
+        ("defined-fields.max-items-per-set", r#"200"#, "P N", "admin", false),
+        ("defined-fields.max-sets-per-field", r#"5000"#, "P N", "admin", false),
+        ("defined-fields.max-value-bytes", r#"65536"#, "P N", "admin", false),
+        ("defined-fields.revalidate.batch", r#"500"#, "P N", "admin", false),
+        // Kn-dev spec p10/05 C4.
+        ("formulas.lookup.max-key-fields", r#"4"#, "P N", "admin", false),
+        ("formulas.lookup.max-per-expression", r#"10"#, "P N", "admin", false),
+        ("formulas.lookup.max-per-request", r#"500"#, "P N", "admin", false),
+        ("formulas.lookup.timeout-ms", r#"2000"#, "P N", "admin", false),
+        ("decisions.max-inputs", r#"20"#, "P N", "admin", false),
+        ("decisions.max-outputs", r#"20"#, "P N", "admin", false),
+        ("decisions.max-rows", r#"500"#, "P N", "admin", false),
+        ("decisions.max-tests", r#"100"#, "P N", "admin", false),
+        ("decisions.max-eval-steps", r#"100000"#, "P N", "admin", false),
+        // Kn-dev spec p2/48 R2.
+        ("metadata.range-keys.max-per-collection", r#"4"#, "N", "admin", false),
         ("ui.menus.max-items", r#"100"#, "P T N", "admin", false),
         // Kn-dev spec p3/12 C14.
         ("ui.menus.max-counts", r#"5"#, "P T N", "client", false),
@@ -1128,6 +1388,7 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "calendar.default",
                 "rate.node-share",
                 "ui.brand.name",
                 "ui.home.choices",
@@ -1216,6 +1477,122 @@ mod tests {
         // The shell's file field reads the effective limit before it reads a file (C18).
         assert_eq!(find(&defs, "bulk.max-file-bytes").unwrap().exposure, Exposure::Client);
         assert_eq!(find(&defs, "bulk.retention.dry-run").unwrap().default, json!(true));
+    }
+
+    /// Kn-dev spec p10/05 R32: the lookup and decision settings have seeded defaults and bounds.
+    #[test]
+    fn decision_and_lookup_settings_have_seeded_defaults() {
+        let defs = embedded();
+        for (key, low, high, default) in [
+            ("formulas.lookup.max-key-fields", 1, 8, 4),
+            ("formulas.lookup.max-per-expression", 1, 50, 10),
+            ("formulas.lookup.max-per-request", 1, 10000, 500),
+            ("formulas.lookup.timeout-ms", 50, 30000, 2000),
+            ("decisions.max-inputs", 1, 100, 20),
+            ("decisions.max-outputs", 1, 100, 20),
+            ("decisions.max-rows", 1, 5000, 500),
+            ("decisions.max-tests", 1, 1000, 100),
+            ("decisions.max-eval-steps", 1000, 10000000, 100000),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(d.default, json!(default), "{key} default");
+            assert_eq!(
+                (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                (Some(low), Some(high)),
+                "{key}"
+            );
+            assert!(!violations(d, json!(low - 1)).is_empty(), "{key} below");
+            assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
+            assert!(violations(d, json!(default)).is_empty(), "{key} default is valid");
+            assert!(d.allows(Scope::Platform) && d.allows(Scope::Tenant), "{key} scopes");
+        }
+    }
+
+    /// Kn-dev spec p10/12 R22-R25: the LLM step is off by default for a tenant, its limits are
+    /// bounded and at-most-inherited, and its token quota counts per month.
+    #[test]
+    fn llm_settings_and_quotas() {
+        let defs = embedded();
+        let enabled = find(&defs, "llm.enabled").expect("llm.enabled is seeded");
+        assert_eq!(enabled.default, json!(false));
+        let platform = find(&defs, "llm.platform-enabled").expect("llm.platform-enabled is seeded");
+        assert_eq!(platform.default, json!(true));
+        assert_eq!(find(&defs, "llm.max-calls-per-run").unwrap().default, json!(50));
+        assert_eq!(find(&defs, "llm.max-calls-per-minute").unwrap().default, json!(60));
+        let mode = find(&defs, "llm.replay.mode").expect("llm.replay.mode is seeded");
+        assert_eq!(mode.default, json!("off"));
+        assert!(!violations(mode, json!("sometimes")).is_empty());
+        for key in ["quota.llm-tokens-per-month", "quota.llm-models", "quota.llm-prompts"] {
+            assert!(find(&defs, key).is_some(), "{key} is not seeded");
+        }
+    }
+
+    /// Kn-dev spec p10/20 R2, R28: the calendar knobs have their ranges and defaults, only
+    /// `calendar.default` takes the `org-node` scope, and the five count quotas name their
+    /// collection (and the calendar each row of a calendar's own is counted per).
+    #[test]
+    fn calendar_settings_and_quotas() {
+        let defs = embedded();
+        for (key, low, high, default) in [
+            ("calendar.max-depth", 1, 10, 5),
+            ("calendar.max-range-days", 31, 36_600, 3660),
+            ("calendar.max-shift-days", 7, 366, 31),
+            ("calendar.max-list", 1, 10_000, 366),
+            ("calendar.max-batch", 1, 1000, 200),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(
+                (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                (Some(low), Some(high)),
+                "{key}"
+            );
+            assert_eq!(d.default, json!(default), "{key} default");
+            assert!(!violations(d, json!(low - 1)).is_empty(), "{key} below");
+            assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
+            assert!(violations(d, json!(default)).is_empty(), "{key} default is valid");
+        }
+        assert_eq!(sorted(find(&defs, "calendar.max-depth").unwrap()), [Scope::Platform]);
+        let range = find(&defs, "calendar.max-range-days").unwrap();
+        assert_eq!(range.schema["x-kn-check"], json!("at-most-inherited"));
+        let default = find(&defs, "calendar.default").unwrap();
+        assert_eq!(default.default, Value::Null);
+        assert!(default.allows(Scope::OrgNode) && default.allows(Scope::Tenant) && default.allows(Scope::Tier));
+        assert!(violations(default, json!("payroll-nl")).is_empty());
+        assert!(!violations(default, json!("Not A Key")).is_empty());
+        assert!(violations(default, Value::Null).is_empty());
+        for (key, collection, per, default) in [
+            ("quota.calendars", "calendars", None, 200),
+            (
+                "quota.calendar-rules-per-calendar",
+                "calendar-rules",
+                Some("calendar"),
+                500,
+            ),
+            (
+                "quota.calendar-days-per-calendar",
+                "calendar-days",
+                Some("calendar"),
+                5000,
+            ),
+            ("quota.schedules-per-calendar", "period-schedules", Some("calendar"), 50),
+            ("quota.cutoff-rules-per-calendar", "cutoff-rules", Some("calendar"), 100),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(d.default, json!(default), "{key} default");
+            assert!(d.protected, "{key} is protected");
+            // The `quota` member is the raw record's: `Definition` does not carry it.
+            let raw: Value = serde_json::from_str(include_str!(
+                "../../../metadata/system/platform/setting-definitions.json"
+            ))
+            .expect("definitions parse");
+            let record = raw["records"]
+                .as_array()
+                .and_then(|all| all.iter().find(|r| r["key"] == key))
+                .unwrap_or_else(|| panic!("{key} is a record"));
+            assert_eq!(record["quota"]["counter"], "count", "{key}");
+            assert_eq!(record["quota"]["collection"], collection, "{key}");
+            assert_eq!(record["quota"].get("per").and_then(Value::as_str), per, "{key}");
+        }
     }
 
     /// Kn-dev spec p9/01 R23, C3, C8, §5 Q1: the org tree's two quotas and its lock wait. The
@@ -1675,13 +2052,65 @@ mod tests {
     /// Spec p3/04 C10, C12, C16: a personal access token can neither shorten nor arm the audit
     /// and token sweeps; every retention setting is in the `retention` category.
     #[test]
+    fn audit_chain_settings_have_seeded_defaults() {
+        let defs = embedded();
+        for (key, default) in [
+            ("audit.chain.max-block-rows", "10000"),
+            ("audit.chain.seal-seconds", "60"),
+            ("audit.chain.max-blocks-per-run", "10"),
+            ("audit.chain.signing-key-max-age-days", "365"),
+            ("audit.verify.max-sample-rows", "100000"),
+            ("audit.export.keep-days", "7"),
+            ("audit.touch.read-window-seconds", "600"),
+            ("audit.touch.ancestor-actor", "false"),
+            ("audit.record.max-skew-seconds", "300"),
+            ("audit.custom-types.max", "50"),
+            ("audit.retention.by-class", "{}"),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert_eq!(d.default, serde_json::from_str::<Value>(default).unwrap(), "{key}");
+        }
+    }
+
+    /// Spec p10/18 R35: every setting of the key hierarchy is defined with its seeded default, its
+    /// bounds and its scope; the key reference and the destroy delay are protected.
+    #[test]
+    fn protection_and_kms_settings_have_seeded_defaults() {
+        let defs = embedded();
+        for (key, default) in [
+            ("protection.kek-ref", r#""default""#),
+            ("protection.dek.max-age-days", "365"),
+            ("protection.dek.max-seals", "1073741824"),
+            ("protection.dek.count-flush-seconds", "30"),
+            ("protection.dek-cache.max-entries", "10000"),
+            ("protection.dek-cache.ttl-seconds", "300"),
+            ("protection.dek-cache.stale-seconds", "900"),
+            ("protection.dek-cache.verify-state", "false"),
+            ("protection.destroy.min-revoked-days", "7"),
+            ("kms.timeout-ms", "2000"),
+            ("kms.max-concurrent-calls", "16"),
+            ("kms.breaker.failures", "5"),
+            ("kms.breaker.open-seconds", "15"),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert_eq!(d.default, serde_json::from_str::<Value>(default).unwrap(), "{key}");
+            assert_eq!(d.category, "protection", "{key}");
+        }
+        for key in ["protection.kek-ref", "protection.destroy.min-revoked-days"] {
+            assert!(find(&defs, key).unwrap().protected, "{key} is protected");
+        }
+    }
+
+    #[test]
     fn audit_and_pat_retention_settings_are_guards() {
         let defs = embedded();
         for key in [
             "audit.retention-days",
+            "audit.retention.by-class",
             "audit.retention.dry-run",
             "pat.retention.max-age-days",
             "pat.retention.dry-run",
+            "retention.policies.dry-run",
         ] {
             let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
             assert!(d.guard, "{key} is a guard setting");

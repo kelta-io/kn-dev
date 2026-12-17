@@ -19,6 +19,8 @@ pub const SMTP_CAPABILITY: &str = "notify.smtp";
 pub const RELAY_CAPABILITY: &str = "notify.relay";
 /// Core's capability for an APNs key (kn-dev spec p8/02 R52).
 pub const APNS_CAPABILITY: &str = "notify.apns";
+/// The vault capability that reads an `fcm-service-account` credential (kn-dev spec p10/13 R40).
+pub const FCM_CAPABILITY: &str = "notify.fcm";
 
 /// Why the vault did not hand over the relay credential. Holds no body, name or value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +107,29 @@ struct ApnsSecret {
     #[serde(deserialize_with = "secret")]
     auth_key: Secret<String>,
 }
+/// The `notify.fcm` answer (kn-dev spec p10/13 R40): the private key is a [`Secret`].
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FcmAnswer {
+    #[serde(rename = "credential")]
+    _credential: String,
+    credential_type: String,
+    properties: FcmProperties,
+    secret: FcmSecret,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcmProperties {
+    app_id: String,
+    project_id: String,
+    client_email: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcmSecret {
+    #[serde(deserialize_with = "secret")]
+    private_key: Secret<String>,
+}
 #[derive(Deserialize)]
 struct Refused {
     errors: Vec<RefusedError>,
@@ -112,6 +137,33 @@ struct Refused {
 #[derive(Deserialize)]
 struct RefusedError {
     code: String,
+}
+
+/// One call of a connector operation (kn-dev spec p10/13 R6). No Debug: the input is the
+/// recipient's data.
+pub struct ConnectorCall<'a> {
+    /// The connector key.
+    pub connector: &'a str,
+    /// The operation key.
+    pub operation: &'a str,
+    /// The operation's input, the provider's `mapping` rendered.
+    pub input: &'a serde_json::Value,
+    /// The delivery id (R55).
+    pub idempotency_key: &'a str,
+}
+
+/// What core answered: the outcome's status and error name only (no output, no cause text).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConnectorAnswer {
+    /// A `200`: the outcome's `status` and its error's `name`.
+    Done {
+        /// `SUCCEEDED`, `PENDING`, `FAILED`, `UNKNOWN`, ....
+        status: String,
+        /// The error's name, when there is one.
+        error: Option<String>,
+    },
+    /// Any other HTTP status.
+    Refused(u16),
 }
 
 /// Categorized upstream refusal without token, URL, response content, or transport details.
@@ -235,6 +287,14 @@ pub struct Variant {
     /// older than spec p5/13: `true`, as every template was.
     #[serde(default = "transactional")]
     pub transactional: bool,
+    /// The per-channel template parts (kn-dev spec p10/13 R9): an object from a channel key other
+    /// than `email` to that channel's part sources. Absent from a core older than p10/13.
+    #[serde(default)]
+    pub channels: Option<Value>,
+    /// The template's explicit category (R13); `None` derives it from `transactional`
+    /// ([`crate::channels::category_of`]).
+    #[serde(default)]
+    pub category: Option<String>,
 }
 fn transactional() -> bool {
     true
@@ -561,6 +621,86 @@ impl Client {
             &answer.secret.auth_key,
         )
         .ok_or(VaultError::Refused(Refusal::Unavailable))
+    }
+    /// Opens the FCM service account of `app_id` through core's `notify.fcm` capability (kn-dev
+    /// spec p10/13 R40): the request names the app only. The key lives for the caller's grant
+    /// only; the answer is never logged or kept.
+    pub async fn fcm_account(
+        &self,
+        app_id: &str,
+        timeout: Duration,
+    ) -> Result<crate::push::fcm::Account, VaultError> {
+        let body = serde_json::json!({ "appId": app_id }).to_string();
+        let bytes = self.capability_read(FCM_CAPABILITY, body, timeout).await?;
+        let answer: FcmAnswer =
+            serde_json::from_slice(&bytes).map_err(|_| VaultError::Unavailable)?;
+        if answer.credential_type != crate::credential_types::FCM_SERVICE_ACCOUNT
+            || answer.properties.app_id != app_id
+        {
+            return Err(VaultError::Refused(Refusal::Unavailable));
+        }
+        crate::push::fcm::Account::new(
+            answer.properties.project_id,
+            answer.properties.client_email,
+            &answer.secret.private_key,
+        )
+        .ok_or(VaultError::Refused(Refusal::Unavailable))
+    }
+    /// One connector call through core's `POST /internal/notify/connector-calls` (kn-dev spec
+    /// p10/13 R6, D3): the tenant is in the body, the caller is fixed as `kn-notify`, the
+    /// delivery id is the idempotency key (R55) and the correlation lets the receipt find the
+    /// delivery (R46). Bounded by `timeout`; the answer holds no credential.
+    pub async fn connector_call(
+        &self,
+        tenant: Uuid,
+        call: &ConnectorCall<'_>,
+        timeout: Duration,
+    ) -> Result<ConnectorAnswer, Error> {
+        if timeout.is_zero() {
+            return Err(Error::Timeout);
+        }
+        let url = self.url(&["internal", "notify", "connector-calls"])?;
+        let body = serde_json::json!({
+            "tenantId": tenant,
+            "connector": call.connector,
+            "operation": call.operation,
+            "input": call.input,
+            "idempotencyKey": call.idempotency_key,
+            "correlation": {"kind": "notify.delivery", "id": call.idempotency_key},
+            "timeoutMs": u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+        })
+        .to_string();
+        tokio::time::timeout(timeout.saturating_add(Duration::from_secs(1)), async {
+            let response = self
+                .http
+                .post(url)
+                .bearer_auth(self.token.expose())
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body)
+                .send()
+                .await
+                .map_err(|_| Error::Transport)?;
+            let status = response.status().as_u16();
+            let bytes = Self::body(response, VAULT_RESPONSE_MAX).await?;
+            if status != 200 {
+                return Ok(ConnectorAnswer::Refused(status));
+            }
+            let value: serde_json::Value =
+                serde_json::from_slice(&bytes).map_err(|_| Error::Response)?;
+            Ok(ConnectorAnswer::Done {
+                status: value
+                    .get("status")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                error: value
+                    .pointer("/error/name")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+            })
+        })
+        .await
+        .map_err(|_| Error::Timeout)?
     }
     /// One capability read: the bounded `200` body, a `422`'s refusal code, else unavailable.
     async fn capability_read(

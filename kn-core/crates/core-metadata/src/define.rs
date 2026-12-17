@@ -29,21 +29,25 @@ use crate::store::{self, Record, Tx};
 pub const RESOURCE_TYPE: &str = "collection-definitions";
 
 /// The collection keys a tenant may set.
-pub const COLLECTION_KEYS: [&str; 10] = [
+pub const COLLECTION_KEYS: [&str; 14] = [
     "name",
+    "idPrefix",
     "displayName",
     "description",
     "active",
     "icon",
+    "deprecated",
     "treeScope",
     "treeReads",
     "displayField",
     "fields",
     "uniqueConstraints",
+    "rangeKeys",
+    "ledger",
 ];
 
 /// The field keys a tenant may set.
-pub const FIELD_KEYS: [&str; 22] = [
+pub const FIELD_KEYS: [&str; 26] = [
     "name",
     "type",
     "displayName",
@@ -53,6 +57,9 @@ pub const FIELD_KEYS: [&str; 22] = [
     "default",
     "encrypted",
     "classification",
+    // Kn-dev spec p10/08 R1: what an erasure does to the field.
+    "erasureAction",
+    "erasureReplacement",
     "enum",
     "validation",
     "reference",
@@ -65,7 +72,9 @@ pub const FIELD_KEYS: [&str; 22] = [
     "autoNumber",
     "applicableWhen",
     "derive",
+    "money",
     "display",
+    "deprecated",
 ];
 
 /// The keys of a field's `reference`.
@@ -240,6 +249,15 @@ pub fn check(registry: &SystemCollectionRegistry, body: &Value) -> Result<Map<St
                 "displayField",
                 "Display field must be a field of this collection",
             ));
+        } else if let Some(&i) = display.as_str().and_then(|d| names.get(d))
+            && list[i].get("type").and_then(Value::as_str) == Some("MONEY")
+        {
+            // Kn-dev spec p10/03 R9.
+            errors.push(FieldError::new(
+                "displayField",
+                "moneyKey",
+                "A MONEY field cannot be the display field: a name is text",
+            ));
         }
     }
     if errors.is_empty() {
@@ -300,6 +318,8 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("systemMaintained", "systemMaintained"),
         ("encrypted", "encrypted"),
         ("classification", "classification"),
+        ("erasureAction", "erasureAction"),
+        ("erasureReplacement", "erasureReplacement"),
         ("typeConfig", "fieldTypeConfig"),
         ("picklist", "picklist"),
         ("formula", "formula"),
@@ -307,7 +327,9 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("autoNumber", "autoNumber"),
         ("applicableWhen", "applicableWhen"),
         ("derive", "derive"),
+        ("money", "money"),
         ("display", "display"),
+        ("deprecated", "deprecated"),
     ] {
         if let Some(value) = field.get(key) {
             body.insert(attribute.into(), value.clone());
@@ -579,10 +601,12 @@ pub async fn define(
     let mut collection = Record::new();
     for key in [
         "name",
+        "idPrefix",
         "displayName",
         "description",
         "active",
         "icon",
+        "deprecated",
         "treeScope",
         "treeReads",
     ] {
@@ -647,7 +671,7 @@ pub async fn define(
         })
     });
     let mut record = created.record;
-    // `displayFieldId` and `uniqueConstraints` name fields: written once the fields are.
+    // `displayFieldId`, `uniqueConstraints` and `rangeKeys` name fields: written once the fields are.
     let mut change = Record::new();
     if let Some(display) = attributes.get("displayField").and_then(Value::as_str) {
         let field_id = stored_fields
@@ -659,6 +683,13 @@ pub async fn define(
     }
     if let Some(keys) = attributes.get("uniqueConstraints").filter(|v| !v.is_null()) {
         change.insert("uniqueConstraints".into(), keys.clone());
+    }
+    // Kn-dev spec p2/48: range keys name fields too.
+    if let Some(ledger) = attributes.get("ledger").filter(|v| !v.is_null()) {
+        change.insert("ledger".into(), ledger.clone());
+    }
+    if let Some(keys) = attributes.get("rangeKeys").filter(|v| !v.is_null()) {
+        change.insert("rangeKeys".into(), keys.clone());
     }
     if !change.is_empty() {
         let updated = pipeline

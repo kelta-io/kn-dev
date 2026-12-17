@@ -8,7 +8,7 @@ import { FakePlatform, fakeRuntime } from '../testing/fakes.ts';
 import { browserLogin, cli, configOf, storedRecord } from '../testing/seed.ts';
 import { acquireLock, LOCK_WAIT_MS } from './lock.ts';
 
-const ID = '0f8e2b0a-1111-4222-8333-444455556666';
+const ID = 'usr_0TLr49IU7qqqCVaDc5EES6';
 
 function lockFile(dir: string): string {
   return path.join(dir, 'locks', `${ID}.lock`);

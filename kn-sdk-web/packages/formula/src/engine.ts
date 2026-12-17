@@ -59,6 +59,41 @@ const codes = new Set<FormulaDiagnosticCode>([
   'INVALID_REGEX',
   'INVALID_DATE',
   'DEPENDENCY_ERROR',
+  'PRIOR_VALUE_UNAVAILABLE',
+  'MONEY_ROUNDING_REQUIRED',
+  'MONEY_ROUNDING_MODE',
+  'MONEY_CURRENCIES_UNAVAILABLE',
+  'MONEY_CURRENCY_MISMATCH',
+  'MONEY_SCALE',
+  'MONEY_CURRENCY',
+  'FX_RATE_NOT_FOUND',
+  'FX_SOURCE_REQUIRED',
+  'LOOKUP_UNAVAILABLE',
+  'LOOKUP_LITERAL',
+  'LOOKUP_TABLE_SCOPE',
+  'LOOKUP_KEY_MISMATCH',
+  'LOOKUP_NO_UNIQUE_KEY',
+  'LOOKUP_FIELD_TYPE',
+  'LOOKUP_ASOF_TYPE',
+  'LOOKUP_KEY_TYPE',
+  'LOOKUP_LIMIT',
+  'LOOKUP_NESTED',
+  'LOOKUP_NOT_READABLE',
+  'LOOKUP_NOT_FOUND',
+  'LOOKUP_TIMEOUT',
+  'LOOKUP_AMBIGUOUS',
+  'DECIDE_UNAVAILABLE',
+  'CALENDAR_UNAVAILABLE',
+  'DECIDE_LITERAL',
+  'DECIDE_INPUTS',
+  'DECIDE_INPUT_TYPE',
+  'DECIDE_COLLECT',
+  'DECIDE_TABLE',
+  'DECISION_PURE',
+  'DECISION_NO_MATCH',
+  'DECISION_AMBIGUOUS',
+  'DECISION_LIMIT',
+  'DECISION_INPUT_INVALID',
 ]);
 export function failure(message: string, code: FormulaDiagnosticCode = 'TYPE'): FormulaError {
   return new FormulaError({ code, message });
@@ -116,7 +151,13 @@ function explicitEnvironment(environment: FormulaEnvironment): string {
     typeof tz.value !== 'string'
   )
     throw failure('An explicit formula clock and time zone are required');
-  return JSON.stringify({ now: now.value, tz: tz.value });
+  const extra: Record<string, unknown> = {};
+  for (const key of ['currencies', 'rates', 'defaultSource'] as const) {
+    const descriptor = Object.getOwnPropertyDescriptor(environment, key);
+    if (descriptor && Object.hasOwn(descriptor, 'value') && descriptor.value !== undefined)
+      extra[key] = descriptor.value;
+  }
+  return JSON.stringify({ now: now.value, tz: tz.value, ...extra });
 }
 export function createEngine(transport: Transport, limits: FormulaLimits): FormulaEngine {
   const handles = new WeakMap<CompiledFormula, number>();

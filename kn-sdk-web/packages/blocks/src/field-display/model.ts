@@ -45,7 +45,7 @@ export function formatKindsFor(fieldType: string, returnType?: string): readonly
       return NUMBER_KINDS;
     case 'FORMULA':
       return returnType === 'NUMBER' ? NUMBER_KINDS : [];
-    case 'CURRENCY':
+    case 'MONEY':
       return ['currency', 'number'];
     case 'PERCENT':
       return ['percent', 'number'];
@@ -198,7 +198,7 @@ export function displayProblem(display: FieldDisplay | null | undefined): Displa
 
 /**
  * Three stored values of the type the preview formats (R27): what a record of the type holds, so a
- * PERCENT's are points and a CURRENCY's are decimal strings. A type the samples do not cover has none.
+ * PERCENT's are points and a MONEY's are decimal strings (its currency is the value's). A type the samples do not cover has none.
  */
 export function samplesFor(fieldType: string, returnType?: string): readonly unknown[] {
   switch (fieldType) {
@@ -210,8 +210,8 @@ export function samplesFor(fieldType: string, returnType?: string): readonly unk
       return [1234.5678, -0.25, 1250000];
     case 'FORMULA':
       return returnType === 'NUMBER' ? [1234.5678, -0.25, 1250000] : [];
-    case 'CURRENCY':
-      return ['1234.5', '-42', '1250000'];
+    case 'MONEY':
+      return ['1234.50', '-42.00', '1250000.00'];
     case 'PERCENT':
       return [12.5, -3, 100];
     case 'DATE':
@@ -223,11 +223,12 @@ export function samplesFor(fieldType: string, returnType?: string): readonly unk
   }
 }
 
-/** R19: the format a type shows with none of its own (kn-ui-core's built-in per type). */
+/** R19: the format a type shows with none of its own (kn-ui-core's built-in per type). A MONEY's currency and
+ * digits are the value's own (spec p10/03 R34), so its format names neither. */
 export function builtInFormat(fieldType: string, returnType?: string): ValueFormat | undefined {
   switch (fieldType) {
-    case 'CURRENCY':
-      return { kind: 'currency', digits: 2 };
+    case 'MONEY':
+      return { kind: 'currency' };
     case 'PERCENT':
       return { kind: 'percent', scale: 'points', digits: 2 };
     case 'INTEGER':

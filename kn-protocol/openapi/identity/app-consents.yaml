@@ -173,6 +173,7 @@ components:
       schema:
         type: string
         format: uuid
+        x-kn-internal-id: true
     fields:
       name: fields[app-consents]
       in: query
@@ -199,6 +200,7 @@ components:
         id:
           type: string
           format: uuid
+          x-kn-internal-id: true
         attributes:
           type: object
           additionalProperties: false
@@ -267,5 +269,6 @@ components:
                     id:
                       type: string
                       format: uuid
+                      x-kn-internal-id: true
         links:
           type: object

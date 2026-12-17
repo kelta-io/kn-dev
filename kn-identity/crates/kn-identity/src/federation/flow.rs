@@ -62,7 +62,7 @@ fn extra(provider: &str, method: &str) -> Extra {
 }
 
 /// Records a refusal at the floor. `false`: the write failed (the caller answers `503`).
-async fn refused(
+pub(super) async fn refused(
     attempt: &Attempt,
     values: &Values,
     reason: &'static str,
@@ -190,6 +190,10 @@ pub(super) async fn begin(
         }
         if let Some(max) = pending.max_age {
             query.append_pair("max_age", &max.to_string());
+        }
+        // Kn-dev spec p10/14 R15: a constant of the provider, never the pending request's own.
+        if !provider.acr_values.is_empty() {
+            query.append_pair("acr_values", &provider.acr_values.join(" "));
         }
     }
     let values = state.settings.platform();
@@ -649,6 +653,7 @@ async fn callback_attempt(
     let auth_time = link::auth_time(verified.auth_time, now);
     // kn-dev spec p5/05 C3: the verified ID token's `amr`, when it is an array of strings.
     let idp_amr = amr_of(&verified.claims);
+    let upstream = super::Upstream::of(&verified.claims, provider.session_max_age_seconds);
     let (user, plan, provisioned) = match resolved {
         Resolved::Linked {
             link,
@@ -676,6 +681,7 @@ async fn callback_attempt(
                 user,
                 auth_time,
                 idp_amr,
+                upstream,
                 cookie.as_deref(),
             )
             .await;
@@ -691,6 +697,7 @@ async fn callback_attempt(
         auth_request: &fed.auth_request,
         provisioned,
         idp_amr: idp_amr.as_deref(),
+        upstream: &upstream,
     };
     match sign_in(
         &state,
@@ -726,6 +733,8 @@ struct Who<'a> {
     provisioned: Option<&'static str>,
     /// The ID token's `amr` (kn-dev spec p5/05 C3).
     idp_amr: Option<&'a [String]>,
+    /// The ID token's `acr` and `sid` and the provider's cap (kn-dev spec p10/14).
+    upstream: &'a super::Upstream,
 }
 
 /// The `amr` claim of a verified ID token: `None` unless it is an array of strings.
@@ -848,9 +857,18 @@ async fn complete(
         true,
         user.profile_name.as_deref(),
     );
-    let decision = crate::mfa::decide(&mut tx, &lock, method, profile, who.idp_amr)
-        .await
-        .map_err(|_| Stop::Unavailable)?;
+    let decision = crate::mfa::decide(
+        &mut tx,
+        &lock,
+        method,
+        profile,
+        crate::mfa::rule::Idp {
+            amr: who.idp_amr,
+            acr: who.upstream.acr.as_deref(),
+        },
+    )
+    .await
+    .map_err(|_| Stop::Unavailable)?;
     let done = match decision {
         crate::mfa::Decision::Done(done) => done,
         crate::mfa::Decision::Step(factor) => {
@@ -877,6 +895,7 @@ async fn complete(
                 provisioned: who.provisioned.map(str::to_owned),
                 link,
                 via,
+                upstream: who.upstream.clone(),
             };
             let begin = crate::mfa::flow::Begin {
                 found: user,
@@ -925,6 +944,7 @@ async fn complete(
             who.provider,
             who.provisioned,
             events::second_of(&done),
+            done.idp_acr_matched(),
         ))
         .build()
         .map_err(|_| Stop::Unavailable)?;
@@ -941,7 +961,8 @@ async fn complete(
         tenant_values.session_max_age(),
         who.method,
         link_id,
-    );
+    )
+    .with_provider(who.upstream.sid.as_deref(), who.upstream.cap_seconds);
     let started = signin::start_session_with(state, ctx, tenant_values, user.user_id, new_session, &done, &tx, &lock)
         .await
         .map_err(|_| Stop::Unavailable)?;
@@ -976,6 +997,7 @@ async fn confirm_page(
     user: LoginMatch,
     auth_time: jiff::Timestamp,
     amr: Option<Vec<String>>,
+    upstream: super::Upstream,
     cookie: Option<&str>,
 ) -> Response {
     let (state, ctx) = (taken.state, taken.ctx);
@@ -1015,6 +1037,7 @@ async fn confirm_page(
         auth_time,
         expires_at: now + ttl,
         amr,
+        upstream,
     };
     let pages = state.pages.for_data(&ctx.tenant.name, data);
     match link_page(state, ctx, &pages, &request, false, cookie, &pending.value).await {
@@ -1290,6 +1313,7 @@ async fn confirm_attempt(
         auth_request: &request.auth_request,
         provisioned: None,
         idp_amr: request.amr.as_deref(),
+        upstream: &request.upstream,
     };
     // Step 5.
     let plan = Plan::new_by_password();

@@ -119,7 +119,7 @@ async fn expire(h: &Harness, tenant: &T, user: &str) {
     h.execute(
         "UPDATE platform_user SET signup_pending_until = now() - interval '1 minute' WHERE tenant_id = $1 AND id = $2",
         tenant.uuid(),
-        Uuid::parse_str(user).unwrap(),
+        crate::testing::parse_any(user).unwrap(),
     )
     .await;
 }
@@ -246,7 +246,7 @@ async fn repeats_never_extend_past_the_lifetime_bound(pool: PgPoolOptions, conne
     h.execute(
         "UPDATE platform_user SET created_at = now() - interval '86000 seconds' WHERE tenant_id = $1 AND id = $2",
         a.uuid(),
-        Uuid::parse_str(&user).unwrap(),
+        crate::testing::parse_any(&user).unwrap(),
     )
     .await;
     let (status, body) = signup(&h, a, &client, "bea@tenant-a.example.com", "Bea").await;
@@ -405,7 +405,7 @@ async fn the_signup_profile_is_rechecked_at_create(pool: PgPoolOptions, connect:
         "INSERT INTO profile_system_permission (id, tenant_id, profile_id, permission_name, updated_at) \
          VALUES (gen_random_uuid(), $1, $2, 'MANAGE_USERS', now())",
         a.uuid(),
-        Uuid::parse_str(&profile).unwrap(),
+        crate::testing::parse_any(&profile).unwrap(),
     )
     .await;
     let (status, body) = signup(&h, a, &client, "kim@tenant-a.example.com", "Kim").await;

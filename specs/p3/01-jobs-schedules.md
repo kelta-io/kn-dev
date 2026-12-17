@@ -4,6 +4,7 @@
 > field's pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08,
 > p2/33, p2/34); `422` stays for checks inside `definition` (like spec p2/29's `VIEW_INVALID`) and
 > for action refusals.
+> **Amended by spec p10/20:** `scheduled-jobs` gains `calendar` and `onNonWorkingDay` (`run`, `skip`, `next`, `previous`); the stored `next_run_at` is then the effective instant, and a skipped slot is a `job-runs` row with reason `NON_WORKING_DAY`.
 > **Repos:** kn-sdk-rust (new crate `kn-jobs`), kn-core (the `job-types` catalog, the
 > `scheduled-jobs` config type, the `job-runs` log, the scheduler, the first job type), kn-protocol
 > (schemas, as spec text until Craig approves), kn-dev (`kn` wiring, `acceptance/automation/`) ·

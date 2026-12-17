@@ -3,6 +3,7 @@
   "displayName": "Sandboxes",
   "description": "The tenant's sandboxes (kn-dev spec p6/03): one row per sandbox tenant created from this tenant, never deleted. Written only by /api/admin/sandboxes and its two job handlers, as the platform writer sandboxes; read with MANAGE_SANDBOXES. Not config: in no tree, export or bundle.",
   "table": "sandbox",
+  "idPrefix": "san",
   "fieldGrants": false,
   "immutableFields": [
     "name",

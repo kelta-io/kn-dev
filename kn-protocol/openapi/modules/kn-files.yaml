@@ -42,6 +42,7 @@ paths:
   /attachments:
     get:
       operationId: listAttachments
+      x-kn-app-surface: true
       x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}, toolset: files}
       summary: The parent's STORED attachments, newest first.
       description: |
@@ -73,6 +74,7 @@ paths:
         '503': { $ref: '#/components/responses/Error' }
     post:
       operationId: createAttachment
+      x-kn-app-surface: true
       x-kn-agent: {expose: never, reason: secret, detail: "Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A)."}
       summary: Create a PENDING attachment and its upload link (→ Create).
       description: |
@@ -120,6 +122,7 @@ paths:
       - { $ref: '#/components/parameters/id' }
     get:
       operationId: getAttachment
+      x-kn-app-surface: true
       x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}, toolset: files}
       summary: One attachment, PENDING or STORED.
       description: Needs read access to the parent. A `DELETING` attachment is `404 NOT_FOUND`, as is an id that is not a UUID.
@@ -138,6 +141,7 @@ paths:
         '503': { $ref: '#/components/responses/Error' }
     delete:
       operationId: deleteAttachment
+      x-kn-app-surface: true
       x-kn-agent: {expose: tool, tier: write, gate: {system: KN_FILES__USE}}
       summary: Delete an attachment (→ Delete).
       description: |
@@ -160,6 +164,7 @@ paths:
       - { $ref: '#/components/parameters/id' }
     post:
       operationId: completeAttachment
+      x-kn-app-surface: true
       x-kn-agent: {expose: never, reason: secret, detail: "Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A)."}
       summary: Complete the upload (→ Complete).
       description: |
@@ -194,6 +199,7 @@ paths:
       - { $ref: '#/components/parameters/id' }
     post:
       operationId: createAttachmentDownloadLink
+      x-kn-app-surface: true
       x-kn-agent: {expose: never, reason: secret, detail: "Answers a presigned link, a bearer capability that stays out of an agent's context (kn-dev spec p8/05 C9, D-A)."}
       summary: A download link of a STORED attachment (→ Download).
       description: |
@@ -223,6 +229,7 @@ paths:
       - { $ref: '#/components/parameters/id' }
     get:
       operationId: getAttachmentContent
+      x-kn-app-surface: true
       x-kn-agent: {expose: tool, tier: read, gate: {system: KN_FILES__USE}, toolset: files}
       summary: The bytes of a STORED attachment, streamed (kn-dev spec p4/16 C9).
       description: |
@@ -255,7 +262,7 @@ components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
   parameters:
-    id: { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: 'The attachment id. Not a UUID is `404 NOT_FOUND`.' }
+    id: { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }, description: 'The attachment id. Not a UUID is `404 NOT_FOUND`.' }
   headers:
     NoStore:
       schema: { const: no-store }
@@ -300,7 +307,7 @@ components:
           description: The caller at create.
           properties:
             type: { enum: [user, module], description: '`module`: the calling install''s service principal (the port).' }
-            id: { type: string, format: uuid }
+            id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
         createdAt: { type: string, format: date-time }
         storedAt: { type: [string, 'null'], format: date-time, description: Set at completion. }
     attachment:
@@ -309,7 +316,7 @@ components:
       additionalProperties: false
       properties:
         type: { const: attachments }
-        id: { type: string, format: uuid, description: A UUIDv7. }
+        id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type, description: A UUIDv7. }
         attributes: { $ref: '#/components/schemas/attachmentAttributes' }
         links:
           type: object
@@ -366,7 +373,7 @@ components:
               additionalProperties: false
               properties:
                 type: { const: attachments }
-                id: { type: string, format: uuid }
+                id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
                 attributes:
                   allOf:
                     - { $ref: '#/components/schemas/attachmentAttributes' }
@@ -417,7 +424,7 @@ components:
               additionalProperties: false
               properties:
                 type: { const: attachment-download-links }
-                id: { type: string, format: uuid, description: A UUIDv7 that is not stored. }
+                id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type, description: A UUIDv7 that is not stored. }
                 attributes:
                   type: object
                   required: [url, expiresAt]

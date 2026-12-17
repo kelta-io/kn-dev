@@ -15,7 +15,7 @@
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, Relationship};
 use core_model::{Origin, SystemCollectionRegistry, Tenancy, Tree, TreeScope};
-use kn_db::{ColumnType, DdlOp, OnDelete, ReferenceTarget, UniqueScope};
+use kn_db::{ColumnType, DdlOp, ExpressionPart, KeyCast, OnDelete, ReferenceTarget, UniqueScope};
 
 use crate::definition::UserField;
 
@@ -30,6 +30,9 @@ pub struct ColumnPlan {
     pub reference: Option<(ReferenceTarget, OnDelete)>,
     /// `uniqueConstraint` or the entry's `unique`: a unique index.
     pub unique: bool,
+    /// A `DEFINED_VALUES` column's expression indexes: the pin and each declared filter key (kn-dev
+    /// spec p10/11 R16, R34).
+    pub expressions: Vec<ExpressionPart>,
 }
 
 /// Why a field has no column plan.
@@ -76,6 +79,17 @@ pub fn on_delete(relationship: Relationship) -> OnDelete {
     }
 }
 
+/// `plans` for a field of a ledger collection (kn-dev spec p10/04 R5, C4): a reference never
+/// nulls or cascades, because either would update or delete an entry.
+pub fn restricted(mut plans: Vec<ColumnPlan>) -> Vec<ColumnPlan> {
+    for plan in &mut plans {
+        if let Some((_, on_delete)) = &mut plan.reference {
+            *on_delete = OnDelete::Restrict;
+        }
+    }
+    plans
+}
+
 /// The columns of `field`, its own first, then one per companion of its entry (spec p2/05 →
 /// Companion contract); none for an audit field (its column is a system column). `catalog` is
 /// the registry's with the tenant's own field types ([`crate::UserCollection::catalog`]).
@@ -111,7 +125,19 @@ pub fn column_plans(
         column: field.column.clone(),
         column_type,
         reference,
-        unique: (field.unique || entry.is_unique()) && !encrypted,
+        unique: (field.unique
+            || (entry.is_unique()
+                && !field
+                    .attributes
+                    .auto_number
+                    .as_ref()
+                    .is_some_and(|spec| spec.scope.is_some())))
+            && !encrypted,
+        expressions: if encrypted || !entry.is_defined_values() {
+            Vec::new()
+        } else {
+            defined_expressions(catalog, field.attributes.type_config.as_ref())
+        },
     }];
     for companion in entry.companions() {
         let column_type = ColumnType::from_catalog(&companion.storage_type.column_type(&companion.config()))
@@ -122,9 +148,62 @@ pub fn column_plans(
             column_type: if encrypted { ColumnType::Bytea } else { column_type },
             reference: None,
             unique: false,
+            expressions: Vec::new(),
+        });
+    }
+    // Spec p10/03 R3: a money field's code is the second column of one value (`character(3)`).
+    if entry.storage_type == Some(core_catalogs::StorageType::Money) {
+        plans.push(ColumnPlan {
+            column: money_currency_column(&field.column),
+            column_type: if encrypted {
+                ColumnType::Bytea
+            } else {
+                ColumnType::Char3
+            },
+            reference: None,
+            unique: false,
+            expressions: Vec::new(),
         });
     }
     Ok(plans)
+}
+
+/// The expression indexes of a `DEFINED_VALUES` column (kn-dev spec p10/11 R16, R34): the pin, then
+/// each declared filter key under the cast its type's storage allows an index to hold. A key whose
+/// type is unknown has none (the field's config check refuses it on save).
+pub fn defined_expressions(
+    catalog: &FieldTypeCatalog,
+    config: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Vec<ExpressionPart> {
+    use core_catalogs::StorageType;
+    let mut parts = vec![ExpressionPart::Set];
+    let keys = config.and_then(|c| c.get("filterKeys")).and_then(|v| v.as_array());
+    for entry in keys.into_iter().flatten() {
+        let (Some(key), Some(kind)) = (
+            entry.get("key").and_then(|v| v.as_str()),
+            entry.get("type").and_then(|v| v.as_str()),
+        ) else {
+            continue;
+        };
+        let cast = match catalog.get(kind).and_then(|e| e.storage_type) {
+            Some(StorageType::String | StorageType::Text | StorageType::Date | StorageType::Datetime) => KeyCast::Text,
+            Some(StorageType::Integer) => KeyCast::Integer,
+            Some(StorageType::Decimal) => KeyCast::Numeric,
+            Some(StorageType::Float) => KeyCast::Float,
+            Some(StorageType::Boolean) => KeyCast::Boolean,
+            _ => continue,
+        };
+        parts.push(ExpressionPart::Key {
+            key: key.to_owned(),
+            cast,
+        });
+    }
+    parts
+}
+
+/// The currency column of a money field's column: `<column>_currency` (spec p10/03 R3).
+pub fn money_currency_column(column: &str) -> String {
+    format!("{column}_currency")
 }
 
 /// The column of a companion: `<column>_<suffix>` (spec p2/05 → Companion contract, item 1).
@@ -139,6 +218,7 @@ pub fn columns_of(entry: &FieldTypeEntry, column: &str) -> Vec<String> {
     }
     std::iter::once(column.to_owned())
         .chain(entry.companions().iter().map(|c| companion_column(column, &c.suffix)))
+        .chain((entry.storage_type == Some(core_catalogs::StorageType::Money)).then(|| money_currency_column(column)))
         .collect()
 }
 
@@ -227,6 +307,13 @@ pub fn field_objects(table: &str, plan: &ColumnPlan) -> Vec<DdlOp> {
             column: plan.column.clone(),
             unique: false,
             scope: UniqueScope::Tenant,
+        });
+    }
+    for part in &plan.expressions {
+        ops.push(DdlOp::CreateExpressionIndex {
+            table: table.to_owned(),
+            column: plan.column.clone(),
+            part: part.clone(),
         });
     }
     if plan.unique {

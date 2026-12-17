@@ -3,6 +3,7 @@
   "displayName": "Bulk job results",
   "description": "One data row's result of a bulk record job (kn-dev spec p6/09): written by the batch runner with no pipeline, history or event; the API only reads them. Readable exactly when the job is (owner scope on owner, readThrough on collectionRef); recordId and errors are computed per reader (C22).",
   "table": "bulk_job_result",
+  "idPrefix": "bjr",
   "kind": "log",
   "readOnly": true,
   "readPermission": [

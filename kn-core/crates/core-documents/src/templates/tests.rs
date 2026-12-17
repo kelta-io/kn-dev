@@ -38,7 +38,7 @@ pub(crate) fn model() -> Model {
                 {"name": "number", "type": "STRING"},
                 {"name": "issuedOn", "type": "DATE"},
                 {"name": "dueAt", "type": "DATETIME"},
-                {"name": "total", "type": "CURRENCY"},
+                {"name": "total", "type": "MONEY"},
                 {"name": "count", "type": "INTEGER"},
                 {"name": "paid", "type": "BOOLEAN"},
                 {"name": "notes", "type": "RICH_TEXT"},

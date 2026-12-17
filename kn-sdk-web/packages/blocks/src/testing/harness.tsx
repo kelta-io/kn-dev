@@ -18,6 +18,8 @@ import type { ModuleRouteRef } from '../module-route-button/redirect.ts';
 import { createFakeServer, type FakeServer, type FakeServerOptions } from './fakeServer.ts';
 import {
   ALL_ALLOWED,
+  CURRENCIES,
+  CURRENCY_RECORDS,
   DEAL_RECORDS,
   DEALS,
   FIELD_TYPES,
@@ -58,6 +60,7 @@ export function sampleServer(overrides: Partial<FakeServerOptions> = {}): FakeSe
       { schema: PEOPLE, records: PEOPLE_RECORDS },
       { schema: READINGS, records: [] },
       { schema: VENUES, records: VENUE_RECORDS },
+      { schema: CURRENCIES, records: CURRENCY_RECORDS },
     ],
     fieldTypes: FIELD_TYPES,
     ...overrides,

@@ -415,6 +415,9 @@ pub enum FormulaReturnType {
     Number,
     /// Boolean result.
     Boolean,
+    /// A money value (kn-dev spec p10/03 R16): `{amount, currency}`, served in the wire form of
+    /// a `MONEY` field and never stored.
+    Money,
 }
 
 /// Closed formula source configuration (spec p2/16). Save-time compilation checks semantics.
@@ -426,6 +429,39 @@ pub struct FormulaSpec {
     pub expression: String,
     /// Immutable logical result type.
     pub return_type: FormulaReturnType,
+}
+
+/// What an erasure does to a field's value (kn-dev spec p10/08 R1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ErasureAction {
+    /// The value, and its companion columns, become null.
+    Clear,
+    /// The value becomes the field's `erasureReplacement`, `{id}` replaced by the record id.
+    Replace,
+    /// The value stays.
+    Keep,
+}
+
+impl ErasureAction {
+    /// The action as stored and served.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clear => "clear",
+            Self::Replace => "replace",
+            Self::Keep => "keep",
+        }
+    }
+
+    /// The action `text` names.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "clear" => Some(Self::Clear),
+            "replace" => Some(Self::Replace),
+            "keep" => Some(Self::Keep),
+            _ => None,
+        }
+    }
 }
 
 /// A field's classification (spec p2/21 R15): a closed vocabulary, each value naming enforcement
@@ -581,6 +617,28 @@ pub struct AutoNumberSpec {
     #[serde(default = "default_start")]
     #[schemars(range(min = 0))]
     pub start_value: i64,
+    /// One counter per scope value (kn-dev spec p10/04 R25).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<AutoNumberScope>,
+    /// A BOOLEAN formula over the record: the number is assigned by the first write after which
+    /// it is true and the field is still null (kn-dev spec p10/04 R26).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assign_when: Option<String>,
+    /// A numbered record cannot be deleted; `start_value` and `scope` are immutable (R27).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gapless: bool,
+}
+
+/// The scope of a number series (kn-dev spec p10/04 R25): exactly one of the two members.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AutoNumberScope {
+    /// The single-valued `STRING`, `PICKLIST` or `LOOKUP` field whose value is the scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// `true`: the record's org node is the scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<bool>,
 }
 
 impl AutoNumberSpec {
@@ -589,6 +647,61 @@ impl AutoNumberSpec {
         let width = usize::from(self.padding);
         format!("{}{number:0width$}", self.prefix.as_deref().unwrap_or_default())
     }
+}
+
+/// One range key of a packaged collection (kn-dev spec p2/48, relaxed by p10/03 C6: a package may
+/// declare them, as it may declare unique constraints). The table's migration creates the
+/// exclusion constraint, named as kn-db's `names::range_key` computes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RangeKeySpec {
+    /// The fields that must be equal for two records to compete.
+    pub key: Vec<String>,
+    /// The field that starts the period.
+    pub from: String,
+    /// The field that ends the period; absent is open-ended.
+    pub to: String,
+    /// `node` or `tenant`.
+    #[serde(default = "tenant_scope")]
+    pub scope: String,
+}
+
+fn tenant_scope() -> String {
+    "tenant".to_owned()
+}
+
+/// The currency rule of a `MONEY` field (spec p10/03 R2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
+pub enum MoneyCurrency {
+    /// Every value is in `code`; a write may omit the currency.
+    Fixed {
+        /// A `currencies` code.
+        #[schemars(regex(pattern = r"^[A-Z]{3}$"))]
+        code: String,
+    },
+    /// The value names its currency, from `allowed` when given.
+    Variable {
+        /// The codes a value may use; absent means every active currency.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        allowed: Option<Vec<String>>,
+    },
+}
+
+/// The closed `money` attribute of a `MONEY` field (spec p10/03 R2; kn-protocol
+/// `schemas/metadata/money.v1.schema.json`). `min` and `max` are minor units and only a fixed
+/// field takes them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoneySpec {
+    /// Fixed or variable currency.
+    pub currency: MoneyCurrency,
+    /// Smallest value, in minor units (fixed only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<i64>,
+    /// Largest value, in minor units (fixed only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
 }
 
 /// One field of a collection document.
@@ -601,6 +714,10 @@ pub struct FieldSpec {
     /// A `field-types` key, canonical (no alias).
     #[serde(rename = "type")]
     pub type_key: String,
+    /// The field is deprecated (kn-dev spec p10/15 R27, R28): the document marks its property
+    /// `deprecated`; the API is unchanged.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deprecated: bool,
     /// The column; default the snake_case of `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = r"^[a-z_][a-z0-9_]{0,62}$"))]
@@ -633,6 +750,9 @@ pub struct FieldSpec {
     /// Auto-number configuration of an `AUTO_NUMBER` field (spec p2/27).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_number: Option<AutoNumberSpec>,
+    /// The currency rule of a `MONEY` field (spec p10/03 R2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub money: Option<MoneySpec>,
     /// Picklist source and optional controller whitelist (spec p2/15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "picklist_schema")]
@@ -661,6 +781,13 @@ pub struct FieldSpec {
     /// How sensitive the value is (spec p2/21). `secret` is refused in a package.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub classification: Option<Classification>,
+    /// What an erasure does to the value (kn-dev spec p10/08 R1): null is `clear` for a classified
+    /// field and `keep` for any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erasure_action: Option<ErasureAction>,
+    /// The value an erasure's `replace` writes, `{id}` standing for the record id (R2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub erasure_replacement: Option<String>,
     /// Only platform writers set or change it (R6).
     #[serde(default, skip_serializing_if = "is_false")]
     pub system_maintained: bool,
@@ -810,6 +937,7 @@ impl FieldSpec {
             formula: None,
             rollup: None,
             auto_number: None,
+            money: None,
             validation: None,
             reference: None,
             immutable: false,
@@ -817,6 +945,8 @@ impl FieldSpec {
             server_only: false,
             encrypted: false,
             classification: None,
+            erasure_action: None,
+            erasure_replacement: None,
             system_maintained: false,
             type_config: None,
             schema: None,
@@ -830,6 +960,7 @@ impl FieldSpec {
             filled: false,
             principal_email: false,
             icon: false,
+            deprecated: false,
             access: Access::Always(false),
         }
     }
@@ -890,6 +1021,9 @@ pub struct CollectionSpec {
     /// `treeReads`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree_scope: Option<SystemTreeScope>,
+    /// Range keys of a packaged collection (kn-dev spec p10/03 C6).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub range_keys: Vec<RangeKeySpec>,
     /// The native distribution module that writes the records through core's internal
     /// module-record routes, and the fields it may write (kn-dev spec p5/13 C24). Core's own
     /// package only. Absent: the routes refuse the collection.
@@ -899,6 +1033,11 @@ pub struct CollectionSpec {
     /// reads or writes its rows with no read scope to enforce one (spec p2/24). Absent: true.
     #[serde(default = "field_grants_default", skip_serializing_if = "is_true")]
     pub field_grants: bool,
+    /// A system collection an `analytics-schemas` view may read (kn-dev spec p10/17 R2): core's
+    /// package sets it for `org-nodes` and `org-node-types` only. A user collection is always
+    /// exposable by the tenant; this attribute is closed on every other system collection.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub analytics_exposable: bool,
     /// `tenant`, or `self` for the kernel `tenants` only.
     #[serde(default, skip_serializing_if = "Tenancy::is_default")]
     pub tenancy: Tenancy,
@@ -966,6 +1105,16 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 50))]
     pub icon: Option<String>,
+    /// The collection's wire id prefix (kn-dev spec p10/09 R7-R9): three lowercase letters, unique in
+    /// the tenant over every collection, set at creation and immutable. A system collection's is fixed
+    /// in its package; a user collection's comes from its `collections` row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[a-z]{3}$"))]
+    pub id_prefix: Option<String>,
+    /// The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant OpenAPI document marks
+    /// its operations `deprecated` and the definition serves the flag; nothing else changes.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deprecated: bool,
     /// With `treeScope: node` (kn-dev spec p9/07 R14), its `treeReads` (`down` or `down-and-up`); absent is `down`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = "^(down|down-and-up)$"))]

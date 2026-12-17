@@ -159,3 +159,41 @@ fn rows_become_groups() {
     assert_eq!(groups[1].key["name"], Value::Null);
     assert!(super::groups(&gadgets(), &query, &rows, 1, 6).unwrap().is_none());
 }
+
+/// Kn-dev spec p10/03 R28: a sum, minimum or maximum of an amount is a money object in the
+/// group's currency (a fixed field's code, or the group key's); an average is rounded once to the
+/// currency's exponent by the setting's mode; null stays null; an open amount is refused.
+#[test]
+fn a_money_measure_is_a_money_object() {
+    use crate::testing::tills;
+    let tills = tills();
+    let parse_tills = |pairs: &[(&str, &str)]| parse(&params(pairs), &tills, &ReadScope::testing_all(), limits());
+    let fixed = parse_tills(&[("sumOf", "fixed.amount"), ("avgOf", "fixed.amount")]).unwrap();
+    let rows = vec![r#"{"count": 3, "sum0": "1005", "avg0": "335.0000000000000000"}"#.to_owned()];
+    let groups = groups(&tills, &fixed, &rows, 10, 6).unwrap().unwrap();
+    let sum = groups[0].measures.iter().find(|(m, _)| *m == Measure::Sum).unwrap().1["fixed.amount"].clone();
+    assert_eq!(sum, json!({"amount": "10.05", "currency": "USD"}));
+    let avg = groups[0].measures.iter().find(|(m, _)| *m == Measure::Avg).unwrap().1["fixed.amount"].clone();
+    assert_eq!(avg, json!({"amount": "3.35", "currency": "USD"}));
+
+    // Grouped by the currency, each group sums in its own.
+    let by_currency = parse_tills(&[("groupBy", "open.currency"), ("sumOf", "open.amount")]).unwrap();
+    let rows = vec![
+        r#"{"count": 1, "k0": "USD", "sum0": "250"}"#.to_owned(),
+        r#"{"count": 1, "k0": "JPY", "sum0": "250"}"#.to_owned(),
+        r#"{"count": 1, "k0": "EUR", "sum0": null}"#.to_owned(),
+    ];
+    let groups = super::groups(&tills, &by_currency, &rows, 10, 6).unwrap().unwrap();
+    let sums: Vec<Value> = groups.iter().map(|g| g.measures[0].1["open.amount"].clone()).collect();
+    assert_eq!(sums[0], json!({"amount": "2.50", "currency": "USD"}));
+    assert_eq!(
+        sums[1],
+        json!({"amount": "250", "currency": "JPY"}),
+        "a zero-exponent currency"
+    );
+    assert_eq!(sums[2], Value::Null);
+
+    // An open amount with no currency to close it is refused.
+    let open = parse_tills(&[("sumOf", "open.amount")]).unwrap_err();
+    assert_eq!(open.code, Some("moneyCurrencyOpen"), "{open:?}");
+}

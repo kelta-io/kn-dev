@@ -30,11 +30,13 @@ pub(super) fn acme() -> Acme {
 pub(super) async fn certificates(h: &Harness, transport: Arc<dyn Transport>, acme: Option<Acme>) -> Certificates {
     let tenants = TenantRegistry::new(h.db.clone());
     tenants.load().await.unwrap();
+    let keys = crate::testing::test_field_keys_on(&h.db);
+    crate::testing::warm_platform(&keys).await;
     Certificates::with_config(
         Parts {
             db: h.db.clone(),
             tenants,
-            keys: crate::testing::test_field_keys(),
+            keys,
             emitter: h.emitter.clone(),
             transport,
             edge: None,
@@ -56,7 +58,7 @@ pub(super) async fn holding(h: &Harness, t: &T, host: &str) -> Uuid {
         .call(Method::POST, &api_path(t, DOMAINS), t, Some(t.admin), Some(body))
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let id = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let id = crate::testing::parse_any(&resource_id(&body)).unwrap();
     let mut admin = h.tdb.admin().await;
     sqlx::query("UPDATE org_node_domain SET status = 'ACTIVE' WHERE id = $1")
         .bind(id)
@@ -663,11 +665,12 @@ async fn open_order(h: &Harness, host: &str, digest: &str) -> i64 {
         .unwrap()
         .unwrap();
     let pkcs8 = core_tenancy::domains::acme::cert::new_key().unwrap();
-    let key =
-        crate::certificates::store::insert_key(&mut tx, &crate::testing::test_field_keys(), host, generation, &pkcs8)
-            .await
-            .unwrap()
-            .unwrap();
+    let keys = crate::testing::test_field_keys_on(&h.db);
+    crate::testing::warm_platform(&keys).await;
+    let key = crate::certificates::store::insert_key(&mut tx, &keys, host, generation, &pkcs8)
+        .await
+        .unwrap()
+        .unwrap();
     crate::certificates::store::begin_order(&mut tx, host, generation, key)
         .await
         .unwrap();

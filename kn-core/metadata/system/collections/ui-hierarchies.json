@@ -3,6 +3,7 @@
   "displayName": "UI hierarchies",
   "description": "A tenant's trees (kn-dev spec p2/42 C1): each a list of levels, each level a collection and the lookup that ties it to its parent level, or its own hierarchical self lookup. A `kn.tree` block and a reference field's tree picker name one. Members read them at every binding; customizers write them at the root (kn-dev spec p9/13 R3).",
   "table": "ui_hierarchy",
+  "idPrefix": "uhi",
   "fieldGrants": false,
   "naturalKey": [
     "name"

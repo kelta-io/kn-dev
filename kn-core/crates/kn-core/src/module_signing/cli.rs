@@ -85,6 +85,10 @@ pub fn modules_with(command: ModulesCommand, declared: &[ServiceVars]) -> ExitCo
     let out = &mut std::io::stdout().lock();
     run_command(async move {
         let db = Db::connect(&database.database, DbOptions::default())?;
+        // Spec p10/18 R16: the ring seals through the key directory, so the command attaches it.
+        let provider = crate::protection::keys::ProviderConfig::from(|name| std::env::var(name).ok())
+            .map_err(|e| e.to_string())?;
+        crate::protection::keys::attach(&keys, db.clone(), None, provider).map_err(|e| e.to_string())?;
         let done = rotate_all(&db, Arc::new(keys), &purposes, emergency, reason, out).await;
         db.close().await;
         done

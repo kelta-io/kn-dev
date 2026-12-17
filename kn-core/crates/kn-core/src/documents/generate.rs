@@ -37,8 +37,10 @@ use super::{DocumentSettings, Documents, GENERATE_DOCUMENTS, codes, events, meta
 pub(crate) struct Body {
     pub(crate) template: String,
     pub(crate) collection: String,
-    pub(crate) record: Uuid,
+    pub(crate) record: String,
     pub(crate) idempotency_key: Option<String>,
+    /// The snapshot relationship (kn-dev spec p10/07 R25).
+    pub(crate) snapshot: Option<Uuid>,
 }
 
 fn invalid(member: &str, code: &str, detail: &str) -> ApiError {
@@ -52,8 +54,41 @@ fn key_ok(key: &str) -> bool {
     (1..=200).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
 }
 
+pub(crate) fn record_text(text: &str) -> Result<String, ApiError> {
+    if Uuid::try_parse(text).is_ok() || kn_wire_id::decode(text).is_ok() {
+        Ok(text.to_owned())
+    } else {
+        Err(invalid("record", "format", "record is a record id"))
+    }
+}
+
+pub(crate) fn record_uuid(prefixes: &core_model::Prefixes, collection: &str, text: &str) -> Option<Uuid> {
+    Uuid::try_parse(text)
+        .ok()
+        .or_else(|| prefixes.stored(collection, text).ok())
+}
+
+pub(crate) async fn resolve_record(
+    state: &Documents,
+    tx: &mut kn_db::TenantTx<'_>,
+    collection: &str,
+    text: &str,
+) -> Result<Uuid, ApiError> {
+    if let Ok(id) = Uuid::try_parse(text) {
+        return Ok(id);
+    }
+    let resolved = state
+        .records
+        .engine()
+        .resolve(tx, collection, core_query::Fresh::Registry)
+        .await
+        .map_err(ApiError::from)?;
+    record_uuid(&resolved.collection.prefixes, collection, text)
+        .ok_or_else(|| invalid("record", "format", "record is a record id"))
+}
+
 /// Step 1: the body's members, a missing or ill-typed one `400` at its pointer.
-pub(crate) fn body(bytes: &[u8]) -> Result<Body, ApiError> {
+pub(crate) fn body(bytes: &[u8], stored_snapshot: impl FnOnce(&str) -> Option<Uuid>) -> Result<Body, ApiError> {
     let document: Value = serde_json::from_slice(bytes).map_err(|_| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -81,9 +116,7 @@ pub(crate) fn body(bytes: &[u8]) -> Result<Body, ApiError> {
     };
     let template = text("template")?;
     let collection = text("collection")?;
-    let record = text("record")?
-        .parse::<Uuid>()
-        .map_err(|_| invalid("record", "format", "record is a record id"))?;
+    let record = record_text(&text("record")?)?;
     let idempotency_key = match attributes.get("idempotencyKey") {
         None | Some(Value::Null) => None,
         Some(Value::String(key)) if key_ok(key) => Some(key.clone()),
@@ -95,11 +128,27 @@ pub(crate) fn body(bytes: &[u8]) -> Result<Body, ApiError> {
             ));
         }
     };
+    let snapshot = match document.pointer("/data/relationships/snapshot/data") {
+        None | Some(Value::Null) => None,
+        Some(data) => {
+            let id = data
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| stored_snapshot(id).or_else(|| Uuid::try_parse(id).ok()));
+            match (data.get("type").and_then(Value::as_str), id) {
+                (Some("data-snapshots"), Some(id)) => Some(id),
+                _ => {
+                    return Err(invalid("snapshot", "type", "snapshot is a data-snapshots linkage"));
+                }
+            }
+        }
+    };
     Ok(Body {
         template,
         collection,
         record,
         idempotency_key,
+        snapshot,
     })
 }
 
@@ -629,7 +678,7 @@ async fn prepare(
         return Err(ApiError::no_credential());
     }
     // Step 1.
-    let body = body(bytes)?;
+    let body = body(bytes, |id| records.stored_id(crate::data_snapshots::DATA_SNAPSHOTS, id))?;
     let scope = gate.scope(identity);
     let mut tx = records
         .db()
@@ -661,14 +710,32 @@ async fn prepare(
         caller: &caller,
         engine: access::engine_of(records, identity, &caller),
     };
-    check_reads(&reader, &mut tx, &plan, body.record).await?;
+    let record = resolve_record(state, &mut tx, &body.collection, &body.record).await?;
+    check_reads(&reader, &mut tx, &plan, record).await?;
+    // R25: the snapshot the document names, readable by the generator (R16, R17).
+    let pinned = match body.snapshot {
+        Some(id) => Some(
+            crate::data_snapshots::read::pin(
+                &crate::data_snapshots::Snapshots::new(state.records.clone(), state.emitter.clone()),
+                identity,
+                &scope,
+                id,
+            )
+            .await?,
+        ),
+        None => None,
+    };
     // Step 5.
     if let Some(key) = &body.idempotency_key
         && let Some(row) = store::by_key(&mut tx, user, key)
             .await
             .map_err(|e| ApiError::internal(&e))?
     {
-        if row.template != body.template || row.collection != body.collection || row.record != body.record {
+        if row.template != body.template
+            || row.collection != body.collection
+            || row.record != record
+            || row.snapshot.as_ref().map(|(id, _)| *id) != body.snapshot
+        {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 codes::IDEMPOTENCY_KEY_REUSED,
@@ -703,7 +770,7 @@ async fn prepare(
             model: &model,
             plan: &plan,
             collection: &body.collection,
-            record: body.record,
+            record,
             generator_place,
             light: &light,
         },
@@ -729,8 +796,9 @@ async fn prepare(
             plan: &plan,
             model: &model,
             collection: &body.collection,
-            record: body.record,
+            record,
             key: body.idempotency_key,
+            snapshot: pinned,
         },
         built,
     )
@@ -772,6 +840,8 @@ pub(crate) struct Generation<'a> {
     pub(crate) collection: &'a str,
     pub(crate) record: Uuid,
     pub(crate) key: Option<String>,
+    /// The pinned snapshot and its digest (kn-dev spec p10/07 R25).
+    pub(crate) snapshot: Option<(Uuid, String)>,
 }
 
 /// Step 8 past the build: the rates (C35), the render, its page and byte checks, and the row
@@ -793,6 +863,7 @@ pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built:
         collection,
         record,
         key,
+        snapshot,
     } = generation;
     let Built {
         request,
@@ -926,7 +997,12 @@ pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built:
     let records_used: Vec<(String, Uuid)> = shaped
         .records
         .iter()
-        .filter_map(|(collection, id)| id.parse().ok().map(|id| (collection.clone(), id)))
+        .filter_map(|(collection, id)| {
+            let stored = Uuid::try_parse(id)
+                .ok()
+                .or_else(|| kn_wire_id::decode(id).ok().map(|(_, stored)| stored))?;
+            Some((collection.clone(), stored))
+        })
         .collect();
     let page_bytes: i64 = pages.iter().map(|p| p.3.len() as i64).sum();
     let stored_bytes = pdf.len() as i64 + page_bytes + store::BYTES_PER_RECORD * records_used.len() as i64;
@@ -949,6 +1025,7 @@ pub(crate) async fn render(state: &Documents, generation: Generation<'_>, built:
         generated_via: generated_via.as_str().to_owned(),
         flow_run,
         stored_bytes,
+        snapshot,
         created_micros: jiff::Timestamp::now().as_microsecond(),
     };
     Ok(Rendered {
@@ -1010,10 +1087,19 @@ pub(crate) async fn build(state: &Documents, snap: Snapshot<'_>, output: OutputK
     tx.bound_statements(Some(bound))
         .await
         .map_err(|e| ApiError::internal(&e))?;
+    let resolved = records
+        .engine()
+        .resolve(&mut tx, snap.collection, core_query::Fresh::Registry)
+        .await
+        .map_err(ApiError::from)?;
+    let id = resolved
+        .collection
+        .prefixes
+        .wire(snap.collection, &snap.record.to_string());
     let read = core_api::records::DocumentsRead {
         slug: snap.slug,
         collection: snap.collection,
-        id: &snap.record.to_string(),
+        id: &id,
         params: read_params(snap.plan),
         request: snap.request,
     };
@@ -1232,6 +1318,10 @@ pub(crate) async fn store_in(
 mod tests {
     use super::*;
 
+    fn body(bytes: &[u8]) -> Result<Body, ApiError> {
+        super::body(bytes, |_| None)
+    }
+
     fn bytes(attributes: Value) -> Vec<u8> {
         serde_json::to_vec(&json!({"data": {"type": "documents", "attributes": attributes}})).unwrap()
     }
@@ -1243,7 +1333,7 @@ mod tests {
             json!({"template": "invoice", "collection": "invoices", "record": id.to_string(), "idempotencyKey": "a:1"}),
         ))
         .unwrap();
-        assert_eq!(ok.record, id);
+        assert_eq!(ok.record, id.to_string());
         assert_eq!(ok.idempotency_key.as_deref(), Some("a:1"));
         let code = |attributes: Value| body(&bytes(attributes)).err().map(|e| e.errors()[0]["code"].clone());
         assert_eq!(

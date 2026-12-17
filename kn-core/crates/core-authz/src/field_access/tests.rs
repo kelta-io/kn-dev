@@ -296,6 +296,8 @@ fn field_access_agrees_with_cedar() {
         delegation: None,
         read_only_system: std::collections::BTreeSet::new(),
         read_intent: false,
+        staff: None,
+        credential: None,
         assignment: None,
     };
     for (name, id) in &world.ids {

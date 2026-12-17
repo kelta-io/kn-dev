@@ -150,7 +150,7 @@ async fn assignments(h: &Harness, request: &str) -> Vec<(String, Uuid, String)> 
          WHERE tenant_id = $1 AND request_id = $2 ORDER BY step_index, id",
     )
     .bind(h.b.uuid())
-    .bind(Uuid::parse_str(request).unwrap())
+    .bind(crate::testing::parse_any(request).unwrap())
     .fetch_all(&mut admin)
     .await
     .unwrap();
@@ -224,7 +224,7 @@ async fn an_approval_writes_through_the_pipeline_and_unlocks(pool: PgPoolOptions
          WHERE tenant_id = $1 AND record_id = $2 ORDER BY version_number DESC LIMIT 1",
     )
     .bind(h.b.uuid())
-    .bind(Uuid::parse_str(&record).unwrap())
+    .bind(crate::testing::parse_any(&record).unwrap())
     .fetch_one(&mut admin)
     .await
     .unwrap();
@@ -634,8 +634,11 @@ async fn submit_errors_have_flow_names(pool: PgPoolOptions, connect: PgConnectOp
             }
         }
     };
+    let prefix = crate::testing::test_prefix("widgets");
+    let prefixes = core_model::Prefixes::of([("widgets", prefix.as_str())]);
+    let record_id = prefixes.wire("widgets", &record);
     let widgets = |extra: Value| {
-        let mut parameters = json!({"collection": "widgets", "id": record});
+        let mut parameters = json!({"collection": "widgets", "id": record_id});
         parameters
             .as_object_mut()
             .unwrap()
@@ -684,7 +687,7 @@ async fn submit_errors_have_flow_names(pool: PgPoolOptions, connect: PgConnectOp
 
     // The unlocked conflict of a pending record is the record tools' `Record.Conflict`.
     let update = tools.get_step(record_tools::UPDATE).unwrap();
-    let parameters = json!({"collection": "widgets", "id": record, "attributes": {"title": "x"}});
+    let parameters = json!({"collection": "widgets", "id": record_id, "attributes": {"title": "x"}});
     let call = ToolCall {
         tenant: &scope,
         run_id: Uuid::now_v7(),
@@ -1011,7 +1014,8 @@ async fn assignment_copies_collection_record_and_submitter(pool: PgPoolOptions, 
     .await;
     let record = widget(&h, json!({"title": "w"})).await;
     submitted(&h, &record, None).await;
-    let query = format!("approval-assignments?filter[approver][eq]={first}&filter[status][eq]=PENDING");
+    let first_id = h.registry.prefixes().wire("users", &first.to_string());
+    let query = format!("approval-assignments?filter[approver][eq]={first_id}&filter[status][eq]=PENDING");
     let (status, body) = h.get(&api_path(&h.b, &query), &h.b, first).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let assignment = &body["data"][0];
@@ -1045,20 +1049,25 @@ async fn assignment_filters_and_sorts(pool: PgPoolOptions, connect: PgConnectOpt
     let record = widget(&h, json!({"title": "w"})).await;
     submitted(&h, &record, None).await;
     let admin = h.b.admin;
+    let first_id = h.registry.prefixes().wire("users", &first.to_string());
+    let admin_id = h.registry.prefixes().wire("users", &admin.to_string());
     for (user, query) in [
         (
             first,
-            format!("approval-assignments?filter[approver][eq]={first}&filter[status][eq]=PENDING&sort=createdAt"),
+            format!("approval-assignments?filter[approver][eq]={first_id}&filter[status][eq]=PENDING&sort=createdAt"),
         ),
         (first, "approval-assignments?sort=-decidedAt".to_owned()),
-        (admin, format!("approval-assignments?filter[submittedBy][eq]={admin}")),
+        (
+            admin,
+            format!("approval-assignments?filter[submittedBy][eq]={admin_id}"),
+        ),
         (
             admin,
             "approval-assignments?filter[collection][eq]=widgets&filter[record][eq]=".to_owned() + &record,
         ),
         (
             admin,
-            format!("approval-assignments/_aggregate?filter[approver][eq]={first}&filter[status][eq]=PENDING"),
+            format!("approval-assignments/_aggregate?filter[approver][eq]={first_id}&filter[status][eq]=PENDING"),
         ),
     ] {
         let (status, body) = h.get(&api_path(&h.b, &query), &h.b, user).await;
@@ -1135,7 +1144,7 @@ async fn platform_move(h: &Harness, id: &str, node: Uuid) -> Result<(), WriteErr
             &mut Tx::Tenant(&mut tx),
             &request,
             &widgets,
-            Uuid::parse_str(id).unwrap(),
+            crate::testing::parse_any(id).unwrap(),
             super::record(json!({"orgNode": node.to_string()})),
         )
         .await;

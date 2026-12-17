@@ -202,6 +202,40 @@ pub async fn covering(tx: &mut TenantTx<'_>, user: Uuid, node: Uuid) -> Result<O
     .await
 }
 
+/// [`covering`] for an approval (kn-dev spec p10/10 R9): `user`'s live assignment that covers
+/// `node` as [`covering`] finds it, else one of the user's live assignments with an extra node
+/// (`org_assignment_node`, `read` or `write`, not expired, not under a suspended node) whose
+/// subtree holds `node`. An extra node lets a person see and decide on a request, so only
+/// approvals take this form; [`covering`] (a `runAs` run acting as the user) never counts one.
+pub async fn covering_with_extras(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    node: Uuid,
+) -> Result<Option<(Uuid, Uuid)>, sqlx::Error> {
+    if let Some(found) = covering(tx, user, node).await? {
+        return Ok(Some(found));
+    }
+    sqlx::query_as(
+        "SELECT a.id, a.profile_id FROM org_assignment a \
+         JOIN platform_user u ON u.tenant_id = a.tenant_id AND u.id = a.user_id \
+         JOIN org_assignment_node x ON x.tenant_id = a.tenant_id AND x.assignment_id = a.id \
+         JOIN org_node_closure c ON c.tenant_id = x.tenant_id AND c.ancestor_id = x.node_id \
+              AND c.descendant_id = $3 \
+         WHERE a.tenant_id = $1 AND a.user_id = $2 AND a.status = 'ACTIVE' AND u.status = 'ACTIVE' \
+           AND (x.expires_at IS NULL OR x.expires_at > now()) \
+           AND NOT EXISTS (SELECT 1 FROM org_node_closure k \
+                           JOIN org_node s ON s.tenant_id = k.tenant_id AND s.id = k.ancestor_id \
+                           WHERE k.tenant_id = a.tenant_id AND k.descendant_id IN (a.org_node_id, x.node_id) \
+                             AND s.status = 'SUSPENDED') \
+         ORDER BY c.depth ASC, a.id LIMIT 1",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(user)
+    .bind(node)
+    .fetch_optional(tx.conn())
+    .await
+}
+
 /// The context of work a caller starts now in `tx` (kn-dev spec p9/06 R7, R26): `tx`'s node, the
 /// caller's assignment there (none for system work at the root), checked with R3's check and
 /// stamped with the database clock.

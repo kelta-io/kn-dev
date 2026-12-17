@@ -180,6 +180,27 @@ fn accept_amr_is_served_only_on_oidc() {
     );
 }
 
+/// p10/14 R13: `acceptAcr` passes on an `oidc` method and is `AUTH_METHOD_NOT_SERVED` on a
+/// `password` method; an empty list and a 256-character value are the schema's refusal.
+#[test]
+fn accept_acr_is_served_only_on_oidc() {
+    let mfa = json!({"required": "always", "acceptAcr": ["urn:mfa", "loa3"], "acceptAmr": ["otp"]});
+    assert!(codes(&oidc(mfa.clone())).is_empty());
+    let mut password = seeded();
+    password.insert("mfa".into(), json!({"required": "always", "acceptAcr": ["loa3"]}));
+    assert_eq!(
+        codes(&password),
+        vec![("mfa/acceptAcr".to_owned(), NOT_SERVED.to_owned())]
+    );
+    for bad in [json!([]), json!(["a".repeat(256)])] {
+        let found = codes(&oidc(json!({"required": "always", "acceptAcr": bad})));
+        assert!(!found.is_empty() && found.iter().all(|(f, c)| f.starts_with("mfa") && c != NOT_SERVED));
+    }
+    let mut body = oidc(json!({"required": "always", "acceptAcr": ["b", "a"]}));
+    sort_sets(&mut body);
+    assert_eq!(body["mfa"]["acceptAcr"], json!(["a", "b"]));
+}
+
 /// p5/05 C3: `mfa.acceptAmr` and `mfa.profiles` are sorted on write.
 #[test]
 fn the_rule_sets_are_sorted_on_write() {

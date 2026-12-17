@@ -94,3 +94,21 @@ fn refused_storages_have_no_tag() {
         assert_eq!(StorageTag::of(storage), None);
     }
 }
+
+/// Spec p10/03 R38: a money value is one envelope's plaintext: the wire object, no more.
+#[test]
+fn a_money_value_is_one_sealed_object() {
+    assert_eq!(StorageTag::of(StorageType::Money), Some(StorageTag::Money));
+    let value = json!({"amount": "12.50", "currency": "USD"});
+    let bytes = encode(StorageTag::Money, &value).unwrap();
+    assert_eq!(decode(StorageTag::Money, &bytes), Some(value));
+    for bad in [
+        json!({"amount": "12.50"}),
+        json!({"amount": 12.5, "currency": "USD"}),
+        json!({"amount": "1", "currency": "USD", "extra": 1}),
+        json!("12.50 USD"),
+    ] {
+        assert_eq!(encode(StorageTag::Money, &bad), Err(SealFailure::Value), "{bad}");
+    }
+    assert_eq!(decode(StorageTag::Money, b"[1]"), None);
+}

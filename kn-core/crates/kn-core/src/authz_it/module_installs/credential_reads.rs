@@ -301,7 +301,11 @@ async fn module_credential_checks_run_in_order(pool: PgPoolOptions, connect: PgC
     assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.body);
     let data = &answer.body["data"];
     assert_eq!(data["type"], json!(READS));
-    assert!(data["id"].as_str().is_some_and(|id| Uuid::parse_str(id).is_ok()));
+    assert!(
+        data["id"]
+            .as_str()
+            .is_some_and(|id| crate::testing::parse_any(id).is_ok())
+    );
     assert_eq!(
         data["attributes"],
         json!({"key": "stripe", "credentialType": GITHUB_TOKEN, "properties": github(GITHUB),
@@ -413,7 +417,7 @@ async fn reads_the_consent_not_the_manifest(pool: PgPoolOptions, connect: PgConn
          '[{\"key\": \"stripe\", \"type\": \"github-token\"}, {\"key\": \"extra\", \"type\": \"github-token\"}]') \
          WHERE id = $1",
     )
-    .bind(Uuid::parse_str(&v3).unwrap())
+    .bind(crate::testing::parse_any(&v3).unwrap())
     .execute(&mut admin)
     .await
     .unwrap();

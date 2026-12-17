@@ -100,7 +100,8 @@ async fn include_never_crosses_tenants(pool: PgPoolOptions, connect: PgConnectOp
                FOR c IN SELECT conname FROM pg_constraint WHERE conrelid = '{accounts}'::regclass AND contype = 'f' \
                LOOP EXECUTE format('ALTER TABLE {accounts} DROP CONSTRAINT %I', c); END LOOP; \
              END $$; \
-             UPDATE {accounts} SET owner = '{other_admin}' WHERE id = '{acme}'"
+             UPDATE {accounts} SET owner = '{other_admin}' WHERE id = '{}'",
+            bare(&acme)
         ))
         .await;
     let (status, body) = h
@@ -133,9 +134,10 @@ async fn include_reads_one_snapshot(pool: PgPoolOptions, connect: PgConnectOptio
     let contacts = table(&h, "contacts");
     let tenant = h.scope.id().as_uuid();
     let late = Uuid::now_v7();
+    let acme_id = bare(&acme);
     let insert = format!(
         "INSERT INTO {contacts} (id, tenant_id, org_node_id, created_at, updated_at, name, account) \
-         VALUES ('{late}', '{tenant}', '{tenant}', now(), now(), 'late', '{acme}')"
+         VALUES ('{late}', '{tenant}', '{tenant}', now(), now(), 'late', '{acme_id}')"
     );
     let path = format!("accounts/{acme}?include=contacts");
     let (answer, ()) = tokio::join!(h.call(Method::GET, &path, None), async {
@@ -238,7 +240,7 @@ async fn to_many_rebuilt_on_config_changed(pool: PgPoolOptions, connect: PgConne
         .unwrap_or_else(|| panic!("no contacts relationship: {body}"));
     assert!(related_link.contains("/contacts?filter"), "{related_link}");
     let (_, fields) = h.call(Method::GET, "fields?filter[name][eq]=account", None).await;
-    let field = Uuid::parse_str(fields["data"][0]["id"].as_str().unwrap()).unwrap();
+    let field = bare(fields["data"][0]["id"].as_str().unwrap());
     // Committed without the echo: no handler ran, so the registry keeps the old name.
     h.system_update(FIELDS, field, json!({"inverseName": "people"}), false)
         .await;

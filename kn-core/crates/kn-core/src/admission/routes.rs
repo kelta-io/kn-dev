@@ -16,6 +16,7 @@ use kn_rate::wire::{
 use kn_service::Routes;
 use serde::de::DeserializeOwned;
 
+use super::ledger::AppBudgets;
 use super::{Refusal, ledger};
 
 /// The routes' state.
@@ -24,6 +25,8 @@ pub struct AdmissionState {
     db: Db,
     tenants: Arc<dyn TenantScopes>,
     token: Secret<String>,
+    /// The connected apps' own budgets (kn-dev spec p10/15 R17).
+    apps: Arc<dyn AppBudgets>,
     /// [`ledger::credential_generation`] of `token`.
     generation: Arc<str>,
 }
@@ -42,8 +45,16 @@ impl AdmissionState {
             db,
             tenants,
             token,
+            apps: Arc::new(ledger::NoApps),
             generation,
         }
+    }
+
+    /// Reads connected apps' own budgets from `apps` (kn-dev spec p10/15 R17).
+    #[must_use]
+    pub fn with_apps(mut self, apps: Arc<dyn AppBudgets>) -> Self {
+        self.apps = apps;
+        self
     }
 }
 
@@ -117,7 +128,7 @@ async fn admit(State(state): State<AdmissionState>, headers: HeaderMap, bytes: B
         Ok(request) => request,
         Err(response) => return *response,
     };
-    match ledger::admit(&state.db, state.tenants.as_ref(), &request).await {
+    match ledger::admit_with(&state.db, state.tenants.as_ref(), state.apps.as_ref(), &request).await {
         Ok(decision) => axum::Json(decision).into_response(),
         Err(refusal) => refused(&refusal),
     }

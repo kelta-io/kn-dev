@@ -175,7 +175,7 @@ async fn audit(
 /// The call's parameters: `{template, record, collection?}`.
 struct Parameters {
     template: String,
-    record: Uuid,
+    record: String,
     collection: Option<String>,
 }
 
@@ -184,9 +184,7 @@ fn parameters(value: &Value) -> Result<Parameters, FlowError> {
     let invalid = |member: &str| FlowError::new(errors::PARAMETERS_INVALID, format!("the parameters need {member}"));
     let template = text("template").ok_or_else(|| invalid("template"))?;
     let record = text("record").ok_or_else(|| invalid("record"))?;
-    // An id that is not a UUID names no record: the same answer as a missing one.
-    let record = record
-        .parse()
+    let record = generate::record_text(&record)
         .map_err(|_| FlowError::new(NOT_FOUND, "the record does not exist or cannot be read"))?;
     Ok(Parameters {
         template,
@@ -349,7 +347,16 @@ async fn steps(
         caller: &caller,
         engine: access::engine_of(records, identity, &caller),
     };
-    generate::check_reads(&reader, &mut tx, &plan, parameters.record)
+    let record = generate::resolve_record(state, &mut tx, &collection, &parameters.record)
+        .await
+        .map_err(|error| {
+            if error.status() == axum::http::StatusCode::BAD_REQUEST {
+                FlowError::new(NOT_FOUND, "the record does not exist or cannot be read")
+            } else {
+                refusal(&error)
+            }
+        })?;
+    generate::check_reads(&reader, &mut tx, &plan, record)
         .await
         .map_err(|e| refusal(&e))?;
     // Step 5 has no key; step 6.
@@ -374,7 +381,7 @@ async fn steps(
             model: &model,
             plan: &plan,
             collection: &collection,
-            record: parameters.record,
+            record,
             generator_place,
             light: &light,
         },
@@ -401,8 +408,9 @@ async fn steps(
             plan: &plan,
             model: &model,
             collection: &collection,
-            record: parameters.record,
+            record,
             key: None,
+            snapshot: None,
         },
         built,
     )

@@ -47,6 +47,7 @@ fn built_from_embedded_package_without_db() {
             "org-node-types",
             "org-nodes",
             "org-assignments",
+            "org-assignment-nodes",
             "org-node-domains",
             "org-node-templates",
             "org-node-offboardings",
@@ -56,6 +57,38 @@ fn built_from_embedded_package_without_db() {
             "org-node-email-domain-checks",
             "ui-messages",
             "ui-slot-assignments",
+            "currencies",
+            "fx-rates",
+            "decision-tables",
+            "reach-relations",
+            "field-definition-sets",
+            "field-definitions",
+            "lifecycles",
+            "record-transitions",
+            "retention-policies",
+            "erasure-rules",
+            "erasure-reasons",
+            "legal-holds",
+            "erasure-requests",
+            "erasure-request-items",
+            "erasure-tombstones",
+            "seal-rules",
+            "analytics-schemas",
+            "calendars",
+            "calendar-rules",
+            "calendar-days",
+            "period-schedules",
+            "cutoff-rules",
+            "snapshot-specs",
+            "calculation-runs",
+            "defined-value-revalidation-results",
+            "llm-models",
+            "llm-prompts",
+            "llm-calls",
+            "llm-recordings",
+            "llm-protocols",
+            "calculation-kinds",
+            "data-snapshots",
             "validation-rules",
             "job-types",
             "scheduled-jobs",
@@ -89,6 +122,15 @@ fn built_from_embedded_package_without_db() {
             "oidc-providers",
             "egress-hosts",
             "apis",
+            "connectors",
+            "connector-requests",
+            "connector-events",
+            "notification-channels",
+            "channel-providers",
+            "notification-categories",
+            "notification-destinations",
+            "notification-preferences",
+            "notifications",
             "bulk-jobs",
             "bulk-job-results",
             "document-templates",
@@ -99,7 +141,7 @@ fn built_from_embedded_package_without_db() {
     assert_eq!(registry.package().key(), "core");
     assert_eq!(registry.package().hash.len(), 64);
     let keys: Vec<&str> = registry.catalog().entries().map(|e| e.key.as_str()).collect();
-    assert_eq!(keys.len(), 28);
+    assert_eq!(keys.len(), 31);
     assert!(keys.contains(&"FORMULA"));
     for collection in registry.collections() {
         let audit: Vec<&str> = collection.fields.iter().take(4).map(Field::name).collect();
@@ -156,12 +198,14 @@ fn user_collection_without_fields_resolves() {
     // Kn-dev spec p9/03 R16: every user collection has its `orgNode` after the audit fields.
     let mut want = crate::spec::AUDIT_FIELDS.to_vec();
     want.push(crate::tree::ORG_NODE_FIELD);
+    // Kn-dev spec p10/08 R36: and `erasedAt`.
+    want.push(crate::tree::ERASED_AT_FIELD);
     assert_eq!(names, want);
     assert!(
         collection
             .fields
             .iter()
-            .all(|f| f.audit == (f.name() != crate::tree::ORG_NODE_FIELD))
+            .all(|f| f.audit == (f.name() != crate::tree::ORG_NODE_FIELD && f.name() != crate::tree::ERASED_AT_FIELD))
     );
 
     let problems = resolve_problems(&registry, &spec, Origin::Package);
@@ -345,21 +389,34 @@ fn service_grantable_defaults_and_seeds() {
             "BULK_RECORD_JOBS",
             "CUSTOMIZE_APPLICATION",
             "DELETE_DOCUMENTS",
+            "ERASE_PERSONAL_DATA",
             "GENERATE_DOCUMENTS",
+            "IMPERSONATE_USERS",
+            "IMPERSONATE_USERS_WRITE",
+            "MANAGE_ANALYTICS",
+            "MANAGE_CALENDARS",
             "MANAGE_CONNECTED_APPS",
+            "MANAGE_CONNECTORS",
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",
             "MANAGE_DOMAINS",
             "MANAGE_EGRESS",
             "MANAGE_GROUPS",
+            "MANAGE_LEGAL_HOLDS",
+            "MANAGE_LLM_MODELS",
             "MANAGE_MODULES",
             "MANAGE_ORG_TREE",
             "MANAGE_SANDBOXES",
             "MANAGE_SHARING",
+            "MANAGE_SNAPSHOTS",
             "MANAGE_TENANTS",
             "MANAGE_USERS",
             "MANAGE_WORKFLOWS",
             "OFFBOARD_ORG_NODES",
+            "OVERRIDE_SEAL",
+            "RUN_CALCULATIONS",
+            "VIEW_AUDIT",
+            "WRITE_AUDIT",
         ]
     );
     // Every other entry is grantable, by default or by an explicit `true`.
@@ -387,12 +444,21 @@ fn every_permission_declares_delegation_grantable() {
         refused.iter().map(String::as_str).collect::<Vec<_>>(),
         [
             "BULK_RECORD_JOBS",
+            "CALL_CONNECTORS",
             "DELETE_DOCUMENTS",
+            "ERASE_PERSONAL_DATA",
+            "IMPERSONATE_USERS",
+            "IMPERSONATE_USERS_WRITE",
+            "MANAGE_ANALYTICS",
             "MANAGE_CONNECTED_APPS",
+            "MANAGE_CONNECTORS",
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",
             "MANAGE_DOMAINS",
             "MANAGE_EGRESS",
+            "MANAGE_FX_RATES",
+            "MANAGE_LEGAL_HOLDS",
+            "MANAGE_LLM_MODELS",
             "MANAGE_MODULES",
             "MANAGE_ORG_TREE",
             "MANAGE_SANDBOXES",
@@ -400,6 +466,9 @@ fn every_permission_declares_delegation_grantable() {
             "MANAGE_USERS",
             "MODIFY_ALL_DATA",
             "OFFBOARD_ORG_NODES",
+            "OVERRIDE_SEAL",
+            "VIEW_AUDIT",
+            "WRITE_AUDIT",
         ]
     );
     for record in &core.records_of(PERMISSIONS).unwrap().records {

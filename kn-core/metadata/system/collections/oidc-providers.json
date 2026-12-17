@@ -3,6 +3,7 @@
   "displayName": "OIDC providers",
   "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. provisioning creates and updates users at sign-in (spec p5/07). A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
   "table": "oidc_provider",
+  "idPrefix": "opr",
   "fieldGrants": false,
   "naturalKey": [
     "name"
@@ -129,6 +130,37 @@
       "description": "Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing."
     },
     {
+      "name": "activatePending",
+      "type": "BOOLEAN",
+      "default": false,
+      "access": true,
+      "description": "Kn-dev spec p10/14 R1: an unlinked identity whose verified email equals the email of exactly one PENDING_ACTIVATION user links to it and activates it at the first sign-in through this provider. Needs linkRule verified-email (OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL)."
+    },
+    {
+      "name": "acrValues",
+      "type": "JSON",
+      "default": [],
+      "description": "Kn-dev spec p10/14 R15: 0-5 unique strings of 1-255 characters, sent space-joined as acr_values at every start. A constant of the provider: nothing of the pending request's own acr_values reaches the provider.",
+      "access": true
+    },
+    {
+      "name": "backchannelLogout",
+      "type": "BOOLEAN",
+      "default": false,
+      "access": true,
+      "description": "Kn-dev spec p10/14 R18: whether the provider may end this tenant's sessions of its identities with an OpenID Connect Back-Channel Logout token posted to backchannelLogoutUri."
+    },
+    {
+      "name": "sessionMaxAgeSeconds",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 300.0,
+        "maxValue": 31536000.0
+      },
+      "access": true,
+      "description": "Kn-dev spec p10/14 R28: null (no cap) or 300-31536000. A session and refresh family opened through this provider end at most this long after they were opened (the earlier of this and the tenant's limit)."
+    },
+    {
       "name": "discoveryStatus",
       "type": "STRING",
       "systemMaintained": true,
@@ -204,6 +236,20 @@
       "systemMaintained": true,
       "default": false,
       "description": "The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss."
+    },
+    {
+      "name": "backchannelLogoutSupported",
+      "type": "BOOLEAN",
+      "systemMaintained": true,
+      "default": false,
+      "description": "The discovery document's backchannel_logout_supported."
+    },
+    {
+      "name": "backchannelLogoutSessionSupported",
+      "type": "BOOLEAN",
+      "systemMaintained": true,
+      "default": false,
+      "description": "The discovery document's backchannel_logout_session_supported."
     },
     {
       "name": "orgNodeId",

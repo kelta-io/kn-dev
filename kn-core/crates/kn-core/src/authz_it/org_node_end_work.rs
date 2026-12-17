@@ -215,7 +215,7 @@ async fn a_move_under_a_suspended_node_enqueues_it(pool: PgPoolOptions, connect:
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let office = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let office = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let run = h.run_bound(office, tree.member_at_north_1, -5).await;
     let moved = json!({"data": {"type": "org-nodes", "id": office,
         "relationships": {"parent": {"data": {"type": "org-nodes", "id": tree.south}}}}});

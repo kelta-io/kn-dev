@@ -318,7 +318,12 @@ installs `kn_db`'s policy text): a caller bound at node N lists and reads the ru
 A flow reads and writes records only through the record entry the API uses, as the run's actor.
 The five tools are `record.create`, `.update`, `.delete`, `.query` and `.aggregate`: kn-core's
 `record_tools`, `flow-tools` rows of kind `core` (category `records`), step tools of the engine
-of spec p3/03. The documents tool `document.generate` (kn-dev spec p6/12 C29,
+of spec p3/03. `record.transaction` (kn-dev spec p10/02 R25, `record_tools/transaction.rs`) writes up to
+`atomic.max-operations` records in the step's own transaction through the engine of
+`POST /api/operations` (`core_api::atomic`): operations `{op: add | update | remove, collection, id?, lid?,
+attributes?, references?}` run in order, a `lid` resolves in a later operation, the registered group checks
+run once after the last, and a failure is the first error's `Record.*` name with every failed operation in
+`details` (pointers `/operations/<i>/…`); nothing of the group stays. `ledger.post` and `ledger.reverse` (kn-dev spec p10/04 R10, R16-R19, `record_tools/posting.rs`) are the same step in the ledger's terms: `ledger.post` takes `{collection, postingKey, entries}`, stamps each entry as `POST /api/{ledger}/_postings` does (`core_api::atomic::ledger::prepare`), answers a replay of the same key and content with `replayed: true` and writes nothing (`replay`), and runs the group's checks once; `ledger.reverse` takes `{collection, group, postingKey, effectiveDate?, reason?}` and posts the contra entries (`contra_entries`) once (`Ledger.AlreadyReversed`). Errors: `Ledger.Unbalanced`, `Ledger.Invalid`, `Ledger.KeyConflict`, `Ledger.AlreadyReversed`, `Ledger.Busy`; `details` pointers are into `entries` (`/entries/<i>/…`). `money.convert` (kn-dev spec p10/03 R22, `money_tools.rs`) takes `{amount, to, asOf, mode?, source?}` and answers the converted money object with its evidence `{base, quote, rate, inverse, rateSource, rateDate}`, from the tenant's `fx-rates` and `currencies` as they stand at the step (`core_formula::convert_amount`, the same resolution as the formula `CONVERT`); errors `Money.RateNotFound`, `Money.SourceRequired`, `Money.Invalid`. The documents tool `document.generate` (kn-dev spec p6/12 C29,
 `record_tools/documents.rs`, `docs/documents.md`) is a step tool of the same module.
 
 - **The run identity** (C2): `RecordGate::run_identity(tenant, actor)` is the one constructor of a
@@ -398,7 +403,7 @@ of spec p3/03. The documents tool `document.generate` (kn-dev spec p6/12 C29,
   collection without the tool's flow access and at each literal name under `attributes`,
   `references`, `filter` (field and operator), `sort`, `fields`, `groupBy` and the measures that
   the collection lacks. Its names are the API's: `id`, the audit fields and the resolved fields,
-  companions included (a `CURRENCY` field `amount` gives `amount_currency_code`). A key
+  companions included (a `GEOLOCATION`-style companion field gives its own column; a `MONEY` field is one value `{amount, currency}`). A key
   with a dynamic value (`"amount.$"`) still names its field; a dynamic member is checked when the
   step runs. A literal that names no collection is the reference walker's `400 reference`.
 
@@ -620,3 +625,19 @@ the access stage refused a read by id or a create's answer; core-authz
 `read_scope::own_run_scope`, the scope's third maker): rows whose `actor` is the caller,
 `actorSource` `CALLER`, not `test`, no `parentRun`; another run is `404`. Steps, signals, `PATCH`
 and the run list stay `MANAGE_WORKFLOWS`-only.
+
+## Reference data tools (kn-dev spec p10/05 R28)
+
+`decision.evaluate` `{table, inputs}` evaluates a decision table and `lookup.evaluate` `{table, field,
+asOf?, keys}` reads one row of a dated reference collection, each in the step's transaction with the same
+evaluator as `DECIDE` and `LOOKUP`. Both are idempotent core tools. `lookup.evaluate` answers `{found,
+value, record}`; a refusal is a catchable error named as the formula diagnostic (`LOOKUP_TABLE_SCOPE`,
+`LOOKUP_KEY_MISMATCH`, `LOOKUP_AMBIGUOUS`, `LOOKUP_TIMEOUT`).
+
+## Syncing extra nodes from a relationship table (kn-dev spec p10/10 D5)
+
+The platform runs no sync. A tenant keeps `org-assignment-nodes` rows in step with its own
+relationship collection with a record-triggered flow on that collection: on create or update, find
+the assignment of the user at the subject's node and write the `org-assignment-nodes` row
+(`access: read`, `source` naming the flow, `expiresAt` from the relationship's end date); on delete,
+delete the row. No flow, no grant: nothing else writes these rows.

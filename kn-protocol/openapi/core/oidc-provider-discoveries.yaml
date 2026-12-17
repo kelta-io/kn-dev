@@ -61,7 +61,7 @@ paths:
                               required: [type, id]
                               properties:
                                 type: { const: oidc-providers }
-                                id: { type: string, format: uuid }
+                                id: { type: string, format: uuid, x-kn-internal-id: true }
       responses:
         '202':
           description: The discovery is queued. The document has no primary data (`data` is null) and `meta.discoveryStatus` `pending`.

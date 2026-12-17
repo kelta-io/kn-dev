@@ -216,6 +216,11 @@ A service's command joins `kn` the same way: its crate makes the types and runne
 command for the rate admission authority (spec p2/18, runbook kn-core
 `docs/runbooks/rate-admission.md`): `DATABASE_*` only, exit `0`, `1` or `2`. `check` is read-only.
 
+`kn erasure reapply [--tenant <slug>]` (spec p10/08 R40, `kn_core::erasure_cli`) re-applies every erasure
+tombstone to the rows of a restored database before it serves traffic: `DATABASE_*` only, exit `0`, `1`
+(a tombstone names a collection or field that no longer exists, nothing written for that tenant, or an
+unknown tenant) or `78`; idempotent; prints counts only. Run by kn-core `docs/runbooks/erasure.md`.
+
 `kn modules keys rotate [--purpose module-call|principal-grant] [--emergency] [--reason <text>]` is
 kn-core's rotation of the module signing rings (spec p4/02 C3, runbook kn-core
 `docs/runbooks/module-signing.md`), embedded as `kn_core::module_signing::cli::modules_with`
@@ -300,6 +305,13 @@ once; it keeps no session, so when done it revokes the grant's refresh token at 
 `revocation_endpoint` (spec p5/19 C12; a failed revocation is a warning). Output is counts, actions and keys; `--show-values` adds the changes. Exit `0`, `2` usage,
 `1` the rest, and `plan --detailed-exitcode` exits `3` on a non-empty plan.
 
+`kn config test decision-tables [name] [--dir <tree>]` (spec p10/05 R35, `kn/src/config_export/config_test.rs`):
+runs the embedded tests of the tree's `decision-tables` items locally with `core-decisions`, the
+evaluator the server links; no database, NATS, token or network. It prints `table: test: expected
+<json> / actual <json>` for each failing test and a compile fault at its pointer, then a count line.
+Exit `0` when every test passes (an empty tree too), `1` for a failing test, a table that does not
+compile, an unknown `name` or an unreadable tree.
+
 `kn config bundle pack` and `--bundle` (spec p2/36, `kn/src/config_export/bundle.rs`): `pack`
 writes a sealed export and its `seed/` folder as a deterministic `*.kn-bundle.tgz` (ustar as
 kn-protocol's `scripts/bundle.mjs`, a pax `path` record for a path ustar cannot hold, gzip with mtime `0`), and refuses an existing name. `plan` and
@@ -319,3 +331,19 @@ digest, and callers pass `secrets: inherit` so each Environment's `KN_API_TOKEN`
 job. `.github/scripts/selftest-config.sh` checks it under `ci-template-selftest.yml`.
 `config-staging.yml` applies `samples/staging-tree/` to staging's sample tenant on each pin and
 then checks drift (spec `specs/ops/homelab-staging.md` §6 V11).
+
+## `kn audit` (kn-dev spec p10/19 R37, R42)
+
+- `kn audit verify <export-dir | files...>`: the offline verifier (`kn_audit::verify`); no database and
+  no network. Exit `0` verified, `1` failed (the first failure, class and block named), `78`
+  unreadable bundle.
+- `kn audit redact --tenant <slug> --user <id> [--login <login>]`: removes the user's personal members
+  from the tenant's stored audit rows through `audit_redact`; leaves every leaf and block valid. Needs
+  the `DATABASE_*` values only. (Its audit entry `audit-row.redacted` is not written yet.)
+
+## Key provider overlay (kn-dev spec p10/18)
+
+`compose/overlays/kms.yaml` sets `KN_KEY_PROVIDER=kms`, `KN_KMS_ENDPOINT` (plain `http` only to
+loopback) and `KN_KMS_TOKEN` (test value) on `kn` and runs the stand-in (`compose/kms-stand-in`) in
+`kn`'s network namespace, publishing its control port 8200 to the host for the acceptance suite
+(`kn::tests::kms_overlay_declares_the_bootstrap_values`). `kn protection` has `rewrap-keys`.

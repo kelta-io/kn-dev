@@ -77,7 +77,7 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
   `template::tests::{tenant_app_url_from_ui_base_url_else_public, app_url_empty_when_unset,
   app_url_is_reserved}`.
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11), `user.access_granted` (kn-dev spec p9/07 R22: the linkless notice of an invitation to an org node, variables `nodeName`, `signInUrl` and optional `firstName`); kn-protocol `modules/kn-notify/` 2.11.0 (spec p6/06 C13: the port version 2; spec p6/08 C14: version 3; 2.12.0, spec p8/02 R52: push; 2.13.0, spec p9/07 R22: `user.access_granted`; 2.14.0, spec p9/08 R9: `notify.from.name` at a node; 2.15.0, kn-dev spec p9/10 R34: `notify.relay.from-address` at a node), so the crate is 2.15.0:
+  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.impersonation_notice` (kn-dev spec p10/14 R52: variables `openedAt`, `until`, `mode`; never names the staff user or the reason), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11), `user.access_granted` (kn-dev spec p9/07 R22: the linkless notice of an invitation to an org node, variables `nodeName`, `signInUrl` and optional `firstName`); kn-protocol `modules/kn-notify/` 2.11.0 (spec p6/06 C13: the port version 2; spec p6/08 C14: version 3; 2.12.0, spec p8/02 R52: push; 2.13.0, spec p9/07 R22: `user.access_granted`; 2.14.0, spec p9/08 R9: `notify.from.name` at a node; 2.15.0, kn-dev spec p9/10 R34: `notify.relay.from-address` at a node), so the crate is 2.15.0:
   `package::tests` requires the two to match) show
   the logo (`alt` the tenant name) when set and color their one button (invite, reset, recovery,
   verification, sign-in link and portal invite) with it; without a brand they render as before.
@@ -462,7 +462,10 @@ kn-notify is a security path.
   devices only. A registration is `platform` `apple`, `token` (lower-case hex, 64–200),
   `environment` `production`|`sandbox`, `appId` (`<TEAMID>.<bundle id>`) and `locale`. An app id
   outside the platform setting `native.apple.app-ids` (kn-edge's definition, read through the
-  `native.` prefix) is `422 PUSH_APP_UNKNOWN`. A token is unique per tenant and app id:
+  `native.` prefix) and the workspace's own `notify.push.app-ids` (tenant scope, kn-dev spec p10/15
+  R30 b: `Values::registration_app_ids`; the platform lists are also the platform client's redirect
+  schemes, so a workspace's ids are a key of their own and extend no scheme; the sender and the vault
+  still read only the platform lists) is `422 PUSH_APP_UNKNOWN`. A token is unique per tenant and app id:
   registering it again answers `200` and moves the row to the caller (`ON CONFLICT … DO UPDATE`).
   At most `push::MAX_DEVICES_PER_USER` (20) others per user, else `409 PUSH_DEVICE_LIMIT`,
   counted under an advisory lock on the user. The token is a `Secret` and never answered.
@@ -536,3 +539,40 @@ configured relay values, and a later configuration event without a manual test-s
 - Tests: `api::tests::{agent_tier_matches_the_contract,
   a_delegated_post_email_messages_is_operation_needs_approval, a_plan_header_reserves_the_send}`
   (the last two DB tests, on the stand-in core's via and plan routes), `scans::delegated_reads_use_via`.
+
+## Channels (kn-dev spec p10/13)
+
+`channels.rs` reads the tenant's channel catalog, providers and categories from core's tables in a root-bound
+`TenantTx` and holds the delivery vocabulary (R44). `channels/provider.rs` is provider choice (R4, R5, R7: first
+enabled provider by priority then name whose per-process, per-tenant breaker is closed; a recipient-class failure
+is terminal and never fails over), `channels/pace.rs` the per-provider token bucket (R8), `channels/render.rs` the
+per-channel part rendering (R9-R12; push falls back to the email subject and text, no other channel does).
+`destinations.rs` is the phone-number verification: a six-digit code stored as a salted SHA-256 hash, five wrong
+attempts, the pending state in `notify.destination_verification` (R16). A connector provider is called through
+core's `POST /internal/notify/connector-calls` (internal token, caller fixed as `kn-notify`; spec p10/16 R30 (c)
+amendment), and FCM's credential is read with the capability `notify.fcm`. Still to build: fan-out and preferences,
+the deliveries API, receipts, retention, the FCM client.
+
+## Notification channels (spec p10/13, security path)
+
+- **One send, many channels.** `notifications::send` (`POST /api/notify/notifications`, the action
+  `kn-notify.notify`, the port op `notify` v4) runs in one root-bound `TenantTx` labelled
+  `kn-notify:notifications`: idempotency replay (`notify.notification_send`), the source's hourly cap (R51),
+  render of every channel's part, then one decision per channel in a fixed order (channel disabled,
+  no template part, email suppression, preference, no provider, no destination, frequency cap, usage cap) and the
+  writes: email and push through their own queues, in-app straight to `public.notification` (collapse key = one
+  conditional write), sms and chat as `notify.channel_message` rows with a payload and a `kn.notify.channel.queued`
+  outbox event. Every decision is a row (`SKIPPED` with a reason), none is a silent drop.
+- **Pure rules** are in `notifications/plan.rs` (preference order R20, quiet hours with DST, sms units, masks) and are
+  unit tested; storage is `notifications/store.rs` (usage windows under the row lock, `two_pods_share_one_window`).
+- **The channel worker** (`channels/worker.rs`, consumer `kn-notify-channels`) claims a row (`channels/store.rs`: lease,
+  fence, attempts), picks a provider (breaker, pace), renders the provider's `mapping` and calls
+  `POST /internal/notify/connector-calls` through `core_client::connector_call` (idempotency key = delivery id).
+  A recipient's refusal is terminal; a provider failure retries on the next provider. A terminal row clears its payload.
+- **Receipts** (`notifications/receipts.rs`) move `SENT` to `DELIVERED` or `BOUNCED` once, from the port
+  `kn-notify.deliveries` `report`. **Retention**: `inbox.retention` and `deliveries.retention` jobs
+  (`notifications/retention.rs`), dry-run until armed.
+- **FCM** (`push/fcm.rs`): service-account JWT grant, in-memory token cache, HTTP v1 send; the credential test is
+  `POST /modules/kn-notify/credential-tests/fcm-service-account` (`credential_test::fcm`).
+- **Tests**: `notifications::{tests, plan::tests, deliveries::tests, api::tests, receipts::tests}`,
+  `channels::worker::tests`, `push::fcm::tests`, `credential_test::fcm::tests` (DB ones need `scripts/test-db.sh up`).

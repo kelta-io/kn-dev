@@ -203,6 +203,11 @@ impl std::fmt::Debug for InternalCalls {
 }
 
 impl InternalCalls {
+    /// The internal token, for routes of other modules on this listener.
+    pub(crate) fn token(&self) -> &Secret<String> {
+        &self.token
+    }
+
     /// The routes' state: `identity` is where kn-identity's keys are; without it every system
     /// call is `503`. `records` serves the module-record routes.
     pub fn new(

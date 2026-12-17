@@ -1313,6 +1313,63 @@
   },
   {
     "a11y": {
+      "pattern": "form"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.defined-values",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "definition": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-kn-bindable": true
+        },
+        "disabled": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "readOnly": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "showErrors": {
+          "default": false,
+          "type": "boolean",
+          "x-kn-bindable": true
+        },
+        "state": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "object"
+        }
+      },
+      "required": [
+        "state",
+        "definition"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "none"
     },
     "bundle": null,
@@ -3605,7 +3662,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "a11y": {

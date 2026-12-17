@@ -30,6 +30,22 @@
       "responseHeaders": "cacheable"
     },
     {
+      "id": "core.api.openapi",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/openapi.json",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "guest",
+      "permission": "API_ACCESS",
+      "responseHeaders": "cacheable"
+    },
+    {
       "id": "core.api.definition",
       "base": "root",
       "tenant": true,
@@ -109,6 +125,22 @@
       "base": "root",
       "tenant": true,
       "path": "/hooks/*",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "public",
+      "maxBodyBytes": 1048576,
+      "cors": "edge",
+      "responseHeaders": "api"
+    },
+    {
+      "id": "connectors.events",
+      "base": "root",
+      "tenant": true,
+      "path": "/connector-events/*",
       "methods": [
         "POST"
       ],
@@ -535,6 +567,51 @@
       "maxBodyBytes": 4259840
     },
     {
+      "id": "core.connector-calls",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/connector-calls",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 1048576
+    },
+    {
+      "id": "core.connector-inbound",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/connector-inbound",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 1048576
+    },
+    {
+      "id": "core.connector-tests",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/connector-tests",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 1048576
+    },
+    {
       "id": "core.module-quota-consumptions",
       "base": "root",
       "tenant": true,
@@ -690,6 +767,36 @@
       "base": "root",
       "tenant": true,
       "path": "/api/admin/module-signing-key-rotations/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "session-only"
+      ]
+    },
+    {
+      "id": "core.api.admin.data-keys",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/data-keys/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "session-only"
+      ]
+    },
+    {
+      "id": "core.api.admin.data-key-actions",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/data-key-actions/**",
       "target": {
         "service": "kn-core"
       },

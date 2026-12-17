@@ -90,6 +90,91 @@ fn a_changed_type_is_a_replace_with_both_ddls() {
     assert!(matches!(plan.ops[1], Op::Create { .. }));
 }
 
+/// Kn-dev spec p2/48 R11, R15: a collection step lists the DDL of the range keys it adds and
+/// drops; a removal loses no data, so it is not a destructive step.
+#[test]
+fn range_key_ddl_lines() {
+    let mut world = accounts();
+    // The plan's lines name the operation and the table; the test world's catalog has no dates.
+    world.field("accounts", "startsOn", "INTEGER");
+    world.field("accounts", "endsOn", "INTEGER");
+    let key = json!([{"key": ["name"], "from": "startsOn", "to": "endsOn"}]);
+    let mut tree = world.exported();
+    tree.get_mut(&node("collections", "accounts"))
+        .unwrap()
+        .insert("rangeKeys".into(), key.clone());
+    let plan = world.plan(tree, Mode::Merge).unwrap();
+    assert_eq!(actions(&plan), [(Action::Update, "collections 'accounts'".to_owned())]);
+    let lines: Vec<(&str, Option<&str>)> = plan.steps[0]
+        .ddl
+        .iter()
+        .map(|d| (d.op.as_str(), d.table.as_deref()))
+        .collect();
+    assert_eq!(lines, [("CreateRangeKey", Some("accounts"))]);
+    assert!(!plan.steps[0].destructive);
+
+    // Stored with the key, the same tree plans nothing; without it, the key is dropped.
+    world.set("collections", "accounts", "rangeKeys", key);
+    assert!(world.plan(world.exported(), Mode::Merge).unwrap().is_empty());
+    let mut tree = world.exported();
+    tree.get_mut(&node("collections", "accounts"))
+        .unwrap()
+        .insert("rangeKeys".into(), json!([]));
+    let plan = world.plan(tree, Mode::Merge).unwrap();
+    let ops: Vec<&str> = plan.steps[0].ddl.iter().map(|d| d.op.as_str()).collect();
+    assert_eq!(ops, ["DropRangeKey"]);
+    assert!(!plan.steps[0].destructive);
+}
+
+/// Kn-dev spec p10/04 R6: a ledger collection's create step shows its guards as DDL; deleting
+/// the collection is a destructive step (the signed approval of p2/37 R10).
+#[test]
+fn a_ledger_collection_plans_its_guards_and_its_delete_is_destructive() {
+    let world = accounts();
+    let mut tree = world.exported();
+    tree.insert(
+        node("collections", "books"),
+        map(json!({"name": "books", "displayName": "books",
+                   "ledger": {"account": "account", "amount": "amount", "effectiveDate": "on", "dimensions": []}})),
+    );
+    let proto = tree[&node("fields", "accounts.name")].clone();
+    for field in ["account", "amount", "on"] {
+        let mut row = proto.clone();
+        row.insert("name".into(), json!(field));
+        row.insert("columnName".into(), json!(field));
+        row.insert("collectionId".into(), json!("books"));
+        tree.insert(node("fields", &format!("books.{field}")), row);
+    }
+    let plan = world.plan(tree, Mode::Merge).unwrap();
+    let step = plan
+        .steps
+        .iter()
+        .find(|s| s.node == node("collections", "books"))
+        .unwrap();
+    let ops: Vec<&str> = step.ddl.iter().map(|d| d.op.as_str()).collect();
+    assert!(ops.contains(&"CreateTable"), "{ops:?}");
+    assert!(ops.contains(&"CreateLedgerGuards"), "{ops:?}");
+    // Its delete drops the table: destructive.
+    let mut world = accounts();
+    world.set(
+        "collections",
+        "accounts",
+        "ledger",
+        json!({"account": "a", "amount": "b", "effectiveDate": "c"}),
+    );
+    let mut tree = world.exported();
+    tree.remove(&node("collections", "accounts"));
+    tree.remove(&node("fields", "accounts.name"));
+    let plan = world.plan(tree, Mode::Full).unwrap();
+    let delete = plan
+        .steps
+        .iter()
+        .find(|s| s.action == Action::Delete && s.node == node("collections", "accounts"))
+        .unwrap();
+    assert!(delete.destructive);
+    assert!(delete.ddl.iter().any(|d| d.op == "DropTable"));
+}
+
 fn with_grant() -> World {
     let mut world = accounts();
     let profile = world.row("profiles", "sales", json!({"name": "sales"}));
@@ -334,6 +419,37 @@ fn delete_restricted_is_in_use() {
         world.plan_deletes(BTreeMap::new(), deletes).unwrap_err(),
         PlanError::InUse { .. }
     ));
+}
+
+/// Kn-dev spec p10/05 R12, C5: a formula's lookup names its table and result field, so a plan
+/// that deletes either while the formula stays is refused `InUse`; one that deletes the formula
+/// too is not.
+#[test]
+fn lookup_refs_are_graph_edges() {
+    let mut world = accounts();
+    world.collection("rates");
+    world.field("rates", "rate", "NUMBER");
+    world.field("accounts", "total", "NUMBER");
+    world.set(
+        "fields",
+        "accounts.total",
+        "formula",
+        json!({"expression": "LOOKUP('rates', 'rate', TODAY(), 'rate', total)", "returnType": "NUMBER"}),
+    );
+    for named in [node("collections", "rates"), node("fields", "rates.rate")] {
+        let deletes = [named].into_iter().collect();
+        assert!(
+            matches!(
+                world.plan_deletes(BTreeMap::new(), deletes).unwrap_err(),
+                PlanError::InUse { .. }
+            ),
+            "a lookup's table and result field restrict their deletes"
+        );
+    }
+    let both = [node("collections", "rates"), node("fields", "accounts.total")]
+        .into_iter()
+        .collect();
+    assert!(world.plan_deletes(BTreeMap::new(), both).is_ok());
 }
 
 /// C3: the deletes are steps, so they are in the digest.

@@ -333,6 +333,8 @@ const TENANT_VIEW_LIST: Policy = Policy::new().page();
 const DEFINITION: Policy = Policy::new().include().fields();
 /// `GET /api/collection-definitions` (spec p2/10 K5): every family.
 const DEFINITIONS: Policy = Policy::new().include().fields().sort().page().filter();
+/// `GET /api/openapi.json` (kn-dev spec p10/15): the repeatable `collection` narrowing.
+const OPENAPI: Policy = Policy::new().params(&["collection"]);
 /// Every other route: no parameter.
 const NONE: Policy = Policy::NONE;
 
@@ -486,6 +488,7 @@ where
             &NONE,
             enveloped(collections::define),
         )
+        .get_api("/{slug}/api/openapi.json", &OPENAPI, enveloped(collections::openapi))
         .get_api(
             "/{slug}/api/collection-definitions/{name}",
             &DEFINITION,
@@ -590,8 +593,9 @@ where
 
 /// The tenant view of `tenant` (spec p1/06 R8): `name` and `slug`, never its settings, limits,
 /// edition or status.
-fn tenant_view(tenant: &core_tenancy::Tenant, links: &LinkBuilder) -> Value {
-    let id = tenant.id.as_uuid().to_string();
+fn tenant_view(tenant: &core_tenancy::Tenant, links: &LinkBuilder, pipeline: &Pipeline) -> Value {
+    // Kn-dev spec p10/09 R33: the tenant's wire id.
+    let id = pipeline.wire_id(TENANTS, tenant.id.as_uuid());
     json!({
         "type": TENANTS,
         "id": id,
@@ -613,7 +617,7 @@ async fn tenant_list(
     Ok(document(
         StatusCode::OK,
         json!({
-            "data": [tenant_view(&tenant, &links)],
+            "data": [tenant_view(&tenant, &links, &state.pipeline)],
             "meta": { "page": page_meta(1, 1, 1, 1, None) },
             "links": LinkBuilder::page_links::<&str, &str>(&path, &[], 1, 1, 1),
         }),
@@ -627,7 +631,7 @@ async fn tenant_one(
     Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let (tenant, _) = state.auth.tenant(&head)?;
-    if Uuid::parse_str(&id).ok() != Some(tenant.id.as_uuid()) {
+    if state.pipeline.stored_id(TENANTS, &id) != Some(tenant.id.as_uuid()) {
         return Err(ApiError::not_found(format!(
             "Record '{id}' not found in collection '{TENANTS}'"
         )));
@@ -635,7 +639,7 @@ async fn tenant_one(
     let links = LinkBuilder::new(&slug);
     Ok(document(
         StatusCode::OK,
-        json!({ "data": tenant_view(&tenant, &links) }),
+        json!({ "data": tenant_view(&tenant, &links, &state.pipeline) }),
     ))
 }
 
@@ -795,7 +799,31 @@ async fn me(
     if !include.is_empty() {
         document_ = document_.include([permissions_resource(&state, &caller, &links).await?]);
     }
-    Ok(document(StatusCode::OK, document_.to_value()))
+    let mut body = document_.to_value();
+    // Kn-dev spec p10/14 R50: on an impersonation token, who acts and how. `expiresAt` is the
+    // token's own, which only the opener's answer carries (deviation D1: no assertion names it).
+    if let Some(staff) = caller.principal.staff {
+        let mut tx = state
+            .db
+            .begin_tenant(&caller.tenant.scope(), caller.node_binding())
+            .await?;
+        let by = crate::principal::read_bound(
+            &mut tx,
+            staff.actor,
+            false,
+            core_identity_data::assignments::Bound::Unbound,
+        )
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+        tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
+        body["meta"] = serde_json::json!({
+            "impersonation": {
+                "by": {"id": staff.actor, "displayName": by.map(|p| p.display_name)},
+                "mode": if staff.read_only { "read-only" } else { "read-write" },
+            }
+        });
+    }
+    Ok(document(StatusCode::OK, body))
 }
 
 /// `GET /{slug}/api/me/org-assignments` (kn-dev spec p9/02 R27): the caller's live assignments
@@ -1237,12 +1265,17 @@ fn ts(micros: i64) -> String {
         .to_string()
 }
 
-fn tenant_resource(row: TenantRow, links: &LinkBuilder) -> Value {
+fn tenant_resource(row: TenantRow, links: &LinkBuilder, pipeline: &Pipeline) -> Value {
     let (id, slug, name, edition, status, parent, created, updated) = row;
+    // Kn-dev spec p10/09 R33: the tenant's id and its parent's are wire ids.
+    let (parent, id) = (
+        parent.map(|p| pipeline.wire_id(TENANTS, p)),
+        pipeline.wire_id(TENANTS, id),
+    );
     json!({
         "type": TENANTS,
         "id": id,
-        "links": { "self": links.path(&["admin", "tenants", &id.to_string()]) },
+        "links": { "self": links.path(&["admin", "tenants", &id]) },
         "attributes": {
             "slug": slug,
             "name": name,
@@ -1255,11 +1288,11 @@ fn tenant_resource(row: TenantRow, links: &LinkBuilder) -> Value {
     })
 }
 
-async fn read_tenant(db: &Db, id: Uuid, links: &LinkBuilder) -> Result<Option<Value>, ApiError> {
+async fn read_tenant(db: &Db, id: Uuid, links: &LinkBuilder, pipeline: &Pipeline) -> Result<Option<Value>, ApiError> {
     let mut tx = db.begin_platform(TENANTS_LIST_TX).await?;
     let row: Option<TenantRow> = sqlx::query_as(TENANT_ONE).bind(id).fetch_optional(tx.conn()).await?;
     tx.commit().await?;
-    Ok(row.map(|row| tenant_resource(row, links)))
+    Ok(row.map(|row| tenant_resource(row, links, pipeline)))
 }
 
 fn tenant_not_found(id: &str) -> ApiError {
@@ -1302,7 +1335,7 @@ pub fn page(query: &QueryParams, default: u64, max: u64) -> Page {
 /// The tenant list's filters: `status`, `slug` and, kn-dev spec p6/03 C17, `parentTenantId`.
 type TenantFilters = (Option<String>, Option<String>, Option<Uuid>);
 
-fn tenant_filters(query: &QueryParams) -> Result<TenantFilters, ApiError> {
+fn tenant_filters(query: &QueryParams, pipeline: &Pipeline) -> Result<TenantFilters, ApiError> {
     let (mut status, mut slug, mut parent) = (None, None, None);
     let refused = |name: &str, detail: &str| {
         ApiError::from(
@@ -1315,7 +1348,11 @@ fn tenant_filters(query: &QueryParams) -> Result<TenantFilters, ApiError> {
             "[status][eq]" | "[status]" => status = Some(value.to_owned()),
             "[slug][eq]" | "[slug]" => slug = Some(value.to_owned()),
             "[parentTenantId][eq]" | "[parentTenantId]" => {
-                parent = Some(Uuid::parse_str(value).map_err(|_| refused(name, "parentTenantId is not a uuid"))?);
+                parent = Some(
+                    pipeline
+                        .stored_id(TENANTS, value)
+                        .ok_or_else(|| refused(name, "parentTenantId is not a tenant id"))?,
+                );
             }
             _ => {
                 return Err(refused(
@@ -1386,7 +1423,7 @@ async fn list_tenants(
     Path(slug): Path<String>,
     query: QueryParams,
 ) -> Result<Response, ApiError> {
-    let (status, slug_filter, parent) = tenant_filters(&query)?;
+    let (status, slug_filter, parent) = tenant_filters(&query, &state.pipeline)?;
     let wanted = tenant_fields(&query)?;
     state.platform_admin(&head).await?;
     let platform = state.settings.platform();
@@ -1423,7 +1460,7 @@ async fn list_tenants(
     let links = LinkBuilder::page_links(&path, query.pairs(), page.number, page.size, pages);
     let data: Vec<Value> = rows
         .into_iter()
-        .map(|row| tenant_resource(row, &builder))
+        .map(|row| tenant_resource(row, &builder, &state.pipeline))
         .map(|resource| match &wanted {
             Some(names) => sparse_tenant(resource, names),
             None => resource,
@@ -1445,8 +1482,11 @@ async fn get_tenant(
     Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     state.platform_admin(&head).await?;
-    let uuid = Uuid::parse_str(&id).map_err(|_| tenant_not_found(&id))?;
-    match read_tenant(&state.db, uuid, &LinkBuilder::new(&slug)).await? {
+    let uuid = state
+        .pipeline
+        .stored_id(TENANTS, &id)
+        .ok_or_else(|| tenant_not_found(&id))?;
+    match read_tenant(&state.db, uuid, &LinkBuilder::new(&slug), &state.pipeline).await? {
         Some(resource) => Ok(document(StatusCode::OK, json!({ "data": resource }))),
         None => Err(tenant_not_found(&id)),
     }
@@ -1563,6 +1603,10 @@ async fn create_tenant(
         Some(kn_service::assertion::Amr::Delegated) => {
             return Err(ApiError::forbidden("A delegated token cannot provision a tenant"));
         }
+        // An impersonation never provisions a tenant (kn-dev spec p10/14 R47).
+        Some(kn_service::assertion::Amr::Impersonation) => {
+            return Err(ApiError::forbidden("An impersonation cannot provision a tenant"));
+        }
         None => return Err(ApiError::busy(&"verified provision provenance unavailable")),
     };
     let context = kn_nats::EventContext {
@@ -1592,7 +1636,7 @@ async fn create_tenant(
         .await
         .map_err(|e| ApiError::internal(&e))?;
     state.echo(&receipts).await;
-    let resource = read_tenant(&state.db, id, &LinkBuilder::new(&slug))
+    let resource = read_tenant(&state.db, id, &LinkBuilder::new(&slug), &state.pipeline)
         .await?
         .ok_or_else(|| ApiError::internal(&"a provisioned tenant is missing"))?;
     Ok(created(
@@ -1611,7 +1655,10 @@ async fn update_tenant(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let caller = state.platform_admin(&head).await?;
-    let uuid = Uuid::parse_str(&id).map_err(|_| tenant_not_found(&id))?;
+    let uuid = state
+        .pipeline
+        .stored_id(TENANTS, &id)
+        .ok_or_else(|| tenant_not_found(&id))?;
     let tenant = TenantId::from_uuid(uuid).map_err(|_| tenant_not_found(&id))?;
     let attributes = attributes(&bytes, Target::Update(TENANTS, &id))?;
     let current = reads::tenant(&state.db, tenant)
@@ -1766,7 +1813,7 @@ async fn update_tenant(
     if let Some(to) = target {
         grant::security(&actor, &format!("tenant.status.{}", to.as_str()), uuid, None);
     }
-    let resource = read_tenant(&state.db, uuid, &LinkBuilder::new(&slug))
+    let resource = read_tenant(&state.db, uuid, &LinkBuilder::new(&slug), &state.pipeline)
         .await?
         .ok_or_else(|| tenant_not_found(&id))?;
     Ok(document(StatusCode::OK, json!({ "data": resource })))
@@ -1816,7 +1863,12 @@ pub(crate) async fn sandboxes_changed(
 }
 
 /// A grant resource with its `links.self`.
-fn grant_resource(mut resource: Value, links: &LinkBuilder) -> Value {
+fn grant_resource(mut resource: Value, links: &LinkBuilder, pipeline: &Pipeline) -> Value {
+    // Kn-dev spec p10/09 R33: the grant's id and the tenant and user it names are wire ids.
+    pipeline.wire_resource(
+        &mut resource,
+        &[("granteeTenantId", TENANTS), ("granteeUserId", "users")],
+    );
     let id = resource
         .get("id")
         .and_then(Value::as_str)
@@ -1843,7 +1895,7 @@ async fn list_grants(
         .list()
         .await?
         .into_iter()
-        .map(|g| grant_resource(g, &links))
+        .map(|g| grant_resource(g, &links, &state.pipeline))
         .collect();
     Ok(document(StatusCode::OK, json!({ "data": data })))
 }
@@ -1864,20 +1916,25 @@ async fn get_grant(
         .ok_or_else(|| ApiError::not_found(format!("Platform admin grant '{id}' not found")))?;
     Ok(document(
         StatusCode::OK,
-        json!({ "data": grant_resource(found, &LinkBuilder::new(&slug)) }),
+        json!({ "data": grant_resource(found, &LinkBuilder::new(&slug), &state.pipeline) }),
     ))
 }
 
-fn uuid_attribute(attributes: &Map<String, Value>, name: &str) -> Result<Uuid, ApiError> {
+fn uuid_attribute(
+    attributes: &Map<String, Value>,
+    name: &str,
+    pipeline: &Pipeline,
+    collection: &str,
+) -> Result<Uuid, ApiError> {
     attributes
         .get(name)
         .and_then(Value::as_str)
-        .and_then(|s| Uuid::parse_str(s).ok())
+        .and_then(|s| pipeline.stored_id(collection, s))
         .ok_or_else(|| {
             ApiError::at(
                 StatusCode::BAD_REQUEST,
                 "VALIDATION_FAILED",
-                format!("{name} must be a UUID"),
+                format!("{name} must be a wire id of '{collection}'"),
                 &format!("/data/attributes/{name}"),
             )
         })
@@ -1891,14 +1948,14 @@ async fn create_grant(
 ) -> Result<Response, ApiError> {
     let caller = state.platform_admin(&head).await?;
     let attributes = attributes(&bytes, Target::Create(core_tenancy::PLATFORM_ADMINS))?;
-    let tenant = uuid_attribute(&attributes, "granteeTenantId")?;
-    let user = uuid_attribute(&attributes, "granteeUserId")?;
+    let tenant = uuid_attribute(&attributes, "granteeTenantId", &state.pipeline, TENANTS)?;
+    let user = uuid_attribute(&attributes, "granteeUserId", &state.pipeline, "users")?;
     let resource = state
         .grants
         .grant(&actor(&caller), caller.client.as_ref(), tenant, user)
         .await?;
     Ok(created(
-        json!({ "data": grant_resource(resource, &LinkBuilder::new(&slug)) }),
+        json!({ "data": grant_resource(resource, &LinkBuilder::new(&slug), &state.pipeline) }),
     ))
 }
 
@@ -1909,7 +1966,10 @@ async fn revoke_grant(
 ) -> Result<Response, ApiError> {
     let caller = state.platform_admin(&head).await?;
     let not_found = || ApiError::not_found(format!("Platform admin grant '{id}' not found"));
-    let uuid = Uuid::parse_str(&id).map_err(|_| not_found())?;
+    let uuid = state
+        .pipeline
+        .stored_id(core_tenancy::PLATFORM_ADMINS, &id)
+        .ok_or_else(not_found)?;
     state
         .grants
         .revoke(&actor(&caller), caller.client.as_ref(), uuid)

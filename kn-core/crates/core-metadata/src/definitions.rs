@@ -50,6 +50,8 @@ pub const RESERVED_COLLECTION_NAME: &str = "RESERVED_COLLECTION_NAME";
 pub struct Config {
     /// `metadata.ddl.lock-timeout-ms`, read at every DDL session.
     pub lock_timeout: Live<Duration>,
+    /// The settings, for `metadata.range-keys.max-per-collection` (kn-dev spec p2/48 R2).
+    pub settings: kn_settings::Settings,
     /// The first path segments of the core's non-collection `/api/` routes (C14).
     pub reserved_segments: BTreeSet<String>,
 }
@@ -95,7 +97,10 @@ impl AccessHook for DdlLockFirst {
                 // Spec p2/32 §9.5: the collection row first, `NO KEY`, bounded.
                 lock_collection(tenant, self.config.lock_timeout.get(), parent).await?;
             } else if matches!(access, Access::Create)
-                && context.collection.name() == core_model::VALIDATION_RULES
+                && matches!(
+                    context.collection.name(),
+                    core_model::VALIDATION_RULES | core_model::SEAL_RULES
+                )
                 && let Some(parent) = body.and_then(|b| uuid(b, "collectionId"))
             {
                 let collections = context
@@ -196,7 +201,9 @@ pub fn bind(builder: HooksBuilder, config: Config) -> HooksBuilder {
     .access(FIELDS, DDL_LOCK_FIRST, first.clone())
     .access("global-picklists", DDL_LOCK_FIRST, first.clone())
     // Spec p2/26: a rule's save reads the definition, and the limit counts under this lock.
-    .access(core_model::VALIDATION_RULES, DDL_LOCK_FIRST, first)
+    .access(core_model::VALIDATION_RULES, DDL_LOCK_FIRST, first.clone())
+    // Kn-dev spec p2/47: a seal rule's save reads the definition and counts under this lock too.
+    .access(core_model::SEAL_RULES, DDL_LOCK_FIRST, first)
     .normalize(COLLECTIONS, NAME, collections.clone())
     .validator(COLLECTIONS, NAME, collections.clone())
     .effect(COLLECTIONS, NAME, collections.clone())
@@ -291,6 +298,11 @@ pub(crate) fn storage_error(error: StorageError, collection: &str, field: Option
                 "Columns {} have duplicate values; remove them before making them unique",
                 columns.join(", ")
             ),
+        )),
+        StorageError::Overlap { .. } => WriteError::field(FieldError::new(
+            "rangeKeys",
+            crate::range_keys::OVERLAP,
+            "Rows already overlap; fix them before adding the key",
         )),
         StorageError::NotATarget(target) => WriteError::field(invalid(
             "referenceTarget",

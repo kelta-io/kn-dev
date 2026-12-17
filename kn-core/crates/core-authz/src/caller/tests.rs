@@ -122,6 +122,8 @@ fn caller(id: TenantId, binding: Binding) -> Caller {
             delegation: None,
             read_only_system: BTreeSet::new(),
             read_intent: false,
+            staff: None,
+            credential: None,
             assignment: None,
         },
         amr: None,

@@ -63,7 +63,7 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 /** The golden test's user ids: two seeded users and the X-User-Id its resolver returned. */
-const GOLDEN_USERS = ['user-1', 'user-2', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222'];
+const GOLDEN_USERS = ['user-1', 'user-2', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222']; // claim
 
 function sortKeys(value: Json, leaf: (key: string | null, value: Json) => Json, key: string | null = null): Json {
   if (Array.isArray(value)) {
@@ -542,7 +542,7 @@ test.describe('P1.08 router goldens (Kelta Next)', () => {
     await replay(request, live(), 'create_uuid_user_id', {
       method: 'POST',
       path: '/api/accounts',
-      headers: { 'X-User-Id': '22222222-2222-2222-2222-222222222222' },
+      headers: { 'X-User-Id': '22222222-2222-2222-2222-222222222222' }, // claim
       body: '{"name":"Zed","slug":"zed"}',
     });
   });

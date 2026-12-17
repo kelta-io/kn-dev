@@ -133,7 +133,7 @@ pub struct QuotaSpec {
 fn scalar_kind(type_key: &str) -> Option<&'static str> {
     match type_key {
         "BOOLEAN" => Some("boolean"),
-        "INTEGER" | "LONG" | "DOUBLE" | "NUMBER" | "CURRENCY" | "PERCENT" => Some("number"),
+        "INTEGER" | "LONG" | "DOUBLE" | "NUMBER" | "PERCENT" => Some("number"),
         "LOOKUP" | "MASTER_DETAIL" | "JSON" | "ARRAY" | "MULTI_PICKLIST" => None,
         _ => Some("string"),
     }
@@ -850,12 +850,22 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "quota.analytics-schemas",
                 "quota.api-calls-per-day",
                 "quota.apis",
+                "quota.calculation-subjects-per-month",
+                "quota.calendar-days-per-calendar",
+                "quota.calendar-rules-per-calendar",
+                "quota.calendars",
+                "quota.connectors",
                 "quota.credentials",
                 "quota.custom-domain-adds-per-day",
+                "quota.cutoff-rules-per-calendar",
                 "quota.egress-hosts",
                 "quota.email-domain-adds-per-day",
+                "quota.llm-models",
+                "quota.llm-prompts",
+                "quota.llm-tokens-per-month",
                 "quota.max-collections",
                 "quota.max-custom-domains",
                 "quota.max-email-domains",
@@ -866,6 +876,7 @@ mod tests {
                 "quota.max-users",
                 "quota.module-installs",
                 "quota.module-versions",
+                "quota.schedules-per-calendar",
                 "quota.ui-messages",
                 "quota.ui-routes",
                 "quota.ui-slot-assignments",

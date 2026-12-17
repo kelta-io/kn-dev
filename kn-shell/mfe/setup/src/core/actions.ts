@@ -8,6 +8,7 @@ import { DeadLetterDiscardDialog, DeadLetterReplayDialog } from '../blocks/pages
 import { ProfileCopyAction, ProfileEditAction } from '../blocks/pages/profiles/actions.tsx';
 import { SETUP_MESSAGES } from '../i18n.ts';
 import { ConnectedAppGrantsDialog, ConnectedAppSecretsDialog } from './connectedApps.tsx';
+import { ConnectorTestDialog } from './connectorTest.tsx';
 import { CredentialTestRecordDialog } from './credentialTest.tsx';
 import { UserSessionsDialog, UserSignOutEverywhereDialog } from './deviceSessions.tsx';
 import { UserMfaDialog } from './mfa.tsx';
@@ -141,6 +142,18 @@ export const credentialTestAction: RecordAction & { readonly messages: Messages 
   labelKey: 'core.credentialTest.action',
   visible: ({ permissions }) => permissions.systemPermissions.MANAGE_CREDENTIALS === true,
   Dialog: CredentialTestRecordDialog,
+  messages: SETUP_MESSAGES,
+};
+
+/**
+ * `core.connectors.test` (kn-dev spec p10/16 R38): a confirmed self-test of a connector, showing
+ * its credential, operation and inbound parts. It needs `MANAGE_CONNECTORS`; a PAT may test.
+ */
+export const connectorTestAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.connectors.test',
+  labelKey: 'core.connectorTest.action',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_CONNECTORS === true,
+  Dialog: ConnectorTestDialog,
   messages: SETUP_MESSAGES,
 };
 

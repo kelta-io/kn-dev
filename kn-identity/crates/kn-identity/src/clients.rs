@@ -169,6 +169,11 @@ pub struct AppLink {
     pub loopback_any_port: bool,
     /// What the app is for, shown on the consent page (kn-dev spec p5/09 C7).
     pub description: Option<String>,
+    /// The app's refresh idle limit in seconds: shortens the tenant's, never lengthens it (kn-dev
+    /// spec p10/15 R5).
+    pub refresh_idle_seconds: Option<u64>,
+    /// The app's refresh family age limit in seconds, shortening the tenant's (R5).
+    pub refresh_max_age_seconds: Option<u64>,
 }
 
 impl AppLink {
@@ -242,8 +247,13 @@ pub fn uri_problem(raw: &str) -> Option<String> {
 /// refuses it, so no relying party can sign in or refresh as it.
 pub const MODULE_HOST_CLIENT: &str = "kn-module-host";
 
+/// The `client_id` of a staff impersonation's token and grant (kn-dev spec p10/14 R41). Like
+/// [`MODULE_HOST_CLIENT`] it is no client of `identity.clients`: no relying party can sign in or
+/// refresh as it, and the token has no refresh token, cookie or consent.
+pub const IMPERSONATION_CLIENT: &str = "kn-impersonation";
+
 /// The client ids kn-identity keeps for itself, compared without case.
-pub const RESERVED_CLIENT_IDS: [&str; 1] = [MODULE_HOST_CLIENT];
+pub const RESERVED_CLIENT_IDS: [&str; 2] = [MODULE_HOST_CLIENT, IMPERSONATION_CLIENT];
 
 /// The prefix of every connected app's `clientId` (kn-dev spec p5/08 C2): no client of
 /// `identity.clients` may start with it, compared without case, so an app id never names one.

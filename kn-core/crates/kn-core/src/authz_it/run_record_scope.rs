@@ -649,14 +649,20 @@ async fn manual_collection_admits_a_record(pool: PgPoolOptions, connect: PgConne
         body["data"]["attributes"]["flowDisplayName"], "Stamp the invoice",
         "{body}"
     );
-    let run = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let run = crate::testing::parse_any(&resource_id(&body)).unwrap();
     let mut sql = w.h.tdb.admin().await;
     let kept: Value = sqlx::query_scalar("SELECT record_state FROM flow_run WHERE id = $1")
         .bind(run)
         .fetch_one(&mut sql)
         .await
         .unwrap();
-    assert_eq!(kept["record"]["id"], json!(w.record), "{kept}");
+    let prefix = crate::testing::test_prefix(INVOICES);
+    let prefixes = core_model::Prefixes::of([(INVOICES, prefix.as_str())]);
+    assert_eq!(
+        kept["record"]["id"],
+        json!(prefixes.wire(INVOICES, &w.record)),
+        "{kept}"
+    );
     assert_eq!(kept["record"]["attributes"]["title"], "claim", "{kept}");
     // A launch without a record stays allowed.
     let (status, body) = w.launch(w.h.b.admin, &stamp, None, false).await;
@@ -690,7 +696,9 @@ async fn unknown_or_unreadable_record_is_404(pool: PgPoolOptions, connect: PgCon
             json!({"type": "manual", "config": {"collection": INVOICES}}),
         )
         .await;
-    let unknown = Uuid::now_v7().to_string();
+    let prefix = crate::testing::test_prefix(INVOICES);
+    let prefixes = core_model::Prefixes::of([(INVOICES, prefix.as_str())]);
+    let unknown = prefixes.wire(INVOICES, &Uuid::now_v7().to_string());
     let (status, body) = w.launch(w.h.b.admin, &stamp, Some((INVOICES, &unknown)), false).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     // A launcher who runs flows but cannot read the record answers the same.
@@ -803,8 +811,8 @@ async fn retry_keeps_the_record(pool: PgPoolOptions, connect: PgConnectOptions) 
     let states: Vec<Option<Value>> =
         sqlx::query_scalar("SELECT record_state FROM flow_run WHERE id = ANY($1) ORDER BY queued_at")
             .bind(vec![
-                Uuid::parse_str(&run).unwrap(),
-                Uuid::parse_str(&resource_id(&body)).unwrap(),
+                crate::testing::parse_any(&run).unwrap(),
+                crate::testing::parse_any(&resource_id(&body)).unwrap(),
             ])
             .fetch_all(&mut sql)
             .await

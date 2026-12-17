@@ -938,3 +938,32 @@ test.describe('P2.11 audit capacity', forSlice('p2/11'), () => {
     }
   });
 });
+
+test.describe('P10.19 audit-events: kinds, filters, redaction', forSlice('p10/19'), () => {
+  test('actorKind is stored, filterable, and the new attributes are served', async ({ request }) => {
+    const all = await call(request, admin, 'GET', '/api/audit-events?page[size]=5&sort=-occurredAt');
+    expect(all.status).toBe(200);
+    const rows = all.body.data as Array<{ attributes: Record<string, unknown> }>;
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(typeof row.attributes.actorKind).toBe('string');
+      expect(row.attributes).toHaveProperty('retentionClass');
+      expect(row.attributes).toHaveProperty('blockNo');
+      expect(row.attributes).toHaveProperty('redacted');
+    }
+    const kind = rows[0].attributes.actorKind as string;
+    const filtered = await call(request, admin, 'GET', `/api/audit-events?filter[actorKind]=${kind}&page[size]=20`);
+    expect(filtered.status).toBe(200);
+    for (const row of filtered.body.data as Array<{ attributes: Record<string, unknown> }>) {
+      expect(row.attributes.actorKind).toBe(kind);
+    }
+  });
+
+  test('a record’s trail is the collection filtered by target', async ({ request }) => {
+    const trail = await call(request, admin, 'GET', '/api/audit-events?filter[targetType]=record&page[size]=5');
+    expect(trail.status).toBe(200);
+    for (const row of trail.body.data as Array<{ attributes: Record<string, unknown> }>) {
+      expect(row.attributes.targetType).toBe('record');
+    }
+  });
+});

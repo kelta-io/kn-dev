@@ -28,6 +28,7 @@
 //! code is never serialized or deserialized.
 
 pub mod cache;
+mod calculate;
 mod call;
 pub mod caps;
 pub mod check;
@@ -42,9 +43,10 @@ mod state;
 mod types;
 
 pub use cache::{Cache, CacheLimits, Key, Miss};
+pub use calculate::{CalculationVerdict, CalculatorCall, CalculatorReport};
 pub use call::{Call, Entry};
 pub use check::{Checked, Declared, Kind, Refusal, check};
-pub use compile::{CompileError, Compiled, Digest, sha256};
+pub use compile::{Calculator, CompileError, Compiled, Digest, sha256};
 pub use engine::{Bootstrap, Epoch, Sandbox, StartError, settings};
 pub use limits::{Limits, Requested, Settings, Share, StaticCaps};
 pub use render::{

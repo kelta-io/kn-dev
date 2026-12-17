@@ -49,7 +49,7 @@ pub fn format_kinds(entry: &FieldTypeEntry, formula_returns: Option<&str>) -> &'
     match entry.formatter.as_deref().or(entry.renderer.as_deref()) {
         Some("integer") => &["integer", "number", "unit"],
         Some("number") => NUMBER_KINDS,
-        Some("currency") => &["currency", "number"],
+        Some("money") => &["currency", "number"],
         Some("percent") => &["percent", "number"],
         Some("date") => &["date"],
         Some("datetime") => &["datetime", "date"],
@@ -133,6 +133,7 @@ pub fn field_format_problems(at: &str, format: &Value, field: &Field) -> Vec<Fie
         FormulaReturnType::Number => "NUMBER",
         FormulaReturnType::Text => "TEXT",
         FormulaReturnType::Boolean => "BOOLEAN",
+        FormulaReturnType::Money => "MONEY",
     });
     typed_format_problems(at, format, &field.entry, returns)
 }

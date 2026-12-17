@@ -235,8 +235,11 @@ impl Cache {
                 );
                 Ok(key)
             }
-            None => match entries.get(&id) {
-                Some(entry) => Ok(select(&entry.keys, kid, kty, alg).cloned()),
+            // Kn-dev spec p10/14 R62: with the provider down, a key the kept set holds still
+            // verifies; a `kid` it lacks cannot be told from a key the provider has not published
+            // yet, so it is unavailable, never "no key" and never skipped.
+            None => match entries.get(&id).and_then(|entry| select(&entry.keys, kid, kty, alg)) {
+                Some(key) => Ok(Some(key.clone())),
                 None => Err(Unavailable::Fetch),
             },
         }
@@ -280,5 +283,67 @@ mod tests {
         );
         assert!(select(&keys, Some("ok"), Kty::Ec, "ES256").is_none());
         assert!(select(&keys, None, Kty::Ec, "ES256").is_some(), "the only EC key");
+    }
+
+    /// A set of one RSA key `kid`, fetched at `at`.
+    fn kept(kid: &str, at: Timestamp) -> Entry {
+        Entry {
+            keys: vec![Key {
+                kid: Some(kid.to_owned()),
+                alg: None,
+                material: Material::Ec(vec![4; 65]),
+            }],
+            fetched_at: at,
+            refetched_at: None,
+        }
+    }
+
+    const AGES: Ages = Ages {
+        max_age: Duration::from_secs(3600),
+        min_refetch: Duration::from_secs(300),
+    };
+
+    /// Kn-dev spec p10/14 R62: with the broker down (every destination refused here), a known
+    /// `kid` is served from the kept set without a call, a stale set still answers a known `kid`
+    /// when the refetch fails, and an unknown `kid` is `Unavailable`, never "no key".
+    #[tokio::test]
+    async fn an_unknown_kid_with_the_provider_down_is_unavailable() {
+        let client = crate::federation::Client::new(&crate::testing::test_idp_roots()).unwrap();
+        let down = client.outbound(None, Duration::from_secs(1), 1024);
+        let (tenant, uri) = (Uuid::from_u128(1), "https://idp.example/jwks");
+        let now: Timestamp = "2030-01-01T00:00:00Z".parse().unwrap();
+        let cache = Cache::default();
+        cache
+            .entries
+            .lock()
+            .unwrap()
+            .insert((tenant, uri.to_owned()), kept("old", now));
+        let ask = |kid: &'static str, at: Timestamp| {
+            let (cache, down) = (&cache, &down);
+            async move {
+                cache
+                    .key(down, tenant, uri, Some(kid), Kty::Ec, "ES256", at, AGES)
+                    .await
+            }
+        };
+        assert!(ask("old", now).await.unwrap().is_some());
+        assert_eq!(cache.fetches(), 0, "a known kid in a fresh set calls nobody");
+        assert_eq!(ask("new", now).await, Err(Unavailable::Fetch));
+        assert_eq!(cache.fetches(), 1);
+        // Inside the refetch interval nothing is called again, and it is "no key", not an outage.
+        assert_eq!(ask("new", now).await, Ok(None));
+        assert_eq!(cache.fetches(), 1);
+        // Past the maximum age the set is stale: the refetch fails and the kept key still answers.
+        let later: Timestamp = "2030-01-01T03:00:00Z".parse().unwrap();
+        assert!(ask("old", later).await.unwrap().is_some());
+        assert_eq!(ask("new", later).await, Err(Unavailable::Fetch));
+        // A provider never fetched is unavailable.
+        let empty = Cache::default();
+        assert_eq!(
+            empty
+                .key(&down, tenant, uri, Some("old"), Kty::Ec, "ES256", now, AGES)
+                .await,
+            Err(Unavailable::Fetch)
+        );
     }
 }

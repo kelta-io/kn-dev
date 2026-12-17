@@ -9,6 +9,23 @@ pub const ORG_NODE_FIELD: &str = "orgNode";
 /// The column of [`ORG_NODE_FIELD`] (R15).
 pub const ORG_NODE_COLUMN: &str = "org_node_id";
 
+/// The `erasedAt` field every record of a user collection serves (kn-dev spec p10/08 R36): the
+/// instant an erasure anonymized it, null otherwise.
+pub const ERASED_AT_FIELD: &str = "erasedAt";
+
+/// The column of [`ERASED_AT_FIELD`].
+pub const ERASED_AT_COLUMN: &str = "erased_at";
+
+/// The [`ERASED_AT_FIELD`] declaration: system-maintained, on the template column `erased_at`.
+pub fn erased_at_field() -> crate::spec::FieldSpec {
+    crate::spec::FieldSpec {
+        description: Some("When an erasure anonymized the record; null otherwise.".to_owned()),
+        column: Some(ERASED_AT_COLUMN.to_owned()),
+        system_maintained: true,
+        ..crate::spec::FieldSpec::new(ERASED_AT_FIELD, "DATETIME")
+    }
+}
+
 /// The collection [`ORG_NODE_FIELD`] references.
 pub const ORG_NODES: &str = "org-nodes";
 
@@ -29,7 +46,13 @@ pub fn below_root_scope(name: &str, scope: crate::TreeScope) -> crate::TreeScope
 }
 
 /// The field names a user collection's field may not take (R16: `400 reserved`).
-pub const RESERVED_NAMES: [&str; 3] = [ORG_NODE_FIELD, ORG_NODE_COLUMN, "orgNodeId"];
+pub const RESERVED_NAMES: [&str; 5] = [
+    ORG_NODE_FIELD,
+    ORG_NODE_COLUMN,
+    "orgNodeId",
+    ERASED_AT_FIELD,
+    ERASED_AT_COLUMN,
+];
 
 /// The [`ORG_NODE_FIELD`] declaration.
 pub fn org_node_field() -> crate::spec::FieldSpec {
@@ -201,6 +224,20 @@ impl UniqueScope {
 pub struct UniqueItem {
     /// Its field names, in index column order.
     pub fields: Vec<String>,
+    /// Where it holds; absent is `node`.
+    pub scope: UniqueScope,
+}
+
+/// One item of a collection's `rangeKeys` (kn-dev spec p2/48 R1).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RangeItem {
+    /// The fields whose values must be equal for two records to compete for a period, in index
+    /// column order.
+    pub key: Vec<String>,
+    /// The field that starts the period.
+    pub from: String,
+    /// The field that ends the period; empty is open-ended.
+    pub to: String,
     /// Where it holds; absent is `node`.
     pub scope: UniqueScope,
 }

@@ -16,6 +16,14 @@
   ],
   "additionalProperties": false,
   "properties": {
+    "idPrefix": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z]{3}$",
+      "description": "The prefix of the collection's wire ids (kn-dev spec p10/09 R7)."
+    },
     "name": {
       "type": "string"
     },
@@ -39,6 +47,10 @@
       ],
       "maxLength": 50,
       "description": "The collection's icon, a name of the icon set (kn-dev spec p8/14 R10); null when it has none."
+    },
+    "deprecated": {
+      "type": "boolean",
+      "description": "The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated`; the API is unchanged. Absent means false."
     },
     "displayField": {
       "type": [
@@ -81,6 +93,21 @@
         "down",
         "down-and-up",
         null
+      ]
+    },
+    "rangeKeys": {
+      "description": "The collection's range keys (kn-dev spec p2/48, `range-keys.v1`): no two records with equal `key` values may cover overlapping dates, `from` to `to`; a `DATE` range is closed at both ends, a `DATETIME` range half-open, an empty `to` open-ended. The shell shows it in the field editor's help. `[]` on a collection without one and on every system collection.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json"
+    },
+    "ledger": {
+      "description": "The collection's ledger attribute (kn-dev spec p10/04, `ledger.v1`), or `null`: the shell shows it in the collection editor's help. `null` on a collection without one and on every system collection.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json"
+        }
       ]
     },
     "fields": {
@@ -181,6 +208,10 @@
           "maxLength": 1048576,
           "description": "The field's condition (kn-dev spec p8/13): a BOOLEAN formula over the record. While it is false or blank the field does not apply: forms leave it out and the server refuses a value for it (`notApplicable`); `required` holds only while it applies. Absent when the field has none, or when it reads a field the caller cannot read (the caller's form then treats the field as always applying)."
         },
+        "money": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json",
+          "description": "A MONEY field's currency rule and bounds (kn-dev spec p10/03 R2)."
+        },
         "derive": {
           "type": "object",
           "description": "The field's derivation (kn-dev spec p8/16, `derive.v1`): its `expression`, `lookups` and `editable`. A caller who cannot read one of its sources gets only `{editable}`. Absent when the field has none.",
@@ -206,6 +237,10 @@
         "immutable": {
           "type": "boolean",
           "description": "Set on create only; an update that changes it is refused."
+        },
+        "deprecated": {
+          "type": "boolean",
+          "description": "The field is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its property `deprecated`; the API is unchanged. Absent means false."
         },
         "isRelationship": {
           "type": "boolean"
@@ -557,6 +592,7 @@
   "examples": [
     {
       "name": "projects",
+      "idPrefix": "prj",
       "displayName": "Projects",
       "systemCollection": false,
       "readOnly": false,

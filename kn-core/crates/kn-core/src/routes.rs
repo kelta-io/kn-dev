@@ -49,9 +49,13 @@ pub struct CoreState {
     federation: crate::federation::Federation,
     bulk_jobs: crate::bulk_jobs::BulkJobs,
     documents: crate::documents::Documents,
+    snapshots: crate::data_snapshots::Snapshots,
+    calculations: crate::calculations::Calculations,
     operation_plans: crate::operation_plans::OperationPlans,
     domains: crate::domains::api::DomainsState,
     certificates: crate::certificates::Certificates,
+    connectors: crate::connectors::receiver::ConnectorsState,
+    data_keys: crate::protection::api::DataKeysState,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -86,9 +90,13 @@ impl CoreState {
         federation: crate::federation::Federation,
         bulk_jobs: crate::bulk_jobs::BulkJobs,
         documents: crate::documents::Documents,
+        snapshots: crate::data_snapshots::Snapshots,
+        calculations: crate::calculations::Calculations,
         operation_plans: crate::operation_plans::OperationPlans,
         domains: crate::domains::api::DomainsState,
         certificates: crate::certificates::Certificates,
+        connectors: crate::connectors::receiver::ConnectorsState,
+        data_keys: crate::protection::api::DataKeysState,
     ) -> Self {
         Self {
             layers,
@@ -113,10 +121,20 @@ impl CoreState {
             federation,
             bulk_jobs,
             documents,
+            snapshots,
+            calculations,
             operation_plans,
             domains,
             certificates,
+            connectors,
+            data_keys,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::protection::api::DataKeysState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.data_keys.clone()
     }
 }
 
@@ -135,6 +153,18 @@ impl FromRef<CoreState> for crate::domains::api::DomainsState {
 impl FromRef<CoreState> for crate::operation_plans::OperationPlans {
     fn from_ref(state: &CoreState) -> Self {
         state.operation_plans.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::calculations::Calculations {
+    fn from_ref(state: &CoreState) -> Self {
+        state.calculations.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::data_snapshots::Snapshots {
+    fn from_ref(state: &CoreState) -> Self {
+        state.snapshots.clone()
     }
 }
 
@@ -190,6 +220,12 @@ impl FromRef<CoreState> for ModulesState {
 impl FromRef<CoreState> for crate::module_signing::ModuleSigningState {
     fn from_ref(state: &CoreState) -> Self {
         state.module_signing.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::connectors::receiver::ConnectorsState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.connectors.clone()
     }
 }
 
@@ -291,12 +327,18 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = CoreRealtime::add(routes);
     let routes = core_search::api::add::<CoreState, RecordGate>(routes);
     let routes = crate::vault::add(routes);
+    let routes = crate::analytics::grants::add(routes);
     let routes = crate::config_git::add(routes);
     let routes = crate::federation::add(routes);
     // Kn-dev spec p6/09 C1, C12: the bulk job create and its results.
     let routes = crate::bulk_jobs::add(routes);
     // Kn-dev spec p6/12 → Routes: generate, the record's documents, one, its file and pages.
     let routes = crate::documents::add(routes);
+    // Kn-dev spec p10/07 → Routes: capture, the list, one snapshot, its items, `_verify`, `_diff`.
+    let routes = crate::data_snapshots::add(routes);
+    // Kn-dev spec p10/11 R6, R35: a set's publish action and the resolution route.
+    let routes = crate::defined_fields::add::<CoreState, RecordGate>(routes);
+    let routes = crate::calculations::add(routes);
     // Kn-dev spec p8/06 R9, R10, R12: the plans and kn-identity's and kn-notify's reservations.
     let routes = crate::operation_plans::add(routes);
     let routes = crate::flow_runs::add(routes);
@@ -304,9 +346,15 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::metric_definitions::add::<CoreState, RecordGate>(routes);
     // Kn-dev spec p9/12 R35, R37: an offboarding's export files and its erasure.
     let routes = crate::org_lifecycle::add(routes);
+    // Kn-dev spec p10/19 R27, R34, R36: the audit chain's verifications, exports and public keys.
+    let routes = crate::audit_chain::add(routes);
     // Kn-dev spec p9/11 R23–R25: a node's usage.
     let routes = crate::node_usage::api::add::<CoreState, RecordGate>(routes);
     let routes = crate::webhooks::add(routes);
+    // Kn-dev spec p10/16 R20: the connectors' signed inbound receiver.
+    let routes = crate::connectors::receiver::add(routes);
+    let routes = crate::connectors::doors::add(routes);
+    let routes = crate::connectors::doors::add_internal(routes);
     let routes = core_modules::api::add(routes);
     let routes = core_modules::installs::api::add(routes);
     let routes = core_modules::health_api::add(routes);
@@ -330,6 +378,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::certificates::routes::add(routes);
     let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
+    let routes = crate::protection::api::add(routes);
     let routes = crate::module_routes::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
@@ -518,6 +567,16 @@ mod tests {
                         "POST /hooks/{{flow}} is a public core entry"
                     );
                     assert_eq!(method, "POST", "the webhook catch-all is POST only");
+                    continue;
+                }
+                // (b) the connector receiver's catch-all takes `POST /connector-events/{connector}`.
+                "/connector-events/{*connector}" => {
+                    let entry = table.entry_of_shape("core", Method::Post, "/connector-events/{connector}");
+                    assert!(
+                        entry.is_some_and(|e| e.tree.scope == kn_routes::tree::Scope::Public),
+                        "POST /connector-events/{{connector}} is a public core entry"
+                    );
+                    assert_eq!(method, "POST", "the connector receiver is POST only");
                     continue;
                 }
                 _ => {}

@@ -282,16 +282,25 @@ fn config_types_opened_by_kn_mcps_grants() {
                 "CUSTOMIZE_APPLICATION",
                 expected(&[
                     "collections",
+                    "currencies",
+                    "decision-tables",
                     "document-assets",
                     "document-templates",
+                    "erasure-reasons",
+                    "erasure-rules",
                     "field-types",
                     "fields",
                     "global-picklists",
+                    "lifecycles",
                     "list-views",
                     "member-quotas",
                     "message-templates",
                     "metrics",
                     "node-quotas",
+                    "notification-categories",
+                    "reach-relations",
+                    "retention-policies",
+                    "seal-rules",
                     "ui-hierarchies",
                     "ui-menus",
                     "ui-messages",
@@ -305,7 +314,14 @@ fn config_types_opened_by_kn_mcps_grants() {
             ),
             (
                 "MANAGE_WORKFLOWS",
-                expected(&["apis", "flow-tools", "flows", "scheduled-jobs"])
+                expected(&[
+                    "apis",
+                    "flow-tools",
+                    "flows",
+                    "llm-prompts",
+                    "llm-recordings",
+                    "scheduled-jobs"
+                ])
             ),
             ("VIEW_SETUP", expected(&["setting-values"])),
         ]),

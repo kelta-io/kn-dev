@@ -42,6 +42,7 @@ import {
   type ApiClient,
   type Form,
 } from '../support/identity';
+import { wire } from '../../support/wire';
 
 const SET_TEXT = 'Your password is set. Sign in with it.';
 const EXPIRED_HEADING = '<h1>Link expired</h1>';
@@ -221,7 +222,7 @@ test('the mint answers CORS without credentials', async ({ request }) => {
 test('a tenant admin cannot mint for another tenant', async ({ request }) => {
   const user = await newUser(request);
   // any tenant id other than the caller's needs the platform-admin grant
-  const minted = await mintClaimLink(request, admin as ApiClient, user.id, '00000000-0000-7000-8000-000000000000');
+  const minted = await mintClaimLink(request, admin as ApiClient, user.id, wire('tnt', '00000000-0000-7000-8000-000000000000'));
   expect(minted.status).toBe(403);
   expect(errorCodes(minted)).toContain('FORBIDDEN');
 });

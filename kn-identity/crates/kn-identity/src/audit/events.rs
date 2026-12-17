@@ -4,9 +4,11 @@ use kn_audit::details::{
     AccountLocked, AccountUnlocked, ActingPrincipalTokenIssued, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked,
     Coalescing, CredentialReset, DelegatedTokenIssued, DelegationSource, DeviceAuthorizationApproved,
     DeviceAuthorizationDenied, DeviceSessionRevoked, EmailVerificationRequested, EmailVerified,
-    FederatedIdentityLinked, FederatedIdentityUnlinked, MfaEnrolled, MfaLocked, MfaReset, PasswordChangeFailed,
-    PasswordChanged, PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionAssignmentSwitched,
-    SessionEnded, SignInFailed, SignInSucceeded, TokenDpopMismatch, TokenReuseDetected, UserSignedOutEverywhere,
+    FederatedIdentityLinked, FederatedIdentityUnlinked, FederationBackchannelLogout, ImpersonationEnded,
+    ImpersonationNoticeFailed, ImpersonationRefused, ImpersonationStarted, MfaEnrolled, MfaLocked, MfaReset,
+    PasswordChangeFailed, PasswordChanged, PasswordExpired, PortalSignupCompleted, ServiceTokenIssued,
+    SessionAssignmentSwitched, SessionEnded, SignInFailed, SignInSucceeded, TokenDpopMismatch, TokenReuseDetected,
+    UserSignedOutEverywhere,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -41,6 +43,7 @@ pub fn sign_in_succeeded(
             auth_method: Some(auth_method.to_owned()),
             provider: provider.map(str::to_owned),
             provisioned: None,
+            idp_acr_matched: None,
             forced_change: forced,
             purpose: None,
             client_id: None,
@@ -68,6 +71,7 @@ pub fn federated_sign_in_succeeded(
     provider: &str,
     provisioned: Option<&str>,
     second: Second,
+    idp_acr_matched: bool,
 ) -> AuditEventBuilder {
     AuditEvent::builder("sign-in.succeeded")
         .actor(Actor::user(user))
@@ -78,6 +82,8 @@ pub fn federated_sign_in_succeeded(
             auth_method: Some(auth_method.to_owned()),
             provider: Some(provider.to_owned()),
             provisioned: provisioned.map(str::to_owned),
+            // Kn-dev spec p10/14 R17: whether, never the value; absent unless it matched.
+            idp_acr_matched: idp_acr_matched.then_some(true),
             forced_change: false,
             purpose: None,
             client_id: None,
@@ -105,6 +111,7 @@ pub fn sign_in_link_succeeded(
             auth_method: Some(auth_method.to_owned()),
             provider: None,
             provisioned: None,
+            idp_acr_matched: None,
             forced_change: false,
             purpose: Some(purpose.to_owned()),
             client_id: None,
@@ -127,6 +134,7 @@ pub fn headless_sign_in_succeeded(user: Uuid, client_id: &str, auth_method: &str
             auth_method: Some(auth_method.to_owned()),
             provider: None,
             provisioned: None,
+            idp_acr_matched: None,
             forced_change: false,
             purpose: Some(purpose.to_owned()),
             client_id: Some(client_id.to_owned()),
@@ -214,6 +222,95 @@ pub fn federated_identity_unlinked(
             provider: provider.to_owned(),
             reason: if actor == user { "self" } else { "admin" }.to_owned(),
             sessions_ended,
+        })
+}
+
+/// The `target` of an impersonation event: its grant.
+pub fn impersonation_grant(grant: Uuid) -> Target {
+    Target::new("grant", grant.to_string(), None)
+}
+
+/// What `impersonation.started` names (kn-dev spec p10/14 R49). No token, no `jti`.
+#[derive(Clone, Debug)]
+pub struct ImpersonationOpened {
+    /// The staff user: the event's actor.
+    pub actor: Uuid,
+    /// The impersonated user.
+    pub user: Uuid,
+    /// The impersonation's grant.
+    pub grant: Uuid,
+    /// The stated reason.
+    pub reason: String,
+    /// `read-only` or `read-write`.
+    pub mode: String,
+    /// The target's bound assignment.
+    pub assignment: Uuid,
+    /// When the token expires.
+    pub expires_at: String,
+    /// The token's lifetime.
+    pub ttl_seconds: u32,
+}
+
+/// `impersonation.started` (kn-dev spec p10/14 R49): never coalesced.
+pub fn impersonation_started(opened: &ImpersonationOpened) -> AuditEventBuilder {
+    AuditEvent::builder("impersonation.started")
+        .actor(Actor::user(opened.actor))
+        .user(Some(opened.user))
+        .target(Some(impersonation_grant(opened.grant)))
+        .details(&ImpersonationStarted {
+            reason: opened.reason.clone(),
+            mode: opened.mode.clone(),
+            assignment: opened.assignment,
+            expires_at: opened.expires_at.clone(),
+            ttl_seconds: opened.ttl_seconds,
+        })
+}
+
+/// `impersonation.ended` (kn-dev spec p10/14 R44, R49): `actor` ended it, or the system did
+/// (`None`: the sweep writes the ends nobody asked for).
+pub fn impersonation_ended(actor: Option<Uuid>, user: Uuid, grant: Uuid, reason: &str) -> AuditEventBuilder {
+    AuditEvent::builder("impersonation.ended")
+        .actor(actor.map_or_else(Actor::system, Actor::user))
+        .user(Some(user))
+        .target(Some(impersonation_grant(grant)))
+        .details(&ImpersonationEnded {
+            reason: reason.to_owned(),
+        })
+}
+
+/// `impersonation.refused` (kn-dev spec p10/14 R49): `actor` asked for `user` and the answer was
+/// `reason`, a code. The reason text the actor stated is not kept.
+pub fn impersonation_refused(actor: Uuid, user: Option<Uuid>, reason: &str) -> AuditEventBuilder {
+    AuditEvent::builder("impersonation.refused")
+        .actor(Actor::user(actor))
+        .user(user)
+        .details(&ImpersonationRefused {
+            reason: reason.to_owned(),
+        })
+}
+
+/// `impersonation.notice-failed` (kn-dev spec p10/14 R52): the notice mail to `user`, the
+/// impersonated user, could not be staged. `reason` is a closed word; never the address.
+pub fn impersonation_notice_failed(user: Uuid, reason: &str) -> AuditEventBuilder {
+    AuditEvent::builder("impersonation.notice-failed")
+        .actor(Actor::system())
+        .user(Some(user))
+        .details(&ImpersonationNoticeFailed {
+            reason: reason.to_owned(),
+        })
+}
+
+/// `federation.backchannel-logout` (kn-dev spec p10/14 R24): an accepted logout token ended
+/// `sessions_ended` sessions of `user`. The provider's name and counts only: never the token, its
+/// `jti`, `sub` or `sid`.
+pub fn backchannel_logout(user: Uuid, provider: &str, sessions_ended: u32, sid_present: bool) -> AuditEventBuilder {
+    AuditEvent::builder("federation.backchannel-logout")
+        .actor(Actor::system())
+        .user(Some(user))
+        .details(&FederationBackchannelLogout {
+            provider: provider.to_owned(),
+            sessions_ended,
+            sid_present,
         })
 }
 

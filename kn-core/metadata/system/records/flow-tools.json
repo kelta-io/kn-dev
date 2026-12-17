@@ -227,6 +227,117 @@
       "since": "p3/06"
     },
     {
+      "key": "record.transition",
+      "displayName": "Fire a lifecycle transition",
+      "category": "records",
+      "description": "Moves one record to another state of its collection's lifecycle as the run's actor through POST /api/record-transitions, in the step's transaction (kn-dev spec p10/01 R21). Answers the transition record. The transition's guard, permission and inputs are judged as for any caller.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collection",
+          "id",
+          "transition"
+        ],
+        "properties": {
+          "collection": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 63,
+            "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+            "x-kn-ref": {
+              "type": "collections",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The record's id. An id the actor cannot see is `Record.NotFound`."
+          },
+          "transition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The transition's name. A literal is checked when the step runs against the collection's active lifecycles (`Record.Invalid`)."
+          },
+          "lifecycle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The lifecycle's name, needed only when the collection has several with a transition of this name."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The statement the transition asks for."
+          },
+          "effectiveDate": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "The date the move takes effect."
+          },
+          "fields": {
+            "type": "object",
+            "description": "The transition's `inputs`: field values written in the same write, under the actor's field security."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "attributes"
+        ],
+        "additionalProperties": false,
+        "description": "The transition record: `attributes` holds the collection, lifecycle, transition, states, reason and date; `references.record` the subject record.",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "object"
+          },
+          "references": {
+            "type": "object"
+          },
+          "meta": {
+            "type": "object"
+          }
+        }
+      },
+      "errors": [
+        "Record.NotFound",
+        "Record.Forbidden",
+        "Record.Invalid",
+        "Record.RuleFailed",
+        "Record.Conflict",
+        "Record.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 60,
+      "retry": [
+        {
+          "errorEquals": [
+            "Record.Busy"
+          ],
+          "maxRetries": 2
+        }
+      ],
+      "idempotent": false,
+      "since": "p10/01"
+    },
+    {
       "key": "record.delete",
       "displayName": "Delete a record",
       "category": "records",
@@ -338,7 +449,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "pattern": "^-?[A-Za-z][A-Za-z0-9_]*$"
+              "pattern": "^-?[A-Za-z][A-Za-z0-9_]*(\\.(amount|currency))?$"
             },
             "uniqueItems": true,
             "description": "Fields to sort by, `-` for descending (`[\"-amount\", \"name\"]`); `id` last, as on the API."
@@ -606,6 +717,443 @@
       "since": "p3/06"
     },
     {
+      "key": "record.transaction",
+      "displayName": "Write records together",
+      "category": "records",
+      "description": "Writes several records as the run's actor in one all-or-nothing step: each operation (add, update, remove) runs the whole record entry as record.create, record.update and record.delete do, in order, each seeing the earlier writes, with local ids (lid). Any failure rolls the step back and reports every error with its pointer; the step's writes, events and the run's state commit together (spec p10/02 R25).",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operations"
+        ],
+        "properties": {
+          "operations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "op",
+                "collection"
+              ],
+              "properties": {
+                "op": {
+                  "enum": [
+                    "add",
+                    "update",
+                    "remove"
+                  ],
+                  "description": "`add` creates a record (as `record.create`), `update` changes one (as `record.update`), `remove` deletes one (as `record.delete`)."
+                },
+                "collection": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*$",
+                  "maxLength": 63,
+                  "description": "The collection's name, as in `record.create`. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs. A dynamic `collection.$` is checked when the step runs.",
+                  "x-kn-ref": {
+                    "type": "collections",
+                    "by": "key",
+                    "scope": "tenant",
+                    "onDelete": "restrict"
+                  }
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "The record's id: required by `update` and `remove` unless `lid` names a record an earlier `add` created. A client-chosen id on an `add` is not taken (`Record.Forbidden`)."
+                },
+                "lid": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                  "description": "On an `add`, a local id that names the record it creates; on an `update` or `remove`, the `lid` of an earlier `add` instead of `id`. A reference may use it too: `{\"type\": \"orders\", \"lid\": \"o1\"}`."
+                },
+                "attributes": {
+                  "type": "object",
+                  "x-kn-widget": "field-map",
+                  "x-kn-collection-from": "collection",
+                  "description": "The attributes to set, as `record.create`'s and `record.update`'s `attributes`. A system-maintained field of a user collection may be written only when named literally here (spec p3/06 C5)."
+                },
+                "references": {
+                  "type": "object",
+                  "description": "To-one references by field name, each the target's resource identifier `{type, id}`, a `{type, lid}` naming a record an earlier operation of this call adds, or `null` to clear it."
+                }
+              }
+            },
+            "description": "The operations, run in order in this step's own transaction: each sees the writes of the ones before it, and any failure rolls all of them back. At most `atomic.max-operations` (a literal list is checked when the flow is saved; a longer one at run time is `Record.Invalid`)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "description": "One entry per operation, in order: the record as `record.create` and `record.update` answer it (`{type, id, attributes, references?, meta?}`), or `{type, id, deleted: true}` for a `remove`.",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "id"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "attributes": {
+                  "type": "object"
+                },
+                "references": {
+                  "type": "object"
+                },
+                "meta": {
+                  "type": "object"
+                },
+                "deleted": {
+                  "const": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        "Record.NotFound",
+        "Record.Forbidden",
+        "Record.Invalid",
+        "Record.RuleFailed",
+        "Record.Conflict",
+        "Record.QuotaExceeded",
+        "Record.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 60,
+      "retry": [
+        {
+          "errorEquals": [
+            "Record.Busy"
+          ],
+          "maxRetries": 2
+        }
+      ],
+      "idempotent": true,
+      "since": "p10/02"
+    },
+    {
+      "key": "ledger.post",
+      "displayName": "Post a ledger group",
+      "category": "records",
+      "description": "Posts a balanced group of ledger entries as the run's actor in the step's own transaction: every entry goes through the whole record entry as `record.create` does, stamped as `POST /api/{ledger}/_postings` stamps it, and the group's checks (each currency sums to zero) run once after the last. Idempotent by `postingKey`: a replay answers the group and writes nothing. Any failure rolls the step back; `details` pointers are into `entries` (spec p10/04 R10, R14, R19).",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collection",
+          "postingKey",
+          "entries"
+        ],
+        "properties": {
+          "collection": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 63,
+            "description": "The ledger collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` is `write`. A dynamic `collection.$` is checked when the step runs.",
+            "x-kn-ref": {
+              "type": "collections",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "postingKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The posting key (R14): a replay of the same key with the same content answers the group already posted and writes nothing; the same key with other content is `Ledger.KeyConflict`."
+          },
+          "entries": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "x-kn-widget": "field-map",
+              "x-kn-collection-from": "collection",
+              "description": "One entry: its attributes, or a resource-shaped `{attributes, relationships}`. The group is balanced when each currency of the entries' amounts sums to zero."
+            },
+            "description": "The entries of one group, in line order, posted in this step's own transaction. At most `atomic.max-operations`."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "group",
+          "postingKey",
+          "entryIds",
+          "replayed"
+        ],
+        "properties": {
+          "group": {
+            "type": "string",
+            "description": "The `entryGroup` of the group."
+          },
+          "postingKey": {
+            "type": "string"
+          },
+          "entryIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The entries' ids in line order."
+          },
+          "replayed": {
+            "type": "boolean",
+            "description": "`true` when the key had been posted with this content and nothing was written (R14)."
+          }
+        }
+      },
+      "errors": [
+        "Ledger.Unbalanced",
+        "Ledger.Invalid",
+        "Ledger.KeyConflict",
+        "Ledger.Busy",
+        "Record.NotFound",
+        "Record.Forbidden",
+        "Record.RuleFailed",
+        "Record.Conflict",
+        "Record.QuotaExceeded",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 60,
+      "retry": [
+        {
+          "errorEquals": [
+            "Ledger.Busy"
+          ],
+          "maxRetries": 2
+        }
+      ],
+      "idempotent": true,
+      "since": "p10/04"
+    },
+    {
+      "key": "ledger.reverse",
+      "displayName": "Reverse a ledger group",
+      "category": "records",
+      "description": "Reverses a posted group once, as the run's actor, by contra entries in the step's own transaction: the same fields with each amount negated, each `reverses` its entry (spec p10/04 R16-R18). A group with a reversal is `Ledger.AlreadyReversed`; the same `postingKey` replays.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collection",
+          "group",
+          "postingKey"
+        ],
+        "properties": {
+          "collection": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 63,
+            "description": "The ledger collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` is `write`. A dynamic `collection.$` is checked when the step runs.",
+            "x-kn-ref": {
+              "type": "collections",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "group": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "The `entryGroup` to reverse, as the run's actor reads it: a group the actor cannot read is `Record.NotFound`."
+          },
+          "postingKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The posting key (R14): a replay of the same key with the same content answers the group already posted and writes nothing; the same key with other content is `Ledger.KeyConflict`."
+          },
+          "effectiveDate": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "The contra entries' effective date; absent keeps each original's."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Written to each contra entry's `reason` field when the collection has one."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "group",
+          "postingKey",
+          "entryIds",
+          "replayed"
+        ],
+        "properties": {
+          "group": {
+            "type": "string",
+            "description": "The `entryGroup` of the group."
+          },
+          "postingKey": {
+            "type": "string"
+          },
+          "entryIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The entries' ids in line order."
+          },
+          "replayed": {
+            "type": "boolean",
+            "description": "`true` when the key had been posted with this content and nothing was written (R14)."
+          },
+          "reversed": {
+            "type": "string",
+            "description": "The group that was reversed."
+          }
+        }
+      },
+      "errors": [
+        "Ledger.Unbalanced",
+        "Ledger.Invalid",
+        "Ledger.KeyConflict",
+        "Ledger.AlreadyReversed",
+        "Ledger.Busy",
+        "Record.NotFound",
+        "Record.Forbidden",
+        "Record.RuleFailed",
+        "Record.Conflict",
+        "Record.QuotaExceeded",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 60,
+      "retry": [
+        {
+          "errorEquals": [
+            "Ledger.Busy"
+          ],
+          "maxRetries": 2
+        }
+      ],
+      "idempotent": true,
+      "since": "p10/04"
+    },
+    {
+      "key": "audit.record",
+      "displayName": "Record an audit entry",
+      "category": "records",
+      "description": "Records one audit row of the tenant's own custom.* type as the run's actor, with the checks of POST /api/audit-records (kn-dev spec p10/19 R17): the actor needs WRITE_AUDIT, the details fit the type's schema. The row commits with the step, so a retried or resumed step never records a second one.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventType"
+        ],
+        "properties": {
+          "eventType": {
+            "type": "string",
+            "pattern": "^custom(\\.[a-z][a-z0-9-]{0,31})+$",
+            "maxLength": 120,
+            "description": "The tenant's own audit type (`audit-custom-types`), `custom.<segment>`."
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "id"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 256
+              }
+            }
+          },
+          "details": {
+            "type": "object",
+            "description": "At most 8 KiB, checked against the type's `detailsSchema`."
+          },
+          "occurredAt": {
+            "type": "string",
+            "description": "Within `audit.record.max-skew-seconds` of now; default now."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "errors": [
+        "Record.Invalid",
+        "Record.Forbidden",
+        "Record.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 60,
+      "retry": [
+        {
+          "errorEquals": [
+            "Record.Busy"
+          ],
+          "maxRetries": 2
+        }
+      ],
+      "idempotent": true,
+      "since": "p10/19"
+    },
+    {
       "key": "approval.submit",
       "displayName": "Submit for approval",
       "category": "approvals",
@@ -843,7 +1391,7 @@
           },
           "parent": {
             "type": "string",
-            "minLength": 36,
+            "minLength": 26,
             "maxLength": 36,
             "description": "The new node's parent, within the run's reach."
           },
@@ -939,7 +1487,7 @@
         "properties": {
           "node": {
             "type": "string",
-            "minLength": 36,
+            "minLength": 26,
             "maxLength": 36,
             "description": "The node to suspend."
           }
@@ -1007,7 +1555,7 @@
         "properties": {
           "node": {
             "type": "string",
-            "minLength": 36,
+            "minLength": 26,
             "maxLength": 36,
             "description": "The node to resume."
           }
@@ -1075,7 +1623,7 @@
         "properties": {
           "node": {
             "type": "string",
-            "minLength": 36,
+            "minLength": 26,
             "maxLength": 36,
             "description": "The suspended node to offboard."
           }
@@ -1118,6 +1666,970 @@
       ],
       "idempotent": true,
       "since": "p9/12"
+    },
+    {
+      "key": "calendar.is-working-day",
+      "displayName": "Is a working day",
+      "category": "calendars",
+      "description": "Whether a date is a working day of a calendar (kn-dev spec p10/20 R10). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "boolean"
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "calendar.roll",
+      "displayName": "Roll a date",
+      "category": "calendars",
+      "description": "Rolls a date to a working day by a convention; a working day is returned as it is (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "convention": {
+            "type": "string",
+            "enum": [
+              "following",
+              "preceding",
+              "modified-following"
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "calendar.add-working-days",
+      "displayName": "Add working days",
+      "category": "calendars",
+      "description": "The n-th working day after (or before, for a negative n) a date (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date",
+          "days"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "days": {
+            "type": "integer"
+          },
+          "convention": {
+            "type": "string",
+            "enum": [
+              "following",
+              "preceding",
+              "modified-following"
+            ]
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "calendar.working-days-between",
+      "displayName": "Working days between",
+      "category": "calendars",
+      "description": "The count of working days d with from < d <= to (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "integer"
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "calendar.period",
+      "displayName": "Period of a date",
+      "category": "calendars",
+      "description": "The period of a schedule that contains a date (R10). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schedule",
+          "date"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "schedule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "start": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "calendar.cutoff",
+      "displayName": "Cutoff of a period",
+      "category": "calendars",
+      "description": "The cutoff instant of a rule for a reference date, whether it is reached at `at` (the step's start by default) and its period (R10, R19). `utc` is an RFC 3339 instant a `wait` state's `timestampPath` takes (R20). Reads as the run's identity at the run's node and writes nothing.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "referenceDate"
+        ],
+        "properties": {
+          "calendar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "description": "A calendar key; without one, `calendar.default` at the run's node."
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "referenceDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "at": {
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "instant",
+          "utc",
+          "reached",
+          "period"
+        ],
+        "properties": {
+          "instant": {
+            "type": "string"
+          },
+          "utc": {
+            "type": "string"
+          },
+          "reached": {
+            "type": "boolean"
+          },
+          "period": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The period of the cutoff's schedule that holds the reference date: `{start, end}`, or null for a rule with no schedule."
+          }
+        }
+      },
+      "errors": [
+        "Calendar.NotDefined",
+        "Calendar.NoWorkingDay",
+        "Calendar.RangeTooLarge",
+        "Calendar.Unknown"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/20"
+    },
+    {
+      "key": "decision.evaluate",
+      "displayName": "Evaluate a decision table",
+      "category": "decisions",
+      "description": "Evaluates a decision table of the tenant on the given inputs and returns the result (kn-dev spec p10/05 R28): `{matched, row, outputs}` for a `first` or `unique` table, `{matched, results}` for a `collect` table, with `meta.table` and `meta.version` so a flow can keep which definition decided. Reads no record and writes nothing; the same evaluator as `DECIDE` and `POST /api/decision-table-evaluations`.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "table",
+          "inputs"
+        ],
+        "properties": {
+          "table": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,99}$",
+            "x-kn-ref": {
+              "type": "decision-tables",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            },
+            "description": "The name of the decision table; a literal is checked at save, `table.$` reads it from the run state."
+          },
+          "inputs": {
+            "type": "object",
+            "description": "The input values by name; each value may be a `.$` path. Unknown inputs are refused."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "matched"
+        ],
+        "properties": {
+          "matched": {
+            "type": "boolean"
+          },
+          "row": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "`{index, name}` of the matching row of a `first` or `unique` table."
+          },
+          "outputs": {
+            "type": "object",
+            "description": "The output values of a `first` or `unique` table; all null when unmatched."
+          },
+          "results": {
+            "type": "array",
+            "description": "The matching rows of a `collect` table, in order: `{row, name, outputs}`."
+          },
+          "meta": {
+            "type": "object",
+            "description": "`{table, version}`."
+          }
+        }
+      },
+      "errors": [
+        "Decision.NotFound",
+        "Decision.InputInvalid",
+        "Decision.NoMatch",
+        "Decision.Ambiguous",
+        "Decision.Limit"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/05"
+    },
+    {
+      "key": "lookup.evaluate",
+      "displayName": "Look up reference data",
+      "category": "decisions",
+      "description": "Reads one field of a dated reference collection of the tenant (kn-dev spec p10/05 R28): the row valid on `asOf` for the key values, or, without `asOf`, the row the key values name under a unique constraint. Returns `{found, value, record}`; no row is `found: false`. The collection needs a range key or unique constraint matching the key names and a tenant or root-write scope. Reads under the run's own access and writes nothing; the same reader as `LOOKUP`.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "table",
+          "field",
+          "keys"
+        ],
+        "properties": {
+          "table": {
+            "type": "string",
+            "description": "The reference collection's name."
+          },
+          "field": {
+            "type": "string",
+            "description": "The field to return."
+          },
+          "asOf": {
+            "type": "string",
+            "description": "A date, or an instant for a `DATETIME` range key; omit to match a unique constraint."
+          },
+          "keys": {
+            "type": "object",
+            "description": "The key field values by name; each value may be a `.$` path. A null value matches nothing."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "found"
+        ],
+        "properties": {
+          "found": {
+            "type": "boolean"
+          },
+          "value": {
+            "description": "The field's value in wire form; null when not found."
+          },
+          "record": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The matched row's id."
+          }
+        }
+      },
+      "errors": [
+        "LOOKUP_TABLE_SCOPE",
+        "LOOKUP_KEY_MISMATCH",
+        "LOOKUP_AMBIGUOUS",
+        "LOOKUP_TIMEOUT",
+        "LOOKUP_UNAVAILABLE"
+      ],
+      "timeoutSeconds": 10,
+      "maxTimeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/05"
+    },
+    {
+      "key": "money.convert",
+      "displayName": "Convert money",
+      "category": "decisions",
+      "description": "Converts a money value at the stored exchange rate of a day and answers the whole evidence a record must keep: the converted amount, the rate as stored, whether the pair was reversed, the source and the matched row's date. The formula function CONVERT's arithmetic and rate resolution (exact, rounded once by the given mode); nothing is written (spec p10/03 R22).",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "amount",
+          "to",
+          "asOf",
+          "mode"
+        ],
+        "properties": {
+          "amount": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "properties": {
+              "amount": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "The exact decimal amount, with at most the currency's exponent digits."
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            },
+            "description": "The amount to convert, a money value `{amount, currency}`."
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "description": "The currency to convert to."
+          },
+          "asOf": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "The day whose rate applies."
+          },
+          "mode": {
+            "enum": [
+              "HALF_EVEN",
+              "HALF_UP",
+              "HALF_DOWN",
+              "UP",
+              "DOWN",
+              "CEILING",
+              "FLOOR"
+            ],
+            "description": "How the result rounds, once: there is no default."
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The rate source; absent takes the setting `money.fx.default-source`."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "amount",
+          "base",
+          "quote",
+          "rate",
+          "inverse",
+          "rateSource",
+          "rateDate"
+        ],
+        "properties": {
+          "amount": {
+            "type": "object",
+            "description": "The converted money value `{amount, currency}`."
+          },
+          "base": {
+            "type": "string",
+            "description": "The currency converted from."
+          },
+          "quote": {
+            "type": "string",
+            "description": "The currency converted to."
+          },
+          "rate": {
+            "type": "string",
+            "description": "The stored rate of the matched row, as stored (`1` when the currency did not change)."
+          },
+          "inverse": {
+            "type": "boolean",
+            "description": "True when the stored pair is the reverse of the requested one: the conversion divided by the stored rate."
+          },
+          "rateSource": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The source the match was made under; null when the currency did not change."
+          },
+          "rateDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The matched row's `validFrom`; null when the currency did not change."
+          }
+        }
+      },
+      "errors": [
+        "Money.RateNotFound",
+        "Money.SourceRequired",
+        "Money.Invalid"
+      ],
+      "timeoutSeconds": 10,
+      "idempotent": true,
+      "since": "p10/03"
+    },
+    {
+      "key": "calculation.run",
+      "displayName": "Start a calculation run",
+      "category": "calculations",
+      "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs (kn-dev spec p10/06 R33). The run and its plan job commit with the step, so a resumed step never makes a second run. The step does not wait: read the run's status with record.get on calculation-runs, or wait for it, then close it with calculation.close.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "key"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "asOf": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "params": {
+            "type": "object"
+          },
+          "subjects": {},
+          "failurePolicy": {
+            "type": "object"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "run": {},
+          "version": {},
+          "status": {},
+          "subjectsTotal": {},
+          "subjectsSucceeded": {},
+          "subjectsFailed": {}
+        }
+      },
+      "errors": [
+        "Calculation.Invalid",
+        "Calculation.Forbidden",
+        "Calculation.NotFound",
+        "Calculation.Conflict",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "idempotent": true,
+      "since": "p10/06"
+    },
+    {
+      "key": "calculation.close",
+      "displayName": "Close a calculation run",
+      "category": "calculations",
+      "description": "Closes a CALCULATED calculation run whose failure policy is met, as the run's identity (kn-dev spec p10/06 R33). A separate step, so an approval can sit between the run and its close.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F-]{36}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "run": {},
+          "status": {}
+        }
+      },
+      "errors": [
+        "Calculation.Invalid",
+        "Calculation.Forbidden",
+        "Calculation.NotFound",
+        "Calculation.Conflict",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "idempotent": true,
+      "since": "p10/06"
+    },
+    {
+      "key": "snapshot.capture",
+      "displayName": "Capture a data snapshot",
+      "category": "snapshots",
+      "description": "Captures a data snapshot of a spec as the run's identity, with the checks of POST /api/data-snapshots (kn-dev spec p10/07 R22). The snapshot commits with the step, so a retried or resumed step never makes a second one. As the first step of a flow it pins the run's inputs: later steps read them with snapshot.read.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "spec"
+        ],
+        "properties": {
+          "spec": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The `snapshot-specs` name. A literal is a reference of the flow (`x-kn-ref`): the spec cannot be deleted while a flow names it (`409 IN_USE`).",
+            "x-kn-ref": {
+              "type": "snapshot-specs",
+              "by": "name",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "params": {
+            "type": "object",
+            "description": "The spec's named parameters."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "subject": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "collection",
+              "id"
+            ],
+            "properties": {
+              "collection": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "maxLength": 63
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "description": "The record, run or document the snapshot is for."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "digest",
+          "itemCount",
+          "capturedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The snapshot's id, a UUID."
+          },
+          "digest": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "capturedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "errors": [
+        "Snapshot.Hidden",
+        "Snapshot.TooLarge",
+        "Snapshot.Invalid",
+        "Record.Forbidden",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "idempotent": true,
+      "since": "p10/07"
+    },
+    {
+      "key": "snapshot.read",
+      "displayName": "Read a data snapshot",
+      "category": "snapshots",
+      "description": "Reads the items of a data snapshot as the run's identity, under the visibility rules of the snapshot routes (kn-dev spec p10/07 R23). It is how a later step, or a replay, reads the pinned values instead of the live ones.",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The snapshot's id."
+          },
+          "kind": {
+            "enum": [
+              "setting",
+              "config",
+              "record"
+            ]
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "Only the record items of this collection."
+          },
+          "key": {
+            "type": "object",
+            "description": "Only the items whose key has these members."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "At most `snapshots.max-items` items, each `{kind, key, version, value, fieldsOmitted, redacted, digest}`."
+          }
+        }
+      },
+      "errors": [
+        "Snapshot.Hidden",
+        "Record.Forbidden",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 30,
+      "idempotent": true,
+      "since": "p10/07"
+    },
+    {
+      "key": "llm.complete",
+      "displayName": "Complete with a model",
+      "category": "ai",
+      "description": "Sends a prompt version's rendered messages to the model its `llm-models` item names and answers the output validated against the prompt's `outputSchema` (kn-dev spec p10/12 R10-R16). Writes no record and calls no tool. At-least-once: a crash after the provider answered repeats the call and records both (R15).",
+      "kind": "core",
+      "owner": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "prompt"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "An `llm-models` name; else the prompt's."
+          },
+          "variables": {
+            "type": "object"
+          },
+          "maxOutputTokens": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "temperature": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "replay": {
+            "type": "boolean",
+            "description": "`false` forces a live call whatever `llm.replay.mode` says (R30)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "output",
+          "call",
+          "promptVersion",
+          "model",
+          "usage",
+          "cost",
+          "replayed"
+        ],
+        "properties": {
+          "output": {},
+          "call": {
+            "type": "string"
+          },
+          "promptVersion": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "object"
+          },
+          "cost": {
+            "type": "object"
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "errors": [
+        "Llm.Unavailable",
+        "Llm.RateLimited",
+        "Llm.Refused",
+        "Llm.CredentialUnavailable",
+        "Llm.DestinationBlocked",
+        "Llm.ResponseTooLarge",
+        "Llm.InvalidResponse",
+        "Llm.OutputInvalid",
+        "Llm.OutputTruncated",
+        "Llm.Blocked",
+        "Llm.Disabled",
+        "Llm.BudgetExceeded",
+        "Llm.LimitExceeded",
+        "Llm.PromptRetired",
+        "Llm.ReplayMiss"
+      ],
+      "timeoutSeconds": 60,
+      "maxTimeoutSeconds": 120,
+      "idempotent": false,
+      "since": "p10/12"
     }
   ]
 }

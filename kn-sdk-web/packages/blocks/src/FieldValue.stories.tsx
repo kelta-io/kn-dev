@@ -143,8 +143,7 @@ export const PreciseCurrency: Story = () => {
         {fee && (
           <FieldValue
             field={fee}
-            value="1234567890123456.12"
-            attributes={{ fee_currency_code: 'USD' }}
+            value={{ amount: '1234567890123456.12', currency: 'USD' }}
             testId="precise-currency"
           />
         )}

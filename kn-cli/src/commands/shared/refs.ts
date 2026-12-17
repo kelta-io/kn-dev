@@ -11,7 +11,7 @@ import type { Connection } from '../../auth/session.ts';
 import type { Context } from '../../command.ts';
 import { CliError } from '../../errors.ts';
 import { callList } from './request.ts';
-import { UUID } from './segments.ts';
+import { WIRE_ID } from './segments.ts';
 
 export interface TenantRef {
   id: string;
@@ -20,7 +20,7 @@ export interface TenantRef {
 }
 
 export async function resolveTenant(ctx: Context, connection: Connection, raw: string): Promise<TenantRef> {
-  if (UUID.test(raw)) return { id: raw.toLowerCase(), slug: null };
+  if (WIRE_ID.test(raw)) return { id: raw, slug: null };
   if (!/^[a-z0-9][a-z0-9-]{0,62}$/i.test(raw)) {
     throw new CliError('INVALID_ARGUMENTS', `'${raw}' is not a tenant slug or id`);
   }
@@ -38,7 +38,7 @@ export async function resolveUser(
   raw: string,
   otherTenant: boolean,
 ): Promise<string> {
-  if (UUID.test(raw)) return raw.toLowerCase();
+  if (WIRE_ID.test(raw)) return raw;
   if (otherTenant) {
     throw new CliError(
       'INVALID_ARGUMENTS',

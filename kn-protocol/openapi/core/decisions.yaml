@@ -1,0 +1,59 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next decision-table evaluations
+  version: 1.0.0
+  description: |
+    A dry run of a decision table (kn-dev spec p10/05 R31). It needs VIEW_SETUP, reads no record and
+    stores nothing: the table is evaluated on the inputs given, with the hit policy, the no-match
+    rule and the step budget of the definition, and the R22 result is answered in attributes.result.
+    An evaluation error (no match, ambiguity, the step limit) answers 201 with attributes.error so
+    a tester sees why; a wrong input type or an unknown input is 422 DECISION_INPUT_INVALID, which
+    names the input and never its value. An unknown or inactive table is 404.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/decision-table-evaluations:
+    post:
+      operationId: createDecisionTableEvaluation
+      x-kn-agent: {expose: tool, tier: read, detail: "Evaluates a decision table on sample inputs; stores nothing.", gate: {system: VIEW_SETUP}, toolset: checks}
+      x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
+      x-kn-no-location: Nonpersisted evaluation; its fresh resource id has no GET, list or retained representation.
+      summary: Evaluate a decision table on sample inputs.
+      description: |
+        The result carries meta.table and meta.version, the table definition's version, so a caller
+        can keep it. Cache-Control is no-store. Query parameters are not supported.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/core/decision-table-evaluation.v1.schema.json' }
+      responses:
+        '201':
+          description: The independent decision-table-evaluations resource, with the result or the evaluation error.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/decision-table-evaluation.v1.schema.json#/$defs/response' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

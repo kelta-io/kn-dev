@@ -52,7 +52,7 @@ fn invoice() -> Value {
         "data": {
             "type": "invoices", "id": "i1",
             "attributes": {
-                "number": "INV-\u{0007}1", "total": 1234.5, "total_currency_code": "EUR", "count": 3,
+                "number": "INV-\u{0007}1", "total": {"amount": "1234.50", "currency": "EUR"}, "count": 3,
                 "paid": true, "issuedOn": "2026-11-24", "dueAt": "2026-11-24T09:00:00Z",
                 "notes": "<p>Thanks <b>a lot</b></p>"
             },
@@ -98,7 +98,7 @@ fn values_are_typed_by_their_field() {
     assert_eq!(root["number"], json!({"type": "text", "value": "INV-\u{FFFD}1"}));
     assert_eq!(
         root["total"],
-        json!({"type": "currency", "value": "1234.5", "currency": "EUR"})
+        json!({"type": "currency", "value": "1234.50", "currency": "EUR"})
     );
     assert_eq!(root["count"], json!({"type": "integer", "value": "3"}));
     assert_eq!(root["paid"], json!({"type": "boolean", "value": true}));

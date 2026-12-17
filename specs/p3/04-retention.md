@@ -20,6 +20,8 @@
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
+> **Amended by [p10/01](../p10/01-lifecycles.md) (R27, 2026-12-16):** the catalog gains the job type `core.lifecycles.retention` (`record_transition` rows by `created_at`; window `lifecycles.transition-retention-days`, seeded `0` = keep every row, via `Log::keeps`; `lifecycles.transition-retention.dry-run`), scheduled by the seeded row `lifecycle-transitions-retention`.
+
 Reference paths are relative to the `kelta-io/kelta` checkout. `W/` =
 `kelta-worker/src/main/java/io/kelta/worker/`, `UI/` = `kelta-ui/app/src/`. "Spec p1/NN",
 "p2/NN" and "p3/NN" are earlier slices; their terms (`TenantTx`, `PlatformTx`, job type,

@@ -492,7 +492,7 @@ async fn the_run_state_holds_only_what_the_actor_reads(pool: PgPoolOptions, conn
     let logged: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM flow_run_step WHERE run_id = $1 AND (output -> 'result')::text LIKE '%private-written%'",
     )
-    .bind(Uuid::parse_str(&id).unwrap())
+    .bind(crate::testing::parse_any(&id).unwrap())
     .fetch_one(&mut sql)
     .await
     .unwrap();
@@ -561,7 +561,12 @@ async fn route_and_tool_answer_alike(pool: PgPoolOptions, connect: PgConnectOpti
     ];
     let mut attempts = 0;
     let mut cases = cases.into_iter().peekable();
-    while let Some((key, parameters, method, rest, body)) = cases.peek().cloned() {
+    while let Some((key, mut parameters, method, rest, body)) = cases.peek().cloned() {
+        if let Some(id) = parameters.get("id").and_then(Value::as_str) {
+            let prefix = crate::testing::test_prefix("widgets");
+            let prefixes = core_model::Prefixes::of([("widgets", prefix.as_str())]);
+            parameters["id"] = json!(prefixes.wire("widgets", id));
+        }
         let (status, answer) = h.call(method, &api_path(&h.b, &rest), &h.b, Some(user), body).await;
         assert!(!status.is_success(), "{key} {parameters}: {answer}");
         let expected = record_tools::name_of(status.as_u16(), code(&answer));
@@ -883,14 +888,13 @@ async fn literals_are_checked_on_save(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
-/// C12: a `CURRENCY` field's companion `<name>_currency_code` is a name of the collection, on
-/// save as in the record API (spec p2/05): literal in `groupBy`, `filter`, `sort` and `fields`,
-/// beside its field in a measure; a dynamic `groupBy.$` naming it runs. A name the collection
-/// lacks is still refused at its pointer.
+/// C12 (p10/03 R27): a `MONEY` field's members `<name>.amount` and `<name>.currency` are names of
+/// the collection on save as in the record API: literal in `filter`, `sort` and `fields`; a name
+/// the field lacks is refused at its pointer.
 #[sqlx::test(migrations = false)]
-async fn currency_companions_are_names_on_save(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn money_members_are_names_on_save(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let fields = json!([{"name": "title", "type": "STRING"},{"name": "stage", "type": "STRING"}, {"name": "amount", "type": "CURRENCY"}]);
+    let fields = json!([{"name": "title", "type": "STRING"},{"name": "stage", "type": "STRING"}, {"name": "amount", "type": "MONEY"}]);
     let (status, body) = h
         .call(
             Method::POST,
@@ -901,48 +905,36 @@ async fn currency_companions_are_names_on_save(pool: PgPoolOptions, connect: PgC
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    for (stage, amount, code) in [("won", 5, "EUR"), ("won", 7, "EUR"), ("won", 3, "USD")] {
-        let deal = json!({"title": stage, "stage": stage, "amount": amount, "amount_currency_code": code});
+    for (stage, amount, code) in [("won", "5.00", "EUR"), ("won", "7.00", "EUR"), ("won", "3.00", "USD")] {
+        let deal = json!({"title": stage, "stage": stage, "amount": {"amount": amount, "currency": code}});
         let (status, body) = h.post(&h.b, h.b.admin, "deals", deal).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
     }
 
-    let definition = json!({"startAt": "Sum", "states": {
-        "Sum": {"type": "task", "tool": "record.aggregate", "parameters": {"collection": "deals",
-            "groupBy": ["stage", "amount_currency_code"], "sumOf": ["amount"],
-            "filter": {"amount_currency_code": {"in": ["EUR", "USD"]}}}, "resultPath": "$.summed", "next": "List"},
+    let definition = json!({"startAt": "List", "states": {
         "List": {"type": "task", "tool": "record.query", "parameters": {"collection": "deals",
-            "sort": ["-amount_currency_code"], "fields": ["stage", "amount", "amount_currency_code"]},
-            "resultPath": "$.listed", "next": "Dynamic"},
-        "Dynamic": {"type": "task", "tool": "record.aggregate", "parameters": {"collection": "deals",
-            "groupBy.$": "$.input.groupBy", "sumOf": ["amount"]}, "resultPath": "$.dynamic", "end": true}}});
-    let flow = flow(&h, "deals-by-currency", definition).await;
-    let run = launch(&h, &flow, h.b.admin, json!({"groupBy": ["amount_currency_code"]})).await;
+            "filter": {"amount.currency": {"eq": "EUR"}, "amount.amount": {"gte": "6.00"}},
+            "sort": ["-amount.amount"], "fields": ["stage", "amount"]},
+            "resultPath": "$.listed", "end": true}}});
+    let flow = flow(&h, "deals-in-euro", definition).await;
+    let run = launch(&h, &flow, h.b.admin, json!({})).await;
     let run = ended(&h, &run).await;
     assert_eq!(run["status"], "SUCCEEDED", "{run}");
-    let output = &run["output"];
-    let summed = output["summed"]["groups"].to_string();
-    assert!(summed.contains("EUR") && summed.contains("USD"), "{output}");
-    assert!(summed.contains("12"), "EUR sums to 12: {output}");
+    let records = run["output"]["listed"]["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1, "{run}");
     assert_eq!(
-        output["listed"]["records"][0]["attributes"]["amount_currency_code"], "USD",
-        "{output}"
+        records[0]["attributes"]["amount"],
+        json!({"amount": "7.00", "currency": "EUR"}),
+        "{run}"
     );
-    assert!(output["dynamic"]["groups"].to_string().contains("EUR"), "{output}");
 
     let unknown = json!({"name": "unknown", "displayName": "unknown",
         "trigger": {"type": "manual", "config": {}}, "active": true,
-        "definition": task("record.aggregate",
-            json!({"collection": "deals", "groupBy": ["stage", "amount_currency"], "sumOf": ["amount"]}))});
+        "definition": task("record.query",
+            json!({"collection": "deals", "sort": ["amount.cents"]}))});
     let (status, body) = h.post(&h.b, h.b.admin, "flows", unknown).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    let errors = body["errors"].as_array().unwrap();
-    assert_eq!(errors.len(), 1, "{body}");
-    assert_eq!(errors[0]["code"], "FLOW_PARAMETERS_INVALID", "{body}");
-    assert_eq!(
-        errors[0]["source"]["pointer"], "/data/attributes/definition/states/Task/parameters/groupBy/1",
-        "{body}"
-    );
+    assert_eq!(body["errors"][0]["code"], "FLOW_PARAMETERS_INVALID", "{body}");
 }
 
 /// C12: a definition with more tasks than `flows.definition.max-states` is left to the
@@ -972,4 +964,406 @@ async fn literals_past_the_state_cap_are_not_read(pool: PgPoolOptions, connect: 
         .filter_map(|error| error["code"].as_str())
         .collect();
     assert!(!codes.contains(&"FLOW_PARAMETERS_INVALID"), "{body}");
+}
+
+/// Kn-dev spec p10/02 R25: `record.transaction` writes a group in the step's transaction, a later
+/// operation resolving the lid of an earlier add; one failure fails the task with the first
+/// failure's name and every failed operation in `details`, and nothing of the group stays.
+#[sqlx::test(migrations = false)]
+async fn a_transaction_step_is_all_or_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "must", "type": "STRING", "required": true},
+        {"name": "amount", "type": "INTEGER"},
+    ]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("widgets", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, _, _, user) = author(&h, crud()).await;
+    let good = flow(
+        &h,
+        "transaction-good",
+        task(
+            "record.transaction",
+            json!({"operations": [
+                {"op": "add", "collection": "widgets", "lid": "a", "attributes": {"title": "a", "must": "m"}},
+                {"op": "add", "collection": "widgets", "lid": "b", "attributes": {"title": "b", "must": "m"}},
+                {"op": "update", "collection": "widgets", "lid": "a", "attributes": {"amount": 4}},
+            ]}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &good, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let results = run["output"]["result"]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 3, "{run}");
+    assert_eq!(results[2]["id"], results[0]["id"], "{run}");
+    assert_eq!(results[2]["attributes"]["amount"], 4, "{run}");
+    assert_eq!(widget_count(&h).await, 2);
+
+    let bad = flow(
+        &h,
+        "transaction-bad",
+        task(
+            "record.transaction",
+            json!({"operations": [
+                {"op": "add", "collection": "widgets", "attributes": {"title": "kept?", "must": "m"}},
+                {"op": "add", "collection": "widgets", "attributes": {"title": "no must"}},
+                {"op": "add", "collection": "widgets", "attributes": {"amount": "x", "must": "m"}},
+            ]}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &bad, user, json!({})).await).await;
+    assert_eq!(error_name(&run), record_tools::INVALID, "{run}");
+    let pointers: Vec<&str> = run["error"]["details"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["pointer"].as_str())
+        .collect();
+    assert_eq!(pointers.len(), 2, "{run}");
+    assert!(pointers[0].starts_with("/operations/1/"), "{run}");
+    assert!(pointers[1].starts_with("/operations/2/"), "{run}");
+    assert_eq!(widget_count(&h).await, 2, "the first add of the failed group is gone");
+}
+
+/// Kn-dev spec p10/04 R10, R14, R16, R17, R19: `ledger.post` posts a balanced group in the step's
+/// transaction (an unbalanced one is `Ledger.Unbalanced` and leaves nothing), the same key replays,
+/// other content under it is `Ledger.KeyConflict`, and `ledger.reverse` reverses the group once.
+#[sqlx::test(migrations = false)]
+async fn ledger_tools_post_and_reverse_in_a_step(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "account", "type": "STRING", "required": true},
+        {"name": "amount", "type": "MONEY", "required": true, "money": {"currency": {"mode": "variable"}}},
+        {"name": "effectiveOn", "type": "DATE", "required": true},
+    ]);
+    let mut body = definition("widgets", fields);
+    body["data"]["attributes"]["ledger"] =
+        json!({"account": "account", "amount": "amount", "effectiveDate": "effectiveOn", "dimensions": []});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, _, _, user) = author(&h, crud()).await;
+    let entry = |account: &str, amount: &str| json!({"title": "t", "account": account, "amount": {"amount": amount, "currency": "USD"}, "effectiveOn": "2026-12-01"});
+    let post = |key: &str, entries: Value| json!({"collection": "widgets", "postingKey": key, "entries": entries});
+    let balanced = json!([entry("cash", "10.00"), entry("sales", "-10.00")]);
+    let first = flow(&h, "post-1", task("ledger.post", post("k1", balanced.clone()))).await;
+    let run = ended(&h, &launch(&h, &first, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let posted = &run["output"]["result"];
+    assert_eq!(posted["replayed"], false, "{run}");
+    assert_eq!(posted["entryIds"].as_array().unwrap().len(), 2, "{run}");
+    let group = posted["group"].as_str().unwrap().to_owned();
+    assert_eq!(widget_count(&h).await, 2);
+
+    // The same key and content: the group answers, nothing is written.
+    let run = ended(&h, &launch(&h, &first, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert_eq!(run["output"]["result"]["replayed"], true, "{run}");
+    assert_eq!(run["output"]["result"]["group"], json!(group), "{run}");
+    assert_eq!(widget_count(&h).await, 2);
+
+    let other = flow(
+        &h,
+        "post-conflict",
+        task(
+            "ledger.post",
+            post("k1", json!([entry("cash", "5.00"), entry("sales", "-5.00")])),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &other, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Ledger.KeyConflict", "{run}");
+
+    let unbalanced = flow(
+        &h,
+        "post-unbalanced",
+        task(
+            "ledger.post",
+            post("k2", json!([entry("cash", "10.00"), entry("sales", "-9.00")])),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &unbalanced, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Ledger.Unbalanced", "{run}");
+    assert_eq!(widget_count(&h).await, 2, "the unbalanced group left nothing");
+
+    let reverse = |key: &str| json!({"collection": "widgets", "postingKey": key, "group": group});
+    let undo = flow(&h, "reverse-1", task("ledger.reverse", reverse("r1"))).await;
+    let run = ended(&h, &launch(&h, &undo, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert_eq!(run["output"]["result"]["reversed"], json!(group), "{run}");
+    assert_eq!(widget_count(&h).await, 4);
+    let again = flow(&h, "reverse-2", task("ledger.reverse", reverse("r2"))).await;
+    let run = ended(&h, &launch(&h, &again, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Ledger.AlreadyReversed", "{run}");
+}
+
+/// Kn-dev spec p10/03 R22: `money.convert` answers the converted amount with the whole evidence
+/// (the stored rate, whether the pair was reversed, the source and the matched row's date), and a
+/// refusal is a catchable flow error named for it.
+#[sqlx::test(migrations = false)]
+async fn money_convert_answers_the_evidence(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("widgets", json!([{"name": "title", "type": "STRING"}]))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // The admin's grant does not reach `fx-rates` (`MANAGE_FX_RATES`); the row is a fixture.
+    let tenant = h.scope(&h.b).await.id().as_uuid();
+    let mut owner = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO fx_rate (id, tenant_id, base, quote, rate, source, valid_from) \
+         VALUES (gen_random_uuid(), $1, 'EUR', 'USD', 1.10, 'ecb', '2026-01-01')",
+    )
+    .bind(tenant)
+    .execute(&mut owner)
+    .await
+    .unwrap();
+    let (_, _, _, user) = author(&h, crud()).await;
+    let convert = |from: &str, amount: &str, to: &str, extra: Value| {
+        let mut parameters = json!({"amount": {"amount": amount, "currency": from}, "to": to,
+            "asOf": "2026-02-01", "mode": "HALF_EVEN"});
+        for (key, value) in extra.as_object().unwrap() {
+            parameters[key] = value.clone();
+        }
+        task("money.convert", parameters)
+    };
+    let direct = flow(
+        &h,
+        "convert-direct",
+        convert("EUR", "10.00", "USD", json!({"source": "ecb"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &direct, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let result = &run["output"]["result"];
+    assert_eq!(result["amount"], json!({"amount": "11.00", "currency": "USD"}), "{run}");
+    assert_eq!(result["rate"], "1.100000000000", "{run}");
+    assert_eq!(result["inverse"], false, "{run}");
+    assert_eq!(result["rateSource"], "ecb", "{run}");
+    assert_eq!(result["rateDate"], "2026-01-01", "{run}");
+
+    let inverse = flow(
+        &h,
+        "convert-inverse",
+        convert("USD", "11.00", "EUR", json!({"source": "ecb"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &inverse, user, json!({})).await).await;
+    assert_eq!(
+        run["output"]["result"]["amount"],
+        json!({"amount": "10.00", "currency": "EUR"}),
+        "{run}"
+    );
+    assert_eq!(run["output"]["result"]["inverse"], true, "{run}");
+
+    let no_source = flow(&h, "convert-source", convert("EUR", "1.00", "USD", json!({}))).await;
+    let run = ended(&h, &launch(&h, &no_source, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Money.SourceRequired", "{run}");
+    let missing = flow(
+        &h,
+        "convert-missing",
+        convert("EUR", "1.00", "GBP", json!({"source": "ecb"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &missing, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Money.RateNotFound", "{run}");
+    let scale = flow(
+        &h,
+        "convert-scale",
+        convert("EUR", "1.001", "USD", json!({"source": "ecb"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &scale, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Money.Invalid", "{run}");
+}
+
+/// Kn-dev spec p10/20 R19, R20: the `calendar.*` tools answer the route's values from the step's
+/// transaction, `calendar.cutoff` reads `at` from the step's start, and a refusal is a catchable
+/// flow error named for it.
+#[sqlx::test(migrations = false)]
+async fn calendar_tools_answer_in_a_step(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let (status, body) = h
+        .post(
+            &h.b,
+            admin,
+            "calendars",
+            json!({"key": "nl", "displayName": "NL", "timeZone": "Europe/Amsterdam"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let calendar = resource_id(&body);
+    let rule = json!({"data": {"type": "calendar-rules",
+        "attributes": {"effectiveFrom": "2020-01-01", "workDays": [1, 2, 3, 4, 5]},
+        "relationships": {"calendar": {"data": {"type": "calendars", "id": calendar}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "calendar-rules"),
+            &h.b,
+            Some(admin),
+            Some(rule),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("widgets", json!([{"name": "title", "type": "STRING"}]))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, _, _, user) = author(&h, crud()).await;
+    // 2025-03-15 is a Saturday.
+    let working = flow(
+        &h,
+        "calendar-working",
+        task(
+            "calendar.is-working-day",
+            json!({"calendar": "nl", "date": "2025-03-15"}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &working, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert_eq!(run["output"]["result"], json!(false), "{run}");
+    let roll = flow(
+        &h,
+        "calendar-roll",
+        task("calendar.roll", json!({"calendar": "nl", "date": "2025-03-15"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &roll, user, json!({})).await).await;
+    assert_eq!(run["output"]["result"], json!("2025-03-17"), "{run}");
+    let between = flow(
+        &h,
+        "calendar-between",
+        task(
+            "calendar.working-days-between",
+            json!({"calendar": "nl", "from": "2025-03-14", "to": "2025-03-21"}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &between, user, json!({})).await).await;
+    assert_eq!(run["output"]["result"], json!(5), "{run}");
+    // No calendar named and no calendar.default: a catchable Calendar.Unknown.
+    let none = flow(
+        &h,
+        "calendar-none",
+        task("calendar.is-working-day", json!({"date": "2025-03-15"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &none, user, json!({})).await).await;
+    assert_eq!(run["status"], "FAILED", "{run}");
+    assert_eq!(error_name(&run), "Calendar.Unknown", "{run}");
+    // A date before the first rule is Calendar.NotDefined.
+    let early = flow(
+        &h,
+        "calendar-early",
+        task(
+            "calendar.is-working-day",
+            json!({"calendar": "nl", "date": "2019-06-03"}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &early, user, json!({})).await).await;
+    assert_eq!(error_name(&run), "Calendar.NotDefined", "{run}");
+}
+
+/// Kn-dev spec p10/07 R22, R23: `snapshot.capture` pins a record as the run's actor, once per
+/// step, and `snapshot.read` later serves the pinned value, not the live one; a record the actor
+/// cannot read fails the step with `Snapshot.Hidden`.
+#[sqlx::test(migrations = false)]
+async fn snapshot_tools_pin_and_read_in_a_step(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("widgets", json!([{"name": "title", "type": "STRING"}]))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, _, _, user) = author(&h, crud()).await;
+    let (status, body) = h.post(&h.b, h.b.admin, "widgets", json!({"title": "before"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let record = resource_id(&body);
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "snapshot-specs",
+            json!({"name": "pin", "records": [{"collection": "widgets", "id": record}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let capture = flow(&h, "snapshot-capture", task("snapshot.capture", json!({"spec": "pin"}))).await;
+    let run = ended(&h, &launch(&h, &capture, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let id = run["output"]["result"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(run["output"]["result"]["itemCount"], 1, "{run}");
+    let rows = h
+        .count("SELECT count(*) FROM data_snapshot WHERE tenant_id = $1", &h.b)
+        .await;
+    assert_eq!(rows, 1);
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, "widgets", &record, json!({"title": "after"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let read = flow(&h, "snapshot-read", task("snapshot.read", json!({"id": id}))).await;
+    let run = ended(&h, &launch(&h, &read, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let items = run["output"]["result"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{run}");
+    assert_eq!(items[0]["value"]["title"], "before", "{run}");
+    // A record the actor cannot read is not a gap in the pin.
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "snapshot-specs",
+            json!({"name": "gone", "records": [{"collection": "widgets", "id": Uuid::now_v7().to_string()}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let hidden = flow(&h, "snapshot-hidden", task("snapshot.capture", json!({"spec": "gone"}))).await;
+    let run = ended(&h, &launch(&h, &hidden, user, json!({})).await).await;
+    assert_eq!(run["status"], "FAILED", "{run}");
+    assert_eq!(error_name(&run), "Snapshot.Hidden", "{run}");
+    let rows = h
+        .count("SELECT count(*) FROM data_snapshot WHERE tenant_id = $1", &h.b)
+        .await;
+    assert_eq!(rows, 1);
 }

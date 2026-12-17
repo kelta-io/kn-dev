@@ -266,8 +266,8 @@ pub async fn unlock(
         match execute(&state, &ctx, target).await {
             Err(refused) => api_error(&request_id, path, refused.object()),
             Ok(done) => {
-                let resource = kn_jsonapi::Resource::new(TYPE, done.id.to_string())
-                    .attribute("userId", done.user.to_string())
+                let resource = kn_jsonapi::Resource::new(TYPE, crate::wire::wire(crate::wire::UNLOCK, done.id))
+                    .attribute("userId", crate::wire::wire(crate::wire::USER, done.user))
                     .attribute("wasLocked", done.was_locked)
                     .attribute("unlockedAt", done.unlocked_at.to_string());
                 api_created(&request_id, path, resource)

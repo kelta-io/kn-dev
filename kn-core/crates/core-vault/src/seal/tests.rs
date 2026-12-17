@@ -2,8 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use core_protection::parse_key;
 use serde_json::{Value, json};
+
+use core_protection::DekId;
 
 use super::*;
 
@@ -20,10 +21,38 @@ fn hex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-fn ring(file: &Value, sealing: &str) -> FieldKeys {
-    let master = |name: &str| parse_key(file["masters"][name].as_str().unwrap()).unwrap();
-    let other = if sealing == "current" { "previous" } else { "current" };
-    FieldKeys::new(master(sealing), vec![master(other)]).unwrap()
+fn dek_of(file: &Value, id: &str) -> ([u8; 32], DekId) {
+    let dek = file["deks"].as_array().unwrap().iter().find(|d| d["id"] == id).unwrap();
+    (
+        hex(dek["key"].as_str().unwrap()).try_into().unwrap(),
+        DekId(id.parse().unwrap()),
+    )
+}
+
+/// Keys holding exactly the DEK `id` of the vector's owner as the active vault key.
+fn keys_for(file: &Value, vector: &Value) -> FieldKeys {
+    let keys = FieldKeys::ephemeral([1; 32], Vec::new()).unwrap();
+    let (key, id) = dek_of(file, vector["dekId"].as_str().unwrap());
+    keys.install_dek(scope(vector).owner(), core_protection::PURPOSE_VAULT, id, key);
+    keys
+}
+
+/// Keys holding every DEK of the file, each under its owner.
+fn all_keys(file: &Value) -> FieldKeys {
+    let keys = FieldKeys::ephemeral([1; 32], Vec::new()).unwrap();
+    for dek in file["deks"].as_array().unwrap() {
+        let owner = match dek["owner"].as_str().unwrap() {
+            "platform" => core_protection::Owner::Platform,
+            tenant => core_protection::Owner::Tenant(tenant.parse().unwrap()),
+        };
+        keys.install_dek(
+            owner,
+            core_protection::PURPOSE_VAULT,
+            DekId(dek["id"].as_str().unwrap().parse().unwrap()),
+            hex(dek["key"].as_str().unwrap()).try_into().unwrap(),
+        );
+    }
+    keys
 }
 
 fn binding(vector: &Value) -> BTreeMap<String, String> {
@@ -54,12 +83,12 @@ fn slot(vector: &Value) -> (VaultScope, Uuid, String, BindingDigest) {
 /// Spec p3/05 C5 (kn-protocol `schemas/vault/envelope-vectors.json`): the binding's RFC 8785
 /// form and digest, the plaintext, the AAD and the envelope of every positive vector, each
 /// opening back; and every negative vector's outcome.
-#[test]
-fn vectors() {
+#[tokio::test]
+async fn vectors() {
     let file = load();
     for vector in file["vectors"].as_array().unwrap() {
         let name = vector["name"].as_str().unwrap();
-        let keys = ring(&file, vector["master"].as_str().unwrap());
+        let keys = keys_for(&file, vector);
         let (scope, credential, credential_type, digest) = slot(vector);
         let bound: Map<String, Value> = binding(vector)
             .into_iter()
@@ -88,19 +117,20 @@ fn vectors() {
             "{name}"
         );
         assert_eq!(
-            slot.aad(keys.current()).unwrap(),
+            slot.aad(DekId(vector["dekId"].as_str().unwrap().parse().unwrap()))
+                .unwrap(),
             hex(vector["aad"].as_str().unwrap()),
             "{name}"
         );
         let nonce: [u8; 12] = hex(vector["nonce"].as_str().unwrap()).try_into().unwrap();
         let sealed = seal_with_nonce(&keys, &slot, &secret, nonce).unwrap();
         assert_eq!(sealed.envelope, hex(vector["envelope"].as_str().unwrap()), "{name}");
-        assert_eq!(sealed.kid.to_string(), vector["kid"].as_str().unwrap(), "{name}");
-        assert_eq!(claimed_kid(&sealed.envelope), Some(sealed.kid));
-        let opened = open(&keys, &slot, &sealed.envelope).unwrap();
+        assert_eq!(sealed.dek.to_string(), vector["dekId"].as_str().unwrap(), "{name}");
+        assert_eq!(claimed_dek(&sealed.envelope), Some(sealed.dek));
+        let opened = open(&keys, &slot, &sealed.envelope).await.unwrap();
         assert_eq!(opened.expose(), &vector["secret"], "{name}");
     }
-    let keys = ring(&file, "current");
+    let keys = all_keys(&file);
     for vector in file["negative"].as_array().unwrap() {
         let name = vector["name"].as_str().unwrap();
         let (scope, credential, credential_type, binding) = slot(vector);
@@ -110,7 +140,9 @@ fn vectors() {
             credential_type: &credential_type,
             binding,
         };
-        let failure = open(&keys, &slot, &hex(vector["envelope"].as_str().unwrap())).err();
+        let failure = open(&keys, &slot, &hex(vector["envelope"].as_str().unwrap()))
+            .await
+            .err();
         assert_eq!(failure.map(OpenFailure::reason), vector["outcome"].as_str(), "{name}");
     }
 }
@@ -127,9 +159,9 @@ const CREDENTIAL: Uuid = Uuid::from_u128(0xc1);
 
 /// Spec p3/05 C5: an envelope opens only in its own slot: not as another credential, another
 /// tenant, a platform row (or a platform envelope as a tenant row), or another type.
-#[test]
-fn a_copied_envelope_fails_to_open() {
-    let keys = FieldKeys::new([3; 32], Vec::new()).unwrap();
+#[tokio::test]
+async fn a_copied_envelope_fails_to_open() {
+    let keys = FieldKeys::ephemeral([3; 32], Vec::new()).unwrap();
     let binding = BindingDigest::of(&github());
     let home = Slot {
         scope: VaultScope::Tenant(TENANT),
@@ -138,8 +170,11 @@ fn a_copied_envelope_fails_to_open() {
         binding,
     };
     let secret = Secret::new(json!({"token": "canary-token"}));
-    let sealed = seal(&keys, &home, &secret, 16384).unwrap();
-    assert_eq!(open(&keys, &home, &sealed.envelope).unwrap().expose(), secret.expose());
+    let sealed = seal(&keys, &home, &secret, 16384).await.unwrap();
+    assert_eq!(
+        open(&keys, &home, &sealed.envelope).await.unwrap().expose(),
+        secret.expose()
+    );
     let elsewhere = [
         Slot {
             credential: Uuid::from_u128(0xc2),
@@ -158,10 +193,18 @@ fn a_copied_envelope_fails_to_open() {
             ..home
         },
     ];
-    for slot in elsewhere {
+    // Another credential or type: the AEAD refuses (`tag`). Another tenant or the platform: that
+    // owner holds no DEK with this id (`unknown-key`).
+    let expected = [
+        OpenFailure::Tag,
+        OpenFailure::UnknownKey,
+        OpenFailure::UnknownKey,
+        OpenFailure::Tag,
+    ];
+    for (slot, expected) in elsewhere.into_iter().zip(expected) {
         assert_eq!(
-            open(&keys, &slot, &sealed.envelope).err(),
-            Some(OpenFailure::Tag),
+            open(&keys, &slot, &sealed.envelope).await.err(),
+            Some(expected),
             "{slot:?}"
         );
     }
@@ -169,18 +212,21 @@ fn a_copied_envelope_fails_to_open() {
         scope: VaultScope::Platform,
         ..home
     };
-    let sealed = seal(&keys, &platform, &secret, 16384).unwrap();
-    assert_eq!(open(&keys, &home, &sealed.envelope).err(), Some(OpenFailure::Tag));
-    assert!(open(&keys, &platform, &sealed.envelope).is_ok());
+    let sealed = seal(&keys, &platform, &secret, 16384).await.unwrap();
+    assert_eq!(
+        open(&keys, &home, &sealed.envelope).await.err(),
+        Some(OpenFailure::UnknownKey)
+    );
+    assert!(open(&keys, &platform, &sealed.envelope).await.is_ok());
     // No error and no debug form holds the secret.
     assert!(!format!("{sealed:?} {secret:?}").contains("canary-token"));
 }
 
 /// Spec p3/05 C5, C7: a secret sealed under one destination does not open under another, and a
 /// normalized spelling of the same destination is the same binding.
-#[test]
-fn a_changed_binding_fails_to_open() {
-    let keys = FieldKeys::new([3; 32], Vec::new()).unwrap();
+#[tokio::test]
+async fn a_changed_binding_fails_to_open() {
+    let keys = FieldKeys::ephemeral([3; 32], Vec::new()).unwrap();
     let home = Slot {
         scope: VaultScope::Tenant(TENANT),
         credential: CREDENTIAL,
@@ -188,7 +234,7 @@ fn a_changed_binding_fails_to_open() {
         binding: BindingDigest::of(&github()),
     };
     let secret = Secret::new(json!({"token": "canary-token"}));
-    let sealed = seal(&keys, &home, &secret, 16384).unwrap();
+    let sealed = seal(&keys, &home, &secret, 16384).await.unwrap();
     for (name, value) in [
         ("repository", "example/elsewhere"),
         ("apiBaseUrl", "https://evil.example.com"),
@@ -200,7 +246,7 @@ fn a_changed_binding_fails_to_open() {
             ..home
         };
         assert_eq!(
-            open(&keys, &slot, &sealed.envelope).err(),
+            open(&keys, &slot, &sealed.envelope).await.err(),
             Some(OpenFailure::Tag),
             "{name}"
         );
@@ -214,13 +260,13 @@ fn a_changed_binding_fails_to_open() {
         binding: BindingDigest::of(&respelled),
         ..home
     };
-    assert!(open(&keys, &slot, &sealed.envelope).is_ok());
+    assert!(open(&keys, &slot, &sealed.envelope).await.is_ok());
 }
 
 /// Spec p3/05 C7 (the vectors' `normalization` list): hostname case and trailing dot, URL
 /// default port and trailing slash, any other property exact.
-#[test]
-fn normalization_vectors() {
+#[tokio::test]
+async fn normalization_vectors() {
     let file = load();
     for case in file["normalization"].as_array().unwrap() {
         let format = case["format"].as_str().unwrap();
@@ -240,9 +286,9 @@ fn normalization_vectors() {
 
 /// Spec p3/05 C22: a secret over `vault.secret.max-bytes` (in its RFC 8785 form) is refused, and
 /// codec 1 takes only an object of strings.
-#[test]
-fn the_codec_takes_an_object_of_strings_within_the_limit() {
-    let keys = FieldKeys::new([3; 32], Vec::new()).unwrap();
+#[tokio::test]
+async fn the_codec_takes_an_object_of_strings_within_the_limit() {
+    let keys = FieldKeys::ephemeral([3; 32], Vec::new()).unwrap();
     let slot = Slot {
         scope: VaultScope::Platform,
         credential: CREDENTIAL,
@@ -250,11 +296,11 @@ fn the_codec_takes_an_object_of_strings_within_the_limit() {
         binding: BindingDigest::of(&BTreeMap::new()),
     };
     let long = Secret::new(json!({"password": "x".repeat(300)}));
-    assert_eq!(seal(&keys, &slot, &long, 256).err(), Some(SealError::TooLarge));
-    assert!(seal(&keys, &slot, &long, 16384).is_ok());
+    assert_eq!(seal(&keys, &slot, &long, 256).await.err(), Some(SealError::TooLarge));
+    assert!(seal(&keys, &slot, &long, 16384).await.is_ok());
     for refused in [json!("text"), json!({"password": 1}), json!(["a"])] {
         assert_eq!(
-            seal(&keys, &slot, &Secret::new(refused), 16384).err(),
+            seal(&keys, &slot, &Secret::new(refused), 16384).await.err(),
             Some(SealError::NotAnObject)
         );
     }
@@ -262,8 +308,8 @@ fn the_codec_takes_an_object_of_strings_within_the_limit() {
 
 /// RFC 8785: members sorted by UTF-16 code units (an astral character sorts below U+E000),
 /// lowercase `\u` escapes, no whitespace.
-#[test]
-fn jcs_follows_rfc_8785() {
+#[tokio::test]
+async fn jcs_follows_rfc_8785() {
     let value = json!({"b": "\u{1f}", "a": [1, true, null], "\u{e000}": "x", "\u{1f511}": "y"});
     assert_eq!(
         jcs(&value).unwrap(),

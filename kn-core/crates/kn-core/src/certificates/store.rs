@@ -74,7 +74,7 @@ fn seal(
     pkcs8: &Secret<Vec<u8>>,
 ) -> Result<Vec<u8>, KeyError> {
     let secret: SecretValue = Secret::new(json!({ MEMBER: URL_SAFE_NO_PAD.encode(pkcs8.expose()) }));
-    core_vault::seal(keys, &slot(id, credential_type, binding), &secret, MAX_SECRET_BYTES)
+    core_vault::seal_cached(keys, &slot(id, credential_type, binding), &secret, MAX_SECRET_BYTES)
         .map(|sealed| sealed.envelope)
         .map_err(|_| KeyError::Seal)
 }
@@ -86,7 +86,8 @@ fn open(
     binding: &BTreeMap<String, String>,
     envelope: &[u8],
 ) -> Result<Secret<Vec<u8>>, KeyError> {
-    let secret = core_vault::open(keys, &slot(id, credential_type, binding), envelope).map_err(|_| KeyError::Open)?;
+    let secret =
+        core_vault::open_cached(keys, &slot(id, credential_type, binding), envelope).map_err(|_| KeyError::Open)?;
     let encoded = secret
         .expose()
         .get(MEMBER)
@@ -207,12 +208,12 @@ impl StoredKey {
 
     /// The secret, opened under its slot.
     pub fn open(&self, keys: &FieldKeys) -> Result<SecretValue, core_protection::OpenFailure> {
-        core_vault::open(keys, &self.slot(), &self.envelope)
+        core_vault::open_cached(keys, &self.slot(), &self.envelope)
     }
 
     /// `secret` sealed again under the current field key, same slot.
     pub fn seal(&self, keys: &FieldKeys, secret: &SecretValue) -> Result<Vec<u8>, KeyError> {
-        core_vault::seal(keys, &self.slot(), secret, MAX_SECRET_BYTES)
+        core_vault::seal_cached(keys, &self.slot(), secret, MAX_SECRET_BYTES)
             .map(|sealed| sealed.envelope)
             .map_err(|_| KeyError::Seal)
     }

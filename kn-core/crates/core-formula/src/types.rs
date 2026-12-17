@@ -24,6 +24,8 @@ pub enum ValueType {
     Datetime,
     /// Opaque JSON or many-valued attributes.
     Json,
+    /// An amount in one currency (kn-dev spec p10/03 R16): minor units and a code.
+    Money,
     /// The null literal.
     Null,
     /// An unconstrained field in compilation without a schema.
@@ -62,6 +64,40 @@ fn type_error() -> FormulaError {
     FormulaError::new(ErrorKind::Type, "Formula has incompatible value types")
 }
 
+fn rounding_required() -> FormulaError {
+    FormulaError::new(
+        ErrorKind::MoneyRoundingRequired,
+        "A product or quotient of money needs a rounding mode: use MULTIPLY or DIVIDE",
+    )
+}
+
+fn money_ok(value: Inferred) -> bool {
+    matches!(value.kind, ValueType::Money | ValueType::Null | ValueType::Unknown)
+}
+
+/// The rounding mode argument is a literal of the closed set (R19).
+fn literal_mode(ast: &Ast, id: Option<&u32>) -> Result<()> {
+    let ok = id.is_some_and(|id| match &ast.nodes[*id as usize] {
+        Node::Literal(Value::Text(name)) => crate::money::Mode::parse(name).is_some(),
+        _ => false,
+    });
+    if ok {
+        Ok(())
+    } else {
+        Err(FormulaError::new(
+            ErrorKind::MoneyRoundingMode,
+            "A rounding mode is one of HALF_EVEN, HALF_UP, HALF_DOWN, UP, DOWN, CEILING, FLOOR, written as text",
+        ))
+    }
+}
+
+fn literal_mode_opt(ast: &Ast, id: Option<&u32>) -> Result<()> {
+    match id {
+        None => Ok(()),
+        Some(_) => literal_mode(ast, id),
+    }
+}
+
 fn numeric(value: Inferred, strict: bool) -> Result<()> {
     if !strict
         || matches!(
@@ -86,7 +122,7 @@ fn branches(a: Inferred, b: Inferred, strict: bool) -> Result<Inferred> {
     Ok(inferred(kind, a.nullable || b.nullable))
 }
 
-pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferred> {
+pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>, rule: bool) -> Result<Inferred> {
     use ValueType as T;
     let strict = schema.is_some();
     let mut types: Vec<Inferred> = Vec::with_capacity(ast.nodes.len());
@@ -101,6 +137,7 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
                     Value::Date(_) => T::Date,
                     Value::DateTime(_) => T::Datetime,
                     Value::Json(_) => T::Json,
+                    Value::Money(_) => T::Money,
                 },
                 matches!(value, Value::Null),
             ),
@@ -114,7 +151,9 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
                 }
             },
             Node::Unary(op, child) => {
-                if *op == UnOp::Neg {
+                if *op == UnOp::Neg && types[*child as usize].kind == T::Money {
+                    inferred(T::Money, types[*child as usize].nullable)
+                } else if *op == UnOp::Neg {
                     numeric(types[*child as usize], strict)?;
                     inferred(T::Number, false)
                 } else {
@@ -123,7 +162,25 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
             }
             Node::Binary(op, left, right) => {
                 let (left, right) = (types[*left as usize], types[*right as usize]);
+                let any_money = left.kind == T::Money || right.kind == T::Money;
                 match op {
+                    BinOp::Add | BinOp::Sub if any_money => {
+                        if strict && !(money_ok(left) && money_ok(right)) {
+                            return Err(type_error());
+                        }
+                        let both = left.kind == T::Money && right.kind == T::Money;
+                        inferred(if both || strict { T::Money } else { T::Unknown }, true)
+                    }
+                    BinOp::Mul if any_money => return Err(rounding_required()),
+                    BinOp::Div if any_money => {
+                        if left.kind == T::Money && right.kind == T::Money {
+                            inferred(T::Number, true)
+                        } else if left.kind == T::Money {
+                            return Err(rounding_required());
+                        } else {
+                            return Err(type_error());
+                        }
+                    }
                     BinOp::Add if left.kind == T::Text || right.kind == T::Text => inferred(T::Text, false),
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => {
                         numeric(left, strict)?;
@@ -138,6 +195,7 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
                                     (T::Null, _)
                                         | (_, T::Null)
                                         | (T::Boolean, T::Boolean)
+                                        | (T::Money, T::Money)
                                         | (T::Number, T::Number | T::Text)
                                         | (T::Text, T::Number)
                                         | (T::Text | T::Date | T::Datetime, T::Text | T::Date | T::Datetime)
@@ -152,7 +210,13 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
                 }
             }
             Node::Call(name, args) => {
-                let builtin = Builtin::lookup(&name.to_ascii_uppercase()).ok_or_else(|| {
+                let upper = name.to_ascii_uppercase();
+                let found = if rule {
+                    Builtin::lookup_rule(&upper)
+                } else {
+                    Builtin::lookup(&upper)
+                };
+                let builtin = found.ok_or_else(|| {
                     FormulaError::new(ErrorKind::UnknownFunction, format!("Unknown function: {name}"))
                 })?;
                 if args.len() < builtin.min_args() {
@@ -164,6 +228,51 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
                         .unwrap_or(inferred(T::Null, true))
                 };
                 match builtin {
+                    Builtin::Lookup | Builtin::LookupRequired | Builtin::Decide | Builtin::Calendar => {
+                        let kinds: Vec<T> = types.iter().map(|t| t.kind).collect();
+                        inferred(crate::host::check_types(builtin, ast, args, &kinds, strict)?, true)
+                    }
+                    Builtin::Money => {
+                        literal_mode_opt(ast, args.get(2))?;
+                        inferred(T::Money, true)
+                    }
+                    Builtin::Amount | Builtin::MinorUnits | Builtin::CurrencyOf => {
+                        if strict && !money_ok(arg(0)) {
+                            return Err(type_error());
+                        }
+                        inferred(
+                            if builtin == Builtin::CurrencyOf {
+                                T::Text
+                            } else {
+                                T::Number
+                            },
+                            true,
+                        )
+                    }
+                    Builtin::Multiply | Builtin::Divide => {
+                        if strict && !money_ok(arg(0)) {
+                            return Err(type_error());
+                        }
+                        numeric(arg(1), strict)?;
+                        literal_mode(ast, args.get(2))?;
+                        inferred(T::Money, true)
+                    }
+                    Builtin::Convert => {
+                        if strict && !money_ok(arg(0)) {
+                            return Err(type_error());
+                        }
+                        literal_mode(ast, args.get(3))?;
+                        inferred(T::Money, true)
+                    }
+                    Builtin::FxRate => inferred(T::Number, true),
+                    Builtin::Abs | Builtin::Max | Builtin::Min
+                        if arg(0).kind == T::Money || (builtin != Builtin::Abs && arg(1).kind == T::Money) =>
+                    {
+                        if strict && !(money_ok(arg(0)) && (builtin == Builtin::Abs || money_ok(arg(1)))) {
+                            return Err(type_error());
+                        }
+                        inferred(T::Money, true)
+                    }
                     Builtin::If => branches(arg(1), arg(2), strict)?,
                     Builtin::BlankValue => branches(arg(0), arg(1), strict)?,
                     Builtin::Today => inferred(T::Date, false),

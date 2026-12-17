@@ -3,6 +3,7 @@
   "displayName": "Validation rules",
   "description": "Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
   "table": "validation_rule",
+  "idPrefix": "vru",
   "naturalKey": [
     "collectionId",
     "name"

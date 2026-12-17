@@ -39,6 +39,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       security:
       - bearer: []
       responses:
@@ -128,6 +129,7 @@ components:
       schema:
         type: string
         format: uuid
+        x-kn-internal-id: true
   responses:
     Error:
       description: The JSON:API error document (codes in `errors.yaml`).
@@ -149,6 +151,7 @@ components:
         id:
           type: string
           format: uuid
+          x-kn-internal-id: true
         attributes:
           type: object
           additionalProperties: false
@@ -204,3 +207,4 @@ components:
                     id:
                       type: string
                       format: uuid
+                      x-kn-internal-id: true

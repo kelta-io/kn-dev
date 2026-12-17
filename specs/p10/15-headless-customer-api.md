@@ -1,6 +1,6 @@
 # P10.15 — Headless customer apps: what the public API must give a first-party app
 
-> **Status:** ⚪ Draft (2026-12-15). **Security slice**: it changes which tokens an app receives,
+> **Status:** 🟢 Built (2026-12-16, third pass): R1-R32 are built. Not run: the app-profile suite on a stack (`acceptance/app-profile` typechecks and its cases are written; see Implementation notes, third pass) and the stack-level deprecated-fixture case (`DEPRECATED_FIXTURE`). **Security slice**: it changes which tokens an app receives,
 > which origins may call the identity endpoints, which callers may open the realtime socket, and
 > adds a claim to the signed assertion and a budget to the edge. Craig reviews the spec; the
 > reviewer bot reviews it too. Its code PRs touch security paths (all of `kn-identity/` and
@@ -121,7 +121,7 @@ override; no tiers. A per-app budget follows that rule.
 |---|---|
 | R15 | **The assertion names the app on every route** for `amr` `app`: `capp` (today only on `credential-source` routes, `assertion.rs` field `app`) is present on every route the edge forwards for an `app` token, signed with the rest. It is an identifier, not a secret; no log or metric label carries it except R17's. |
 | R16 | `connected-apps` gains `rateLimitPerMinute` (integer 1–1000000 or null, default null: no per-app cap, an access attribute). The platform setting `edge.rate-limit.app-per-minute` (platform and tenant scope, default **null**, spec p2/18's definition rules: a number or null, never `0` as "off") is the default for every app that sets none. |
-| R17 | **Admission.** A finite per-app budget is a budget key `(tenant, app)` in spec p2/18's synchronous admission, taken in the same Core call as the tenant and member keys (no extra call), after authentication, for requests whose assertion has `capp`. Past it the answer is `429 RATE_LIMIT_EXCEEDED` with `Retry-After` and `X-RateLimit-Remaining: 0`, and `meta.budget` `app`. An unlimited path makes no admission call (p2/18's rule stands). Core reads the app's value from its own registry (rule 3). To confirm while implementing: p2/18's "at most two Core calls" bound still holds with the added key. Metric `kn_edge_rate_limited_total{budget}` gains the label value `app`; no label carries an app id. |
+| R17 | **Admission.** (Resolved, second pass: the setting `edge.rate-limit.app-per-minute` is the switch and the default. The edge, which holds no app registry, calls admission for an `app` token only when the setting is a number, sending `appId`; core adds the key from its registry's value, else the default. An app's own `rateLimitPerMinute` on a tenant whose setting is `null` does nothing, so the edge never needs the registry.) A finite per-app budget is a budget key `(tenant, app)` in spec p2/18's synchronous admission, taken in the same Core call as the tenant and member keys (no extra call), after authentication, for requests whose assertion has `capp`. Past it the answer is `429 RATE_LIMIT_EXCEEDED` with `Retry-After` and `X-RateLimit-Remaining: 0`, and `meta.budget` `app`. An unlimited path makes no admission call (p2/18's rule stands). Core reads the app's value from its own registry (rule 3). To confirm while implementing: p2/18's "at most two Core calls" bound still holds with the added key. Metric `kn_edge_rate_limited_total{budget}` gains the label value `app`; no label carries an app id. |
 | R18 | The app's budget never raises the tenant's or the member's: all applicable keys must admit (p2/18). Turning `rateLimitPerMinute` to null removes only the app key. |
 
 ### F. G5: a typed contract per tenant
@@ -136,7 +136,7 @@ the record API.
 | R20 | **Content.** (a) For every **data** collection the caller may read (collection read permission, spec p2/04; a system data collection included, config types excluded): `GET`/`POST /api/{name}`, `GET`/`PATCH`/`DELETE /api/{name}/{id}` with the operations the caller's write permission allows; a resource schema built from the collection's `schema` (`collection-type-schema.v1`, which `collection-definitions` already serves per collection, spec p2/10: the field types, `required`, `enum` from picklists, the constraints, `readOnly`), embedded under `components.schemas` and wrapped in the JSON:API resource envelope, with `deprecated` added (R27); references as relationships with the target `type`; the list parameters (`filter[<field>][<op>]` with the operators of that field's type from `openapi/core/records.yaml`'s matrix, `sort`, `fields[<type>]`, `include` with an `enum` of the relationship paths, `page[…]`). (b) A field the caller's profile has `HIDDEN` (field security, spec p2/24) is **absent**, a `READ_ONLY` one is `readOnly` (to confirm whether `schema` is already filtered per caller; if not, the document applies the record API's own field-read rule). (c) The platform operations an app calls: the operations of kn-protocol's `openapi/**` tagged `x-kn-app-surface: true` (`me`, `me/org-assignments`, `me/permissions`, the files routes, the push device routes, `collection-definitions`, `settings`) merged by `$ref` from a generated `kn-protocol/generated/app-surface.json` (the pattern of `agent-surface.json`). (d) `components.schemas.Error` with the error object and `code` an `enum` of the catalog's codes, `x-kn-error-catalog` a link to `errors.yaml`'s published form. (e) For each collection, `x-kn-validation-rules`: the names of its active validation rules and their `errorField` (never a formula or message), so an app maps `meta.rule` to its own localized text. |
 | R21 | **Identity.** `info.version` is `<contract major>+<definitionVersion>` where `definitionVersion` is the SHA-256 of the served collections' `schemaHash` values (`collection-schema.v1`, each the hash of the collection's schema) in name order; `ETag` is that value; `If-None-Match` answers `304`. `Cache-Control: private, max-age=0, must-revalidate`. A schema change in a collection changes the version, and nothing else does. |
 | R22 | **Same data, one source.** The document is generated from the same collection definitions as `collection-definitions` and from the same permission and field-security filters, by one function in `core-api`; a test fails when a field the schema endpoint serves is missing from the document or the reverse (the agreement `acceptance/metadata-contract/` already checks between the collection schema and the record API, spec p2/10 → Scope). |
-| R23 | **Limits.** The document is served from core's in-memory definitions (no per-request database walk beyond what `collection-definitions` does), capped at `core.openapi.max-bytes` (setting, platform, 262144–33554432, default 8388608); past it `413 OPENAPI_TOO_LARGE` with `meta.hint` "request one collection with `?collection=<name>`". `?collection=<name>` (repeatable) narrows the document to named collections, `404` for one the caller cannot read. |
+| R23 | **Limits.** The document is served from core's in-memory definitions (no per-request database walk beyond what `collection-definitions` does), capped at `api.openapi-max-bytes` (setting, platform, 262144–33554432, default 8388608); past it `413 OPENAPI_TOO_LARGE` with `meta.hint` "request one collection with `?collection=<name>`". `?collection=<name>` (repeatable) narrows the document to named collections, `404` for one the caller cannot read. |
 | R24 | **Generators.** kn-sdk-web's `kn-sdk-types` gains `--from-openapi <url>` (the document in place of `collection-definitions`), producing the same `CollectionTypes`; a recipe in kn-protocol `docs/app-profile.md` names the generators for Swift and Kotlin from the document. CI validates the document with an OpenAPI 3.1 validator and runs `openapi-typescript` over it for the fixture tenant (R32); a Swift or Kotlin generation is documented, not a CI gate (§5 Q6). |
 | R25 | The document never carries a value, a record, a secret, another tenant's name, an org node's id or a setting's value; it describes shapes. A `PORTAL` caller's document lists only what that caller may read (the same filters). |
 
@@ -174,7 +174,7 @@ small.
 | C3 | Assertion: `capp` on every route for `amr` `app`; `cexp`/`cjti` admitted for `amr` `app` on a `ws` route. | no (services) | G3, G4. |
 | C4 | Core's realtime handshake admits `amr` `app` of an active `realtime` app. | yes | G3. |
 | C5 | A per-app budget key and the setting `edge.rate-limit.app-per-minute`, default unlimited. | yes | G4; p2/18's decision. |
-| C6 | `GET /api/openapi.json`, the generated `app-surface.json`, `kn-sdk-types --from-openapi`, the setting `core.openapi.max-bytes`, the error code `OPENAPI_TOO_LARGE`. | yes | G5. |
+| C6 | `GET /api/openapi.json`, the generated `app-surface.json`, `kn-sdk-types --from-openapi`, the setting `api.openapi-max-bytes`, the error code `OPENAPI_TOO_LARGE`. | yes | G5. |
 | C7 | `Deprecation`, `Sunset` and `Link` headers from `x-kn-sunset`; the `deprecated` attribute of collections and fields; the deprecation lint. | yes | G6. |
 | C8 | `meta.warnings` `API_ORIGIN_NOT_ALLOWED` on a connected app. | yes | G9. |
 | C9 | `docs/app-profile.md` and `acceptance/app-profile/`. | no | G8. |
@@ -265,7 +265,7 @@ beside `agent-surface.json`'s); `x-kn-sunset`, `x-kn-replaced-by` in the OpenAPI
 `SESSION_UNBOUND_NEEDS_DPOP`, `REALTIME_NEEDS_FIRST_PARTY`, `OPENAPI_TOO_LARGE`, the warning
 `API_ORIGIN_NOT_ALLOWED`); `asyncapi/realtime.v1.yaml` (the admitted authentication methods);
 `modules/kn-edge/package/platform/setting-definitions.json` (`edge.rate-limit.app-per-minute`);
-core's settings (`core.openapi.max-bytes`); `docs/app-profile.md` (new). kn-sdk-rust: `kn-service`
+core's settings (`api.openapi-max-bytes`); `docs/app-profile.md` (new). kn-sdk-rust: `kn-service`
 assertion (`capp` on every `app` route, `cexp`/`cjti` on a `ws` route for `app`).
 
 kn-core: the config type's members and validator (`connected-app-rules`), the realtime handshake,
@@ -287,3 +287,125 @@ Specs: p5/08, p5/11 (C10's pointer), p8/03, p2/02, p2/18 (the app key), p2/10 (t
 `specs/p10/README.md` (the lead). `inventory/features.yaml` (five new rows, three notes). This
 status line. A **security PR**: it changes kn-identity and kn-edge whole, `core-authz` and the
 assertion parser, so it waits for Craig's review.
+
+## Implementation notes (2026-12-16, first implementer pass)
+
+Built, with tests named in the §6 map unless noted:
+
+- R1-R7: `connected-apps` members and migration `0410_headless_app_profile.sql`; validator codes
+  `FIRST_PARTY_NEEDS_PUBLIC_CODE`, `REQUIRE_DPOP_NEEDS_PUBLIC_REFRESH`, `SESSION_UNBOUND_NEEDS_DPOP`,
+  `REALTIME_NEEDS_FIRST_PARTY`; `firstParty`, `realtime` widen an app and `browserSessionBound=false`
+  unbinds one (core-authz `APP_SWITCHES`, `APP_UNBINDERS`); kn-identity maps the members into
+  `ClientConfig`/`AppLink`, per-app refresh limits only shorten (`refresh::tests::app_limits_are_shortened_only`),
+  and device sessions list a first-party app's sessions.
+- R8: the origin set of the identity CORS answer includes the redirect origins of every active
+  public code-flow app (never credentials): `preflight::tests::public_app_origins_get_cors_without_credentials`.
+- R12 resolved: no route claim existed, so the assertion gains the optional signed claim `rk`
+  (`"ws"`), signed by the edge for an `app` token on a `ws` route and required by the parser for
+  `cexp`/`cjti` with amr `app`; `capp` is signed on every `app` route. Tests live in
+  `kn_edge_core::assertion::tests` (`capp_on_every_app_route`, `app_ws_carries_capp`) and
+  `kn_service::assertion::tests`.
+- R13-R15: core `AppRegistry` (`kn-core/src/app_registry.rs`), refreshed only by `ConfigChanged`
+  (rule 3), consulted by `RecordGate::admit_socket`; R14 needs nothing new (the reconcile revokes
+  the app's grants and the marker closes the socket with 4001).
+- R19-R23, R25: `core_api::openapi` (pure generator, unit-tested incl. `agrees_with_collection_definitions`
+  and the version rule) and `GET /api/openapi.json` in core-authz (`collections::openapi`), setting
+  `api.openapi-max-bytes`, `OPENAPI_TOO_LARGE`, edge route `core.api.openapi`; `app-surface.json` is
+  generated by `kn-protocol/scripts/app-surface.mjs` and embedded through a listed symlink.
+- R26, R27, R29, R31: `kn-protocol/docs/app-profile.md`, the `x-kn-sunset` lint and
+  `generated/deprecations.json` (`scripts/deprecations.test.mjs`).
+
+Not built (each needs a decision or work beyond this pass; the rows stay planned or partial):
+
+- R9: the `meta.warnings` `API_ORIGIN_NOT_ALLOWED` on `connected-apps` reads (needs a read hook and
+  the `edge.cors.allowed-origin-patterns` setting in core). The error code is not yet in `errors.yaml`.
+- R16-R18 (per-app admission budget): needs `kn_rate` app key, the ledger's `Postauth` bundle, the
+  `rate-admission.v1` schema's optional `appId` and the setting `edge.rate-limit.app-per-minute`.
+  Open decision (R17): the edge has no app registry, so "unlimited makes no admission call" cannot see
+  a per-app override; the recommended resolution is that the edge calls admission for every `app`
+  token when the setting or any app override is non-null, signalled by a tenant flag in the bundle.
+- R24 (`kn-sdk-types --from-openapi`), R28 (metric and the headers), the `deprecated` attribute on
+  collection and field definitions, R30 (push seam, depends on p10/13), R32 (the reference client in
+  `acceptance/app-profile/`: written as a plan in `docs/app-profile.md` tests, not yet executable).
+- Tests of the §6 map that need a database or the compose stack (`authz_it::connected_apps::first_party_validation`
+  as a DB test, `realtime::app_handshake_reads_the_registry`, `it::connected_apps::require_dpop_maps_onto_the_client`).
+
+## Implementation notes (2026-12-16, second implementer pass)
+
+Built, with the tests named:
+
+- **R16-R18, R17's open decision.** Resolved as above: no flag in a bundle and no registry in the
+  edge; the setting is the switch (`edge.rate-limit.app-per-minute`, kn-edge package 1.15.0, default
+  `null`, platform and tenant scope). kn-rate gains `KeyKind::App`, `LimitingKey::App`, `app_key`
+  (per minute, `burst_seconds` of burst, hashed client id) and `Postauth.appId`;
+  `rate-admission.v1` gains `appId` and the limiting key `app`; migration `0415_rate_app_key.sql`
+  widens the head table's `key_kind`. Core's ledger reads the setting in the admission transaction
+  and the app's own number from `AppRegistry` (rule 3) through the `AppBudgets` trait; a tenant with
+  no daily budget still admits the app key alone (`app_key_alone_on_an_unlimited_tenant`). "At most
+  two Core calls" holds: the app key joins the one postauth call. A `429` of the app's key carries
+  `meta.budget: app` (`errors.yaml` meta `budget`; kn-edge-core `errors::tests::an_app_denial_names_its_budget`).
+  Tests: kn-core `admission::it::app_key_shares_the_one_admission_call`,
+  `::app_budget_is_off_while_the_setting_is_null`, `::app_key_alone_on_an_unlimited_tenant`;
+  kn-rate `keys::tests::an_app_key_is_per_minute_and_per_client`. Not tested: the edge's choice to
+  call (an `app` token with the setting a number and an unlimited tenant) in a pipeline test; the
+  black-box case `app › limits` covers it.
+- **R9, R10.** `kn-core/src/app_origin_warnings.rs`, a `RecordMeta` (`meta.warnings`) of a
+  single-record read of `connected-apps`, from the tenant's effective `edge.cors.allowed-origin-patterns`
+  (tenant, else platform, else default) read in the read's transaction; `API_ORIGIN_NOT_ALLOWED` is a
+  `findings` code of `errors.yaml`. Units: `app_origin_warnings::tests`. The black-box cases are in
+  the suite.
+- **R24.** `kn-sdk-types --from-openapi <workspace url>` (like `--base-url`, token from
+  `--token-env`) rebuilds each collection's schema from the document: `<Type>Attributes` now carries
+  `x-kn-type`, `x-kn-schema-hash` and `x-kn-relationship-properties`. Test:
+  `codegen/sources.test.ts › tenant OpenAPI source`. The fixture-tenant equality case needs a stack
+  and is in the suite.
+- **R28 (all but the attribute).** `kn_service::Deprecations` (`kn-service/src/deprecation.rs`):
+  a layer inside the trace layer adds `Deprecation: true`, `Sunset` (HTTP-date) and
+  `Link: <successor>; rel="successor-version"` from `generated/deprecations.json` (symlinked into
+  kn-core and passed with `Service::deprecations`), counts `kn_api_deprecated_calls_total{operation}`
+  and records `kn.api.deprecated` on the service's request span; the edge records the route of a
+  deprecated answer on its entry span (`kn.api.deprecated`, `audit::REQUEST_SPAN_FIELDS`). Test:
+  `deprecation::tests`. The edge names its route label, not the operation id, because it holds no
+  operation ids: the service's span names the operation.
+- **R30.** Checked against kn-notify as built: (a) the edge admits an `app` token on a `member`
+  route, and kn-notify takes it, so registration is admitted (not yet run on a stack); (c) the
+  `android` platform and `native.android.app-ids` exist. **Not built (b):** a tenant's own app ids.
+  `native.apple.app-ids` and `native.android.app-ids` are platform-scope and are also the platform
+  client's redirect-scheme list (spec p8/03 R3), so widening them to tenants would let a tenant
+  extend the platform client's schemes. It needs its own key read by kn-notify's registration
+  check (`push/api.rs`, a listed path); left to a slice that touches kn-notify.
+- **R32.** `acceptance/app-profile/` (package, config, `support/reference-client.ts`,
+  `tests/profile.spec.ts`): written, not typechecked with an install and not run on a stack. It
+  borrows the org-tree suite's sign-in driver. The DPoP and private-use-scheme cases of the profile
+  are not in the file yet.
+- **Fixed on the way:** the setting `core.openapi.max-bytes` was in a namespace the core package does
+  not own (`core`), which failed `migrate` in every DB test; it is `api.openapi-max-bytes` (fixed upstream in the same way).
+
+**Remains:** R28's `deprecated` attribute on collection and field definitions (a column on
+`collection` and `field`, the kernel spec, `collection-definitions`, config plan and the
+generated types; the document generator already reads it from the served definition); R30 (b);
+running the suite; `x-kn-sunset` fixture operations to prove the headers on a stack.
+
+## Implementation notes (2026-12-16, third pass)
+
+- R28 `deprecated`: a boolean on `collections` and `fields` (migration `0416_deprecated_attribute.sql`,
+  kernel members, `define.rs` key lists, the served definition and its two JSON Schemas). The OpenAPI
+  generator already read it; `authz_it::definition_reads::deprecated_is_served_and_drawn_into_the_document`
+  proves the flag reaches the document. The deprecated fixture operation is a test on the listener
+  router (`kn-service router::tests`), not a production route; the stack-level case runs only when
+  `DEPRECATED_FIXTURE` names an operation.
+- R30 (b): the tenant setting `notify.push.app-ids` (array, tenant scope, admin exposure) extends
+  the registration check of `native.apple.app-ids` and `native.android.app-ids` for that workspace
+  only (`Values::registration_app_ids`). The platform lists also hold the platform client's redirect
+  schemes, so they are not widened. Sending to a tenant's own app id still needs a platform
+  credential bound to that id: the sender and the vault read the platform lists only.
+- R9's `app_origin_warnings.rs` is advisory (`meta.warnings` on a read) and enforces nothing, so it is
+  not a security path and is not added to `.github/security-paths.yaml`.
+- R16-R18: `kn_edge_core::pipeline::tests::an_app_token_asks_core_for_its_budget_only_when_the_setting_is_a_number`
+  is the edge-decision pipeline test of the app admission call.
+- R24: `--from-openapi` read the document through the JSON:API client, which refuses the
+  `application/vnd.oai.openapi+json` media type; it now downloads the file and parses it. CLI cases:
+  `kn-sdk-web/packages/sdk/src/codegen/sources.test.ts`.
+- R32: the suite gained the DPoP cases (bound code needs a proof; refresh is bound; another key revokes
+  the family; an unbound-session app survives sign-out), the private-use native scheme case, and the
+  push registration case. Typechecked with `tsc --noEmit`; not run on a stack.

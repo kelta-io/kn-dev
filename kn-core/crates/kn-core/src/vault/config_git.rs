@@ -255,7 +255,7 @@ impl Capability {
             credential_type: GITHUB_TOKEN,
             binding: digest,
         };
-        let Ok(secret) = core_vault::open(&self.keys, &slot, &envelope) else {
+        let Ok(secret) = core_vault::open(&self.keys, &slot, &envelope).await else {
             return Ok(Err(Unavailable("the credential's envelope does not open")));
         };
         let Some(token) = secret.expose().get("token").and_then(Value::as_str).map(str::to_owned) else {

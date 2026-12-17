@@ -57,7 +57,7 @@ impl Harness {
             .call(Method::POST, &api_path(t, "org-nodes"), t, Some(t.admin), Some(node))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()
+        crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()
     }
 
     /// `b`'s tree.
@@ -103,7 +103,7 @@ impl Harness {
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         if let Some(found) = body["data"].as_array().and_then(|rows| rows.first()) {
-            return Uuid::parse_str(found["id"].as_str().unwrap()).unwrap();
+            return crate::testing::parse_any(found["id"].as_str().unwrap()).unwrap();
         }
         let (status, body) = self.post(t, t.admin, "profiles", json!({"name": READERS})).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -111,7 +111,7 @@ impl Harness {
         let grant = json!({"profileId": profile, "permissionName": "API_ACCESS"});
         let (status, body) = self.post(t, t.admin, "profile-system-permissions", grant).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        Uuid::parse_str(&profile).unwrap()
+        crate::testing::parse_any(&profile).unwrap()
     }
 
     /// A reader of `b` with [`READERS`] at the root and at `node`: the binding at `node`.
@@ -121,7 +121,7 @@ impl Harness {
         let reader = self.user(t, email, READERS).await;
         let (status, body) = self.assign(t, t.admin, reader, node, profile).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        let assignment = Uuid::parse_str(&resource_id(&body)).unwrap();
+        let assignment = crate::testing::parse_any(&resource_id(&body)).unwrap();
         (reader, Binding { node, assignment })
     }
 
@@ -152,6 +152,7 @@ impl Harness {
         rest: &str,
     ) -> (StatusCode, Value, reqwest::header::HeaderMap) {
         let path = api_path(&self.b, rest);
+        let path = crate::testing::wire_path(self.registry.prefixes(), &path);
         let assertion =
             self.running
                 .signer

@@ -94,7 +94,10 @@ async fn decide_via(
     ids: &[&str],
     access: RecordAccess,
 ) -> Vec<bool> {
-    let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+    let ids: Vec<String> = ids
+        .iter()
+        .map(|id| records.engine().wire_id(h.b.id, COLLECTION, id))
+        .collect();
     // The bundle follows a grant or scope change; the decision reads the converged one.
     let mut last = None;
     for _ in 0..200 {
@@ -215,7 +218,10 @@ async fn missing_and_unreadable_answer_the_same(pool: PgPoolOptions, connect: Pg
     assert_eq!(unknown, [false]);
 
     let scope = h.scope(&h.b).await;
-    let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+    let ids: Vec<String> = ids
+        .iter()
+        .map(|id| records.engine().wire_id(h.b.id, COLLECTION, id))
+        .collect();
     let (exists, answers) = record_tools::records_exist(&records, &scope, COLLECTION, &ids)
         .await
         .unwrap();
@@ -292,7 +298,7 @@ async fn decides_at_the_assertions_binding(pool: PgPoolOptions, connect: PgConne
     drop(admin);
     let (status, body) = h.assign(&h.b, h.b.admin, owner, x, readers).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let at_x_assignment = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let at_x_assignment = crate::testing::parse_any(&resource_id(&body)).unwrap();
 
     let placed = json!({"data": {"type": COLLECTION, "attributes": {"title": "x"},
         "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": x.to_string()}}}}});
@@ -307,8 +313,8 @@ async fn decides_at_the_assertions_binding(pool: PgPoolOptions, connect: PgConne
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let at_x = resource_id(&body);
-    let ids = vec![at_x.clone()];
     let (records, _gate) = state(&h).await;
+    let ids = vec![records.engine().wire_id(h.b.id, COLLECTION, &at_x)];
     settled(&records, &h, owner, &[&at_x], RecordAccess::Update, &[true]).await;
 
     let ask = |binding, access| {
@@ -360,7 +366,7 @@ async fn answers_within_the_users_reach(pool: PgPoolOptions, connect: PgConnectO
     drop(admin);
     let (status, body) = h.assign(&h.b, h.b.admin, owner, x, profile).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let assignment = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let assignment = crate::testing::parse_any(&resource_id(&body)).unwrap();
 
     let at_root = note(&h, owner, "root").await;
     let placed = json!({"data": {"type": COLLECTION, "attributes": {"title": "x"},
@@ -376,9 +382,11 @@ async fn answers_within_the_users_reach(pool: PgPoolOptions, connect: PgConnectO
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let at_x = resource_id(&body);
-    let ids = vec![at_root.clone(), at_x.clone()];
-
     let (records, _gate) = state(&h).await;
+    let ids = [&at_root, &at_x]
+        .into_iter()
+        .map(|id| records.engine().wire_id(h.b.id, COLLECTION, id))
+        .collect::<Vec<_>>();
     settled(
         &records,
         &h,

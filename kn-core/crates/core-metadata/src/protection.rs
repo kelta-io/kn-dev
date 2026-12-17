@@ -200,6 +200,59 @@ impl Protected {
         }
     }
 
+    /// Makes the tenant's `ACTIVE` field DEK available before the stage that seals (spec p10/18
+    /// R8, R10): a write that must seal and cannot get it commits nothing, `503 KEY_UNAVAILABLE`
+    /// when the provider did not answer and `409 TENANT_KEY_REVOKED` when the key is revoked or
+    /// destroyed. A write with no protected value needs no key and is never affected.
+    pub async fn ensure_key(&self, keys: Option<&FieldKeys>, tenant: Option<Uuid>) -> Result<(), WriteError> {
+        if self.0.values().all(|value| value.expose().is_null()) {
+            return Ok(());
+        }
+        let (Some(keys), Some(tenant)) = (keys, tenant) else {
+            return Ok(());
+        };
+        keys.ensure_seal(core_protection::Owner::Tenant(tenant), core_protection::PURPOSE_FIELD)
+            .await
+            .map_err(|error| match error {
+                core_protection::KeyError::Unavailable => WriteError::Unavailable {
+                    code: "KEY_UNAVAILABLE",
+                    detail: "The encryption key service did not answer; nothing was written".to_owned(),
+                    retry_after_secs: 5,
+                },
+                core_protection::KeyError::Revoked | core_protection::KeyError::Destroyed => WriteError::Conflict {
+                    code: "TENANT_KEY_REVOKED",
+                    detail: "This tenant's encryption keys are revoked; protected values cannot be written".to_owned(),
+                    meta: serde_json::Map::new(),
+                },
+                core_protection::KeyError::Unknown | core_protection::KeyError::Invalid => {
+                    WriteError::Internal("a protected write could not get its key".into())
+                }
+            })
+    }
+
+    /// [`Self::seal`], asking for the key once more when the cache lost it since [`Self::ensure_key`]
+    /// (spec p10/18 R19: a broadcast evicts a pod's keys, the pod's own first key included, so a
+    /// seal can meet an evicted cache between the two). A write that still cannot get the key
+    /// commits nothing, `503 KEY_UNAVAILABLE`.
+    pub async fn seal_ready(
+        &self,
+        keys: Option<&FieldKeys>,
+        tenant: Option<Uuid>,
+        collection: &Collection,
+        id: Uuid,
+    ) -> Result<Vec<SealedColumn>, WriteError> {
+        match self.seal(keys, tenant, collection, id) {
+            Err(WriteError::Unavailable {
+                code: "KEY_UNAVAILABLE",
+                ..
+            }) => {
+                self.ensure_key(keys, tenant).await?;
+                self.seal(keys, tenant, collection, id)
+            }
+            other => other,
+        }
+    }
+
     /// The map as columns of record `id`, each value sealed to its slot (R18). A failed seal is
     /// an internal error, and commits nothing (R3).
     pub fn seal(
@@ -225,9 +278,20 @@ impl Protected {
                 } else {
                     let slot = slot(tenant, collection, id, field)
                         .ok_or_else(|| WriteError::Internal(format!("field {name} has no slot")))?;
-                    let sealed = keys
-                        .seal(&slot, value.expose())
-                        .map_err(|error| WriteError::Internal(format!("field {name}: {error}")))?;
+                    let sealed = keys.seal(&slot, value.expose()).map_err(|error| match error {
+                        core_protection::SealFailure::KeyUnavailable => WriteError::Unavailable {
+                            code: "KEY_UNAVAILABLE",
+                            detail: "The encryption key service did not answer; nothing was written".to_owned(),
+                            retry_after_secs: 5,
+                        },
+                        core_protection::SealFailure::KeyRevoked => WriteError::Conflict {
+                            code: "TENANT_KEY_REVOKED",
+                            detail: "This tenant's encryption keys are revoked; protected values cannot be written"
+                                .to_owned(),
+                            meta: serde_json::Map::new(),
+                        },
+                        other => WriteError::Internal(format!("field {name}: {other}")),
+                    })?;
                     Some(sealed)
                 };
                 Ok(SealedColumn {
@@ -282,6 +346,11 @@ impl Sealed {
     /// The field's ciphertext: `None` when it was not selected, `Some(None)` for `null`.
     pub fn get(&self, field: &str) -> Option<Option<&[u8]>> {
         self.0.get(field).map(Option::as_deref)
+    }
+
+    /// The ciphertexts of the row's selected protected fields.
+    pub fn envelopes(&self) -> impl Iterator<Item = &[u8]> {
+        self.0.values().filter_map(|envelope| envelope.as_deref())
     }
 
     /// Whether the row holds no selected protected field.

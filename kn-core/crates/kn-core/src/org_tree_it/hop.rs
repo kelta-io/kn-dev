@@ -25,7 +25,7 @@ impl Fixture {
     }
 
     /// A member holding a `Standard User` assignment at `node`: (user, assignment).
-    async fn member_at(&self, t: &Tenant, email: &str, node: Uuid) -> (Uuid, Uuid) {
+    pub(super) async fn member_at(&self, t: &Tenant, email: &str, node: Uuid) -> (Uuid, Uuid) {
         let user = self.member(t, email, None).await;
         let assignment = self.assignment(t, user, node, "Standard User").await;
         (user, assignment)

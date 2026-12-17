@@ -557,13 +557,41 @@ fn shared_endpoint() -> Result<(String, u16, u16), String> {
     shared_endpoint_named(&shared_name())
 }
 
-/// Concurrent callers (one per nextest process) race on the container name: Docker lets one
-/// create it, and the others wait for it to run. Every path loops until [`SHARED_READY_TIMEOUT`],
-/// never a count of attempts, and the error names the last Docker failure and the last state
-/// seen. A caller removes a container only by the id it inspected, and only once that instance
-/// stayed in one non-running state for [`SHARED_STUCK_AFTER`]: never one another caller is
-/// still starting, nor a newer instance of the same name.
+fn shared_dir(name: &str) -> Result<std::path::PathBuf, String> {
+    let dir = std::env::temp_dir().join(name);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+fn running_endpoint(name: &str) -> Result<(String, u16, u16), String> {
+    let (host, port) = published(name, 4222)?;
+    let (_, monitor_port) = published(name, 8222)?;
+    endpoint_ready(&host, port, monitor_port)?;
+    Ok((host, port, monitor_port))
+}
+
+/// A running fixture serves callers directly. When a fixture needs to start, one process on
+/// the runner creates or recovers it while the others wait on the same lock as its creator.
 fn shared_endpoint_named(name: &str) -> Result<(String, u16, u16), String> {
+    if shared_state(name)?.is_some_and(|instance| instance.status == "running")
+        && let Ok(endpoint) = running_endpoint(name)
+    {
+        return Ok(endpoint);
+    }
+    let path = shared_dir(name)?.join("startup");
+    let bootstrap = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    bootstrap.lock().map_err(|e| format!("{}: {e}", path.display()))?;
+    wait_for_shared(name)
+}
+
+/// Only the bootstrap lock's holder starts a fixture or replaces a stuck instance. The wait
+/// rechecks Docker after taking the lock because its previous holder may have started the server.
+fn wait_for_shared(name: &str) -> Result<(String, u16, u16), String> {
     let started = Instant::now();
     let deadline = started + SHARED_READY_TIMEOUT;
     let mut last_error = String::from("none");
@@ -577,11 +605,7 @@ fn shared_endpoint_named(name: &str) -> Result<(String, u16, u16), String> {
             Some(instance) if instance.status == "running" => {
                 last_state = format!("running ({})", short_id(&instance.id));
                 waiting = None;
-                let ready = published(name, 4222).and_then(|(host, port)| {
-                    let (_, monitor_port) = published(name, 8222)?;
-                    endpoint_ready(&host, port, monitor_port).map(|()| (host, port, monitor_port))
-                });
-                match ready {
+                match running_endpoint(name) {
                     Ok(endpoint) => return Ok(endpoint),
                     Err(e) => last_error = e,
                 }
@@ -726,8 +750,7 @@ impl SharedNats {
         let (host, port, monitor_port) = tokio::task::spawn_blocking(shared_endpoint)
             .await
             .map_err(|e| e.to_string())??;
-        let dir = std::env::temp_dir().join(shared_name());
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let dir = shared_dir(&shared_name())?;
         let deadline = Instant::now() + SHARED_LEASE_TIMEOUT;
         let (slot, lease) = loop {
             let start = usize::try_from(Uuid::new_v4().as_u128() % SHARED_ACCOUNTS as u128).unwrap_or(0);

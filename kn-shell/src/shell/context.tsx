@@ -4,7 +4,8 @@ import type { ModuleRouteRef } from '@kn/blocks';
 import type { PrincipalPermissions } from '@kn/sdk';
 import type { Messages } from '@kn/ui';
 import { createContext, type ReactNode, useContext } from 'react';
-import type { IssuerClient } from '../auth/issuerClient.ts';
+import type { StartOutcome } from '../auth/impersonation.ts';
+import type { ImpersonationRequest, IssuerClient } from '../auth/issuerClient.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
 import type { SwitchOutcome } from '../auth/switch.ts';
 import type { ShellConfig } from '../boot/config.ts';
@@ -75,6 +76,13 @@ export interface ShellValue {
    * changed nothing.
    */
   readonly switchAssignment: (assignmentId: string) => Promise<SwitchOutcome>;
+  /**
+   * Opens an impersonation of a user with the person's own token and, on `started`, holds its token
+   * in this tab's memory and boots the shell again as the target (kn-dev spec p10/14 R39, R50).
+   */
+  readonly startImpersonation: (request: ImpersonationRequest, targetName: string) => Promise<StartOutcome>;
+  /** Ends the impersonation this tab holds and boots again as the person (R44). */
+  readonly endImpersonation: () => Promise<boolean>;
 }
 
 const ShellContext = createContext<ShellValue | null>(null);

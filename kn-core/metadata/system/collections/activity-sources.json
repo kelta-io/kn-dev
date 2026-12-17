@@ -3,6 +3,7 @@
   "displayName": "Activity sources",
   "description": "What a record's activity timeline reads (spec p2/30 → Activity sources). Only packages write it.",
   "table": "activity_source",
+  "idPrefix": "aso",
   "fieldGrants": false,
   "readOnly": true,
   "naturalKey": [

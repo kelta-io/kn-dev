@@ -1,6 +1,6 @@
 # P10.02 — Atomic multi-record writes: `POST /api/operations`, all-or-nothing, with an idempotency key
 
-> **Status:** ⚪ Draft (2026-12-15). Not a security slice by itself: it adds no permission, reads no
+> **Status:** 🟡 Built (2026-12-15; acceptance specs written, not yet run on a stack). Decisions of §5 as recommended; the deviations are listed under *Built* at the end. Not a security slice by itself: it adds no permission, reads no
 > secret and relaxes no check, because every operation runs the whole record entry as the caller.
 > It does add a route and a table that hold request bodies, and it touches the record write path,
 > so the implementation PR is checked against `.github/security-paths.yaml` (it names `core-query`
@@ -220,3 +220,36 @@ contract's optional `dryRun` member if Q4 is taken.
 `kn-sdk-rust` docs (the helper), `specs/p2/40-jsonapi-conformance.md` (D9 now points here),
 `specs/p5/14-mcp.md`'s `bulk_apply` row, `inventory/features.yaml`, `specs/p10/README.md` and this
 status line.
+
+## Built
+
+What the build changed against this text (2026-12-15), each a decision of the implementer:
+
+- **`ATOMIC_TIMEOUT` (`504`)** is the deadline's code. `REQUEST_TIMEOUT` is `408` in the catalog (module
+  routes), so R20's `504 REQUEST_TIMEOUT` became a new code. `meta.limit` is the deadline in ms.
+- **`meta.operation` of `OPERATION_NEEDS_APPROVAL`** is the string `atomic-operations` (R13 says an
+  integer; R8's refusal names the request, not an operation). Every other atomic error carries the index.
+- **Collections that need their own transaction preparation** (`Gate::borrows` false: users, org
+  assignments, profiles and permission collections, the UI-input collections, a metadata guard) are
+  `403 FORBIDDEN` at their operation (R9). R24's config writes are the plain config collections
+  (`global-picklists`, `seal-rules` and the like); a definition change (`collections`, `fields`) is
+  `ATOMIC_DDL_MIXED` next to any other operation and is not otherwise run by this route.
+- **The flow tool's schema** is `schemas/flows/tools/record.transaction.v1.schema.json` (the repo's
+  convention), not `schemas/flows/record-transaction.v1.json`. A flow's `record.transaction` shares the
+  engine; each operation runs as the matching record tool call (flow access per collection), and
+  the module-call budget is per operation there (one `WriteSession` per call), per request on the route.
+- **Retention** is a hours-based `Log` (`Unit::Hours`) in `core_jobs::retention`; its test is
+  `kn_core::records_it::retention::idempotency_keys_go_after_their_window_in_hours`.
+- **Q4 (the hook's `dryRun` flag) is not built.** The hook input is the WIT record `kn:extension/types.write`;
+  a new member is an ABI change of the world (every compiled component and the vectors), not an optional
+  defaulted member. Hooks run in a dry run as R15 says and the documentation says so; the flag waits for the
+  next world version.
+- **`kn-sdk-web`** has the pure request builder and error mapper (`@kn/sdk` `atomic.ts`); the HTTP client
+  does not send the extension media type yet (no consumer).
+- **Not run here:** `acceptance/api/tests/atomic-operations.spec.ts` and
+  `acceptance/automation/tests/record-transaction.spec.ts` need a stack; `module-records.spec.ts` does not
+  exist in this tree, so R27's black-box case is the SDK unit test only. Not built as separate tests:
+  `module_call_budget_is_per_request` (the budget is the shared `WriteSession`'s, covered by the engine
+  passing one session), `deadline_drops_the_transaction` and `deadlock_is_503_without_a_partial_write`
+  (the route drops the transaction on the timeout and `db_error` maps the deadlock; both are plain
+  dropping and mapping, with no test of their own).

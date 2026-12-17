@@ -15,6 +15,10 @@
 /kn/src/serve.rs @cklinker
 # spec p3/15: the Phase 3 test stacks' kn-core trusts this CA, so it decides what their outbound TLS accepts
 /github-stand-in/certs/ @cklinker
+# spec p10/16: the vendor stand-in fixture: its test CA, leaf and token endpoint decide what the connector test stacks' core trusts as a vendor (R36)
+/compose/vendor-stand-in/ @cklinker
+# spec p10/16: the connector test overlay: puts the vendor stand-in on the stack's network under the host its CA vouches for (R36)
+/compose/overlays/connectors.yaml @cklinker
 # spec p4/15: core's CA bundle in the Phase 4 test stacks decides what their outbound TLS accepts
 /compose/test-ca-bundle.test-only.pem @cklinker
 # spec p4/15: the module fixture's certificates decide what the Phase 4 test stacks' outbound TLS accepts
@@ -87,6 +91,10 @@
 /kn-sdk-rust/crates/kn-db/src/migrate.rs @cklinker
 # spec p9/03: Condition::Reach in every read scope (R20)
 /kn-core/crates/core-query/src/scope.rs @cklinker
+# spec p10/09: the one table that decodes a request's id against its collection's prefix (R21-R23, R30)
+/kn-core/crates/core-model/src/prefixes.rs @cklinker
+# spec p10/09: a body linkage id is decoded against its target's prefix before any write (R22)
+/kn-core/crates/core-api/src/body.rs @cklinker
 # spec p9/03: the reach condition and orgNode's filters, sort and include refusals (R16, R20)
 /kn-core/crates/core-query/src/grammar.rs @cklinker
 # spec p9/03: how a reach renders: the array or the closure subquery (R20)
@@ -127,6 +135,8 @@
 /kn-core/crates/core-modules/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-wasm/ @cklinker
+# spec p10/15: core's view of the connected apps (active, realtime, per-app budget): it admits a realtime socket and sets an app's rate key, changed only by ConfigChanged (R13, R17)
+/kn-core/crates/kn-core/src/app_registry.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/kn-core/src/module_signing.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
@@ -165,6 +175,28 @@
 /kn-core/crates/core-settings/src/definitions.rs @cklinker
 # spec p9/07: a node admin's setting writes, reads and choices: the marks, the reach and the placed choices (R29, R30)
 /kn-core/crates/core-settings/src/node_admin.rs @cklinker
+# spec p10/16: vendor connectors: the call function, the request record's allowlist and redaction, the inbound match and the limits; calls outside destinations a tenant chose (spec p10/16 R11, R17, R22).
+/kn-core/crates/core-connectors/ @cklinker
+# spec p10/16: the connector adapters: the receiver's unauthenticated route, the token store and the three call doors (spec p10/16 R6, R20-R24, R30).
+/kn-core/crates/kn-core/src/connectors.rs @cklinker
+# spec p10/16: the connector adapters: the receiver's unauthenticated route, the token store and the three call doors (spec p10/16 R6, R20-R24, R30).
+/kn-core/crates/kn-core/src/connectors/ @cklinker
+# spec p10/16: the connector save rules: what a connector may name, its record allowlist and when it may be enabled (spec p10/16 R2, R17).
+/kn-core/crates/core-metadata/src/connectors.rs @cklinker
+# spec p10/16: the connector save rules: what a connector may name, its record allowlist and when it may be enabled (spec p10/16 R2, R17).
+/kn-core/crates/core-metadata/src/connectors/ @cklinker
+# spec p10/18: the key hierarchy: the envelope, the DEK cache, the provider trait and the local KEK (R43)
+/kn-core/crates/core-protection/ @cklinker
+# spec p10/18: the key directory, the KMS adapter client, the key actions and the operator commands (R43)
+/kn-core/crates/kn-core/src/protection/ @cklinker
+# spec p10/18: the key tables and their isolation (R2, R43)
+/kn-core/crates/kn-core/migrations/0312_data_keys.sql @cklinker
+# spec p10/18: the KMS adapter protocol core calls (R13, R43)
+/kn-protocol/openapi/external/kms-adapter.v1.yaml @cklinker
+# spec p10/18: the KMS stand-in fixture: its CA and token decide what a test stack's core trusts as a KMS (R43, R44)
+/compose/kms-stand-in/ @cklinker
+# spec p10/18: the data-key admin contract: who may revoke, restore, rotate and destroy a tenant's keys (R27-R32)
+/kn-protocol/openapi/core/data-keys.yaml @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-vault/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
@@ -185,6 +217,16 @@
 /kn-core/crates/core-config-git/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/kn-core/src/config_git/transport.rs @cklinker
+# spec p10/05: a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants
+/kn-core/crates/core-metadata/src/lookups.rs @cklinker
+# spec p10/05: a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants
+/kn-core/crates/core-metadata/src/lookups/ @cklinker
+# spec p10/05: a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants
+/kn-core/crates/core-metadata/src/lookup_refs.rs @cklinker
+# spec p10/05: the registry that gives formulas their tenant's lookup tables and decision tables (refreshed only from ConfigChanged)
+/kn-core/crates/kn-core/src/host_data.rs @cklinker
+# spec p10/05: the registry that gives formulas their tenant's lookup tables and decision tables (refreshed only from ConfigChanged)
+/kn-core/crates/kn-core/src/lookup_tools.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-metadata/src/pipeline.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
@@ -425,6 +467,20 @@
 /kn-core/crates/kn-core/src/api_calls/ @cklinker
 # spec p6/10: the apis checks: approved host, credential binding equality, denied headers and the derived tool rows
 /kn-core/crates/core-metadata/src/apis.rs @cklinker
+# spec p2/47: the seal admission: which stored records refuse an update or a delete, who overrides, and the audit of each override and rule change
+/kn-core/crates/core-metadata/src/seal.rs @cklinker
+# spec p2/47: the seal admission's tests
+/kn-core/crates/core-metadata/src/seal/ @cklinker
+# spec p2/47: the seal-rules collection: its access, its attributes' access class and its natural key
+/kn-core/metadata/system/collections/seal-rules.json @cklinker
+# spec p10/01: the transition engine: who may move a record between states, the guard, the one writer of a bound field, the stage trail and the audit of each lifecycle change
+/kn-core/crates/core-metadata/src/lifecycles.rs @cklinker
+# spec p10/01: the transition engine's tests
+/kn-core/crates/core-metadata/src/lifecycles/ @cklinker
+# spec p10/01: the lifecycles collection: its access, its attributes' access class and its natural key
+/kn-core/metadata/system/collections/lifecycles.json @cklinker
+# spec p10/01: the record-transitions collection: the append-only stage history, its read scope and its tree scope
+/kn-core/metadata/system/collections/record-transitions.json @cklinker
 # spec p6/10: the egress-hosts checks: which outside hosts a tenant's flows may call, and their audit
 /kn-core/crates/core-metadata/src/egress_hosts.rs @cklinker
 # spec p6/10: the credential types and their binding properties: a change widens what a secret may be sent to
@@ -473,6 +529,38 @@
 /kn-core/crates/core-flow-runs/ @cklinker
 # spec p9/06: schedules at the root, fan-out over a node type, runAs at the root (R21–R25)
 /kn-core/crates/core-jobs/ @cklinker
+# spec p10/06: canonical hashes of a run's inputs and results, its stages and failure policy: what replay and close rest on (R8, R24, R32)
+/kn-core/crates/core-calculations/ @cklinker
+# spec p10/12: what leaves for a model provider and what is trusted of the answer: the prompt template, the canonical request hash recordings replay on, the wire shapes, output validation and the cost (R6, R12, R13, R18, R32)
+/kn-core/crates/core-llm/ @cklinker
+# spec p10/12: the LLM step: the model call outside the step transaction, the credential read, the call rows and recordings
+/kn-core/crates/kn-core/src/llm/ @cklinker
+# spec p10/12: the model and prompt save rules: the approved host, the credential binding, immutable published versions
+/kn-core/crates/core-metadata/src/llm.rs @cklinker
+# spec p10/12: the llm tables and their tenant and node policies
+/kn-core/crates/kn-core/migrations/0380_llm.sql @cklinker
+# spec p10/17: decides which columns leave the platform: the secret, encrypted and server-only refusals, the pii and sensitive gates, redactions and the keyed pseudonym (R6-R10, R31)
+/kn-core/crates/core-analytics/ @cklinker
+# spec p10/17: renders the published views a read-only login reads, with the tenant baked in, and checks the reader role and the catalog (R13-R16, R21-R23, R38)
+/kn-sdk-rust/crates/kn-db/src/analytics.rs @cklinker
+# spec p10/17: the grants route and the maintenance job: which login reads which tenant's published schemas, and their revoke on expiry (R22, R24, R25, R30)
+/kn-core/crates/kn-core/src/analytics/ @cklinker
+# spec p10/17: the tombstone every hard delete writes in its own transaction (R16)
+/kn-core/crates/core-metadata/src/tombstone.rs @cklinker
+# spec p10/20: decides when scheduled jobs run, whether a day is a working day and when a period's cutoff passes (R10–R14, R21–R24)
+/kn-core/crates/core-calendars/ @cklinker
+# spec p10/20: the calendar evaluation route's read gate (R18)
+/kn-core/crates/core-api/src/calendars.rs @cklinker
+# spec p10/20: the calendar flow tools read as the run's node (R19)
+/kn-core/crates/kn-core/src/calendar_tools.rs @cklinker
+# spec p10/05: decides rule outcomes in validation, approval and flow conditions: the pure decision-table evaluator and its hit policies (R17-R30)
+/kn-core/crates/core-decisions/ @cklinker
+# spec p10/05: the decision-table evaluation route's VIEW_SETUP gate (R31)
+/kn-core/crates/core-api/src/decisions.rs @cklinker
+# spec p10/05: the save-time checks and the table loader that rules and approvals read (R19, R33)
+/kn-core/crates/core-metadata/src/decisions.rs @cklinker
+# spec p10/05: the decision flow tool reads tables as the run's node (R32)
+/kn-core/crates/kn-core/src/decision_tools.rs @cklinker
 # spec p9/06: approvals at the record's node, the move lock and approver filtering by node (R26–R29)
 /kn-core/crates/core-approvals/ @cklinker
 # spec p9/06: the Emitter's reach check of an event's node (R38)
@@ -621,6 +709,14 @@
 /kn-protocol/schemas/internal/federated-user.v1.schema.json @cklinker
 # spec p9/09: the node create and its refusals
 /kn-protocol/openapi/internal/federated-users.yaml @cklinker
+# spec p10/14: core's one decision of a staff impersonation: who may act as whom, and the refusals
+/kn-protocol/openapi/internal/impersonation-checks.yaml @cklinker
+# spec p10/14: the body and the allow of that decision
+/kn-protocol/schemas/internal/impersonation-check.v1.schema.json @cklinker
+# spec p10/14: the route that mints a token acting as another user
+/kn-protocol/openapi/identity/impersonations.yaml @cklinker
+# spec p10/14: the request and the resource of that route; its token is shown once
+/kn-protocol/schemas/identity/impersonation.v1.schema.json @cklinker
 # spec p9/09: kn-identity's page routes, home-realm discovery and the picker's other-method link among them
 /kn-protocol/openapi/identity/oidc.yaml @cklinker
 # spec p9/09: combine: how node values of a security setting fold along the path, so a child only tightens
@@ -689,3 +785,121 @@
 /compose/overlays/split.p9.gate.yaml @cklinker
 # spec p9/14: it keeps the checkout-reading client document host out of every gate stack from Phase 8 on (C5)
 /compose/overlays/p8.gate.yaml @cklinker
+# spec p10/02: the atomic route: runs each operation as the caller through the record entry, resolves local ids, scopes the idempotency key to the calling principal and commits the group with its events
+/kn-core/crates/core-api/src/atomic.rs @cklinker
+# spec p10/02: the atomic route's idempotency key store: the key's principal scope, the request digest and the replay of a stored answer
+/kn-core/crates/core-api/src/atomic/ @cklinker
+# spec p10/02: the group checks: invariants over one request's writes, run before the commit, which a single write is not allowed to skip
+/kn-core/crates/core-metadata/src/group_check.rs @cklinker
+# spec p10/02: the atomic operations contract: the extension media type admitted on one route, the idempotency key and the limits
+/kn-protocol/openapi/core/operations.yaml @cklinker
+# spec p10/02: the atomic operations document shapes
+/kn-protocol/schemas/core/atomic-operations.v1.schema.json @cklinker
+# spec p10/04: the ledger's append-only and balance trigger functions, which bind every database role
+/kn-core/crates/kn-core/migrations/0300_ledger.sql @cklinker
+# spec p10/04: the ledger attribute's validator and apply: the system fields, the forced restrict references and the guard DDL
+/kn-core/crates/core-metadata/src/ledger.rs @cklinker
+# spec p10/04: the ledger's group check and posting stamp: balance per currency and node, the content hash behind the posting key
+/kn-core/crates/core-metadata/src/ledger_group.rs @cklinker
+# spec p10/04: the ledger attribute's contract
+/kn-protocol/schemas/metadata/ledger.v1.schema.json @cklinker
+# spec p10/03: the currencies and fx_rate tables: their row-level policies and the exclusion constraint that keeps one rate per pair and period
+/kn-core/crates/kn-core/migrations/0260_money.sql @cklinker
+# spec p10/03: the MONEY write check: the exact scale, the fixed or allowed currency and the bounds, never rounding a value
+/kn-core/crates/core-metadata/src/money.rs @cklinker
+# spec p10/03: the currency retention guard and the fx-rates write checks that every conversion trusts
+/kn-core/crates/core-metadata/src/currencies.rs @cklinker
+# spec p10/07: the snapshot digest and the spec save rules: what a replay or an audit trusts as the pinned inputs
+/kn-core/crates/core-metadata/src/snapshots/ @cklinker
+# spec p10/07: the data snapshot routes: capture and read decide what a caller may pin and see again
+/kn-core/crates/kn-core/src/data_snapshots.rs @cklinker
+# spec p10/07: capture, read-time visibility, verify, diff, hold and retention of data snapshots
+/kn-core/crates/kn-core/src/data_snapshots/ @cklinker
+# spec p10/07: the snapshot flow tools capture and read as the run's identity
+/kn-core/crates/kn-core/src/snapshot_tools.rs @cklinker
+# spec p10/07: the data snapshot contract: agent exposure refused, tree scope reach
+/kn-protocol/openapi/core/data-snapshots.yaml @cklinker
+# spec p10/07: the stored snapshot's collection: read-only to every caller but its own routes
+/kn-core/metadata/system/collections/data-snapshots.json @cklinker
+# spec p10/19: the audit seal, retention, verify and signing-key modules: the leaf, the block signature, whole-block deletion and the anchor (R22-R29, R34)
+/kn-core/crates/kn-core/src/audit_chain/ @cklinker
+# spec p10/19: the contract of the audit verification, export and public-key routes (R27, R34, R36)
+/kn-protocol/openapi/core/audit-chain.yaml @cklinker
+# spec p10/19: the audit tables' column privileges (append-only by privilege, R28) and the SECURITY DEFINER retention and redaction functions
+/kn-core/crates/kn-core/migrations/0310_audit_store.sql @cklinker
+# spec p10/19: the tenant's own audit types (the writer's lookup by tenant and name) and the touch mode column a profile marks writes with
+/kn-core/crates/kn-core/migrations/0311_audit_custom_types.sql @cklinker
+# spec p10/19: the owner of a module-defined audit type: only that module install records rows of it (R16)
+/kn-core/crates/kn-core/migrations/0313_audit_module_types.sql @cklinker
+# spec p10/19: the contract of the port a module records audit rows through: no actor, tenant or client member in its input (R16)
+/kn-protocol/schemas/ports/kn-core.audit.v1.schema.json @cklinker
+# spec p10/19: the module client of the audit port: the actor is the call's, never the input's (R16)
+/kn-sdk-rust/crates/kn-module/src/audit.rs @cklinker
+# spec p10/19: the touch hook: which record writes and approval decisions the audit log records as a person's touch (R10, R11, R13)
+/kn-core/crates/core-metadata/src/touch.rs @cklinker
+# spec p10/19: the flow tool that writes an audit row as the run's actor: the actor binding and WRITE_AUDIT (R17)
+/kn-core/crates/kn-core/src/record_tools/audit_record.rs @cklinker
+# spec p10/19: the verifier every audit export and the online check run: what makes a chain verified (R35)
+/kn-sdk-rust/crates/kn-audit/src/verify.rs @cklinker
+# spec p10/19: the verifier's parts: the export bundle reader and the walk
+/kn-sdk-rust/crates/kn-audit/src/verify/ @cklinker
+# spec p10/19: the leaf hash and personal-member commitments: what an audit row's proof covers (R22)
+/kn-sdk-rust/crates/kn-audit/src/leaf.rs @cklinker
+# spec p10/19: the block hash a signature covers (R25)
+/kn-sdk-rust/crates/kn-audit/src/block.rs @cklinker
+# spec p10/19: the Merkle root of a block's leaves (R25)
+/kn-sdk-rust/crates/kn-audit/src/merkle.rs @cklinker
+# spec p10/19: the golden vectors that pin the leaf, commitment and block bytes (R22)
+/kn-protocol/schemas/events/examples/audit-leaf.golden.json @cklinker
+# spec p10/06: the calculation run engine's root: the owner's run identity, engines and settings
+/kn-core/crates/kn-core/src/calculations.rs @cklinker
+# spec p10/06: calculation runs: create, plan, chunk and routes act as the run's owner and write result rows in bulk
+/kn-core/crates/kn-core/src/calculations/ @cklinker
+# spec p10/06: the flow tools calculation.run and calculation.close act as the flow run's identity
+/kn-core/crates/kn-core/src/calculation_tools.rs @cklinker
+# spec p10/06: the calculation run contract: agent exposure refused, tree scope reach
+/kn-protocol/openapi/core/calculation-runs.yaml @cklinker
+# spec p10/10: the widened reach policies of every node table and the org_assignment_node table (R9, R14)
+/kn-core/crates/kn-core/migrations/0302_relationship_reach.sql @cklinker
+# spec p10/10: who may write the rows that widen a binding's reach (R9, R11)
+/kn-core/metadata/system/collections/org-assignment-nodes.json @cklinker
+# spec p10/10: who may define the relations that name approvers (R1, R2)
+/kn-core/metadata/system/collections/reach-relations.json @cklinker
+# spec p10/11: the definition tables' tenant and node policies and the published-set period constraint (R1, R7)
+/kn-core/crates/kn-core/migrations/0330_defined_fields.sql @cklinker
+# spec p10/11: who may author the sets a record's pin keeps its meaning from (R1, R29)
+/kn-core/metadata/system/collections/field-definition-sets.json @cklinker
+# spec p10/11: the per-key read and write permissions an item names (R2, R24)
+/kn-core/metadata/system/collections/field-definitions.json @cklinker
+# spec p10/11: the per-key read and write gate and the validation of defined values (R17-R26)
+/kn-core/crates/core-metadata/src/defined.rs @cklinker
+# spec p10/11: the seal of a published set and its items (R5, R6)
+/kn-core/crates/core-metadata/src/defined_sets.rs @cklinker
+# spec p10/11: the write stage: set resolution, the server's pin and the per-key write gate (R11, R13-R15, R26)
+/kn-core/crates/core-metadata/src/defined_write.rs @cklinker
+# spec p10/11: the keys of a defined value the caller may not read, omitted on every read (R24, R25)
+/kn-core/crates/core-authz/src/defined_read.rs @cklinker
+# spec p10/11: the resolution route's answer: items the caller may not read are left out (R24, R35)
+/kn-core/crates/core-metadata/src/defined_serve.rs @cklinker
+# spec p10/11: the publish and resolution routes of defined values (R6, R35)
+/kn-core/crates/kn-core/src/defined_fields.rs @cklinker
+# spec p10/11: the resolution route: the caller's read scope and the per-key read gate decide what it serves (R24, R35)
+/kn-core/crates/kn-core/src/defined_fields/resolve.rs @cklinker
+# spec p10/11: the re-validation run: a bulk write as the caller that re-pins records and stores the failures (R39, R40)
+/kn-core/crates/kn-core/src/defined_fields/revalidate.rs @cklinker
+# spec p10/08: the erasure operation's pure parts and the legal hold check: what is destroyed for good and what is protected from it (R11-R14, R28-R32)
+/kn-core/crates/core-metadata/src/erasure.rs @cklinker
+# spec p10/08: the hooks of legal holds, erasure requests, retention policies and erasure rules: session-only writes, the status machine, the quotas and the audit (R21-R29, R38)
+/kn-core/crates/core-metadata/src/erasure/ @cklinker
+# spec p10/08: the retention, plan and execute jobs: the only holder of the erasure writer, which anonymizes and deletes records (R8, R20, R25)
+/kn-core/crates/kn-core/src/erasure_jobs.rs @cklinker
+# spec p10/08: kn erasure reapply: deletes and clears rows of a restored database from the tombstones, under a labelled root binding (R40)
+/kn-core/crates/kn-core/src/erasure_cli.rs @cklinker
+# spec p10/08: the purge's blockers, now including an active legal hold at the subtree (R45)
+/kn-core/crates/kn-core/src/org_lifecycle/blockers.rs @cklinker
+# spec p10/08: the history retention job keeps the versions of held records (R33)
+/kn-core/crates/core-jobs/src/retention/history.rs @cklinker
+# spec p10/08: the erasure tables, the tombstone proof columns and the ledger guard's single erasure write (R44)
+/kn-core/crates/kn-core/migrations/0360_erasure.sql @cklinker
+# spec p10/08: the erasure, retention and legal hold spec
+/specs/p10/08-erasure-retention-legal-hold.md @cklinker

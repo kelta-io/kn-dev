@@ -23,6 +23,7 @@ Built so far:
 | `schemas/metadata/field-type.v1.schema.json` | One `field-types` record (the catalog entry). Generated from kn-core's `core-catalogs`; its `examples` are the Phase 1 basic types and spec p2/05's extended types. Spec p2/05 adds type rules (`validation`), `companions`, `unique` and a `json` entry's `schema` |
 | `schemas/metadata/collection-definition.v1.schema.json` | The `POST /api/collection-definitions` request document (spec p1/07, p2/40): the package collection document limited to what a tenant may set, type aliases allowed, and `uniqueConstraints` (spec p2/05) |
 | `schemas/metadata/collection-schema.v1.schema.json` | The attributes of the `collection-definitions` resource (spec p1/07, p2/40): the active fields in field order, the collection's `readOnly` and `displayField`, each field's label, `unique`, `immutable` and client-side checks (spec p1/11), `schema` and `schemaHash` (spec p2/10); `$defs/resource` (relationships `collection`, `fieldRecords`) and `$defs/document`. kn-dev spec p2/08 C12 adds `kind` and `tenancy` |
+| `schemas/metadata/range-keys.v1.schema.json` | A collection's `rangeKeys` (kn-dev spec p2/48): each item's `key[]`, `from` and `to` names are `x-kn-ref` `within: self` references to the collection's own fields (`onDelete: restrict`), `scope` is `node` or `tenant`. kn-core embeds it |
 | `schemas/metadata/unique-constraints.v1.schema.json` | A collection's `uniqueConstraints` (spec p2/05): each item's `fields[]` names are `x-kn-ref` `within: self` references to the collection's own fields (kn-dev spec p2/08), so a field a constraint names cannot be deleted (`409 IN_USE`). kn-core embeds it |
 | `schemas/metadata/collection-type-schema.v1.schema.json` | The meta-schema of any collection's JSON Schema (spec p2/10): the `schema` attribute of `collection-definitions`, with `schemaHash`. kn-core writes it with spec p2/08's generator for every collection; a config type's is its config type schema, so `validate.mjs` checks every config type schema against both. `@kn/sdk` generates record types from it. `config-type-schema.v1`'s `typeName` admits `_`, as collection names do (spec p1/07 R2) |
 | `schemas/metadata/reconcile-report-line.v1.schema.json` | A report line of `migrate`'s `reconcile-collection-tables` step (spec p1/07): item lines and the summary, each with `step` |
@@ -90,6 +91,7 @@ Built so far:
 | `openapi/internal/notify.yaml`, `schemas/internal/message-template-variants.v1.schema.json` | `GET /internal/message-templates/{tenantId}/{key}`: core's template read for kn-notify; `KN_INTERNAL_TOKEN`. Kn-dev spec p4/07 C30 removed kn-notify's internal routes (`/internal/notify/send`, `/internal/notify/credential-tests`, `/internal/jobs/runs`, `/internal/flow-tools/calls`) and their schemas: core calls kn-notify as a native module (`module/openapi.yaml`) |
 | `openapi/core/credentials.yaml`, `schemas/vault/credential.v1.schema.json`, `credential-test.v1.schema.json`, `credential-type-schema.v1.schema.json` | The credentials vault (kn-dev spec p3/05): the `credential-types` catalog, `credentials` (a config type on the record routes; `secret` is input only and the computed attributes are not item fields) and `credential-tests`; the subset a type's `propertiesSchema`/`secretSchema` uses, with `x-kn-secret-binding` |
 | `openapi/core/platform-credentials.yaml` | The platform admin's credentials and their tests (kn-dev spec p3/05 C11), every route tagged `session-only` |
+| `openapi/core/data-keys.yaml` | The data-key admin API (kn-dev spec p10/18 R26-R32): the read-only `data-keys` collection and the `data-key-actions` log whose `POST` revokes, restores, rotates, destroys or re-wraps a tenant's keys; every route `session-only` and `root-only`, agent tier `never`. `openapi/external/kms-adapter.v1.yaml` is the outbound KMS adapter protocol (R13). Never a key byte on any route |
 | `openapi/internal/vault.yaml`, `schemas/internal/vault-capability-read.v1.schema.json`, `schemas/internal/notify-relay-read.v1.schema.json` | `POST /internal/vault/capabilities/{key}/reads`: a consumer opens the one credential its capability chooses (`notify.smtp`, the platform relay's; `notify.relay`, a tenant relay's, kn-dev spec p5/12 C7), with the destination check; `KN_INTERNAL_TOKEN` |
 | `schemas/vault/envelope-vectors.json` | The vault's sealing envelope `KV` 01 (kn-dev spec p3/05 C5): the masters, derived keys, key ids, AAD with the JCS binding digest, positive and negative vectors and binding normalization; `scripts/vault-contract.test.mjs` recomputes them with `node:crypto` |
 | `schemas/config/types/credential-types.v1.schema.json`, `credentials.v1.schema.json`, `modules/kn-notify/package/records/credential-types.json` | The vault's config types and kn-notify's `smtp-login` catalog row (scopes `platform`, testable) |
@@ -121,6 +123,7 @@ Built so far:
 | `schemas/config/types/job-types.v1.schema.json`, `schemas/config/types/scheduled-jobs.v1.schema.json` | Jobs and schedules (kn-dev spec p3/01): the read-only `job-types` catalog (key, scopes, `runsAs`, parameter and output schemas, timeout, retry) and the config type `scheduled-jobs` (a type on a 5-field cron in an IANA zone; `parameters` checked against the type's `parametersSchema` through `x-kn-schema-from`; `nextRunAt`, `lastRunAt`, `lastStatus` are the scheduler's, read-only and not in the item form). Both, and the run log `job-runs` (a log collection: run now is `POST /api/job-runs`, `409 JOB_RUN_IN_PROGRESS`; runs are never edited or deleted), are served by the generic record API (`openapi/core/records.yaml`); `errors.yaml` has the codes and constraints |
 | `schemas/jobs/retention-output.v1.schema.json` | The output of every retention job type (kn-dev spec p3/04 C3): `dryRun`, `cutoff`, `matched`, `deleted`, `remaining`, all required, no other member. Each retention type's `outputSchema` in the `job-types` catalog is this schema inlined. An armed `core.audit.retention` run that deleted rows writes the audit entry `audit.retention-applied` (`event-types.v1.yaml`, details `cutoff` and `deleted`) |
 | `openapi/core/config-git.yaml`, `schemas/config/config-git-push.v1.schema.json`, `schemas/jobs/config-git-drift-output.v1.schema.json`, `openapi/external/github.yaml` | The git connector (kn-dev spec p3/15): the connection is six local tenant guard settings `config.git.*` (credential, base branch, path, environment, save branch prefix, allow a public repository) and eight platform limits in `packages/core/platform/setting-definitions.json`; `config-git-pushes` is a log collection on the generic record routes with one action route, `POST /api/config-git-pushes` (`409 CONFIG_GIT_NOT_CONFIGURED`, `409 CONFIG_GIT_PUSH_IN_PROGRESS` with `meta.pushId`), whose `errorCode` is a closed enum; the output of the job type `core.config-git.drift` (counts and names only); the audit entries `config-git.push-requested`, `config-git.content-sent` and `config-git.pushed` (target type `config-git-push`); and the subset of GitHub's REST API the connector calls and kn-dev's stand-in serves, with the fields read |
+| `schemas/ports/connector.v1.schema.json`, `schemas/modules/conformance-fixtures.v1.schema.json` | The connector port (kn-dev spec p10/16 R4, R37): the `<module>.connector` port's `call` envelope and its `errorName` enum (`Connector.*`, including `Connector.InputInvalid` and `Connector.IdempotencyConflict`), and the `connector` fixture the `kn-conformance` connector kit reads (operation, input, conflict, slow, fail and callback inputs, the effects operation) |
 | `schemas/ui/generated/ui-slot-assignments-attributes.v1.schema.json`, `schemas/ui/ui-slot-target.v1.schema.json` | A `ui-slot-assignments` record's attributes and its `target` (kn-dev spec p2/34): a `view` or a component with the placement `slot`; the manifest serves the rows that apply to the caller as `slotAssignments` |
 | `schemas/ui/ui-bundle-manifest.v1.schema.json` | A UI bundle's `ui-manifest.json` (spec p2/09a): `name`, `version`, `shared` (range and imported names per shared specifier), `exposes` (kind, file, export, chunk closure), `files` (SRI SHA-256 per file). Written by kn-shell's `@kn/mfe-vite`, read by its loader; Phase 4 module bundles use it too |
 | `schemas/ui/shell-config.v1.schema.json` | The shell's runtime config, `GET /ui/shell/config.json` (spec p1/11 → Runtime config): `issuerBase`, `clientId`, `version` |
@@ -192,12 +195,23 @@ Planned:
 | `crates/kn-protocol-types` | Generated Rust types |
 | `crates/kn-conformance` | A CLI that checks a running module against the protocol |
 
+## Example items (`examples/`)
+
+Documentation and test fixtures, never seeded into a tenant (kn-dev rule 1); `scripts/examples.test.mjs`
+validates each against the contracts a tenant's write meets.
+
+- `examples/flows/directory-deprovision.json` (kn-dev spec p10/14 R31): a `flows` item that a directory
+  removal event from the upstream broker starts through a signed webhook. It finds the `users` record with
+  the event's email (`record.query`) and sets its `status` to `INACTIVE` (`record.update`), which revokes the
+  user's grants and tokens (spec p5/06 W8). Set `runAs` to a user whose profile holds `MANAGE_USERS` and bind a
+  `webhook-secret` credential to the flow.
+
 ## Rules
 
 - **Change order:** a protocol change and the code that uses it land in one kn-dev PR: consumers
   read these files in place (kn-dev spec ops/monorepo D6). Only modules outside kn-dev wait for an
   SDK release (D9).
-- **No breaking changes in place:** a breaking change gets a new major version, which ships beside the old one.
+- **No breaking changes in place:** a breaking change gets a new major version, which ships beside the old one. How an installed customer app learns of one (additive changes within a major, the 180-day deprecation, the `Deprecation` and `Sunset` headers) is [`docs/app-profile.md`](docs/app-profile.md) → Deprecation (kn-dev spec p10/15 R26–R29).
 
 ## License
 
@@ -250,6 +264,19 @@ is stored on the parent and served, filtered and sorted as an ordinary field. It
 `childCollection`, `relationshipField` and `field` are `x-kn-ref`s (the two fields `within`
 the `childCollection` member), so the config graph orders them before the rollup and refuses
 their delete while it names them (kn-dev spec p2/27 §9).
+
+`autoNumber` also takes `scope` (`{field}` or `{node}`: one counter per value), `assignWhen` (a boolean
+condition: the number is taken by the first write that makes it true) and `gapless` (kn-dev spec p10/04
+R24-R27).
+
+## Ledger contracts (P10.04)
+
+`schemas/metadata/ledger.v1.schema.json` is the closed `ledger` attribute of a collection (`account`,
+`amount`, `effectiveDate`, `dimensions`). `openapi/core/records.yaml` has `POST /api/{collection}/_postings`
+and `_reversals` (the `ledger-postings` and `ledger-reversals` documents), the `runningBalance` query
+parameter and the money-shaped `_aggregate` answer; `schemas/flows/tools/ledger.post.v1.schema.json` and
+`ledger.reverse.v1.schema.json` are the flow tools' input and output (`$defs/input`, `$defs/output`, the
+`flow-tools` rows of kn-core's package). `@kn/sdk` has `ledgerPosting` and `ledgerReversal` builders.
 
 ## Formula contracts (P2.16)
 
@@ -308,3 +335,10 @@ Config edits use the generic record API (`/api/{type}`, `_history`, `_diff`, `_r
 spec p2/19 D1. The `config-records` projection contract (`openapi/core/config-records.yaml`,
 `schemas/config/config-record.v1.schema.json`) and its precondition codes were never implemented
 and are withdrawn.
+
+## Wire ids (kn-dev spec p10/09)
+
+`ids.yaml` is the register of the prefixes of every resource that is no collection (a collection's
+is its `idPrefix`); `ids.vectors.json` the codec's test vectors; `scripts/lint-ids.py` refuses a
+public `format: uuid` with neither a wire-id pattern plus `x-kn-id-prefix` nor `x-kn-internal-id`
+(its baseline in `ids.lint-baseline.json` only shrinks; `internal/` contracts keep UUIDs).

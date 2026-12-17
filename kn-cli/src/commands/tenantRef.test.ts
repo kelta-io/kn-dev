@@ -21,13 +21,13 @@ describe('a tenant argument (kn-dev spec p5/21 C24)', () => {
   it('an id passes through', async () => {
     const { rt, fake } = await world();
     const id = fake.tenants[0]?.id as string;
-    expect(await cli(rt, ['tenants', 'get', id.toUpperCase()])).toBe(0);
+    expect(await cli(rt, ['tenants', 'get', id])).toBe(0);
     expect(sent(rt)).toEqual([`GET /api/admin/tenants/${id}`]);
   });
 
   it('--tenant sends tenantId', async () => {
     const { rt, fake } = await world();
-    const user = '0f9c2f50-0000-4000-8000-0000000000ff';
+    const user = 'usr_0TSGDS8uxt4S960m2jATst';
     expect(await cli(rt, ['users', 'claim-link', user, '--tenant', 'beta', '--yes'])).toBe(0);
     expect(fake.issued[0]?.attributes).toEqual({ userId: user, tenantId: fake.tenants[0]?.id });
   });

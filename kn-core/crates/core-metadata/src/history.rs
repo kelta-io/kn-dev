@@ -29,6 +29,8 @@ pub enum ChangeType {
     Updated,
     /// A delete.
     Deleted,
+    /// An erasure anonymized the record (kn-dev spec p10/08 R14).
+    Erased,
 }
 
 impl ChangeType {
@@ -38,6 +40,7 @@ impl ChangeType {
             ChangeType::Created => "CREATED",
             ChangeType::Updated => "UPDATED",
             ChangeType::Deleted => "DELETED",
+            ChangeType::Erased => "ERASED",
         }
     }
 }
@@ -61,6 +64,12 @@ pub enum ChangeSource {
     Approval,
     /// A bulk record job's row (kn-dev spec p6/09 C19), attributed to the job's owner.
     Bulk,
+    /// A calculation run's result row (kn-dev spec p10/06 R10), attributed to the run's owner.
+    Calculation,
+    /// An erasure's anonymizing write (kn-dev spec p10/08 R12).
+    Erasure,
+    /// A re-validation run's re-pin of a record (kn-dev spec p10/11 R39), as the caller.
+    Revalidation,
 }
 
 impl ChangeSource {
@@ -74,6 +83,9 @@ impl ChangeSource {
             ChangeSource::Apply => "APPLY",
             ChangeSource::Approval => "APPROVAL",
             ChangeSource::Bulk => "BULK",
+            ChangeSource::Calculation => "CALCULATION",
+            ChangeSource::Erasure => "ERASURE",
+            ChangeSource::Revalidation => "REVALIDATION",
         }
     }
 }

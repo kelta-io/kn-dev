@@ -90,6 +90,17 @@ the edge).
 | 403 | `CONFIG_MANAGED_BY_GIT` | `config.managed-by-git` is `block`: a user's config write outside an apply, or any bundle | spec p2/37 |
 | 409 | `ID_CONFLICT` | `Resource id '<sent>' does not match '<expected>'` (pointer `/data/id`) | spec p2/40 R11 |
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
+| 409 | `RANGE_OVERLAP` | `The period given by '<from>' and '<to>' overlaps another record of collection '<collection>' with the same key`, one `source.pointer` at the `from` field and one at `to` when it was sent, `meta.fields` the item's fields (key first); names no other record (restricted wording when a member is hidden) | p2/48 R9 (a Postgres exclusion constraint, SQLSTATE `23P01`) |
+| 409 | `LEDGER_APPEND_ONLY` | `Entries of ledger '<collection>' are never changed or deleted`; an update, a delete or a cascade of an entry, and the database trigger's answer to a statement that skipped the pipeline | p10/04 R2, R3 |
+| 409 | `LEDGER_UNBALANCED` | `The entries of posting '<key>' do not balance in every currency`; `meta.imbalance` the currencies that do not sum to zero; also an entry with no posting key | p10/04 R9 |
+| 409 | `LEDGER_KEY_CONFLICT` | `The posting key was used for a posting with other content`, `/data/attributes/postingKey`; the same content replays `200` | p10/04 R14 |
+| 409 | `LEDGER_ALREADY_REVERSED` | `The group was reversed already`, `meta.group` the reversing group | p10/04 R17 |
+| 409 | `LEDGER_NOT_EMPTY` | `Collection '<collection>' holds records and cannot become a ledger` | p10/04 R1 |
+| 409 | `NUMBER_RETAINED` | `A record that holds a gapless number is never deleted: void it by status`, `meta.field`; a delete or a cascade | p10/04 R27 |
+| 409 | `NUMBER_NOT_NEXT` | `A supplied number of a gapless series must be past its counter`, `meta.field`; a platform write (an import) | p10/04 R27d |
+| 409 | `SERIES_SCOPES_EXCEEDED` | `The series has as many scope values as it may`, `meta.field`; `records.auto-number.max-scopes-per-field` | p10/04 R30 |
+| 400 | `seriesScopeRequired` | a number series' scope value is missing, at the scope field's pointer | p10/04 R25 |
+| 400 | `ledgerZeroAmount`, `ledgerGroupNode`, `ledgerField`, `ledgerSealRule`, `ledgerPii`, `reservedField`, `ledgerRunningScope`, `ledgerRunningTooLarge` | a ledger's validation codes | p10/04 R1, R4, R9, R11, R21, R23 |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
 | 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |
 | 409 | `QUOTA_EXCEEDED` | `Quota '<label>' allows <limit>; <used> in use` (a member quota: its `message`), `meta.kind` (`tenant`, `member` or `node`), `meta.quota`, `meta.limit`, `meta.used`, `meta.parentId` (a `per` quota); a member quota also `meta.entitlement`, `meta.owner`; a node quota (kn-dev spec p9/11 R7, stage 8c) `meta.entitlement` and `meta.orgNode`, or, for a cap above the caller's binding, `meta.scope: "ancestor"` with no node, limit or used | spec p2/06 C6: the pipeline's quota stage (8b) on a write that adds a counted row |
@@ -104,11 +115,15 @@ the edge).
 
 `crates/core-api/src/error/snapshots/` holds every row rendered (`envelope_per_code`).
 
+## Wire ids (kn-dev spec p10/09)
+
+A path id that is no wire id of its collection is `404 NOT_FOUND` with `meta.reason` (`malformed`, `wrongIdPrefix`, `bareUuid`) and `meta.expectedPrefix`. A body linkage id that is not one is `400 INVALID_ID` on its pointer (`meta.reason`, `meta.expectedPrefix`). A filter value on `id` or a reference field is `400 INVALID_QUERY` with the same two members. A bare UUID is refused everywhere.
+
 ## Database errors (C23)
 
 `core_query::constraint::kind` maps a `kn_db::DbError`: statement timeout → `QUERY_TIMEOUT`;
 pool timeout, deadlock, serialization failure, lock timeout → `DATABASE_BUSY`; `42703` /
-`42P01` → the stale-definition retry; `23505` → `UNIQUE_VIOLATION`; `23503` on delete →
+`42P01` → the stale-definition retry; `23505` → `UNIQUE_VIOLATION`; `23P01` → `RANGE_OVERLAP`; `23503` on delete →
 `REFERENCED_RECORD`, on insert or update → `400 reference` at the field. A constraint name maps
 to its field by computing every field's constraint name from the definition (user tables:
 `kn_db::ddl::names`; system tables: the Postgres default names), never by parsing it; an
@@ -153,6 +168,14 @@ or deactivate an assigned view.
 | `VALIDATION_RULE_FAILED` | 422 | A true `ERROR` rule. One error object per rule, in name order, `meta.rule`, at `errorField` or `/data/attributes/_record`. An error at a field hidden from the caller is the uniform `403` |
 | `VALIDATION_RULE_ERROR` | 422 | An `ERROR` rule failed at run time; `meta.rule`, `meta.diagnostics`. A `WARNING` rule that fails reports in `meta.validationWarnings` and blocks nothing |
 | `VALIDATION_RULE_LIMIT` | 409 | A create past `metadata.validation-rules.max-per-collection`; `meta.limit`. Inactive rules count |
+| `RECORD_SEALED` | 409 | An update or delete of a record a seal rule seals (spec p2/47): `detail` is the rule's `errorMessage`, `meta.rule`, `meta.collection`, `meta.fields` (absent on delete). Answered before the stale-write check and `RECORD_LOCKED`; never names the override permission |
+| `SEAL_RULE_ERROR` | 409 | A seal rule failed to evaluate, so the write is refused; `meta.rule`, `meta.diagnostics`. No override reaches it |
+| `SEAL_RULE_LIMIT` | 409 | A create past `metadata.seal-rules.max-per-collection`; `meta.limit`. Inactive rules count |
+| `TRANSITION_NOT_ALLOWED` | 409 | A firing whose record is not in a `from` state of the transition, or whose transition is `approvalOnly` (spec p10/01): `meta.state`, `meta.transition`, `meta.allowedTransitions` (names only). Answered after the seal, the lock and the stale-write check, before the permission |
+| `TRANSITION_GUARD_FAILED` | 422 | The transition's guard is false on the record as the firing would leave it; `detail` is the author's `guardMessage`, `meta.lifecycle`, `meta.transition` |
+| `TRANSITION_GUARD_ERROR` | 409 | The guard could not be evaluated, so the firing is refused (fail closed); `meta.lifecycle`, `meta.transition` |
+| `LIFECYCLE_LIMIT` | 409 | An activation past `lifecycles.max-per-collection`; `meta.limit` |
+| `transitionManaged` (field code) | 400 | A write that changes a field an active lifecycle binds, or a create naming a state outside `createStates`, at `/data/attributes/<field>` |
 
 A rule that does not check answers `400 FORMULA_INVALID` at `errorConditionFormula`. A field change
 that would break a rule answers it at `fieldType` or `active`, with fixed diagnostics: a field writer
@@ -174,6 +197,32 @@ system-maintained field `400 VALIDATION_FAILED`. A field a condition reads is a 
 reference (`409 IN_USE`). Stage 8a′ errors answer after stage 7 and 8 errors and after rule errors.
 A caller who may not read a source of the condition, or the conditional field itself, gets the field
 gate's `403 FORBIDDEN` for the other side (`core_authz::field_access::condition_refused`).
+
+## Atomic operations (kn-dev spec p10/02)
+
+`POST /api/operations` (`ext="https://jsonapi.org/ext/atomic"`). Each operation is the single write
+as the caller, so its errors are the single route's, with `source.pointer` prefixed
+`/atomic:operations/<i>` and `meta.operation` `<i>` (`meta.lid` when it names one); the status is the
+first error's. `meta.operation` of `OPERATION_NEEDS_APPROVAL` is the string `atomic-operations`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `required`, `enum`, `minItems`, `maxItems` (`meta.limit`), `pattern`, `type` | The document's shape (R2, R3), at `/atomic:operations[/<i>/…]` |
+| 400 | `lidDuplicate`, `lidUnresolved`, `unsupportedOperation` | A `lid` declared twice or used before its `add`; a relationship operation or an `href` (R3, R4) |
+| 400 | `pattern` (`source.header` `Idempotency-Key`), `INVALID_QUERY` (`dryRun`) | A malformed key; `dryRun` other than `true` or `false`; a key with `dryRun` (R15, R16) |
+| 403 | `CLIENT_ID_UNSUPPORTED` | A client `id` on an `add` |
+| 403 | `FORBIDDEN` | A collection that needs its own transaction preparation (users, profiles, UI input), at its operation (R9) |
+| 409 | `TYPE_CONFLICT` | A `lid` used with another type |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | The key was used with another body (R18) |
+| 413 | `PAYLOAD_TOO_LARGE` (`meta.limit`) | Over `atomic.max-body-bytes` |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | The `Content-Type` does not carry the extension (R1) |
+| 422 | `ATOMIC_TOO_LARGE` (`meta.limit`) | More records written than `atomic.max-written-rows` (R20) |
+| 422 | `ATOMIC_DDL_MIXED` | A `collections` or `fields` operation next to any other (R24) |
+| 503 | `DATABASE_BUSY` (`Retry-After`) | A deadlock or lock timeout; nothing is written, retry with the same key (R21) |
+| 504 | `ATOMIC_TIMEOUT` (`meta.limit`) | Past `atomic.deadline-ms`; nothing is written (R20) |
+
+Top-level `meta` of an error answer: `skipped` (operations not run because a `lid` they use was
+declared by a failed `add`) and `errorsTruncated` (the pass stopped at `atomic.max-errors`).
 
 ## Derived values (kn-dev spec p8/16)
 
@@ -595,3 +644,91 @@ reserves the plan before the handler and records the outcome after it (D10).
 A provision's error from a template part carries `meta.template.member` (e.g. `/seed/1`) beside
 the pipeline's `source.pointer`. The flow tools answer `OrgNode.Forbidden`, `NotFound`,
 `Conflict`, `Invalid` and `Busy` (`docs/flows.md` → Org node tools).
+
+## Calculation runs (kn-dev spec p10/06, `crates/kn-core/src/calculations/`)
+
+| Status | Code | Meaning |
+|---|---|---|
+| 409 | `CALCULATION_RUN_ACTIVE` | A version of the key is live, or a purge of a run that is not final. |
+| 409 | `CALCULATION_RUN_CLOSED` | The run is closed: it cannot be cancelled, closed again or purged. |
+| 409 | `CALCULATION_RUN_FINAL` | The run has already ended (failed). |
+| 409 | `CALCULATION_RUN_NOT_COMPLETE` | A close of a run not `CALCULATED`, with a pending subject or an unmet failure policy; a VERIFY of a run that is not `CALCULATED` or `CLOSED`. |
+| 409 | `CALCULATION_ENGINE_UNAVAILABLE` | No engine with the digest the verified run recorded. |
+| 409 | `CALCULATION_INPUTS_PURGED` | A VERIFY needs inputs retention deleted (`calc.inputs.keep-days-after-close`). |
+
+A run's own `errorCode` (on `calculation-runs`): `OUTPUT_INVALID`, `FUNCTION_FAILED`, `NON_DETERMINISTIC` (a VERIFY found a difference), `ENGINE_UNAVAILABLE`, `OWNER_NOT_PERMITTED`, `PIN_UNREADABLE`, `MAX_SUBJECTS`, `INPUT_TOO_LARGE`, `KIND_GONE`, `INPUTS_PURGED`, `HASH_DIFFERS` (a subject of a VERIFY), `QUOTA_EXCEEDED`. The flow tools raise `Calculation.Invalid`, `Calculation.Forbidden`, `Calculation.NotFound`, `Calculation.Conflict`.
+
+## Data snapshots (kn-dev spec p10/07, `crates/kn-core/src/data_snapshots.rs`, `data_snapshots/`)
+
+| Status | Code | When |
+|---|---|---|
+| `422` | `SNAPSHOT_ITEM_HIDDEN` | a record named by id, or a setting, that the capturer cannot read (`meta.item`; the cause is never given beyond "not readable") |
+| `422` | `SNAPSHOT_TOO_LARGE` | a capture past `snapshots.max-items` or `snapshots.max-bytes` (`meta.limit`); nothing is written |
+| `422` | `SNAPSHOT_STORAGE_FULL` | the tenant's snapshot bytes plus this one are over `snapshots.max-bytes-per-tenant` |
+| `403` | `SNAPSHOT_CONTENT_WITHHELD` | an item or items page where any part of the content is not readable by the caller now (R17) |
+| `403` | `FORBIDDEN` | `PATCH` of a snapshot (it never changes), or a delete before `snapshots.min-age-before-delete-days` |
+| `409` | `IN_USE` | a delete of a snapshot a record's `LOOKUP` field references (R21) |
+| `400` | `snapshotSpec` | a snapshot-spec save rule (field code, at the member's pointer) |
+| `504` | `REQUEST_TIMEOUT` | a capture past `snapshots.capture-deadline-ms` |
+
+The flow tools raise `Snapshot.Hidden`, `Snapshot.TooLarge`, `Snapshot.Invalid` and `Record.Forbidden`.
+
+## Calendars (kn-dev spec p10/20, `crates/core-calendars/`, `crates/core-api/src/calendars.rs`)
+
+| Status | Code | When |
+|---|---|---|
+| `409` | `CALENDAR_CYCLE` | a calendar's `parent` would close a loop (`meta.calendar`); the parent writes are serialized by a tenant advisory lock taken before the row's own lock |
+| `422` | `CALENDAR_NOT_DEFINED` | no rule of the calendar's chain covers a date (`meta.calendar`, `meta.date`); a scheduled job on that calendar fails its slot with the same `errorCode` |
+| `422` | `CALENDAR_NO_WORKING_DAY` | a search found no working day within `calendar.max-shift-days` (`meta.calendar`, `meta.date`) |
+| `400` | `calendarNotSpecified` | no `calendar` and no `calendar.default` at the caller's node |
+| `400` | `calendarRangeTooLarge` | a walk past `calendar.max-range-days` (`meta.limit`) |
+| `400` | `calendarRequired` | a scheduled job with `onNonWorkingDay` other than `run` and no `calendar` |
+| `400` | `calendarDepth` | a parent chain longer than `calendar.max-depth` |
+| `400` | `anchorInvalid` | a period schedule or cutoff anchor its pattern cannot generate |
+| `400` | `reference`, `notApplicable`, `required`, `timeZoneUnknown` | an unknown calendar, schedule or rule; an attribute the operation does not use; a missing one; an unknown IANA zone |
+
+The flow tools raise `Calendar.NotDefined`, `Calendar.NoWorkingDay`, `Calendar.RangeTooLarge` and `Calendar.Unknown`.
+
+## Decision tables (kn-dev spec p10/05, `crates/core-decisions/`, `crates/core-metadata/src/decisions.rs`)
+
+| Status | Code | When |
+|---|---|---|
+| `422` | `DECISION_TEST_FAILED` | a save, config plan step or git apply of a `decision-tables` item with a failing embedded test: one error per test at `/data/attributes/tests/<i>`, `meta.test`, `meta.expected`, `meta.actual`; nothing is stored |
+| `422` | `DECISION_INPUT_INVALID` | an evaluation with a wrong-typed, unknown or missing input (`meta.input`; the value is never echoed) |
+| `400` | `FORMULA_INVALID` | a row's `when` or `then` that does not compile as a pure formula over the inputs, at `/data/attributes/rows/<i>/when` |
+| `400` | `decisionOverlap` | two rows of a `unique` table with the same condition |
+| `500` | `LOOKUP_AMBIGUOUS` | a lookup read two rows for one key and day: a defect, never answered with a guess |
+
+The flow tool raises `Decision.InputInvalid`, `Decision.NoMatch`, `Decision.Ambiguous` and `Decision.Limit`. The formula diagnostics `LOOKUP_*`, `DECIDE_*` and `DECISION_*` are listed in `kn-protocol/schemas/metadata/formula-diagnostic.v1.schema.json`.
+
+## Lookups (kn-dev spec p10/05 R1-R16)
+
+Compile diagnostics (`FORMULA_INVALID`, `meta.diagnostics[].code`): `LOOKUP_LITERAL`, `LOOKUP_TABLE_SCOPE`,
+`LOOKUP_KEY_MISMATCH`, `LOOKUP_NO_UNIQUE_KEY`, `LOOKUP_FIELD_TYPE`, `LOOKUP_ASOF_TYPE`, `LOOKUP_KEY_TYPE`,
+`LOOKUP_LIMIT`, `LOOKUP_NESTED`, `LOOKUP_UNAVAILABLE`, `DECIDE_*`, `CALENDAR_UNAVAILABLE` (a calendar function outside a validation rule or seal condition), `CALENDAR_UNKNOWN`, `CALENDAR_NOT_DEFINED`, `CALENDAR_ARGUMENT`, `CALENDAR_LIMIT`. Evaluation errors (null plus
+`meta.formulaErrors[field]`, no key value in a message): `LOOKUP_NOT_FOUND` (`LOOKUPREQUIRED` only),
+`LOOKUP_AMBIGUOUS`, `LOOKUP_TIMEOUT`, `LOOKUP_LIMIT`, `DECISION_NO_MATCH`, `DECISION_AMBIGUOUS`,
+`DECISION_LIMIT`, `DECISION_INPUT_INVALID`. `409 IN_USE`: a delete of a collection, field or decision
+table a formula or derivation names (`meta.dependants`), a rename of a field one names as result or key, and
+a `rangeKeys` change that leaves a dated lookup without its key set (R12; collection and field names are also
+immutable). Also a save diagnostic, from core-authz `lookup_reads` (R11): `LOOKUP_NOT_READABLE` in a
+`400 FORMULA_INVALID` of a `fields` or `validation-rules` write whose user author cannot read the table or
+the result field (platform writers and packages are trusted).
+
+## Relationship reach (kn-dev spec p10/10)
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `nodeAlreadyReached` | An `org-assignment-nodes` row whose node is the assignment's own or inside its subtree |
+| 400 | `reachSubjectMismatch` | A `{reach, subject}` approver entry whose subject field does not target the relation's subject target |
+| 400 | `reachRelationScope` | A `reach-relations` collection that is not `treeScope: tenant` |
+| 400 | `definedKeyUnknown` | A defined-values key the set does not define or does not apply (p10/11) |
+| 400 | `definedNoSet` | No published set resolves for a record's selector and date |
+| 400 | `definedSetMismatch` | A `set` pin other than the server's |
+| 400 | `definedValuesTooLarge` | `values` over `defined-fields.max-value-bytes` |
+| 400 | `definedItemType` | A field-definition item of a type an item cannot take |
+| 404 | `definedNoSet` | `GET /api/<collection>/_defined-fields/<field>`: no published set resolves (also `meta.code`) |
+| 409 | `IN_USE` | Delete of a set a record pins (`meta.dependants`: `{type, key, path: "/<f>/set"}`), or of a `DEFINED_VALUES` field any set uses |
+| 409 | `definedSetEmpty` | Publish of a set with no item |
+| 409 | `definedKeyTypeConflict` | Publish with an item whose type differs from the field's declared filter key |
+| 409 | `REACH_TOO_WIDE` | A relation resolved more than `reach.resolve.max-rows` rows; `meta.relation`, `meta.max` |

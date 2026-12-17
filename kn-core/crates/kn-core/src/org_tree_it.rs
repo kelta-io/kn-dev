@@ -33,6 +33,7 @@ use crate::testing::migrated;
 mod assignments;
 mod hop;
 mod offboarding;
+mod reach;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const NODES: &str = core_org_tree::NODES;
@@ -74,7 +75,7 @@ fn record(value: Value) -> Record {
 }
 
 fn id_of(record: &Record) -> Uuid {
-    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(record["id"].as_str().unwrap()).unwrap()
 }
 
 /// The field errors of a refused write, as (field, code).
@@ -331,6 +332,7 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
             tenant_id: id,
             user_id: done.admin_user_id,
             via: None,
+            credential: Default::default(),
         },
         mode,
     }

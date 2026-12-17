@@ -276,7 +276,21 @@ fn history_error(collection: &Collection, raw: &str, version: Option<i64>, error
 
 /// A record id from the path: a malformed id names no record (R5).
 fn record_id(collection: &Collection, raw: &str) -> Result<Uuid, EngineError> {
-    Uuid::try_parse(raw).map_err(|_| not_found(collection, raw))
+    // Kn-dev spec p10/09 R21, R26, R30: the codec runs before any lookup.
+    collection
+        .prefixes
+        .stored_or_bare(collection.name(), raw)
+        .map_err(|problem| bad_id(collection, raw, &problem))
+}
+
+/// A path id that is no wire id of `collection` (kn-dev spec p10/09 R21).
+pub(crate) fn bad_id(collection: &Collection, raw: &str, problem: &core_model::IdProblem) -> EngineError {
+    EngineError::RecordIdInvalid {
+        collection: collection.name().to_owned(),
+        id: raw.to_owned(),
+        reason: problem.reason(),
+        expected: problem.expected().map(|prefix| prefix.to_string()),
+    }
 }
 
 fn not_found(collection: &Collection, id: &str) -> EngineError {
@@ -330,6 +344,10 @@ pub(crate) fn write_error(
     if let DbError::OrgNodeOffboarding { offboarding } = &db {
         return EngineError::Write(WriteError::frozen(offboarding, None));
     }
+    // Kn-dev spec p10/04 R3: a ledger trigger refused a row of the write.
+    if let DbError::Ledger(refusal) = &db {
+        return EngineError::Write(WriteError::ledger_refusal(*refusal));
+    }
     match constraint::kind(&db) {
         Kind::Timeout => EngineError::Timeout,
         Kind::Busy => EngineError::Busy(db.to_string()),
@@ -342,6 +360,29 @@ pub(crate) fn write_error(
                 key: fields.into_iter().map(|f| (f.to_owned(), text(body.get(f)))).collect(),
             },
             None => defect(collection, &format!("unmapped unique constraint {name}")),
+        },
+        Kind::Exclusion(name) => match constraint::range_key(collection, &name) {
+            Some(key) => EngineError::RangeOverlap {
+                collection: collection.name().to_owned(),
+                fields: key.fields().into_iter().map(str::to_owned).collect(),
+                from: key.from.clone(),
+                to: key.to.clone(),
+                to_sent: body.get(&key.to).is_some_and(|v| !v.is_null()),
+            },
+            // Kn-dev spec p10/11 R7: published sets of one (field, selector) never overlap in time.
+            None if collection.name() == "field-definition-sets" && name == "field_definition_set_period" => {
+                EngineError::RangeOverlap {
+                    collection: collection.name().to_owned(),
+                    fields: ["field", "selector", "effectiveFrom", "effectiveTo"]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                    from: "effectiveFrom".to_owned(),
+                    to: "effectiveTo".to_owned(),
+                    to_sent: body.get("effectiveTo").is_some_and(|v| !v.is_null()),
+                }
+            }
+            None => defect(collection, &format!("unmapped exclusion constraint {name}")),
         },
         Kind::ForeignKey(_) if write == Write::Delete => EngineError::ReferencedRecord {
             collection: collection.name().to_owned(),
@@ -585,6 +626,7 @@ impl Engine {
             }
             let mut collection = collection.clone();
             collection.authorization_version = authorized.as_ref().map(|snapshot| snapshot.version);
+            collection.prefixes = Arc::new(self.prefixes_of(tx.tenant(), registry, None));
             return Ok(Resolved {
                 collection,
                 definition: None,
@@ -626,6 +668,13 @@ impl Engine {
             (Fresh::Registry, None) => Self::rollups_in(self.users.snapshot().of(tx.tenant()), name),
         };
         collection.authorization_version = authorized.as_ref().map(|snapshot| snapshot.version);
+        // Kn-dev spec p10/05 R2, R26: the reference data its formulas may read.
+        if let Some(data) = self.pipeline.host_data(tx.tenant()).await {
+            collection.host_data = data.slot();
+        }
+        // Kn-dev spec p10/09 R10, R14, R15: every collection's wire id prefix, as the tenant's
+        // registry holds them; the collection's own is the one just read.
+        collection.prefixes = Arc::new(self.prefixes_of(tx.tenant(), registry, Some(&user)));
         Ok(Resolved {
             collection,
             definition: Some(Definition {
@@ -633,6 +682,48 @@ impl Engine {
                 version: user.version,
             }),
         })
+    }
+
+    /// The wire id (kn-dev spec p10/09 R14) of the stored id `id` of `collection`, a system collection
+    /// or one of `tenant`'s user collections, read from the registries as they are now (no
+    /// transaction: a frame or an event is made where none is open). An id that is no UUID and a
+    /// collection with no prefix keep their text.
+    pub fn wire_id(&self, tenant: kn_db::TenantId, collection: &str, id: &str) -> String {
+        let system = self.pipeline().registry().prefixes();
+        if system.prefix_of(collection).is_some() {
+            return system.wire(collection, id);
+        }
+        let snapshot = self.users.snapshot();
+        let prefix = snapshot
+            .of(tenant)
+            .find(|user| user.active && user.name == collection)
+            .and_then(|user| user.id_prefix.clone());
+        match prefix {
+            Some(prefix) => core_model::Prefixes::of([(collection, prefix.as_str())]).wire(collection, id),
+            None => id.to_owned(),
+        }
+    }
+
+    /// The wire id prefixes of the system collections and `tenant`'s user collections, with `own`.
+    fn prefixes_of(
+        &self,
+        tenant: kn_db::TenantId,
+        registry: &core_model::SystemCollectionRegistry,
+        own: Option<&UserCollection>,
+    ) -> core_model::Prefixes {
+        let mut table = (**registry.prefixes()).clone();
+        let snapshot = self.users.snapshot();
+        for user in snapshot.of(tenant).filter(|user| user.active) {
+            if let Some(prefix) = user.id_prefix.as_deref() {
+                table.insert(&user.name, prefix);
+            }
+        }
+        if let Some(own) = own
+            && let Some(prefix) = own.id_prefix.as_deref()
+        {
+            table.insert(&own.name, prefix);
+        }
+        table
     }
 
     /// The to-many relationships of user collection `name` of `tenant`: each active reference
@@ -949,7 +1040,14 @@ impl Engine {
         let mut select = match get::lookup(&view, raw) {
             Lookup::Id(id) => sql::by_id(&source, &view, id),
             Lookup::DisplayField(field, value) => sql::by_field(&source, &view, &field, &value),
-            Lookup::Nothing => return Err(not_found(collection, raw)),
+            // Kn-dev spec p10/09 R21: nothing to look the segment up by is a malformed id.
+            Lookup::Nothing => {
+                return Err(match collection.prefixes.stored(collection.name(), raw) {
+                    Err(problem @ core_model::IdProblem::Wire { .. }) => bad_id(collection, raw, &problem),
+                    _ => not_found(collection, raw),
+                });
+            }
+            Lookup::BadId(problem) => return Err(bad_id(collection, raw, &problem)),
         };
         sql::narrow(&mut select, scope);
         let found = rows(tx, collection, &select)
@@ -1120,6 +1218,52 @@ impl Engine {
         Ok(written)
     }
 
+    /// Fires a transition on record `raw` (kn-dev spec p10/01 R14 to R17): the record's update
+    /// through every stage with the transition as its one writer of the bound field, and the
+    /// transition record. `if_match` and `conditions` are an update's.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn transition(
+        &self,
+        tx: &mut TenantTx<'_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        raw: &str,
+        firing: &core_metadata::lifecycles::Firing,
+        if_match: Option<&str>,
+        conditions: &[Condition],
+    ) -> Result<core_metadata::lifecycles::Fired, EngineError> {
+        let id = record_id(collection, raw)?;
+        let precondition = |stored: &Record| scoped_etag(stored, conditions, if_match);
+        let mut fired = core_metadata::lifecycles::fire(
+            &self.pipeline,
+            &mut Tx::Tenant(tx),
+            request,
+            collection,
+            id,
+            firing,
+            false,
+            &precondition,
+        )
+        .await
+        .map_err(|e| write_error(collection, Write::Update, &firing.fields, Some(raw), e))?;
+        fired.written.record = served(collection, fired.written.record);
+        Ok(fired)
+    }
+
+    /// The guards of `collection`'s lifecycles on the stored `record` (kn-dev spec p10/01 R19):
+    /// each `(lifecycle, transition)` to whether it holds, a failing evaluation counting false.
+    pub async fn transition_guards(
+        &self,
+        tenant: kn_db::TenantId,
+        collection: &Collection,
+        record: &Record,
+    ) -> Result<std::collections::BTreeMap<(String, String), bool>, EngineError> {
+        self.pipeline
+            .guards(collection, Some(tenant), record)
+            .await
+            .map_err(|e| write_error(collection, Write::Update, &Record::new(), None, e))
+    }
+
     /// The admission of a `PATCH` of `raw` with no body and no write: what [`Engine::update`]
     /// runs before its stages (the locked record, in `conditions` or a missing one, then the
     /// caller's admission and stage 1a; `Pipeline::admit_update`). The stored record.
@@ -1194,6 +1338,7 @@ impl Engine {
         let admits = |name: &str| scope.admits_field(name);
         for version in &mut versions {
             data::project(collection, &admits, version);
+            scope.omit_denied(&mut version.snapshot);
         }
         Ok(VersionPage { versions, total })
     }
@@ -1220,6 +1365,7 @@ impl Engine {
         let admits = |name: &str| scope.admits_field(name);
         for version in &mut versions {
             data::project(collection, &admits, version);
+            scope.omit_denied(&mut version.snapshot);
         }
         Ok(VersionPage { versions, total })
     }
@@ -1260,6 +1406,7 @@ impl Engine {
             .map_err(|e| history_error(collection, raw, Some(number), e))?
             .ok_or_else(|| history_error(collection, raw, Some(number), WriteError::NotFound))?;
         data::project(collection, &|name| scope.admits_field(name), &mut version);
+        scope.omit_denied(&mut version.snapshot);
         Ok(version)
     }
 
@@ -1287,11 +1434,15 @@ impl Engine {
             DiffTarget::Current if record == HistoryRecord::Deleted => return Err(not_found(collection, raw)),
             DiffTarget::Current => {
                 let row = self.get(tx, collection, raw, scope).await?;
-                data::project_snapshot(
-                    collection,
-                    &|name| scope.admits_field(name),
-                    data::snapshot(collection, &row),
-                )
+                {
+                    let mut snapshot = data::project_snapshot(
+                        collection,
+                        &|name| scope.admits_field(name),
+                        data::snapshot(collection, &row),
+                    );
+                    scope.omit_denied(&mut snapshot);
+                    snapshot
+                }
             }
         };
         Ok(data::diff(collection, &from.snapshot, &to))

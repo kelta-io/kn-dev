@@ -13,8 +13,8 @@ async fn hook_reads_see_only_reach(pool: PgPoolOptions, connect: PgConnectOption
     let h = Harness::new(pool, connect).await;
     h.define("gadgets", Some("name"), gadget_fields(), true).await;
     let t = h.tree().await;
-    let on_a = Uuid::parse_str(&h.at("gadgets", t.a, json!({"name": "a"})).await).unwrap();
-    let on_b = Uuid::parse_str(&h.at("gadgets", t.b, json!({"name": "b"})).await).unwrap();
+    let on_a = crate::testing::parse_any(&h.at("gadgets", t.a, json!({"name": "a"})).await).unwrap();
+    let on_b = crate::testing::parse_any(&h.at("gadgets", t.b, json!({"name": "b"})).await).unwrap();
     for predicate_only in [false, true] {
         let binding = kn_db::NodeBinding::node(t.a);
         let mut tx = if predicate_only {

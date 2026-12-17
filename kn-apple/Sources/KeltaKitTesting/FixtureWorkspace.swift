@@ -291,7 +291,7 @@ public final class FixtureWorkspace: @unchecked Sendable {
     static let fieldTypes: JSONValue = [
         "jsonapi": ["version": "1.1"],
         "data": [
-            fieldType("currency", "currency", "decimal", companions: [["suffix": "currency_code"]]),
+            fieldType("money", "money", "money", companions: nil),
             fieldType("decimal", "number", "decimal"),
             fieldType("datetime", "datetime", "datetime"),
             fieldType("number", "number", "float"),
@@ -301,10 +301,10 @@ public final class FixtureWorkspace: @unchecked Sendable {
         ],
     ]
 
-    private static func fieldType(_ key: String, _ renderer: String, _ storage: String, companions: JSONValue = []) -> JSONValue {
-        ["type": "field-types", "id": .string(key), "attributes": [
-            "key": .string(key), "renderer": .string(renderer), "storageType": .string(storage), "companions": companions,
-        ]]
+    private static func fieldType(_ key: String, _ renderer: String, _ storage: String, companions: JSONValue? = []) -> JSONValue {
+        var attributes: [String: JSONValue] = ["key": .string(key), "renderer": .string(renderer), "storageType": .string(storage)]
+        if let companions { attributes["companions"] = companions }
+        return ["type": "field-types", "id": .string(key), "attributes": .object(attributes)]
     }
 
     static func definitionOf(_ collection: String) -> JSONValue? {

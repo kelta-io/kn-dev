@@ -118,6 +118,9 @@ pub struct HookContext<'a> {
     /// The write is a delete of a cascade (`Request::in_cascade`): a record a `MASTER_DETAIL`
     /// chain takes with the record the caller deletes, never the caller's own write.
     pub in_cascade: bool,
+    /// The write is a calculation run's result row (`Request::calculation`, kn-dev spec p10/06
+    /// R5): the only write an output collection admits.
+    pub calculation: bool,
 }
 
 /// What a write does, for an [`AccessHook`].
@@ -243,14 +246,83 @@ pub struct RuleWarning {
 /// the rules themselves, data the bundle compile reads from the definitions (spec p2/24 §1).
 pub trait RuleHook: Send + Sync {
     /// The warnings for `after` (the record about to be stored), or a refusal. `create` says
-    /// which write it is.
+    /// which write it is; `before` is the stored record of an update, `None` on a create (kn-dev
+    /// spec p2/47 R18).
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        create: bool,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>>;
+}
+
+/// What a seal rule judges (kn-dev spec p2/47 R5): the stored record, and the write against it.
+#[derive(Clone, Copy, Debug)]
+pub struct SealedWrite<'a> {
+    /// The stored record, loaded under its row lock.
+    pub before: &'a Record,
+    /// The body of an update, as sent; `None` for a delete and for an admission with no body.
+    pub body: Option<&'a Record>,
+    /// Whether the write is a delete.
+    pub delete: bool,
+    /// Whether the write is an erasure (kn-dev spec p10/08 R43): an anonymizing update passes a rule
+    /// that allows erasure, and a platform writer is bound like any other.
+    pub erasure: bool,
+    /// The override permissions an erasure's confirmer held (R43), standing for the caller's own.
+    pub overrides: Option<&'a std::collections::BTreeSet<String>>,
+}
+
+/// The seal admission (kn-dev spec p2/47 R5): after the row is loaded under its lock, before the
+/// stale-write check and the field stages. A refusal changes nothing; a used override returns the
+/// audit event to commit with the write.
+pub trait SealHook: Send + Sync {
+    /// `Ok` when the write is not sealed, or the caller overrides every seal that refuses it.
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        write: SealedWrite<'a>,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>>;
+}
+
+/// What a transition's guard judges (kn-dev spec p10/01 R5, R16): the stored record and the record
+/// as the firing would leave it.
+#[derive(Clone, Copy, Debug)]
+pub struct GuardedWrite<'a> {
+    /// The lifecycle fired.
+    pub lifecycle: &'a str,
+    /// The transition fired.
+    pub transition: &'a str,
+    /// The stored record, loaded under its row lock: what `PRIORVALUE` reads.
+    pub before: &'a Record,
+    /// The merged record after the firing's own changes.
+    pub after: &'a Record,
+}
+
+/// Guard answers: `(lifecycle, transition)` to whether the guard is true.
+pub type GuardAnswers = BTreeMap<(String, String), bool>;
+
+/// The lifecycle guards (kn-dev spec p10/01 R5, R16, R19, R30), bound to every collection.
+pub trait LifecycleHook: Send + Sync {
+    /// Stage 8a: `Ok` when the transition's guard is true; `422 TRANSITION_GUARD_FAILED` when it is
+    /// false and `409 TRANSITION_GUARD_ERROR` when it cannot be evaluated.
     fn check<'a>(
         &'a self,
         context: HookContext<'a>,
         tenant: Option<kn_db::TenantId>,
-        create: bool,
-        after: &'a Record,
-    ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>>;
+        write: GuardedWrite<'a>,
+    ) -> BoxFuture<'a, Result<(), WriteError>>;
+
+    /// Each guard of `collection`'s lifecycles on the stored `record` alone (R19): `(lifecycle,
+    /// transition)` to whether it is true. A guard that errors is false.
+    fn guards<'a>(
+        &'a self,
+        collection: &'a Collection,
+        tenant: Option<kn_db::TenantId>,
+        record: &'a Record,
+    ) -> BoxFuture<'a, Result<GuardAnswers, WriteError>>;
 }
 
 /// What stage 8a′ (kn-dev spec p8/13) judges: the write about to be stored.
@@ -425,6 +497,10 @@ pub struct Hooks {
     every: Vec<(String, Arc<dyn AccessHook>)>,
     /// Stage 8a hooks of every collection (spec p2/26), so a new write path cannot miss them.
     every_rules: Vec<(String, Arc<dyn RuleHook>)>,
+    /// The seal admission of every collection (kn-dev spec p2/47).
+    every_seal: Vec<(String, Arc<dyn SealHook>)>,
+    /// The lifecycle guards of every collection (kn-dev spec p10/01).
+    every_lifecycle: Vec<(String, Arc<dyn LifecycleHook>)>,
     /// Stage 8a′ hooks of every collection (kn-dev spec p8/13), after the rules.
     every_applicability: Vec<(String, Arc<dyn ApplicabilityHook>)>,
     /// Stage 6c hooks of every collection (kn-dev spec p8/16).
@@ -432,6 +508,7 @@ pub struct Hooks {
     /// Delete guards of every collection (kn-dev spec p6/12 C28: a record's documents go with
     /// it), run before each collection's own; a cascade's deletes run them too.
     every_delete_guards: Vec<(String, Arc<dyn DeleteGuard>)>,
+    every_effects: Vec<(String, Arc<dyn EffectHook>)>,
     /// The module-binding runtime (kn-dev spec p4/11): stages 6b and 8 and the before-delete
     /// hooks of every user collection that has bindings.
     extensions: Option<Arc<dyn crate::extensions::Extensions>>,
@@ -461,6 +538,16 @@ impl Hooks {
         &self.every_rules
     }
 
+    /// The lifecycle guard hooks bound to every collection, in registration order.
+    pub fn every_lifecycle(&self) -> &[(String, Arc<dyn LifecycleHook>)] {
+        &self.every_lifecycle
+    }
+
+    /// The seal admission hooks bound to every collection, in registration order.
+    pub fn every_seal(&self) -> &[(String, Arc<dyn SealHook>)] {
+        &self.every_seal
+    }
+
     /// The stage 8a′ hooks bound to every collection, in registration order.
     pub fn every_applicability(&self) -> &[(String, Arc<dyn ApplicabilityHook>)] {
         &self.every_applicability
@@ -469,6 +556,13 @@ impl Hooks {
     /// The stage 6c hooks bound to every collection, in registration order.
     pub fn every_derive(&self) -> &[(String, Arc<dyn DeriveHook>)] {
         &self.every_derive
+    }
+
+    /// The delete guards bound to every collection, in registration order.
+    /// The effect hooks bound to every collection, in registration order (run after the
+    /// collection's own).
+    pub fn every_effects(&self) -> &[(String, Arc<dyn EffectHook>)] {
+        &self.every_effects
     }
 
     /// The delete guards bound to every collection, in registration order.
@@ -515,13 +609,16 @@ impl Hooks {
     /// startup snapshot of C21).
     pub fn bindings(&self) -> Vec<String> {
         let mut lines: Vec<String> = self.every.iter().map(|(n, _)| format!("* access {n}")).collect();
+        lines.extend(self.every_seal.iter().map(|(n, _)| format!("* seal {n}")));
         lines.extend(self.every_rules.iter().map(|(n, _)| format!("* rules {n}")));
+        lines.extend(self.every_lifecycle.iter().map(|(n, _)| format!("* lifecycle {n}")));
         lines.extend(
             self.every_applicability
                 .iter()
                 .map(|(n, _)| format!("* applicability {n}")),
         );
         lines.extend(self.every_derive.iter().map(|(n, _)| format!("* derive {n}")));
+        lines.extend(self.every_effects.iter().map(|(n, _)| format!("* effect {n}")));
         lines.extend(
             self.every_delete_guards
                 .iter()
@@ -579,6 +676,19 @@ impl HooksBuilder {
     #[must_use]
     pub fn access_every(mut self, name: &str, hook: Arc<dyn AccessHook>) -> Self {
         self.hooks.every.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a lifecycle guard hook named `name` to every collection (kn-dev spec p10/01).
+    pub fn lifecycle_every(mut self, name: &str, hook: Arc<dyn LifecycleHook>) -> Self {
+        self.hooks.every_lifecycle.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a seal admission hook named `name` to every collection (kn-dev spec p2/47).
+    #[must_use]
+    pub fn seal_every(mut self, name: &str, hook: Arc<dyn SealHook>) -> Self {
+        self.hooks.every_seal.push((name.to_owned(), hook));
         self
     }
 
@@ -650,6 +760,14 @@ impl HooksBuilder {
     #[must_use]
     pub fn effect(mut self, collection: &str, name: &str, hook: Arc<dyn EffectHook>) -> Self {
         self.entry(collection).effects.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds an effect hook named `name` to every collection: it runs after each collection's own
+    /// effect hooks, in the write's transaction.
+    #[must_use]
+    pub fn effect_every(mut self, name: &str, hook: Arc<dyn EffectHook>) -> Self {
+        self.hooks.every_effects.push((name.to_owned(), hook));
         self
     }
 

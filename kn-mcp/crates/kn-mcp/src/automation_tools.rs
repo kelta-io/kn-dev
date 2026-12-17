@@ -563,7 +563,10 @@ mod tests {
     use crate::tools::INVALID_ARGUMENT;
     use crate::tools::tests::Fake;
 
-    const ID: &str = "0190f5c4-1111-7000-8000-000000000001";
+    const RUN_ID: &str = "frn_02y92jMBzpuyVNAm2mKVwk";
+    const RECORD_ID: &str = "ord_02y92jMBzpuyVNAm2mKVwk";
+    const PROCESS_ID: &str = "app_02y92jMBzpuyVNAm2mKVwk";
+    const ACTION_CALL_ID: &str = "mac_02y92jMBzpuyVNAm2mKVwk";
 
     fn context(deadline: Option<tokio::time::Instant>) -> Call {
         Call {
@@ -591,7 +594,7 @@ mod tests {
     }
 
     fn run(status: &str) -> Value {
-        json!({"data": {"type": "flow-runs", "id": ID, "attributes": {"status": status}}})
+        json!({"data": {"type": "flow-runs", "id": RUN_ID, "attributes": {"status": status}}})
     }
 
     /// C12: the wait polls at 1 s, 2 s, 4 s, 5 s, 5 s … until a final status.
@@ -626,7 +629,7 @@ mod tests {
         assert_eq!(started.elapsed(), Duration::from_secs(12));
         let sent = fake.requests.lock().unwrap().clone();
         assert_eq!(sent.len(), 5);
-        assert_eq!(sent[1], poll(ID));
+        assert_eq!(sent[1], poll(RUN_ID));
     }
 
     /// C12: the wait ends at the route's deadline (less the margin), answering the last read run,
@@ -704,14 +707,14 @@ mod tests {
         run_tool(
             &fake,
             RUN_FLOW,
-            json!({"flow": "alpha", "record": {"collection": "orders", "id": ID}}),
+            json!({"flow": "alpha", "record": {"collection": "orders", "id": RECORD_ID}}),
             context(None),
         )
         .await;
         let body = fake.requests.lock().unwrap()[0].body.clone().unwrap();
         assert_eq!(
             body["data"]["relationships"]["record"],
-            json!({"data": {"type": "orders", "id": ID}})
+            json!({"data": {"type": "orders", "id": RECORD_ID}})
         );
     }
 
@@ -751,20 +754,26 @@ mod tests {
             max_bytes: 1000,
             deadline: None,
         };
-        let big = run_tool(&fake, GET_FLOW_RUN, json!({"id": ID, "steps": true}), small).await;
+        let big = run_tool(
+            &fake,
+            GET_FLOW_RUN,
+            json!({"id": RUN_ID, "steps": true}),
+            small,
+        )
+        .await;
         assert_eq!(big.structured["status"], 413);
         let fake = Fake::new(vec![Ok(run("SUCCEEDED")), Ok(json!({"data": [step(1)]}))]);
         let fits = run_tool(
             &fake,
             GET_FLOW_RUN,
-            json!({"id": ID, "steps": true}),
+            json!({"id": RUN_ID, "steps": true}),
             context(None),
         )
         .await;
-        assert_eq!(fits.structured["run"]["data"]["id"], ID);
+        assert_eq!(fits.structured["run"]["data"]["id"], RUN_ID);
         assert_eq!(fits.structured["steps"]["data"][0]["id"], "1");
         let sent = fake.requests.lock().unwrap().clone();
-        assert_eq!(sent[1].segments, ["flow-runs", ID, "steps"]);
+        assert_eq!(sent[1].segments, ["flow-runs", RUN_ID, "steps"]);
     }
 
     /// C13: `list_flow_runs` filters by the flow's id, status and test, newest first.
@@ -798,7 +807,7 @@ mod tests {
         run_tool(
             &fake,
             SUBMIT_FOR_APPROVAL,
-            json!({"collection": "orders", "id": ID, "process": ID, "comment": "please"}),
+            json!({"collection": "orders", "id": RECORD_ID, "process": PROCESS_ID, "comment": "please"}),
             context(None),
         )
         .await;
@@ -807,14 +816,14 @@ mod tests {
             body,
             json!({"data": {"type": "approval-requests", "attributes": {"comment": "please"},
             "relationships": {
-                "record": {"data": {"type": "orders", "id": ID}},
-                "process": {"data": {"type": "approval-processes", "id": ID}}
+                "record": {"data": {"type": "orders", "id": RECORD_ID}},
+                "process": {"data": {"type": "approval-processes", "id": PROCESS_ID}}
             }}})
         );
         let refused = run_tool(
             &Fake::new(Vec::new()),
             SUBMIT_FOR_APPROVAL,
-            json!({"collection": "notes", "id": ID}),
+            json!({"collection": "notes", "id": RECORD_ID}),
             context(None),
         )
         .await;
@@ -871,7 +880,7 @@ mod tests {
     /// C15: `collection` and `id` come together and send the record path.
     #[tokio::test]
     async fn collection_and_id_are_paired() {
-        for half in [json!({"collection": "orders"}), json!({"id": ID})] {
+        for half in [json!({"collection": "orders"}), json!({"id": RECORD_ID})] {
             let fake = Fake::new(Vec::new());
             let refused = run_tool(&fake, LIST_APPROVALS, half.clone(), context(None)).await;
             assert_eq!(refused.structured["status"], 400, "{half}");
@@ -881,7 +890,7 @@ mod tests {
         run_tool(
             &fake,
             LIST_APPROVALS,
-            json!({"collection": "orders", "id": ID}),
+            json!({"collection": "orders", "id": RECORD_ID}),
             context(None),
         )
         .await;
@@ -892,7 +901,7 @@ mod tests {
         );
         assert!(
             sent.query
-                .contains(&("filter[record][eq]".to_owned(), ID.to_owned()))
+                .contains(&("filter[record][eq]".to_owned(), RECORD_ID.to_owned()))
         );
     }
 
@@ -950,7 +959,7 @@ mod tests {
         run_tool(
             &fake,
             "acme.refund",
-            json!({"parameters": {"n": 2}, "record": {"collection": "orders", "id": ID}}),
+            json!({"parameters": {"n": 2}, "record": {"collection": "orders", "id": RECORD_ID}}),
             context(None),
         )
         .await;
@@ -961,7 +970,7 @@ mod tests {
             sent.body.unwrap(),
             json!({"data": {"type": "module-action-calls",
                 "attributes": {"action": "acme.refund", "parameters": {"n": 2}},
-                "relationships": {"record": {"data": {"type": "orders", "id": ID}}}}})
+                "relationships": {"record": {"data": {"type": "orders", "id": RECORD_ID}}}}})
         );
         // The action's own schema is checked first.
         let fake = Fake::new(Vec::new());
@@ -979,7 +988,7 @@ mod tests {
     /// C17: `outcome: error` is the action's answer, not a tool failure.
     #[tokio::test]
     async fn action_error_outcome_is_not_a_tool_error() {
-        let answer = json!({"data": {"type": "module-action-calls", "id": ID, "attributes": {
+        let answer = json!({"data": {"type": "module-action-calls", "id": ACTION_CALL_ID, "attributes": {
             "action": "acme.refund", "module": "acme", "outcome": "error",
             "output": null, "error": {"name": "Acme.Declined"}, "durationMs": 3}}});
         let fake = Fake::new(vec![Ok(answer.clone())]);
@@ -1170,7 +1179,7 @@ mod tests {
             &member,
             &fake,
             RUN_FLOW,
-            json!({"flow": "quote", "record": {"collection": "orders", "id": ID}}),
+            json!({"flow": "quote", "record": {"collection": "orders", "id": RECORD_ID}}),
         )
         .await
         .unwrap();
@@ -1182,7 +1191,7 @@ mod tests {
             &member,
             &fake,
             RUN_FLOW,
-            json!({"flow": "quote", "record": {"collection": "quotes", "id": ID}}),
+            json!({"flow": "quote", "record": {"collection": "quotes", "id": RECORD_ID}}),
         )
         .await
         .unwrap();
@@ -1199,7 +1208,7 @@ mod tests {
         );
         assert_eq!(
             body["data"]["relationships"]["record"],
-            json!({"data": {"type": "quotes", "id": ID}})
+            json!({"data": {"type": "quotes", "id": RECORD_ID}})
         );
 
         // An admin's launch of the same flow is unchanged: no record needed.
@@ -1224,7 +1233,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn wait_polls_the_projected_read() {
         let projected = |status: &str| {
-            json!({"data": {"type": "flow-runs", "id": ID, "attributes": {
+            json!({"data": {"type": "flow-runs", "id": RUN_ID, "attributes": {
                 "status": status, "flowName": "ping", "flowDisplayName": "Ping",
                 "trigger": {"type": "manual"}, "queuedAt": "2026-12-05T10:00:00Z"}}})
         };
@@ -1254,12 +1263,12 @@ mod tests {
         let sent = fake.requests.lock().unwrap().clone();
         assert_eq!(sent.len(), 3);
         for poll in &sent[1..] {
-            assert_eq!(*poll, poll_projected(ID));
-            assert_eq!(poll.segments, ["flow-runs", ID]);
+            assert_eq!(*poll, poll_projected(RUN_ID));
+            assert_eq!(poll.segments, ["flow-runs", RUN_ID]);
             assert!(poll.query.is_empty(), "{poll:?}");
         }
         // An admin's wait keeps its fieldset (C12, unchanged).
-        assert_ne!(poll(ID), poll_projected(ID));
+        assert_ne!(poll(RUN_ID), poll_projected(RUN_ID));
     }
 
     /// C10, p8/19 R21: a tool the caller does not have is no tool (`-32602`): a member never has
@@ -1269,7 +1278,7 @@ mod tests {
         let member = member();
         let fake = Fake::new(Vec::new());
         assert!(
-            call_as(&member, &fake, GET_FLOW_RUN, json!({"id": ID}))
+            call_as(&member, &fake, GET_FLOW_RUN, json!({"id": RUN_ID}))
                 .await
                 .is_none()
         );

@@ -3,6 +3,7 @@
   "displayName": "Member quotas",
   "description": "A count quota per owner (kn-dev spec p4/13 C5): how many rows of one collection a member may own, by one entitlement key. Core counts inside every write; a member's limit is read from their user-entitlements row.",
   "table": "member_quota",
+  "idPrefix": "mqu",
   "displayField": "label",
   "naturalKey": [
     "name"

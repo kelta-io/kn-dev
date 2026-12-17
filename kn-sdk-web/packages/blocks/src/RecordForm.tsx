@@ -34,7 +34,7 @@ import {
   toControlValue,
   visibleFields,
 } from './fields.ts';
-import { referenceOf, useReferenceLabels, useRenderers } from './hooks.ts';
+import { referenceOf, useCurrencies, useReferenceLabels, useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { useDetailRecord } from './RecordDetail.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
@@ -278,6 +278,8 @@ function RecordFormBody({
     () => visible.filter((field) => isEditable(field, schema, permissions, mode)),
     [visible, schema, permissions, mode],
   );
+  // The served currencies, read only where the form edits a money field (spec p10/03 R33).
+  const currencies = useCurrencies({ enabled: fields.some((field) => rendererOf(field) === 'money') });
   // Kn-dev spec p8/16 R20: drawn read-only in the flat form, never part of the write.
   const derivedFixed = useMemo(() => visible.filter((field) => isDerivedFixed(field)), [visible]);
   const records = useMemo(() => (loaded === null ? [] : [loaded.record]), [loaded]);
@@ -365,7 +367,7 @@ function RecordFormBody({
     if (keepsBlank(field, value)) {
       return true;
     }
-    const converted = fromControlValue(field, renderer, value, t, storageTypeOf(field));
+    const converted = fromControlValue(field, renderer, value, t, storageTypeOf(field), currencies);
     return converted.ok ? true : converted.error;
   }
 
@@ -380,7 +382,14 @@ function RecordFormBody({
     const attributes: Record<string, unknown> = {};
     // A field that does not apply is left out of a create, and cleared on an edit (R19).
     for (const field of applying) {
-      const converted = fromControlValue(field, rendererOf(field), values[field.name] ?? null, t, storageTypeOf(field));
+      const converted = fromControlValue(
+        field,
+        rendererOf(field),
+        values[field.name] ?? null,
+        t,
+        storageTypeOf(field),
+        currencies,
+      );
       if (!converted.ok) {
         continue;
       }
@@ -463,7 +472,14 @@ function RecordFormBody({
       merged[field.name] = loaded === null ? (field.default ?? null) : (fieldValue(loaded.record, field.name) ?? null);
     }
     for (const field of fields) {
-      const converted = fromControlValue(field, rendererOf(field), values[field.name] ?? null, t, storageTypeOf(field));
+      const converted = fromControlValue(
+        field,
+        rendererOf(field),
+        values[field.name] ?? null,
+        t,
+        storageTypeOf(field),
+        currencies,
+      );
       if (converted.ok) {
         merged[field.name] = converted.value;
       }

@@ -397,6 +397,7 @@ export const blocksMessages: Messages = {
   'blocks.check.json': '{field} must be valid JSON',
   'blocks.check.datetime': '{field} must be a date and time',
   'blocks.check.currencyCode': '{field} needs a 3-letter currency code, like EUR',
+  'blocks.check.moneyScale': '{field} takes at most {digits} digits after the point',
   'blocks.check.geolocation': '{field} needs both a latitude and a longitude',
   'blocks.check.latitude': '{field} needs a latitude from -90 to 90',
   'blocks.check.longitude': '{field} needs a longitude from -180 to 180',

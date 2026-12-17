@@ -32,6 +32,8 @@ export const BEARER_ISSUER_RESOURCES = [
   '/mfa-factors',
   '/app-consents',
   '/device-sessions',
+  // Kn-dev spec p10/14 R39, R44: the staff user's own token opens and ends an impersonation.
+  '/impersonations',
 ] as const;
 export type BearerIssuerResource = (typeof BEARER_ISSUER_RESOURCES)[number];
 /** Each resource's collection query parameters; any other parameter gets no `Authorization`. */
@@ -41,6 +43,7 @@ const RESOURCE_QUERY: Readonly<Record<BearerIssuerResource, ReadonlySet<string>>
   '/mfa-factors': new Set(['filter[user]']),
   '/app-consents': new Set(['page[after]', 'page[size]']),
   '/device-sessions': new Set(['filter[user]', 'page[after]', 'page[size]']),
+  '/impersonations': new Set(['filter[user]']),
 };
 const MEMBER_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -49,6 +52,20 @@ export interface IssuerClientDeps {
   readonly timeoutMs: () => number;
   /** The workspace's access token, or undefined. */
   readonly accessToken: () => string | undefined;
+  /**
+   * The signed-in person's own token, which `/impersonations` always takes: while a tab acts as
+   * another user, `accessToken` is the impersonation's (kn-dev spec p10/14 R47: it cannot open or
+   * end one). Defaults to `accessToken`.
+   */
+  readonly actorAccessToken?: () => string | undefined;
+}
+
+/** What `POST {issuer}/impersonations` asks (kn-dev spec p10/14 R39). */
+export interface ImpersonationRequest {
+  readonly userId: string;
+  readonly reason: string;
+  readonly mode: 'read-only' | 'read-write';
+  readonly ttlSeconds?: number | undefined;
 }
 
 export interface IssuerAnswer {
@@ -102,6 +119,13 @@ export interface IssuerClient {
   deleteDeviceSession(sessionId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
   /** `POST {issuer}/user-sign-outs` (kn-dev spec p8/03 R23); 201 with the counts. */
   signOutEverywhere(userId: string, includeCurrent: boolean, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /**
+   * `POST {issuer}/impersonations` (kn-dev spec p10/14 R39), with the person's own token; 201
+   * carries `meta.token`, once.
+   */
+  startImpersonation(request: ImpersonationRequest, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `DELETE {issuer}/impersonations/{id}` (kn-dev spec p10/14 R44), with the person's own token; 204. */
+  endImpersonation(id: string, signal?: AbortSignal): Promise<IssuerAnswer>;
   /** `POST {issuer}/device-approvals` (kn-dev spec p8/03 R17); 201 with the client's name. */
   decideDevice(userCode: string, decision: 'approve' | 'deny', signal?: AbortSignal): Promise<IssuerAnswer>;
 }
@@ -149,12 +173,13 @@ export function createIssuerClient(config: ShellConfig, slug: string, deps: Issu
     url: string,
     document: unknown,
     signal?: AbortSignal,
+    ownToken = false,
   ): Promise<IssuerAnswer> => {
     const headers = new Headers({ Accept: 'application/vnd.api+json' });
     if (document !== undefined) {
       headers.set('Content-Type', 'application/vnd.api+json');
     }
-    const token = deps.accessToken();
+    const token = ownToken ? (deps.actorAccessToken ?? deps.accessToken)() : deps.accessToken();
     if (token !== undefined && mayCarryBearer(url, config, slug)) {
       headers.set('Authorization', `Bearer ${token}`);
     }
@@ -259,6 +284,25 @@ export function createIssuerClient(config: ShellConfig, slug: string, deps: Issu
         { data: { type: 'user-sign-outs', attributes: { userId, ...(includeCurrent ? { includeCurrent } : {}) } } },
         signal,
       ),
+    startImpersonation: (request, signal) =>
+      send(
+        'POST',
+        `${issuer}/impersonations`,
+        {
+          data: {
+            type: 'impersonations',
+            attributes: {
+              reason: request.reason,
+              mode: request.mode,
+              ...(request.ttlSeconds === undefined ? {} : { ttlSeconds: request.ttlSeconds }),
+            },
+            relationships: { user: { data: { type: 'users', id: request.userId } } },
+          },
+        },
+        signal,
+        true,
+      ),
+    endImpersonation: (id, signal) => send('DELETE', member('/impersonations', id), undefined, signal, true),
     decideDevice: (userCode, decision, signal) =>
       post('/device-approvals', { data: { type: 'device-approvals', attributes: { userCode, decision } } }, signal),
   };

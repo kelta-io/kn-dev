@@ -181,9 +181,17 @@ impl RecordExtension for ResultsExtension {
                 );
             }
             for (id, owner, record, errors, collection) in rows {
+                // Kn-dev spec p10/09 R27: the record's id is served as its collection's wire id.
+                let record_wire = match record {
+                    Some(r) => Some(reader.wire_id(tx, &collection, r).await?),
+                    None => None,
+                };
                 let attributes = if owner.is_some() && owner == reader.user() {
                     Map::from_iter([
-                        ("recordId".into(), record.map_or(Value::Null, |r| json!(r.to_string()))),
+                        (
+                            "recordId".into(),
+                            record_wire.clone().map_or(Value::Null, Value::String),
+                        ),
                         ("errors".into(), errors),
                     ])
                 } else {
@@ -193,7 +201,12 @@ impl RecordExtension for ResultsExtension {
                         None => json!([]),
                     };
                     Map::from_iter([
-                        ("recordId".into(), visible.map_or(Value::Null, |r| json!(r.to_string()))),
+                        (
+                            "recordId".into(),
+                            record_wire
+                                .filter(|_| visible.is_some())
+                                .map_or(Value::Null, Value::String),
+                        ),
                         ("errors".into(), errors),
                     ])
                 };

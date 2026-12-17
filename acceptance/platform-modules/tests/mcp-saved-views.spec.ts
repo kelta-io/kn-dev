@@ -22,6 +22,7 @@ import {
   type ToolResult,
 } from "../support/mcp";
 import { forSlice } from "../support/slices";
+import { wire } from '../../support/wire';
 
 const SHOW_VIEW = "show_view";
 const SHOW_RECORD = "show_record";
@@ -221,7 +222,7 @@ test.describe("P8.10 kn-mcp saved views and record pages", forSlice("p8/10"), ()
   test("show_record reads no record", async ({ request }) => {
     const result = await callTool(request, admin, SHOW_RECORD, { collection: sc().name, id: recordId });
     expect(JSON.stringify(result.structuredContent)).not.toContain(marker);
-    const missing = await callTool(request, admin, SHOW_RECORD, { collection: sc().name, id: "00000000-0000-4000-8000-000000000999" });
+    const missing = await callTool(request, admin, SHOW_RECORD, { collection: sc().name, id: wire('rec', "00000000-0000-4000-8000-000000000999") });
     expect(missing.isError, JSON.stringify(missing.structuredContent)).toBe(false);
   });
 

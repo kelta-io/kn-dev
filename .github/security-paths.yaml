@@ -24,6 +24,12 @@ paths:
   - path: /github-stand-in/certs/
     spec: p3/15
     reason: "the Phase 3 test stacks' kn-core trusts this CA, so it decides what their outbound TLS accepts"
+  - path: /compose/vendor-stand-in/
+    spec: p10/16
+    reason: "the vendor stand-in fixture: its test CA, leaf and token endpoint decide what the connector test stacks' core trusts as a vendor (R36)"
+  - path: /compose/overlays/connectors.yaml
+    spec: p10/16
+    reason: "the connector test overlay: puts the vendor stand-in on the stack's network under the host its CA vouches for (R36)"
   - path: /compose/test-ca-bundle.test-only.pem
     spec: p4/15
     reason: "core's CA bundle in the Phase 4 test stacks decides what their outbound TLS accepts"
@@ -132,6 +138,12 @@ paths:
   - path: /kn-core/crates/core-query/src/scope.rs
     spec: p9/03
     reason: "Condition::Reach in every read scope (R20)"
+  - path: /kn-core/crates/core-model/src/prefixes.rs
+    spec: p10/09
+    reason: "the one table that decodes a request's id against its collection's prefix (R21-R23, R30)"
+  - path: /kn-core/crates/core-api/src/body.rs
+    spec: p10/09
+    reason: "a body linkage id is decoded against its target's prefix before any write (R22)"
   - path: /kn-core/crates/core-query/src/grammar.rs
     spec: p9/03
     reason: "the reach condition and orgNode's filters, sort and include refusals (R16, R20)"
@@ -192,6 +204,9 @@ paths:
   - path: /kn-core/crates/core-wasm/
     spec: rule 10
     reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/app_registry.rs
+    spec: p10/15
+    reason: "core's view of the connected apps (active, realtime, per-app budget): it admits a realtime socket and sets an app's rate key, changed only by ConfigChanged (R13, R17)"
   - path: /kn-core/crates/kn-core/src/module_signing.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"
@@ -249,6 +264,39 @@ paths:
   - path: /kn-core/crates/core-settings/src/node_admin.rs
     spec: p9/07
     reason: "a node admin's setting writes, reads and choices: the marks, the reach and the placed choices (R29, R30)"
+  - path: /kn-core/crates/core-connectors/
+    spec: p10/16
+    reason: "vendor connectors: the call function, the request record's allowlist and redaction, the inbound match and the limits; calls outside destinations a tenant chose (spec p10/16 R11, R17, R22)."
+  - path: /kn-core/crates/kn-core/src/connectors.rs
+    spec: p10/16
+    reason: "the connector adapters: the receiver's unauthenticated route, the token store and the three call doors (spec p10/16 R6, R20-R24, R30)."
+  - path: /kn-core/crates/kn-core/src/connectors/
+    spec: p10/16
+    reason: "the connector adapters: the receiver's unauthenticated route, the token store and the three call doors (spec p10/16 R6, R20-R24, R30)."
+  - path: /kn-core/crates/core-metadata/src/connectors.rs
+    spec: p10/16
+    reason: "the connector save rules: what a connector may name, its record allowlist and when it may be enabled (spec p10/16 R2, R17)."
+  - path: /kn-core/crates/core-metadata/src/connectors/
+    spec: p10/16
+    reason: "the connector save rules: what a connector may name, its record allowlist and when it may be enabled (spec p10/16 R2, R17)."
+  - path: /kn-core/crates/core-protection/
+    spec: p10/18
+    reason: "the key hierarchy: the envelope, the DEK cache, the provider trait and the local KEK (R43)"
+  - path: /kn-core/crates/kn-core/src/protection/
+    spec: p10/18
+    reason: "the key directory, the KMS adapter client, the key actions and the operator commands (R43)"
+  - path: /kn-core/crates/kn-core/migrations/0312_data_keys.sql
+    spec: p10/18
+    reason: "the key tables and their isolation (R2, R43)"
+  - path: /kn-protocol/openapi/external/kms-adapter.v1.yaml
+    spec: p10/18
+    reason: "the KMS adapter protocol core calls (R13, R43)"
+  - path: /compose/kms-stand-in/
+    spec: p10/18
+    reason: "the KMS stand-in fixture: its CA and token decide what a test stack's core trusts as a KMS (R43, R44)"
+  - path: /kn-protocol/openapi/core/data-keys.yaml
+    spec: p10/18
+    reason: "the data-key admin contract: who may revoke, restore, rotate and destroy a tenant's keys (R27-R32)"
   - path: /kn-core/crates/core-vault/
     spec: rule 10
     reason: "kn-core security path (rule 10)"
@@ -279,6 +327,21 @@ paths:
   - path: /kn-core/crates/kn-core/src/config_git/transport.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-metadata/src/lookups.rs
+    spec: p10/05
+    reason: "a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants"
+  - path: /kn-core/crates/core-metadata/src/lookups/
+    spec: p10/05
+    reason: "a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants"
+  - path: /kn-core/crates/core-metadata/src/lookup_refs.rs
+    spec: p10/05
+    reason: "a formula's LOOKUP reads another collection under the caller's transaction: the tenant predicate, the table scope and the read grants"
+  - path: /kn-core/crates/kn-core/src/host_data.rs
+    spec: p10/05
+    reason: "the registry that gives formulas their tenant's lookup tables and decision tables (refreshed only from ConfigChanged)"
+  - path: /kn-core/crates/kn-core/src/lookup_tools.rs
+    spec: p10/05
+    reason: "the registry that gives formulas their tenant's lookup tables and decision tables (refreshed only from ConfigChanged)"
   - path: /kn-core/crates/core-metadata/src/pipeline.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"
@@ -639,6 +702,27 @@ paths:
   - path: /kn-core/crates/core-metadata/src/apis.rs
     spec: p6/10
     reason: "the apis checks: approved host, credential binding equality, denied headers and the derived tool rows"
+  - path: /kn-core/crates/core-metadata/src/seal.rs
+    spec: p2/47
+    reason: "the seal admission: which stored records refuse an update or a delete, who overrides, and the audit of each override and rule change"
+  - path: /kn-core/crates/core-metadata/src/seal/
+    spec: p2/47
+    reason: "the seal admission's tests"
+  - path: /kn-core/metadata/system/collections/seal-rules.json
+    spec: p2/47
+    reason: "the seal-rules collection: its access, its attributes' access class and its natural key"
+  - path: /kn-core/crates/core-metadata/src/lifecycles.rs
+    spec: p10/01
+    reason: "the transition engine: who may move a record between states, the guard, the one writer of a bound field, the stage trail and the audit of each lifecycle change"
+  - path: /kn-core/crates/core-metadata/src/lifecycles/
+    spec: p10/01
+    reason: "the transition engine's tests"
+  - path: /kn-core/metadata/system/collections/lifecycles.json
+    spec: p10/01
+    reason: "the lifecycles collection: its access, its attributes' access class and its natural key"
+  - path: /kn-core/metadata/system/collections/record-transitions.json
+    spec: p10/01
+    reason: "the record-transitions collection: the append-only stage history, its read scope and its tree scope"
   - path: /kn-core/crates/core-metadata/src/egress_hosts.rs
     spec: p6/10
     reason: "the egress-hosts checks: which outside hosts a tenant's flows may call, and their audit"
@@ -711,6 +795,54 @@ paths:
   - path: /kn-core/crates/core-jobs/
     spec: p9/06
     reason: "schedules at the root, fan-out over a node type, runAs at the root (R21–R25)"
+  - path: /kn-core/crates/core-calculations/
+    spec: p10/06
+    reason: "canonical hashes of a run's inputs and results, its stages and failure policy: what replay and close rest on (R8, R24, R32)"
+  - path: /kn-core/crates/core-llm/
+    spec: p10/12
+    reason: "what leaves for a model provider and what is trusted of the answer: the prompt template, the canonical request hash recordings replay on, the wire shapes, output validation and the cost (R6, R12, R13, R18, R32)"
+  - path: /kn-core/crates/kn-core/src/llm/
+    spec: p10/12
+    reason: "the LLM step: the model call outside the step transaction, the credential read, the call rows and recordings"
+  - path: /kn-core/crates/core-metadata/src/llm.rs
+    spec: p10/12
+    reason: "the model and prompt save rules: the approved host, the credential binding, immutable published versions"
+  - path: /kn-core/crates/kn-core/migrations/0380_llm.sql
+    spec: p10/12
+    reason: "the llm tables and their tenant and node policies"
+  - path: /kn-core/crates/core-analytics/
+    spec: p10/17
+    reason: "decides which columns leave the platform: the secret, encrypted and server-only refusals, the pii and sensitive gates, redactions and the keyed pseudonym (R6-R10, R31)"
+  - path: /kn-sdk-rust/crates/kn-db/src/analytics.rs
+    spec: p10/17
+    reason: "renders the published views a read-only login reads, with the tenant baked in, and checks the reader role and the catalog (R13-R16, R21-R23, R38)"
+  - path: /kn-core/crates/kn-core/src/analytics/
+    spec: p10/17
+    reason: "the grants route and the maintenance job: which login reads which tenant's published schemas, and their revoke on expiry (R22, R24, R25, R30)"
+  - path: /kn-core/crates/core-metadata/src/tombstone.rs
+    spec: p10/17
+    reason: "the tombstone every hard delete writes in its own transaction (R16)"
+  - path: /kn-core/crates/core-calendars/
+    spec: p10/20
+    reason: "decides when scheduled jobs run, whether a day is a working day and when a period's cutoff passes (R10–R14, R21–R24)"
+  - path: /kn-core/crates/core-api/src/calendars.rs
+    spec: p10/20
+    reason: "the calendar evaluation route's read gate (R18)"
+  - path: /kn-core/crates/kn-core/src/calendar_tools.rs
+    spec: p10/20
+    reason: "the calendar flow tools read as the run's node (R19)"
+  - path: /kn-core/crates/core-decisions/
+    spec: p10/05
+    reason: "decides rule outcomes in validation, approval and flow conditions: the pure decision-table evaluator and its hit policies (R17-R30)"
+  - path: /kn-core/crates/core-api/src/decisions.rs
+    spec: p10/05
+    reason: "the decision-table evaluation route's VIEW_SETUP gate (R31)"
+  - path: /kn-core/crates/core-metadata/src/decisions.rs
+    spec: p10/05
+    reason: "the save-time checks and the table loader that rules and approvals read (R19, R33)"
+  - path: /kn-core/crates/kn-core/src/decision_tools.rs
+    spec: p10/05
+    reason: "the decision flow tool reads tables as the run's node (R32)"
   - path: /kn-core/crates/core-approvals/
     spec: p9/06
     reason: "approvals at the record's node, the move lock and approver filtering by node (R26–R29)"
@@ -933,6 +1065,18 @@ paths:
   - path: /kn-protocol/openapi/internal/federated-users.yaml
     spec: p9/09
     reason: "the node create and its refusals"
+  - path: /kn-protocol/openapi/internal/impersonation-checks.yaml
+    spec: p10/14
+    reason: "core's one decision of a staff impersonation: who may act as whom, and the refusals"
+  - path: /kn-protocol/schemas/internal/impersonation-check.v1.schema.json
+    spec: p10/14
+    reason: "the body and the allow of that decision"
+  - path: /kn-protocol/openapi/identity/impersonations.yaml
+    spec: p10/14
+    reason: "the route that mints a token acting as another user"
+  - path: /kn-protocol/schemas/identity/impersonation.v1.schema.json
+    spec: p10/14
+    reason: "the request and the resource of that route; its token is shown once"
   - path: /kn-protocol/openapi/identity/oidc.yaml
     spec: p9/09
     reason: "kn-identity's page routes, home-realm discovery and the picker's other-method link among them"
@@ -1035,3 +1179,180 @@ paths:
   - path: /compose/overlays/p8.gate.yaml
     spec: p9/14
     reason: "it keeps the checkout-reading client document host out of every gate stack from Phase 8 on (C5)"
+  - path: /kn-core/crates/core-api/src/atomic.rs
+    spec: p10/02
+    reason: "the atomic route: runs each operation as the caller through the record entry, resolves local ids, scopes the idempotency key to the calling principal and commits the group with its events"
+  - path: /kn-core/crates/core-api/src/atomic/
+    spec: p10/02
+    reason: "the atomic route's idempotency key store: the key's principal scope, the request digest and the replay of a stored answer"
+  - path: /kn-core/crates/core-metadata/src/group_check.rs
+    spec: p10/02
+    reason: "the group checks: invariants over one request's writes, run before the commit, which a single write is not allowed to skip"
+  - path: /kn-protocol/openapi/core/operations.yaml
+    spec: p10/02
+    reason: "the atomic operations contract: the extension media type admitted on one route, the idempotency key and the limits"
+  - path: /kn-protocol/schemas/core/atomic-operations.v1.schema.json
+    spec: p10/02
+    reason: "the atomic operations document shapes"
+  - path: /kn-core/crates/kn-core/migrations/0300_ledger.sql
+    spec: p10/04
+    reason: "the ledger's append-only and balance trigger functions, which bind every database role"
+  - path: /kn-core/crates/core-metadata/src/ledger.rs
+    spec: p10/04
+    reason: "the ledger attribute's validator and apply: the system fields, the forced restrict references and the guard DDL"
+  - path: /kn-core/crates/core-metadata/src/ledger_group.rs
+    spec: p10/04
+    reason: "the ledger's group check and posting stamp: balance per currency and node, the content hash behind the posting key"
+  - path: /kn-protocol/schemas/metadata/ledger.v1.schema.json
+    spec: p10/04
+    reason: "the ledger attribute's contract"
+  - path: /kn-core/crates/kn-core/migrations/0260_money.sql
+    spec: p10/03
+    reason: "the currencies and fx_rate tables: their row-level policies and the exclusion constraint that keeps one rate per pair and period"
+  - path: /kn-core/crates/core-metadata/src/money.rs
+    spec: p10/03
+    reason: "the MONEY write check: the exact scale, the fixed or allowed currency and the bounds, never rounding a value"
+  - path: /kn-core/crates/core-metadata/src/currencies.rs
+    spec: p10/03
+    reason: "the currency retention guard and the fx-rates write checks that every conversion trusts"
+  - path: /kn-core/crates/core-metadata/src/snapshots/
+    spec: p10/07
+    reason: "the snapshot digest and the spec save rules: what a replay or an audit trusts as the pinned inputs"
+  - path: /kn-core/crates/kn-core/src/data_snapshots.rs
+    spec: p10/07
+    reason: "the data snapshot routes: capture and read decide what a caller may pin and see again"
+  - path: /kn-core/crates/kn-core/src/data_snapshots/
+    spec: p10/07
+    reason: "capture, read-time visibility, verify, diff, hold and retention of data snapshots"
+  - path: /kn-core/crates/kn-core/src/snapshot_tools.rs
+    spec: p10/07
+    reason: "the snapshot flow tools capture and read as the run's identity"
+  - path: /kn-protocol/openapi/core/data-snapshots.yaml
+    spec: p10/07
+    reason: "the data snapshot contract: agent exposure refused, tree scope reach"
+  - path: /kn-core/metadata/system/collections/data-snapshots.json
+    spec: p10/07
+    reason: "the stored snapshot's collection: read-only to every caller but its own routes"
+  - path: /kn-core/crates/kn-core/src/audit_chain/
+    spec: p10/19
+    reason: "the audit seal, retention, verify and signing-key modules: the leaf, the block signature, whole-block deletion and the anchor (R22-R29, R34)"
+  - path: /kn-protocol/openapi/core/audit-chain.yaml
+    spec: p10/19
+    reason: "the contract of the audit verification, export and public-key routes (R27, R34, R36)"
+  - path: /kn-core/crates/kn-core/migrations/0310_audit_store.sql
+    spec: p10/19
+    reason: "the audit tables' column privileges (append-only by privilege, R28) and the SECURITY DEFINER retention and redaction functions"
+  - path: /kn-core/crates/kn-core/migrations/0311_audit_custom_types.sql
+    spec: p10/19
+    reason: "the tenant's own audit types (the writer's lookup by tenant and name) and the touch mode column a profile marks writes with"
+  - path: /kn-core/crates/kn-core/migrations/0313_audit_module_types.sql
+    spec: p10/19
+    reason: "the owner of a module-defined audit type: only that module install records rows of it (R16)"
+  - path: /kn-protocol/schemas/ports/kn-core.audit.v1.schema.json
+    spec: p10/19
+    reason: "the contract of the port a module records audit rows through: no actor, tenant or client member in its input (R16)"
+  - path: /kn-sdk-rust/crates/kn-module/src/audit.rs
+    spec: p10/19
+    reason: "the module client of the audit port: the actor is the call's, never the input's (R16)"
+  - path: /kn-core/crates/core-metadata/src/touch.rs
+    spec: p10/19
+    reason: "the touch hook: which record writes and approval decisions the audit log records as a person's touch (R10, R11, R13)"
+  - path: /kn-core/crates/kn-core/src/record_tools/audit_record.rs
+    spec: p10/19
+    reason: "the flow tool that writes an audit row as the run's actor: the actor binding and WRITE_AUDIT (R17)"
+  - path: /kn-sdk-rust/crates/kn-audit/src/verify.rs
+    spec: p10/19
+    reason: "the verifier every audit export and the online check run: what makes a chain verified (R35)"
+  - path: /kn-sdk-rust/crates/kn-audit/src/verify/
+    spec: p10/19
+    reason: "the verifier's parts: the export bundle reader and the walk"
+  - path: /kn-sdk-rust/crates/kn-audit/src/leaf.rs
+    spec: p10/19
+    reason: "the leaf hash and personal-member commitments: what an audit row's proof covers (R22)"
+  - path: /kn-sdk-rust/crates/kn-audit/src/block.rs
+    spec: p10/19
+    reason: "the block hash a signature covers (R25)"
+  - path: /kn-sdk-rust/crates/kn-audit/src/merkle.rs
+    spec: p10/19
+    reason: "the Merkle root of a block's leaves (R25)"
+  - path: /kn-protocol/schemas/events/examples/audit-leaf.golden.json
+    spec: p10/19
+    reason: "the golden vectors that pin the leaf, commitment and block bytes (R22)"
+  - path: /kn-core/crates/kn-core/src/calculations.rs
+    spec: p10/06
+    reason: "the calculation run engine's root: the owner's run identity, engines and settings"
+  - path: /kn-core/crates/kn-core/src/calculations/
+    spec: p10/06
+    reason: "calculation runs: create, plan, chunk and routes act as the run's owner and write result rows in bulk"
+  - path: /kn-core/crates/kn-core/src/calculation_tools.rs
+    spec: p10/06
+    reason: "the flow tools calculation.run and calculation.close act as the flow run's identity"
+  - path: /kn-protocol/openapi/core/calculation-runs.yaml
+    spec: p10/06
+    reason: "the calculation run contract: agent exposure refused, tree scope reach"
+  - path: /kn-core/crates/kn-core/migrations/0302_relationship_reach.sql
+    spec: p10/10
+    reason: "the widened reach policies of every node table and the org_assignment_node table (R9, R14)"
+  - path: /kn-core/metadata/system/collections/org-assignment-nodes.json
+    spec: p10/10
+    reason: "who may write the rows that widen a binding's reach (R9, R11)"
+  - path: /kn-core/metadata/system/collections/reach-relations.json
+    spec: p10/10
+    reason: "who may define the relations that name approvers (R1, R2)"
+  - path: /kn-core/crates/kn-core/migrations/0330_defined_fields.sql
+    spec: p10/11
+    reason: "the definition tables' tenant and node policies and the published-set period constraint (R1, R7)"
+  - path: /kn-core/metadata/system/collections/field-definition-sets.json
+    spec: p10/11
+    reason: "who may author the sets a record's pin keeps its meaning from (R1, R29)"
+  - path: /kn-core/metadata/system/collections/field-definitions.json
+    spec: p10/11
+    reason: "the per-key read and write permissions an item names (R2, R24)"
+  - path: /kn-core/crates/core-metadata/src/defined.rs
+    spec: p10/11
+    reason: "the per-key read and write gate and the validation of defined values (R17-R26)"
+  - path: /kn-core/crates/core-metadata/src/defined_sets.rs
+    spec: p10/11
+    reason: "the seal of a published set and its items (R5, R6)"
+  - path: /kn-core/crates/core-metadata/src/defined_write.rs
+    spec: p10/11
+    reason: "the write stage: set resolution, the server's pin and the per-key write gate (R11, R13-R15, R26)"
+  - path: /kn-core/crates/core-authz/src/defined_read.rs
+    spec: p10/11
+    reason: "the keys of a defined value the caller may not read, omitted on every read (R24, R25)"
+  - path: /kn-core/crates/core-metadata/src/defined_serve.rs
+    spec: p10/11
+    reason: "the resolution route's answer: items the caller may not read are left out (R24, R35)"
+  - path: /kn-core/crates/kn-core/src/defined_fields.rs
+    spec: p10/11
+    reason: "the publish and resolution routes of defined values (R6, R35)"
+  - path: /kn-core/crates/kn-core/src/defined_fields/resolve.rs
+    spec: p10/11
+    reason: "the resolution route: the caller's read scope and the per-key read gate decide what it serves (R24, R35)"
+  - path: /kn-core/crates/kn-core/src/defined_fields/revalidate.rs
+    spec: p10/11
+    reason: "the re-validation run: a bulk write as the caller that re-pins records and stores the failures (R39, R40)"
+  - path: /kn-core/crates/core-metadata/src/erasure.rs
+    spec: p10/08
+    reason: "the erasure operation's pure parts and the legal hold check: what is destroyed for good and what is protected from it (R11-R14, R28-R32)"
+  - path: /kn-core/crates/core-metadata/src/erasure/
+    spec: p10/08
+    reason: "the hooks of legal holds, erasure requests, retention policies and erasure rules: session-only writes, the status machine, the quotas and the audit (R21-R29, R38)"
+  - path: /kn-core/crates/kn-core/src/erasure_jobs.rs
+    spec: p10/08
+    reason: "the retention, plan and execute jobs: the only holder of the erasure writer, which anonymizes and deletes records (R8, R20, R25)"
+  - path: /kn-core/crates/kn-core/src/erasure_cli.rs
+    spec: p10/08
+    reason: "kn erasure reapply: deletes and clears rows of a restored database from the tombstones, under a labelled root binding (R40)"
+  - path: /kn-core/crates/kn-core/src/org_lifecycle/blockers.rs
+    spec: p10/08
+    reason: "the purge's blockers, now including an active legal hold at the subtree (R45)"
+  - path: /kn-core/crates/core-jobs/src/retention/history.rs
+    spec: p10/08
+    reason: "the history retention job keeps the versions of held records (R33)"
+  - path: /kn-core/crates/kn-core/migrations/0360_erasure.sql
+    spec: p10/08
+    reason: "the erasure tables, the tombstone proof columns and the ledger guard's single erasure write (R44)"
+  - path: /specs/p10/08-erasure-retention-legal-hold.md
+    spec: p10/08
+    reason: "the erasure, retention and legal hold spec"

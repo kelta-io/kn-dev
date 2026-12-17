@@ -178,6 +178,16 @@ fn token_problem(collection: &Collection, name: &str, op: &str, value: &Value) -
     Some(Ok(match kind {
         relative::FieldKind::Date => json!("2000-01-01"),
         relative::FieldKind::DateTime => json!("2000-01-01T00:00:00Z"),
+        relative::FieldKind::UserLookup => json!(
+            collection
+                .prefixes
+                .wire("users", "00000000-0000-4000-8000-000000000000")
+        ),
+        relative::FieldKind::OrgNodeLookup | relative::FieldKind::Id { org_nodes: true } => json!(
+            collection
+                .prefixes
+                .wire("org-nodes", "00000000-0000-4000-8000-000000000000")
+        ),
         _ => json!("00000000-0000-4000-8000-000000000000"),
     }))
 }
@@ -323,7 +333,13 @@ pub fn problems(collection: &Collection, row: &Record, limits: &Limits) -> Vec<F
                 let usable = collection
                     .fields
                     .iter()
-                    .any(|f| !f.audit && !f.spec.server_only && types.contains(&f.spec.type_key.as_str()));
+                    // `erasedAt` (kn-dev spec p10/08 R36) is on every collection and is no date to plan by.
+                    .any(|f| {
+                        !f.audit
+                            && !f.spec.server_only
+                            && f.spec.name != core_model::tree::ERASED_AT_FIELD
+                            && types.contains(&f.spec.type_key.as_str())
+                    });
                 if !usable {
                     errors.push(FieldError::new(
                         "mode",

@@ -3,14 +3,17 @@
 //! `kn-notify.send` are served to core's signed native calls ([`module_calls`]).
 //!
 //! Templates are read fresh from Core; queued mail content remains in tenant-scoped storage.
+pub mod channels;
 pub mod cli;
 pub mod core_client;
 pub mod credential_test;
 pub mod credential_types;
 pub mod delivery;
+pub mod destinations;
 pub mod feedback;
 pub mod locale;
 pub mod module_calls;
+pub mod notifications;
 pub mod operation_plans;
 pub mod package;
 pub mod ports;
@@ -155,6 +158,16 @@ pub fn service(
                 settings.clone(),
                 core.clone(),
                 &config.tls_roots,
+            )
+            .task(),
+        )
+        // Channel deliveries through connector providers (kn-dev spec p10/13 R26): its own consumer.
+        .background_task(
+            channels::worker::Worker::new(
+                db.clone(),
+                nats.jetstream().clone(),
+                settings.clone(),
+                core.clone(),
             )
             .task(),
         )

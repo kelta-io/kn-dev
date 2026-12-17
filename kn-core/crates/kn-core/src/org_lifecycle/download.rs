@@ -78,8 +78,9 @@ async fn requester_row(
     Ok((status, erased))
 }
 
-fn parse_id(id: &str) -> Result<Uuid, ApiError> {
-    Uuid::parse_str(id).map_err(|_| not_found())
+fn parse_id(records: &RecordsState<RecordGate>, id: &str) -> Result<Uuid, ApiError> {
+    let prefixes = records.engine().pipeline().registry().prefixes();
+    super::stored_id(prefixes, super::OFFBOARDINGS, id).ok_or_else(not_found)
 }
 
 /// `GET …/{id}/export/manifest` (R35).
@@ -112,7 +113,7 @@ async fn fetch(
     n: Option<i32>,
 ) -> Result<Response, ApiError> {
     let identity = caller(&records, &head).await?;
-    let id = parse_id(id)?;
+    let id = parse_id(&records, id)?;
     let n = n.ok_or_else(not_found)?;
     session(&identity)?;
     let (mut tx, actor, user, _) = admitted(&records, &identity, Operation::Read).await?;
@@ -190,7 +191,7 @@ pub(crate) async fn delete(
     Path((_slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let identity = caller(&records, &head).await?;
-    let id = parse_id(&id)?;
+    let id = parse_id(&records, &id)?;
     session(&identity)?;
     let (mut tx, actor, user, _) = admitted(&records, &identity, Operation::Delete).await?;
     let (status, erased) = requester_row(&records, &identity, &mut tx, user, id).await?;

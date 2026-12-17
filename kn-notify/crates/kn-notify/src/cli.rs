@@ -201,7 +201,8 @@ mod wiring_tests {
                 [
                     "notify outbox relay",
                     "notify email delivery",
-                    "notify push delivery"
+                    "notify push delivery",
+                    "notify channel delivery"
                 ]
             );
             assert_eq!(

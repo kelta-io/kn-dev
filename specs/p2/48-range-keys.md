@@ -1,6 +1,6 @@
 # P2.48 — Range keys: no two records of one key may cover overlapping dates
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice by path: it changes `kn-sdk-rust/crates/kn-db/src/ddl.rs`
+> **Status:** 🟢 Built (2026-12-15; implementation notes in §9). Security slice by path: it changes `kn-sdk-rust/crates/kn-db/src/ddl.rs`
 > and the tenant DDL session (`.github/security-paths.yaml`). Craig reviews the spec.
 > **Repos:** kn-protocol, kn-core (`core-model`, `core-metadata`, `core-storage`, `core-query`,
 > `core-config`), kn-sdk-rust (`kn-db`), kn-sdk-web (generated types), kn-dev (acceptance, inventory,
@@ -36,7 +36,7 @@ empty `to` means open-ended. The refusal is `409 RANGE_OVERLAP`, naming the fiel
 | # | Rule |
 |---|---|
 | R1 | A collection has `rangeKeys`, default `[]` (kn-protocol `schemas/metadata/range-keys.v1.schema.json`, beside `unique-constraints.v1`). An item is `{key, from, to, scope}`: `key` (1–8 field names, distinct, may be empty only for a collection with one active range), `from` and `to` (field names, distinct from each other and from the key), `scope` (`node` or `tenant`, default `node`, exactly as `uniqueConstraints`, spec p9/03 R31). Every name references a field of the collection (`x-kn-ref` `within: self`, `onDelete: restrict`: a named field cannot be deleted, `409 IN_USE`). |
-| R2 | **Limits.** At most `metadata.range-keys.max-per-collection` items per collection (a setting, seeded default 4). A system collection takes none. A repeated item is refused. |
+| R2 | **Limits.** At most `metadata.range-keys.max-per-collection` items per collection (a setting, seeded default 4). A system collection takes none **through the API**; a packaged definition may declare `rangeKeys` (`CollectionSpec.range_keys`, p10/03 C6: `fx-rates`). A repeated item is refused. |
 | R3 | **Field types.** `from` and `to` are both `DATE` or both `DATETIME` (`400 rangeKeyType` at the item otherwise). Key fields are any stored scalar type with a btree-gist equality operator (string, integer, long, decimal, boolean, date, datetime, lookup, picklist). A protected, encrypted, `vector` or `bytes` field is refused as a key, `from` or `to` (as unique keys). |
 | R4 | **`from` is required.** The `from` field must have `required: true` (`400 rangeKeyFromRequired`), so no record has an unbounded start. A `to` field may be empty: the range is open-ended. A null key value never conflicts, as a null never conflicts in a unique index. |
 | R5 | **Range semantics.** For `DATE` the range is closed at both ends: `[from, to]`. A record ending 2026-12-31 and a record starting 2027-01-01 do **not** overlap; one starting 2026-12-31 does. For `DATETIME` the range is half-open: `[from, to)`. These are fixed by the type, not settings, because a tenant cannot want them different (the stored value's meaning). Document both in the field editor's help text. |
@@ -124,3 +124,14 @@ kn-sdk-rust: `kn-db` (`ddl.rs`, `error.rs`). The setup editor for collections is
 `kn-core/CLAUDE.md` package map; `kn-protocol/README.md`; `docs/config-repo.md` (R16);
 `inventory/features.yaml` (`core.metadata.range-keys`); `specs/p2/README.md` index; this status
 line. A **security PR** (`kn-db/src/ddl.rs`), so it waits for Craig's review.
+
+## 9. Implementation notes (2026-12-15)
+
+- Migration number `0240_range_keys.sql` (collection column `range_keys`, `CREATE EXTENSION IF NOT EXISTS btree_gist`).
+- The extension check (R8) is two-stage: `kn migrate`'s contract check accepts an extension that is
+  installed or installable, and the migration creates it; `check_schema` at `kn serve` requires it created.
+- The limit error (R2) is `400 VALIDATION_FAILED` with `meta.limit`.
+- `rangeInverted` is also the answer when the rows already held inverted periods as a key is added
+  (Postgres `22000` from the build), at `/data/attributes/rangeKeys/<i>`.
+- A change of `required` or of the type of a field a range key names is not guarded here (a follow-up
+  with the plan-time data check of §5).

@@ -37,7 +37,7 @@ async fn add_rollup(h: &Harness, parent: Uuid, name: &str, function: &str, field
 }
 
 /// A field through the pipeline, committed; without `echo` this process keeps the old definition.
-async fn add_field(h: &Harness, body: Value, echo: bool) {
+pub(super) async fn add_field(h: &Harness, body: Value, echo: bool) {
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let fields = h.pipeline.registry().get("fields").unwrap();
@@ -509,5 +509,92 @@ async fn rollup_reads_its_node(pool: PgPoolOptions, connect: PgConnectOptions) {
     line(&h, &order, 30).await;
     h.bind(None);
     assert_eq!(total(&h, &order).await, 42.0);
+    h.stop().await;
+}
+
+/// Kn-dev spec p10/03 R26: a money rollup sums exact minor units in its fixed currency, a
+/// variable-currency source and a number rollup over money are refused, and a sum past `bigint`
+/// refuses the child's write.
+#[sqlx::test(migrations = false)]
+async fn money_rollup_is_exact_and_overflow_is_422(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let orders = h.define("orders", None, json!([]), true).await;
+    h.define(
+        "lines",
+        None,
+        json!([
+            {"name": "amount", "type": "MONEY", "money": {"currency": {"mode": "fixed", "code": "USD"}}},
+            {"name": "mixed", "type": "MONEY", "money": {"currency": {"mode": "variable"}}},
+            {"name": "owner", "type": "MASTER_DETAIL", "reference": {"collection": "orders"}},
+        ]),
+        true,
+    )
+    .await;
+    let money_total = |field: &str, kind: &str, money: Value| {
+        let mut body = json!({"collectionId": orders.to_string(), "name": "total", "fieldType": kind,
+            "rollup": {"childCollection": "lines", "relationshipField": "owner", "function": "SUM", "field": field}});
+        if !money.is_null() {
+            body["money"] = money;
+        }
+        body
+    };
+    let usd = json!({"currency": {"mode": "fixed", "code": "USD"}});
+    let field_doc = |body: Value| {
+        let collection = body["collectionId"].clone();
+        let mut attributes = body;
+        attributes.as_object_mut().unwrap().remove("collectionId");
+        json!({"data": {"type": "fields", "attributes": attributes,
+            "relationships": {"collectionId": {"data": {"type": "collections", "id": collection}}}}})
+    };
+    // A variable-currency source, a number rollup over money: both refused.
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "fields",
+            Some(field_doc(money_total("mixed", "ROLLUP_SUMMARY_MONEY", usd.clone()))),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "ROLLUP_INVALID"),
+        "{body}"
+    );
+    assert_eq!(body["errors"][0]["meta"]["reason"], "moneyVariable");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "fields",
+            Some(field_doc(money_total("amount", "ROLLUP_SUMMARY", Value::Null))),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "ROLLUP_INVALID"),
+        "{body}"
+    );
+    add_field(&h, money_total("amount", "ROLLUP_SUMMARY_MONEY", usd), true).await;
+    let (status, body) = h.call(Method::POST, "orders", Some(document(json!({})))).await;
+    assert_eq!(status, StatusCode::CREATED, "order: {body}");
+    let order = super::id(&body["data"]);
+    let line = |amount: &str| {
+        linked(
+            json!({"amount": {"amount": amount, "currency": "USD"}}),
+            &[("owner", "orders", Some(&order))],
+        )
+    };
+    // No children: no value (a money zero needs an exponent; null says nothing was added).
+    let none = attribute(&h, "orders", &order, "total").await;
+    assert!(none.is_null(), "{none}");
+    for amount in ["12.50", "0.25"] {
+        let (status, body) = h.call(Method::POST, "lines", Some(line(amount))).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let total = attribute(&h, "orders", &order, "total").await;
+    assert_eq!(total, json!({"amount": "12.75", "currency": "USD"}));
+    // The largest minor-unit amount fits alone and not with one more cent.
+    let (status, body) = h.call(Method::POST, "lines", Some(line("92233720368547758.07"))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "ROLLUP_OVERFLOW");
+    assert_eq!(h.count("lines").await, 2);
     h.stop().await;
 }

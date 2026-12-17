@@ -8,6 +8,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
       "attributes": {
         "amount": 100.5,
         "createdAt": "<time>",
+        "erasedAt": null,
         "name": "Any",
         "slug": "acme",
         "updatedAt": "<time>"

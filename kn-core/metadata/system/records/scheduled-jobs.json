@@ -68,6 +68,28 @@
       "missedRuns": "once"
     },
     {
+      "name": "atomic-idempotency-retention",
+      "description": "Removes expired atomic-request idempotency keys (kn-dev spec p10/02 R19).",
+      "jobType": "core.atomic.idempotency.retention",
+      "parameters": {},
+      "cron": "23 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "lifecycle-transitions-retention",
+      "description": "Removes old stage-history rows when lifecycles.transition-retention-days is set (kn-dev spec p10/01 R27).",
+      "jobType": "core.lifecycles.retention",
+      "parameters": {},
+      "cron": "37 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "org-node-export-expiry",
       "description": "Cancels unconfirmed offboarding exports and erases expired ones (kn-dev spec p9/12 R37).",
       "jobType": "core.org-node.export-expiry",
@@ -123,6 +145,87 @@
       "missedRuns": "once"
     },
     {
+      "name": "analytics-maintain",
+      "description": "Retires analytics declarations at their sunset, expires grants and prunes tombstones; the prune is a dry run until armed (kn-dev spec p10/17 R16, R24, R30).",
+      "jobType": "core.analytics.maintain",
+      "parameters": {
+        "armed": false
+      },
+      "cron": "11 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "analytics-index",
+      "description": "Builds the extraction cursor index of a large table concurrently and finishes the declaration that waited for it (kn-dev spec p10/17 R20).",
+      "jobType": "core.analytics.index",
+      "parameters": {},
+      "cron": "*/5 * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "analytics-health",
+      "description": "Checks the published analytics schemas: catalog self-check, drift, freshness, replica lag (kn-dev spec p10/17 R34-R38).",
+      "jobType": "core.analytics.health",
+      "parameters": {},
+      "cron": "* * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "snapshots-retention",
+      "description": "Deletes data snapshots past their retainUntil that nothing references (kn-dev spec p10/07 R20).",
+      "jobType": "core.snapshots.retention",
+      "parameters": {},
+      "cron": "31 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "connectors-retention",
+      "description": "Deletes finished connector requests past their retention; a dry run until armed (kn-dev spec p10/16 R19).",
+      "jobType": "core.connectors.retention",
+      "parameters": {
+        "armed": false
+      },
+      "cron": "51 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "calculations-retention",
+      "description": "Deletes final calculation runs and stored inputs past their retention (kn-dev spec p10/06 R29).",
+      "jobType": "core.calculations.retention",
+      "parameters": {},
+      "cron": "41 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "llm-calls-retention",
+      "description": "Deletes LLM call rows and recordings past llm.calls.keep-days (kn-dev spec p10/12 R26).",
+      "jobType": "core.llm-calls.retention",
+      "parameters": {},
+      "cron": "46 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "operation-plans-sweep",
       "description": "Ends lapsed operation plans: expired and unknown (kn-dev spec p8/06 R14).",
       "jobType": "core.operation-plans.sweep",
@@ -165,6 +268,94 @@
       "active": true,
       "overlap": "skip",
       "missedRuns": "once"
+    },
+    {
+      "name": "audit-seal",
+      "description": "Seals the tenant's audit chains (spec p10/19 R26).",
+      "jobType": "core.audit.seal",
+      "parameters": {},
+      "cron": "* * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "audit-rotate-signing-key",
+      "description": "Rotates an aged audit signing key (spec p10/19 R27).",
+      "jobType": "core.audit.rotate-signing-key",
+      "parameters": {},
+      "cron": "29 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "data-key-rewrap",
+      "description": "Moves data key rows onto the configured key-encryption key (spec p10/18 R25).",
+      "jobType": "core.protection.rewrap-keys",
+      "parameters": {},
+      "cron": "11 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "data-key-rotate",
+      "description": "Rotates aged or heavily used data keys (spec p10/18 R22).",
+      "jobType": "core.protection.rotate-keys",
+      "parameters": {},
+      "cron": "17 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "data-key-rewrap-values",
+      "description": "Seals protected values under the active data key (spec p10/18 R24).",
+      "jobType": "core.protection.rewrap-values",
+      "parameters": {},
+      "cron": "23 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "retention-apply",
+      "description": "Applies the active retention policies (kn-dev spec p10/08 R8).",
+      "jobType": "core.retention.apply",
+      "parameters": {},
+      "cron": "35 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "erasure-plan",
+      "description": "Plans the erasure requests awaiting a plan (kn-dev spec p10/08 R20).",
+      "jobType": "core.erasure.plan",
+      "parameters": {},
+      "cron": "* * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "skip"
+    },
+    {
+      "name": "erasure-execute",
+      "description": "Runs the erasure requests that are confirmed and due (kn-dev spec p10/08 R25).",
+      "jobType": "core.erasure.execute",
+      "parameters": {},
+      "cron": "* * * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "skip"
     }
   ]
 }

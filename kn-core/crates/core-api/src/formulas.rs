@@ -56,6 +56,8 @@ struct Opened {
     values: BTreeMap<String, Value>,
     /// The fields that did not (spec p2/21 R3).
     failed: BTreeSet<String>,
+    /// Why each one did not (spec p10/18 R9).
+    reasons: BTreeMap<String, &'static str>,
     /// The fields a keyless projection left sealed (kn-dev spec p3/06 C8).
     withheld: BTreeSet<String>,
 }
@@ -69,6 +71,8 @@ pub struct Projection<'a> {
     keys: Option<(&'a FieldKeys, Uuid)>,
     /// Leaves every encrypted value sealed instead of opening it ([`Projection::withholding`]).
     withhold: bool,
+    /// The request's environment with the host that answered the rows' lookups ([`Projection::warm`]).
+    hosted: Option<core_formula::Environment>,
 }
 impl<'a> Projection<'a> {
     /// Compile metadata once before rendering rows, after the access stage admitted the read.
@@ -85,7 +89,11 @@ impl<'a> Projection<'a> {
             let plan = CollectionFormulas::compile(collection, hard)
                 .map_err(|_| ApiError::internal(&"invalid served formula definition"))?;
             let schema = Arc::new(plan.schema().clone());
-            let engine = core_formula::Engine::default();
+            let engine = core_formula::Engine::with_capabilities(
+                core_metadata::lookups::HostData::of(collection)
+                    .map(core_metadata::lookups::HostData::capabilities)
+                    .unwrap_or_default(),
+            );
             for field in &collection.fields {
                 if let Some(formula) = &field.spec.formula
                     && let Err(error) =
@@ -108,6 +116,76 @@ impl<'a> Projection<'a> {
             compiler_failures,
             keys: None,
             withhold: false,
+            hosted: None,
+        })
+    }
+
+    /// Reads the reference data `records`' formulas look up (kn-dev spec p10/05 R9, R11): one
+    /// batch for the response, so an identical tuple is read once and the per-request cap holds.
+    /// The rows then render synchronously from the answers. A collection with no reference data,
+    /// or no formula, costs nothing.
+    #[must_use]
+    pub async fn warm<'r>(
+        mut self,
+        tx: &mut kn_db::TenantTx<'_>,
+        records: impl IntoIterator<Item = &'r Record>,
+    ) -> Self {
+        // Kn-dev spec p10/03 R22: a `CONVERT` or `FXRATE` in a formula field resolves against the
+        // tenant's rates as they stand at this read, in the transaction that read the rows.
+        if self.plan.is_some() && self.converts() {
+            match core_metadata::money::load_rates(tx).await {
+                Ok(rates) => {
+                    let mut environment = self.context.environment.clone();
+                    environment.rates = rates;
+                    environment.default_source = self.context.options.fx_default_source.clone();
+                    self.hosted = Some(environment);
+                }
+                Err(error) => tracing::warn!(%error, "the exchange rates of a formula field could not be read"),
+            }
+        }
+        let (Some(plan), Some(data)) = (&self.plan, core_metadata::lookups::HostData::of(self.collection)) else {
+            return self;
+        };
+        if data.lookups.is_empty() && data.decisions.is_empty() {
+            return self;
+        }
+        let records: Vec<&Record> = records.into_iter().collect();
+        let batch = data.batch();
+        let mut environment = self.hosted.clone().unwrap_or_else(|| self.context.environment.clone());
+        core_metadata::lookups::evaluate_hosted(
+            tx,
+            &data.lookups,
+            data.calendars.as_ref(),
+            &batch,
+            data.limits.timeout,
+            |host| {
+                let mut environment = environment.clone();
+                environment.host = Some(host);
+                for record in &records {
+                    let _ = plan.evaluate_checked(
+                        record,
+                        None,
+                        |_| true,
+                        &environment,
+                        self.context.options.limits,
+                        &self.compiler_failures,
+                    );
+                }
+            },
+        )
+        .await;
+        environment.host = Some(batch);
+        self.hosted = Some(environment);
+        self
+    }
+
+    /// Whether a formula field of the collection converts currencies.
+    fn converts(&self) -> bool {
+        self.collection.fields.iter().any(|field| {
+            field.spec.formula.as_ref().is_some_and(|formula| {
+                let text = formula.expression.to_ascii_uppercase();
+                text.contains("CONVERT") || text.contains("FXRATE")
+            })
         })
     }
 
@@ -127,6 +205,34 @@ impl<'a> Projection<'a> {
         self.keys = None;
         self.withhold = true;
         self
+    }
+
+    /// Makes the DEKs of `sealed` available to the synchronous open (spec p10/18 R8, R16): one
+    /// unwrap per DEK id, single-flight, from the cache or the provider. A key that cannot be had
+    /// is left to the open, which reports its reason and leaves that value out (R9).
+    pub async fn unseal<'s>(self, sealed: impl IntoIterator<Item = &'s Sealed>) -> Self {
+        if let Some((keys, tenant)) = self.keys {
+            for row in sealed {
+                for envelope in row.envelopes() {
+                    // The outcome is cached or absent; the open reads it.
+                    let _ = keys
+                        .ensure_envelope(core_protection::Owner::Tenant(tenant), envelope)
+                        .await;
+                }
+            }
+        }
+        self
+    }
+
+    /// [`Self::unseal`] for one row, by reference.
+    pub async fn ensure_row(&self, sealed: &Sealed) {
+        if let Some((keys, tenant)) = self.keys {
+            for envelope in sealed.envelopes() {
+                let _ = keys
+                    .ensure_envelope(core_protection::Owner::Tenant(tenant), envelope)
+                    .await;
+            }
+        }
     }
 
     /// Opens what this response serves of `sealed`: the served attributes and the dependency
@@ -208,6 +314,7 @@ impl<'a> Projection<'a> {
                 }
                 Err(failure) => {
                     count_failure(self.collection, id, &name, slot.part, failure);
+                    opened.reasons.insert(name.clone(), failure.reason());
                     opened.failed.insert(name);
                 }
             }
@@ -289,6 +396,16 @@ impl<'a> Projection<'a> {
             (Some(fields), None) | (None, Some(fields)) => Some(fields.clone()),
             (Some(fields), Some(allowed)) => Some(fields.intersection(allowed).cloned().collect()),
         };
+        // Kn-dev spec p10/11 R25: the defined keys the caller may not read are absent.
+        let trimmed;
+        let record = if scope.denies_defined_keys() {
+            let mut copy = record.clone();
+            scope.omit_denied(&mut copy);
+            trimmed = copy;
+            &trimmed
+        } else {
+            record
+        };
         let opened = self.open(record, sealed, fields.as_ref(), &allowed, &formula_allowed)?;
         let unavailable = self.unavailable(&opened.failed, fields.as_ref(), &allowed);
         let protected = self.unavailable(&opened.withheld, fields.as_ref(), &allowed);
@@ -304,7 +421,7 @@ impl<'a> Projection<'a> {
                     opened.input.as_ref().unwrap_or(record),
                     fields.as_ref(),
                     formula_allowed,
-                    &self.context.environment,
+                    self.hosted.as_ref().unwrap_or(&self.context.environment),
                     self.context.options.limits,
                     &self.compiler_failures,
                 )
@@ -333,6 +450,17 @@ impl<'a> Projection<'a> {
         }
         if !unavailable.is_empty() {
             meta.insert("unavailableFields".to_owned(), json!(unavailable));
+            // Spec p10/18 R9: why, for the reasons a client or an admin can act on.
+            let reasons: Map<String, Value> = unavailable
+                .iter()
+                .filter_map(|name| opened.reasons.get(name).map(|reason| (name.clone(), json!(reason))))
+                .collect();
+            if reasons
+                .values()
+                .any(|reason| reason.as_str().is_some_and(|r| r.starts_with("key-")))
+            {
+                meta.insert("unavailableReasons".to_owned(), Value::Object(reasons));
+            }
         }
         if !protected.is_empty() {
             meta.insert("protectedFields".to_owned(), json!(protected));
@@ -397,6 +525,7 @@ mod tests {
             options: FormulaOptions {
                 limits: core_formula::Limits::default(),
                 time_zone: "America/New_York".to_owned(),
+                fx_default_source: None,
             },
         }
     }

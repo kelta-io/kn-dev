@@ -163,7 +163,7 @@ pub(crate) async fn read(
         credential_type: &row.credential_type,
         binding,
     };
-    let Ok(secret) = core_vault::open(&state.keys, &slot, &envelope) else {
+    let Ok(secret) = core_vault::open(&state.keys, &slot, &envelope).await else {
         return Ok(Err(refused("the credential's envelope does not open")));
     };
     store::mark_used(&mut owner, row.id).await?;

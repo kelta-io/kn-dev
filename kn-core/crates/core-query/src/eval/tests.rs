@@ -33,6 +33,8 @@ fn field(name: &str, storage: StorageType) -> QueryField {
         config,
         type_name: storage.as_str().to_owned(),
         codec: None,
+        money: None,
+        defined: None,
     }
 }
 
@@ -105,7 +107,7 @@ fn probes(field: &QueryField) -> Vec<&'static str> {
         ],
         StorageType::Json => vec!["{\"k\": \"v\"}", "[1, 2]", "\"text\"", "3", "k", "false"],
         StorageType::Uuid | StorageType::Reference => vec![R1, R2, "0195a1b2-0000-7000-8000-000000000009"],
-        StorageType::Vector | StorageType::Bytes => vec![],
+        StorageType::Vector | StorageType::Bytes | StorageType::Money => vec![],
     }
 }
 
@@ -310,11 +312,13 @@ fn reach_is_satisfied_by_a_scoped_image() {
             tenant: Uuid::now_v7(),
             node,
             up: false,
+            assignment: None,
         },
         crate::grammar::Reach::Subtree {
             tenant: Uuid::now_v7(),
             node,
             up: true,
+            assignment: None,
         },
     ];
     for reach in reaches {

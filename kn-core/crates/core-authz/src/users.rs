@@ -180,10 +180,12 @@ impl AccessHook for GrantHolders {
             // Self-signup (kn-dev spec p5/11) writes only signup users, which its routes check hold
             // no grant after locking the row, the same way (`kn_core::internal::portal_signups`).
             // A purge's anonymization (kn-dev spec p9/12 R49) locks the user row, then refuses a
-            // grant holder itself (`kn_core::org_lifecycle::purge`), the same way.
+            // grant holder itself (`kn_core::org_lifecycle::purge`), the same way. So does an erasure's
+            // (kn-dev spec p10/08 R18; `kn_core::erasure_jobs`).
             if (*context.actor == Actor::Platform(PlatformWriter::FEDERATION)
                 || *context.actor == Actor::Platform(PlatformWriter::PORTAL_SIGNUP)
-                || *context.actor == Actor::Platform(PlatformWriter::ORG_NODE_PURGE))
+                || *context.actor == Actor::Platform(PlatformWriter::ORG_NODE_PURGE)
+                || *context.actor == Actor::Platform(PlatformWriter::ERASURE))
                 && matches!(tx, Tx::Tenant(_))
             {
                 return Ok(());

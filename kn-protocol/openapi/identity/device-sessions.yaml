@@ -34,6 +34,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       - name: sort
         in: query
         schema:
@@ -208,6 +209,7 @@ paths:
                         userId:
                           type: string
                           format: uuid
+                          x-kn-internal-id: true
                         includeCurrent:
                           type: boolean
                           default: false
@@ -353,6 +355,7 @@ components:
       schema:
         type: string
         format: uuid
+        x-kn-internal-id: true
     fields:
       name: fields[device-sessions]
       in: query
@@ -379,6 +382,7 @@ components:
         id:
           type: string
           format: uuid
+          x-kn-internal-id: true
           description: The grant's id.
         attributes:
           type: object
@@ -421,6 +425,7 @@ components:
         id:
           type: string
           format: uuid
+          x-kn-internal-id: true
         attributes:
           type: object
           additionalProperties: false
@@ -428,6 +433,7 @@ components:
             userId:
               type: string
               format: uuid
+              x-kn-internal-id: true
             grantsRevoked:
               type: integer
               minimum: 0
@@ -445,6 +451,7 @@ components:
         id:
           type: string
           format: uuid
+          x-kn-internal-id: true
         attributes:
           type: object
           additionalProperties: false

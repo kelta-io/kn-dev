@@ -36,6 +36,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`org-node-types`](#org-node-types) | `org_node_type` | core package | `config` |
 | [`org-nodes`](#org-nodes) | `org_node` | core package | `data` |
 | [`org-assignments`](#org-assignments) | `org_assignment` | core package | `data` |
+| [`org-assignment-nodes`](#org-assignment-nodes) | `org_assignment_node` | core package | `data` |
 | [`org-node-domains`](#org-node-domains) | `org_node_domain` | core package | `data` |
 | [`org-node-templates`](#org-node-templates) | `org_node_template` | core package | `config` |
 | [`org-node-offboardings`](#org-node-offboardings) | `org_node_offboarding` | core package | `log` |
@@ -45,6 +46,38 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`org-node-email-domain-checks`](#org-node-email-domain-checks) | `org_node_email_domain_check` | core package | `log` |
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
+| [`currencies`](#currencies) | `currency` | core package | `config` |
+| [`fx-rates`](#fx-rates) | `fx_rate` | core package | `data` |
+| [`decision-tables`](#decision-tables) | `decision_table` | core package | `config` |
+| [`reach-relations`](#reach-relations) | `reach_relation` | core package | `config` |
+| [`field-definition-sets`](#field-definition-sets) | `field_definition_set` | core package | `data` |
+| [`field-definitions`](#field-definitions) | `field_definition` | core package | `data` |
+| [`lifecycles`](#lifecycles) | `lifecycle` | core package | `config` |
+| [`record-transitions`](#record-transitions) | `record_transition` | core package | `log` |
+| [`retention-policies`](#retention-policies) | `retention_policy` | core package | `config` |
+| [`erasure-rules`](#erasure-rules) | `erasure_rule` | core package | `config` |
+| [`erasure-reasons`](#erasure-reasons) | `erasure_reason` | core package | `config` |
+| [`legal-holds`](#legal-holds) | `legal_hold` | core package | `data` |
+| [`erasure-requests`](#erasure-requests) | `erasure_request` | core package | `log` |
+| [`erasure-request-items`](#erasure-request-items) | `erasure_request_item` | core package | `log` |
+| [`erasure-tombstones`](#erasure-tombstones) | `record_tombstone` | core package | `log` |
+| [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
+| [`analytics-schemas`](#analytics-schemas) | `analytics_schema` | core package | `config` |
+| [`calendars`](#calendars) | `calendar` | core package | `data` |
+| [`calendar-rules`](#calendar-rules) | `calendar_rule` | core package | `data` |
+| [`calendar-days`](#calendar-days) | `calendar_day` | core package | `data` |
+| [`period-schedules`](#period-schedules) | `period_schedule` | core package | `data` |
+| [`cutoff-rules`](#cutoff-rules) | `cutoff_rule` | core package | `data` |
+| [`snapshot-specs`](#snapshot-specs) | `snapshot_spec` | core package | `config` |
+| [`calculation-runs`](#calculation-runs) | `calculation_run` | core package | `log` |
+| [`defined-value-revalidation-results`](#defined-value-revalidation-results) | `defined_value_revalidation_result` | core package | `log` |
+| [`llm-models`](#llm-models) | `llm_model` | core package | `config` |
+| [`llm-prompts`](#llm-prompts) | `llm_prompt` | core package | `config` |
+| [`llm-calls`](#llm-calls) | `llm_call` | core package | `log` |
+| [`llm-recordings`](#llm-recordings) | `llm_recording` | core package | `config` |
+| [`llm-protocols`](#llm-protocols) | `llm_protocol` | core package | `config` |
+| [`calculation-kinds`](#calculation-kinds) | `calculation_kind` | core package | `config` |
+| [`data-snapshots`](#data-snapshots) | `data_snapshot` | core package | `log` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
 | [`job-types`](#job-types) | `job_type` | core package | `config` |
 | [`scheduled-jobs`](#scheduled-jobs) | `scheduled_job` | core package | `config` |
@@ -78,6 +111,15 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`oidc-providers`](#oidc-providers) | `oidc_provider` | core package | `config` |
 | [`egress-hosts`](#egress-hosts) | `egress_host` | core package | `config` |
 | [`apis`](#apis) | `api` | core package | `config` |
+| [`connectors`](#connectors) | `connector` | core package | `config` |
+| [`connector-requests`](#connector-requests) | `connector_request` | core package | `log` |
+| [`connector-events`](#connector-events) | `connector_event` | core package | `log` |
+| [`notification-channels`](#notification-channels) | `notification_channel` | core package | `config` |
+| [`channel-providers`](#channel-providers) | `channel_provider` | core package | `config` |
+| [`notification-categories`](#notification-categories) | `notification_category` | core package | `config` |
+| [`notification-destinations`](#notification-destinations) | `notification_destination` | core package | `data` |
+| [`notification-preferences`](#notification-preferences) | `notification_preference` | core package | `data` |
+| [`notifications`](#notifications) | `notification` | core package | `log` |
 | [`bulk-jobs`](#bulk-jobs) | `bulk_job` | core package | `log` |
 | [`bulk-job-results`](#bulk-job-results) | `bulk_job_result` | core package | `log` |
 | [`document-templates`](#document-templates) | `document_template` | core package | `config` |
@@ -151,10 +193,13 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 | `delegatedDirectActions` | `BOOLEAN` | `delegated_direct_actions` | system-maintained, default `false` | On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it. |
 | `delegatedReadOnlySystem` | `JSON` | `delegated_read_only_system` | system-maintained | On a delegation profile: the system permissions its module may use for a caller on reads only, never on a write (permissions.delegated.readOnlySystem). Each decision keeps only those the permission catalog still marks delegationReadable. Null otherwise; only its module changes it. |
 | `assignableProfiles` | `JSON` | `assignable_profiles` | default `[]` | The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one. |
+| `touchMode` | `STRING` | `touch_mode` | default `"none"`, one of none, writes, reads-and-writes, ≤ 20 chars | Whether the audit log records a touch for what this profile's holders do: none, their record writes, or their record reads and writes (one entry per window per record). |
 
 ## `collections`
 
 Collections · table `collection` · kernel · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `idPrefix`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -163,9 +208,11 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars | API name of the collection; it forms the path /api/<name>. |
+| `idPrefix` | `STRING` | `id_prefix` | required, unique, ≤ 3 chars, pattern `^[a-z]{3}$` | The prefix of the collection's wire ids (`<prefix>_<22 characters>`): three lowercase letters, unique in the tenant over every collection, set at creation, never changed. |
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
 | `description` | `STRING` | `description` | ≤ 500 chars | Free-text description of what this record is for. |
 | `icon` | `STRING` | `icon` | ≤ 50 chars | The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own. |
+| `deprecated` | `BOOLEAN` | `deprecated` | default `false` | Whether the collection is deprecated: its operations are marked deprecated in the tenant's OpenAPI document and the definition serves the flag. Nothing else changes. |
 | `treeScope` | `STRING` | `tree_scope` | default `"node"`, one of node, tenant, root, ≤ 10 chars | Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them). |
 | `treeReads` | `STRING` | `tree_reads` | one of down, down-and-up, ≤ 20 chars | On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection. |
 | `path` | `STRING` | `path` | system-maintained, ≤ 255 chars | API path the collection's records are served at. |
@@ -177,6 +224,9 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `trackHistory` | `BOOLEAN` | `track_history` | default `false` | Whether each write of a record of this collection also writes a version (spec p2/30). Turning it off keeps the versions already written. |
 | `captureGeo` | `BOOLEAN` | `capture_geo` | default `false` | Whether request-origin geo is stamped onto records. |
 | `uniqueConstraints` | `JSON` | `unique_constraints` | default `[]` | Composite unique keys: a list of {"fields": [names]} whose values together must be unique. |
+| `rangeKeys` | `JSON` | `range_keys` | default `[]` | Range keys: a list of {"key": [names], "from": name, "to": name} whose records may not cover overlapping dates. |
+| `ledger` | `JSON` | `ledger` |  | Ledger: {"account", "amount", "effectiveDate", "dimensions"} names the fields of an append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger. |
+| `erasureDeleteAllowed` | `BOOLEAN` | `erasure_delete_allowed` | default `true` | Whether an erasure may delete the collection's records; false anonymizes them instead. A ledger is always false. |
 | `ownerField` | `STRING` | `owner_field` | ≤ 100 chars | Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned. |
 | `ownerScope` | `STRING` | `owner_scope` | default `"NONE"`, one of NONE, PORTAL, ALL, ≤ 10 chars | Who sees and changes only their own records: NONE, PORTAL (portal members) or ALL (everyone without View/Modify All Data). |
 | `ownerScopeReads` | `BOOLEAN` | `owner_scope_reads` | default `true` | Whether owner scoping also hides other people's records from reads; false keeps reads open and limits only writes. |
@@ -211,6 +261,7 @@ Immutable: `collectionId`, `columnName`.
 | `formula` | `JSON` | `formula` |  | Nonblank formula source and immutable logical return type; never a stored output. |
 | `rollup` | `JSON` | `rollup` |  | What a rollup field aggregates over its master-detail children. |
 | `derive` | `JSON` | `derive` |  | A derived value: a formula over the record with named one-hop lookups of a field of the record a reference points to. Stored on create and whenever a write supplies a source. |
+| `money` | `JSON` | `money` |  | A MONEY field's currency (fixed to one code, or variable over an allowed list) and, for a fixed currency, its bounds in minor units. |
 | `display` | `JSON` | `display` |  | How the field's value shows: a value format, a fixed icon, a value-to-flag binding, ordered display rules (BOOLEAN formulas giving an icon and a tone) and an alignment. |
 | `autoNumber` | `JSON` | `auto_number` |  | The format of an auto-number field's numbers. |
 | `constraints` | `JSON` | `constraints` |  | JSON validation constraints for the field. |
@@ -223,12 +274,15 @@ Immutable: `collectionId`, `columnName`.
 | `referenceCollectionId` | `LOOKUP` → `collections` | `reference_collection_id` |  | Id of the collection a relationship field points at. |
 | `hierarchical` | `BOOLEAN` | `hierarchical` | default `false` | Whether a LOOKUP on its own collection is a tree: the ancestorsOf and descendantOf filters, the cycle check on writes and the tree picker. |
 | `trackHistory` | `BOOLEAN` | `track_history` | default `false` | Whether value changes are recorded in field history. |
+| `deprecated` | `BOOLEAN` | `deprecated` | default `false` | Whether the field is deprecated: its property is marked deprecated in the tenant's OpenAPI document and the definition serves the flag. The API is unchanged. |
 | `systemMaintained` | `BOOLEAN` | `system_maintained` | default `false` | Whether only flows and other internal paths may set or change the value; an API write that sets or changes it is rejected with 400. |
 | `searchable` | `BOOLEAN` | `searchable` | default `false` | Whether the field's values are indexed for full-text search. |
 | `immutable` | `BOOLEAN` | `immutable` | default `false` | Whether an update may resend the stored value but never change it. |
 | `columnName` | `STRING` | `column_name` | system-maintained, ≤ 63 chars | Column that stores the field's values; set when the field is created. |
 | `encrypted` | `BOOLEAN` | `encrypted` | default `false` | Whether the stored value is ciphertext. Set when the field is created, never changed. |
 | `classification` | `STRING` | `classification` | one of pii, sensitive, secret | pii, sensitive or secret. A secret is encrypted and never served; it is fixed at creation. |
+| `erasureAction` | `STRING` | `erasure_action` | one of clear, replace, keep | What an erasure does to the value: clear, replace or keep. Blank: clear for a classified field, keep for any other. |
+| `erasureReplacement` | `STRING` | `erasure_replacement` | ≤ 200 chars | The value replace writes; {id} is the record id. Only with erasureAction replace. |
 
 ## `field-types`
 
@@ -247,7 +301,7 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 | `description` | `STRING` | `description` | ≤ 500 chars | What the type is for. |
 | `computed` | `BOOLEAN` | `computed` | required, default `false` | Logical computed type without physical storage. |
 | `platformDerived` | `BOOLEAN` | `platform_derived` | required, system-maintained, default `false` | The platform derives the value: it stays out of record history (spec p2/30). |
-| `storageType` | `STRING` | `storage_type` | one of string, text, integer, float, decimal, boolean, date, datetime, json, uuid, vector, bytes, reference | The storage type the field type is built on. |
+| `storageType` | `STRING` | `storage_type` | one of string, text, integer, float, decimal, boolean, date, datetime, json, uuid, vector, bytes, reference, money | The storage type the field type is built on. |
 | `storageConfig` | `JSON` | `storage_config` |  | Storage parameters: maxLength, bits, precision, scale, dimension, many. |
 | `validation` | `JSON` | `validation` |  | Type rules every value meets, under the field's own: pattern, minLength, maxLength, minValue, maxValue. |
 | `companions` | `JSON` | `companions` |  | Extra columns a field of the type stores beside its value, each served as <field>_<suffix>. |
@@ -260,6 +314,7 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 | `formatter` | `STRING` | `formatter` | ≤ 100 chars | Formatter key. |
 | `masking` | `JSON` | `masking` |  | Masking default. |
 | `search` | `STRING` | `search` | one of none, fulltext, exact | Search behavior. |
+| `behavior` | `STRING` | `behavior` | one of none, defined-values | The one behavior code recognises in a type; none when absent. |
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
 
 ## `components`
@@ -312,6 +367,12 @@ Audit events · table `audit_event` · core package · kind `log` · tenancy `te
 | `severity` | `STRING` | `severity` | required, ≤ 10 chars | Copied from the entry when stored. |
 | `occurredAt` | `DATETIME` | `occurred_at` | required | When the action happened. |
 | `actorType` | `STRING` | `actor_type` | required, ≤ 20 chars | user, platform-admin, operator, system or anonymous. |
+| `actorKind` | `STRING` | `actor_kind` | ≤ 20 chars | How the actor acted (spec p10/19 R1): person, token, app, service, delegated, agent, platform-admin, operator, system or anonymous. |
+| `actorViaModule` | `STRING` | `actor_via_module` | ≤ 63 chars | The module install an actor acted through (R3). |
+| `actorViaKind` | `STRING` | `actor_via_kind` | ≤ 20 chars | The install's kind: integration or agent (R3). |
+| `retentionClass` | `STRING` | `retention_class` | ≤ 32 chars | The chain and retention window of the row (R22a). |
+| `blockNo` | `LONG` | `block_no` |  | The block the row was sealed into; null until sealed (R25). |
+| `redacted` | `BOOLEAN` | `redacted_any` |  | Whether a personal member of the row (login, address, user agent, name, or a marked details path) was redacted for an erasure; the row still verifies (R41). |
 | `actor` | `LOOKUP` → `users` | `actor_id` |  | The acting user; null unless actorType is user. |
 | `actorVia` | `LOOKUP` → `users` | `actor_via_id` |  | The module install's service principal the actor acted through with a delegated token (kn-dev spec p5/01 C18); null otherwise. |
 | `actorOrgNode` | `LOOKUP` → `org-nodes` | `actor_org_node_id` | required | The org node the actor acted at (kn-dev spec p9/06 R56): a user's bound node, the root for every other actor and for system work. |
@@ -765,6 +826,27 @@ Immutable: `user`, `orgNode`.
 | `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, SUSPENDED | ACTIVE or SUSPENDED. Suspending ends the assignment's credentials: those bound before it stay dead after a resume. |
 | `lastUsedAt` | `DATETIME` | `last_used_at` | system-maintained | When a sign-in or a switch last picked the assignment. |
 
+## `org-assignment-nodes`
+
+The extra nodes an assignment also reaches (kn-dev spec p10/10): each row names a live assignment and a node, and gives the assignment's binding the node's subtree, read-only (access read) or read-write (access write), until expiresAt. Data, not config. Written with MANAGE_USERS or MODIFY_ALL_DATA; a writer grants only nodes it reaches.
+
+Org assignment nodes · table `org_assignment_node` · core package · kind `data` · tenancy `tenant` · natural key `assignment`, `node`
+
+Immutable: `assignment`, `node`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `assignment` | `LOOKUP` → `org-assignments` | `assignment_id` | required | The live assignment the row widens. Never changes; deleting the assignment deletes its rows. |
+| `node` | `LOOKUP` → `org-nodes` | `node_id` | required | The extra node: its whole subtree joins the assignment's reach. Not the assignment's own node and not inside its subtree. Never changes; a node a row names cannot be deleted. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | system-maintained | Where the row sits: its assignment's node. Set by the platform. |
+| `access` | `STRING` | `access` | required, default `"read"`, one of read, write | read lets the binding read, list, count, aggregate, include, search and subscribe to records in the extra subtree and nothing more; write also lets it create, update and delete there. |
+| `source` | `STRING` | `source` | ≤ 100 chars | A label for whoever wrote the row (a relation or a flow), so a re-run finds its own rows. Never interpreted. |
+| `expiresAt` | `DATETIME` | `expires_at` |  | When the row stops reaching anything. Absent: it does not expire. |
+
 ## `org-node-domains`
 
 A tenant's custom hosts, each bound to a node of its org tree (kn-dev spec p9/10 C1). PENDING until a DNS check finds its proof, ACTIVE while it holds its host in the platform table custom_host (the only source of routing), LAPSED once it lost the proof or the host (R12, R14). Another tenant's row for the same host never conflicts at add (C2). Data, not config. Read with MANAGE_DOMAINS or VIEW_SETUP, written with MANAGE_DOMAINS; only a root binding reaches it.
@@ -970,6 +1052,823 @@ Immutable: `name`.
 | `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The order within a slot, then name. |
 | `active` | `BOOLEAN` | `active` | required, default `true` | False keeps the row without applying it. |
 
+## `currencies`
+
+The currencies a MONEY value may name (kn-dev spec p10/03 R10, R11): code, ISO 4217 exponent, name, symbol and whether new values may use it. Core's package seeds ISO 4217; a tenant edits a packaged row's name, symbol and active, and adds its own three-letter code. A currency is deactivated, never deleted, and its code and exponent never change: a stored amount cannot be read without its exponent.
+
+Currencies · table `currency` · core package · kind `config` · tenancy `tenant` · natural key `code`
+
+Immutable: `code`, `exponent`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `code` | `STRING` | `code` | required, pattern `^[A-Z]{3}$` | Three capitals; the natural key. Immutable. |
+| `numericCode` | `STRING` | `numeric_code` | pattern `^[0-9]{3}$` | The ISO 4217 numeric code, if any. |
+| `name` | `STRING` | `name` | required, ≤ 200 chars |  |
+| `symbol` | `STRING` | `symbol` | ≤ 10 chars |  |
+| `exponent` | `INTEGER` | `exponent` | required | Digits after the point. Immutable. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive currency is refused on new values and still served for stored ones. |
+
+## `fx-rates`
+
+A rate of one currency in another, from a named source, valid for a period (kn-dev spec p10/03 R13). `rate` reads: one unit of `base` is `rate` units of `quote`. No two rates of a pair and source cover a day twice (a range key). A module with MANAGE_FX_RATES fills it; every member reads it.
+
+Exchange rates · table `fx_rate` · core package · kind `data` · tenancy `tenant` · natural key `base`, `quote`, `source`, `validFrom`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `base` | `STRING` | `base` | required, pattern `^[A-Z]{3}$` |  |
+| `quote` | `STRING` | `quote` | required, pattern `^[A-Z]{3}$` |  |
+| `rate` | `RATE` | `rate` | required | One unit of base is this many units of quote. Greater than zero. |
+| `source` | `STRING` | `source` | required, ≤ 50 chars | The publisher's name, free text. |
+| `validFrom` | `DATE` | `valid_from` | required |  |
+| `validTo` | `DATE` | `valid_to` |  | Empty means open-ended. |
+
+## `decision-tables`
+
+Rows of conditions to outputs with a hit policy, evaluated by formulas (`DECIDE`), flows (`decision.evaluate`) and the dry run (kn-dev spec p10/05). A table is a pure function of its inputs and its definition: no clock, no read, no randomness. Its embedded tests run on every save, on a config plan and on a git apply, so a table cannot be stored with a failing test.
+
+Decision tables · table `decision_table` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]{0,99}$` | The natural key, unique per tenant. Immutable. |
+| `displayName` | `STRING` | `display_name` | ≤ 100 chars |  |
+| `description` | `STRING` | `description` | ≤ 1000 chars |  |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive table is not found by `DECIDE`, the flow tool or the dry run. |
+| `inputs` | `JSON` | `inputs` | required | 1 to `decisions.max-inputs` inputs: name, type, required. |
+| `outputs` | `JSON` | `outputs` | required | 1 to `decisions.max-outputs` outputs: name, type. |
+| `hitPolicy` | `STRING` | `hit_policy` | required, default `"first"`, ≤ 10 chars, pattern `^(first\|unique\|collect)$` | `first`, `unique` or `collect`. |
+| `noMatch` | `STRING` | `no_match` | required, default `"empty"`, ≤ 10 chars, pattern `^(empty\|error)$` | `empty` or `error`. |
+| `rows` | `JSON` | `rows` | required | 1 to `decisions.max-rows` rows of `when` and `then`, in order. |
+| `tests` | `JSON` | `tests` | required, default `[]` | 0 to `decisions.max-tests` embedded tests, run on every save. |
+
+## `reach-relations`
+
+A relation between users and the subjects they look after, kept in a collection of the tenant's own (kn-dev spec p10/10): a reporting line, a coordinator list. An approval process step names one in an approver entry (`reach` and `subject`), and the step's approvers are the users the relation relates to the record's subject when the step starts. A relation never grants reach by itself; the platform does not know what a relation means.
+
+Reach relations · table `reach_relation` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | The natural key, unique per tenant. Immutable. |
+| `description` | `STRING` | `description` | ≤ 1000 chars |  |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive relation resolves nobody. |
+| `collection` | `STRING` | `collection_name` | required, ≤ 63 chars | The relation collection, by name: a user collection whose rows relate a user to a subject. It cannot be deleted while a relation names it. |
+| `userField` | `STRING` | `user_field` | required, ≤ 63 chars | A single-valued LOOKUP to users on the relation collection: the user who looks after the subject. It cannot be deleted while a relation names it. |
+| `subjectField` | `STRING` | `subject_field` | required, ≤ 63 chars | A single-valued LOOKUP on the relation collection, to any collection and indexed: the subject the user looks after. It cannot be deleted while a relation names it. |
+| `activeWhen` | `TEXT` | `active_when` |  | An optional BOOLEAN formula over a relation row, with TODAY() and NOW() in the tenant's zone: a row counts only while it is true. Absent: every row counts. |
+
+## `field-definition-sets`
+
+A versioned set of field definitions for one DEFINED_VALUES field, chosen by a selector (a country, a category) and an effective period (kn-dev spec p10/11). A draft is editable with its items; publishing assigns the next version and seals the set and its items, except its end date and its retirement. Data, not config: written with CUSTOMIZE_APPLICATION, travels as seed records.
+
+Field definition sets · table `field_definition_set` · core package · kind `data` · tenancy `tenant` · natural key `field`, `selectorHash`, `version`
+
+Immutable: `field`, `selector`, `selectorHash`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | system-maintained | Where the row sits. Set by the platform; an item sits at its set's node. |
+| `field` | `LOOKUP` → `fields` | `field_id` | required | The DEFINED_VALUES field the set serves. Never changes. |
+| `selector` | `JSON` | `selector` | required, default `{}` | The exact selector the set serves: an object of string values, {} the tenant default. Never changes. |
+| `selectorHash` | `STRING` | `selector_hash` | system-maintained | A hash of the selector, set by the platform: the key of the period constraint. |
+| `effectiveFrom` | `DATE` | `effective_from` | required | The first day the set applies. Immutable once published. |
+| `effectiveTo` | `DATE` | `effective_to` |  | The last day the set applies; set once on a published set, on or after effectiveFrom. |
+| `version` | `INTEGER` | `version` | system-maintained | Assigned on publish: one above the highest version of the same field and selector. |
+| `status` | `STRING` | `status` | required, default `"draft"`, one of draft, published, retired | draft is editable; published is sealed; retired never applies to a new record but stays what its pins say. |
+| `description` | `STRING` | `description` | ≤ 2000 chars | What the set is for. |
+| `publishedAt` | `DATETIME` | `published_at` | system-maintained | When the set was published. |
+| `publishedBy` | `LOOKUP` → `users` | `published_by` | system-maintained | Who published it. |
+
+## `field-definitions`
+
+One key of a field definition set: its type, rules, options, conditions and who may read and write it (kn-dev spec p10/11 R2). A MASTER_DETAIL child of its set; it follows the set's node and is sealed with it.
+
+Field definitions · table `field_definition` · core package · kind `data` · tenancy `tenant` · natural key `set`, `key`
+
+Immutable: `set`, `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | system-maintained | Where the row sits. Set by the platform; an item sits at its set's node. |
+| `set` | `MASTER_DETAIL` → `field-definition-sets` | `set_id` | required | The set the item belongs to. Never changes. |
+| `key` | `STRING` | `key` | required, pattern `^[a-z][A-Za-z0-9_]{0,63}$` | The key in the record's values. Unique in the set; never changes. |
+| `label` | `STRING` | `label` | required, ≤ 200 chars | The label, or a $message key resolved by ui-messages. |
+| `itemType` | `STRING` | `type` | required | A field-types key a scalar value can take (STRING, INTEGER, DATE, PICKLIST, EMAIL, ...). |
+| `required` | `BOOLEAN` | `required` | default `false` | A value is always required. |
+| `order` | `INTEGER` | `item_order` |  | The position on the form. |
+| `group` | `STRING` | `item_group` | ≤ 100 chars | A heading on the form. |
+| `helpText` | `STRING` | `help_text` | ≤ 1000 chars | Help shown with the control. |
+| `defaultValue` | `JSON` | `default_value` |  | The value a create takes when the key is missing. |
+| `minLength` | `INTEGER` | `min_length` |  |  |
+| `maxLength` | `INTEGER` | `max_length` |  |  |
+| `minValue` | `DOUBLE` | `min_value` |  |  |
+| `maxValue` | `DOUBLE` | `max_value` |  |  |
+| `pattern` | `STRING` | `pattern` | ≤ 1000 chars | A pattern the whole string value must match. |
+| `options` | `JSON` | `options` |  | For a picklist type: 1 to 200 {value, label, active}. |
+| `picklist` | `STRING` | `picklist` |  | A global-picklists name instead of options. |
+| `visibleWhen` | `JSON` | `visible_when` |  | A condition over the other keys: {key, op, value} or an all/any list of up to 5. |
+| `requiredWhen` | `JSON` | `required_when` |  | As visibleWhen: the key is required while it holds. |
+| `readPermission` | `STRING` | `read_permission` |  | A permissions catalog name the caller needs to read this key. |
+| `writePermission` | `STRING` | `write_permission` |  | A permissions catalog name the caller needs to write this key. |
+| `searchable` | `BOOLEAN` | `searchable` | default `false` | The value's text joins the record's search document. |
+| `filterable` | `BOOLEAN` | `filterable` | default `false` | Documentation of intent: filtering is by the field's declared filterKeys. |
+
+## `lifecycles`
+
+A declarative state machine on a user collection (kn-dev spec p10/01): one item binds a picklist field to a graph of states and named transitions, each with its guard, permission and required statement. While it is active the field changes only through a transition (`POST /api/record-transitions`). One item is the whole graph, saved and checked as one.
+
+Lifecycles · table `lifecycle` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `collection`, `field`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | The natural key, unique per tenant. Immutable. |
+| `displayName` | `STRING` | `display_name` | ≤ 100 chars |  |
+| `description` | `STRING` | `description` | ≤ 1000 chars |  |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive lifecycle binds nothing: its field is an ordinary picklist again. |
+| `collection` | `STRING` | `collection_name` | required, ≤ 63 chars | The user collection it governs, by name. Immutable after create; the collection cannot be deleted while a lifecycle names it. |
+| `field` | `STRING` | `field_name` | required, ≤ 63 chars | The bound picklist field. Immutable; it cannot be deleted while bound. |
+| `initialState` | `STRING` | `initial_state` | required, ≤ 255 chars | The state a create that sends none takes. |
+| `createStates` | `JSON` | `create_states` |  | The states a record may be created in; default the initial state. |
+| `states` | `JSON` | `states` | required | The states: every active option of the picklist, each once. |
+| `transitions` | `JSON` | `transitions` | required, default `[]` | The named transitions. |
+
+## `record-transitions`
+
+The stage history of a record (kn-dev spec p10/01 R25-R29): who moved it, when, from which state to which, why and effective when. Written by the transition engine in the firing's own transaction, never by a caller; append-only (a PATCH or DELETE is refused, only retention deletes). Read as the subject record is: a caller reads a record's transitions through `filter[collection]` and `filter[record]`, or every row of a collection it reads whole.
+
+Record transitions · table `record_transition` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the subject record sits at. |
+| `collection` | `STRING` | `collection_name` | required, system-maintained, ≤ 63 chars | The subject record's collection, by name: the type of the record relationship. |
+| `record` | `LOOKUP` | `record_id` | required, system-maintained | The subject record: polymorphic, its type is collection. |
+| `lifecycle` | `STRING` | `lifecycle` | required, system-maintained, ≤ 100 chars | The lifecycle's name, as written then. |
+| `transition` | `STRING` | `transition` | system-maintained, ≤ 100 chars | The transition fired; null on the row a create writes. |
+| `fromState` | `STRING` | `from_state` | system-maintained, ≤ 255 chars | The state left; null on a create row. |
+| `toState` | `STRING` | `to_state` | required, system-maintained, ≤ 255 chars | The state entered. |
+| `reason` | `STRING` | `reason` | system-maintained, ≤ 2000 chars | The statement the firing carried. |
+| `effectiveDate` | `DATE` | `effective_date` | system-maintained | The date the move takes effect. |
+| `recordVersion` | `INTEGER` | `record_version` | system-maintained | The version number the write made, when the collection tracks history. |
+| `changeSource` | `STRING` | `change_source` | required, system-maintained, one of API, WORKFLOW, APPROVAL, IMPORT, BULK | How the write arrived, as record history names it. |
+| `actor` | `LOOKUP` → `users` | `actor_id` | system-maintained | The acting user; null for a platform write. |
+| `flowRun` | `LOOKUP` → `flow-runs` | `flow_run_id` | system-maintained | The run whose step fired it. |
+| `approvalRequest` | `LOOKUP` → `approval-requests` | `approval_request_id` | system-maintained | The request whose outcome fired it. |
+
+## `retention-policies`
+
+Per collection, which records expire, when, and whether they are anonymized or deleted (kn-dev spec p10/08 R5-R10). Inert until activated; the job core.retention.apply runs them, as a dry run first (retention.policies.dry-run). Changing one is a security-grade config change.
+
+Retention policies · table `retention_policy` · core package · kind `config` · tenancy `tenant` · natural key `collectionId`, `name`
+
+Immutable: `collectionId`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The user collection the policy belongs to. Immutable. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars | Unique in the collection. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the policy is for. |
+| `active` | `BOOLEAN` | `active` | required, default `false` | A new policy is inert until activated. |
+| `basisField` | `STRING` | `basis_field` | required, ≤ 100 chars | A date or datetime field of the collection, or createdAt or updatedAt. |
+| `retainDays` | `INTEGER` | `retain_days` | required | The record expires when basisField plus retainDays is in the past (1-36500). |
+| `condition` | `TEXT` | `condition` |  | An optional boolean formula over the collection's own fields; a null result does not apply. |
+| `action` | `STRING` | `action` | required, one of anonymize, delete, ≤ 10 chars | anonymize or delete. |
+| `attachments` | `STRING` | `attachments` | required, default `"delete"`, one of delete, keep, ≤ 6 chars | delete or keep the record's attachments when it is erased. |
+
+## `erasure-rules`
+
+Which referencing records an erasure of a subject pulls in or keeps out (kn-dev spec p10/08 R24). A security-grade config change.
+
+Erasure rules · table `erasure_rule` · core package · kind `config` · tenancy `tenant` · natural key `collectionId`, `referenceField`
+
+Immutable: `collectionId`, `referenceField`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The collection whose reference field the rule names. Immutable. |
+| `referenceField` | `STRING` | `reference_field` | required, ≤ 100 chars | A LOOKUP or MASTER_DETAIL field of the collection. |
+| `action` | `STRING` | `action` | required, one of include, exclude, ≤ 7 chars | include pulls the referencing record into the erasure set; exclude keeps a master-detail child out. |
+
+## `erasure-reasons`
+
+Why a subject's data is erased (kn-dev spec p10/08 R21): the catalog an erasure request's reasonKey names. Core seeds four; a tenant adds its own and deactivates, never deletes, one.
+
+Erasure reasons · table `erasure_reason` · core package · kind `config` · tenancy `tenant` · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]{0,99}$` | The natural key. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 200 chars | What a person reads. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive reason is not offered. |
+
+## `legal-holds`
+
+A hold: do not erase or delete these records (kn-dev spec p10/08 R28-R35). Placed, changed and released with MANAGE_LEGAL_HOLDS in a signed-in session at the root binding; never deleted. A record read never says it is held.
+
+Legal holds · table `legal_hold` · core package · kind `data` · tenancy `tenant` · natural key `name`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 200 chars | What the hold is called. |
+| `reason` | `TEXT` | `reason` | ≤ 2000 chars | Why. By convention it holds no personal data. Never in an audit event. |
+| `scopeType` | `STRING` | `scope_type` | required, one of subject, collection, ≤ 10 chars | subject holds one record and what references it; collection holds a collection's records. |
+| `subjectCollection` | `STRING` | `subject_collection` | ≤ 63 chars | With subject: the collection name. |
+| `subjectId` | `STRING` | `subject_id` | ≤ 36 chars, pattern `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$` | With subject: the record id. |
+| `collection` | `STRING` | `collection` | ≤ 63 chars | With collection: the collection name. |
+| `condition` | `TEXT` | `condition` |  | With collection: a boolean formula over its fields; only matching records are held. |
+| `freezeUpdates` | `BOOLEAN` | `freeze_updates` | required, default `false` | Also refuse updates of held records, except by a hold manager. |
+| `suspendAuditRetention` | `BOOLEAN` | `suspend_audit_retention` | required, default `true` | While active, audit retention does not run for the tenant. |
+| `status` | `STRING` | `status` | required, default `"ACTIVE"`, one of ACTIVE, RELEASED, ≤ 8 chars | ACTIVE or RELEASED. |
+| `expiresAt` | `DATETIME` | `expires_at` |  | When reached, the hold releases itself. |
+| `placedBy` | `LOOKUP` → `users` | `placed_by` | system-maintained | Who placed it. |
+| `placedAt` | `DATETIME` | `placed_at` | system-maintained | When it was placed. |
+| `releasedBy` | `STRING` | `released_by` | system-maintained, ≤ 36 chars | Who released it: a user id, or system. |
+| `releasedAt` | `DATETIME` | `released_at` | system-maintained | When it was released. |
+| `releaseNote` | `STRING` | `release_note` | ≤ 500 chars | An optional note. |
+
+## `erasure-requests`
+
+A subject's erasure: plan, confirm, run, report (kn-dev spec p10/08 R21-R27). Needs ERASE_PERSONAL_DATA in a signed-in session; read at a root binding. The row is the regulator's report: it holds no field value and is never deleted.
+
+Erasure requests · table `erasure_request` · core package · kind `log` · tenancy `tenant`
+
+Immutable: `subjectCollection`, `subjectId`, `mode`, `reasonKey`, `attachments`, `note`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `subjectCollection` | `STRING` | `subject_collection` | required, ≤ 63 chars | The subject's collection name. |
+| `subjectId` | `STRING` | `subject_id` | required, ≤ 36 chars, pattern `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$` | The subject's record id. |
+| `mode` | `STRING` | `mode` | required, one of anonymize, delete, ≤ 10 chars | anonymize or delete. |
+| `reasonKey` | `STRING` | `reason_key` | required, ≤ 100 chars | A key of the erasure-reasons catalog. |
+| `attachments` | `STRING` | `attachments` | required, default `"delete"`, one of delete, keep, ≤ 6 chars | delete or keep the attachments of erased records. |
+| `note` | `STRING` | `note` | ≤ 500 chars | At most 500 characters. It must hold no personal data; it is stored in clear. |
+| `status` | `STRING` | `status` | required, default `"PLANNING"`, one of PLANNING, PLANNED, CONFIRMED, RUNNING, COMPLETED, PARTIAL, FAILED, CANCELLED, ≤ 10 chars | PLANNING, PLANNED, CONFIRMED, RUNNING, COMPLETED, PARTIAL, FAILED or CANCELLED. |
+| `counts` | `JSON` | `counts` | system-maintained | The plan's and the run's counts per collection; ids never. |
+| `surfaces` | `JSON` | `surfaces` | system-maintained | What the platform erased, announced or retained, per surface (R26). |
+| `confirmCounts` | `INTEGER` | `confirm_counts` |  | With status CONFIRMED: the plan's total, so a stale plan is refused. |
+| `notBefore` | `DATETIME` | `not_before` | system-maintained | The earliest the run starts: confirmation plus erasure.grace-days. |
+| `requestedBy` | `LOOKUP` → `users` | `requested_by` | system-maintained | The requester. |
+| `confirmedBy` | `LOOKUP` → `users` | `confirmed_by` | system-maintained | Who confirmed. |
+| `plannedAt` | `DATETIME` | `planned_at` | system-maintained | When the plan finished. |
+| `confirmedAt` | `DATETIME` | `confirmed_at` | system-maintained | When it was confirmed. |
+| `startedAt` | `DATETIME` | `started_at` | system-maintained | When the run started. |
+| `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When it ended. |
+
+## `erasure-request-items`
+
+One record of a request's erasure set and its outcome (kn-dev spec p10/08 R25): ids, never a value. Read at a root binding.
+
+Erasure request items · table `erasure_request_item` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `request` | `LOOKUP` → `erasure-requests` | `request_id` | required, system-maintained | The request. |
+| `collection` | `STRING` | `collection` | required, system-maintained, ≤ 63 chars | The record's collection name. |
+| `record` | `LOOKUP` | `record_id` | required, system-maintained | The record: polymorphic, its type is collection. |
+| `depth` | `INTEGER` | `depth` | system-maintained | Its distance from the subject. |
+| `outcome` | `STRING` | `outcome` | system-maintained, ≤ 20 chars | erased, anonymized-instead, skipped-already, held, sealed, locked, blocked-in-use, outside-reach or failed; null until it runs. |
+| `at` | `DATETIME` | `at` | system-maintained | When it ran. |
+
+## `erasure-tombstones`
+
+One row per erased record (kn-dev spec p10/08 R16): its id and the erased field names, never a value. It is the p10/17 deletion tombstone's table, so a hard delete also leaves a row with no mode. Rows are never deleted; `kn erasure reapply` replays them after a restore.
+
+Erasure tombstones · table `record_tombstone` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `collection` | `STRING` | `collection` | required, system-maintained, ≤ 63 chars | The erased record's collection name. |
+| `record` | `LOOKUP` | `record_id` | required, system-maintained | The record: polymorphic, its type is collection. |
+| `mode` | `STRING` | `erasure_mode` | system-maintained, ≤ 20 chars | anonymize, delete or anonymized-instead; null for a plain delete. |
+| `fields` | `JSON` | `erased_fields` | system-maintained | The erased field names. |
+| `request` | `LOOKUP` → `erasure-requests` | `request_id` | system-maintained | The erasure request, when one erased it. |
+| `policy` | `STRING` | `policy` | system-maintained, ≤ 100 chars | The retention policy, when one erased it. |
+| `erasedAt` | `DATETIME` | `deleted_at` | system-maintained | When. |
+
+## `seal-rules`
+
+Rules that refuse an update or a delete of a user collection's record while the stored record satisfies a condition (kn-dev spec p2/47). The condition is judged on the stored record, so the write that makes it true is not refused. Rules belong to their collection's definition and go with it.
+
+Seal rules · table `seal_rule` · core package · kind `config` · tenancy `tenant` · natural key `collectionId`, `name`
+
+Immutable: `collectionId`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The user collection the rule belongs to. Immutable. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars | Unique in the collection. |
+| `description` | `STRING` | `description` | ≤ 500 chars |  |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive rule is skipped everywhere. |
+| `condition` | `TEXT` | `condition` | required | A boolean formula over the collection's own fields, judged on the stored record: while it is true the record is sealed. Null is not sealed. PRIORVALUE and ISCHANGED are refused here. |
+| `operations` | `JSON` | `operations` | required, default `["update","delete"]` | A non-empty list of the writes the seal refuses: update, delete. |
+| `allowedFields` | `JSON` | `allowed_fields` | required, default `[]` | Field names of the collection that may still change while sealed. Each is a field of the same collection and a field a rule names cannot be deleted. |
+| `overrideBy` | `STRING` | `override_by` | ≤ 100 chars | A permission name from the permissions catalog. A caller whose profile holds it passes the seal, and the use is audited. Blank: nobody overrides. |
+| `errorMessage` | `STRING` | `error_message` | required, ≤ 1000 chars | Served as written, with no interpolation. |
+
+## `analytics-schemas`
+
+A named, versioned declaration of the views a replication tool may read (kn-dev spec p10/17 R1): per view one collection, named typed classified columns, an optional row filter and a redaction per column. Saving one publishes a Postgres schema of views for the granted read-only logins; a version's contract is frozen (R28).
+
+Analytics schemas · table `analytics_schema` · core package · kind `config` · tenancy `tenant` · natural key `name`, `version`
+
+Immutable: `name`, `version`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 40 chars, pattern `^[a-z][a-z0-9_]{0,39}$` | The declaration's name. Immutable; the published schema's name carries it. |
+| `version` | `INTEGER` | `version` | required | The version, 1 or more. Immutable; a breaking change is the next version (R28). |
+| `displayName` | `STRING` | `display_name` | ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the surface is for. |
+| `status` | `STRING` | `status` | required, default `"active"`, pattern `^(active\|deprecated\|retired\|applying\|blocked)$` | active, deprecated or retired (R30), or applying or blocked (set by the platform). |
+| `supersedes` | `INTEGER` | `supersedes` |  | The version this one replaces. |
+| `sunsetAt` | `DATE` | `sunset_at` |  | When a deprecated version retires: at least analytics.deprecation.min-days ahead (R30). |
+| `views` | `JSON` | `views` | required, default `[]` | [{name, collection, description, columns: [{name, field, type, description, classification, redaction}], filter, changeTracking}] (R2, R3). |
+| `policy` | `JSON` | `policy` | default `{}` | {pii: exclude\|allow, sensitive: exclude\|allow, allowJson, filterExitMarkers} (R9). |
+| `drift` | `STRING` | `drift` | required, default `"NONE"`, pattern `^(NONE\|MISSING_VIEW\|DEFINITION_CHANGED\|ORPHAN_OBJECT\|BLOCKED_COLUMN)$` | NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN (R36). Set by the platform. |
+| `lastChangeAt` | `DATETIME` | `last_change_at` |  | When the newest change of the declaration's tables was written: the freshness of its views (R35). Set by the health job; empty before its first run or while the tables are empty. |
+
+## `calendars`
+
+A named working calendar (kn-dev spec p10/20 R1): a time zone and an optional parent whose rules and days it inherits. Shared reference data, written at the root and read at every node. The platform ships no calendar content; a tenant or a module package loads its own.
+
+Calendars · table `calendar` · core package · kind `data` · tenancy `tenant` · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The reference every other surface uses. Unique per tenant. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The calendar's title. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the calendar is for. |
+| `timeZone` | `STRING` | `time_zone` | required, ≤ 64 chars | An IANA time zone name (`400 timeZoneUnknown` otherwise). Cutoff times are wall-clock times in it; it is not inherited. |
+| `countryCode` | `STRING` | `country_code` | ≤ 2 chars, pattern `^[A-Z]{2}$` | ISO 3166-1 alpha-2. Informational: nothing in code reads it. |
+| `subdivision` | `STRING` | `subdivision` | ≤ 6 chars, pattern `^[A-Z]{2}-[A-Z0-9]{1,3}$` | ISO 3166-2. Informational. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive calendar cannot be evaluated (`400 reference`). |
+| `parent` | `LOOKUP` → `calendars` | `parent_id` |  | The calendar whose day rows and work weeks this one falls back to. A cycle is `409 CALENDAR_CYCLE`; the chain is at most `calendar.max-depth` long. |
+
+## `calendar-rules`
+
+The work week of a calendar, effective-dated (kn-dev spec p10/20 R5). Two rules of one calendar never overlap: a range key the database enforces (`409 RANGE_OVERLAP`).
+
+Calendar rules · table `calendar_rule` · core package · kind `data` · tenancy `tenant` · natural key `calendar`, `effectiveFrom`
+
+Immutable: `calendar`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `calendar` | `LOOKUP` → `calendars` | `calendar_id` | required | The calendar the row belongs to. Immutable. |
+| `effectiveFrom` | `DATE` | `effective_from` | required | The first date the rule covers. |
+| `effectiveTo` | `DATE` | `effective_to` |  | The last date the rule covers; empty is open-ended. |
+| `workDays` | `JSON` | `work_days` | required | ISO weekdays that are working days, 1 (Monday) to 7 (Sunday): `[1,2,3,4,5]`, or `[7,1,2,3,4]` where the week is Sunday to Thursday. Non-empty, no repeats. |
+| `note` | `STRING` | `note` | ≤ 500 chars | Why the rule changed. |
+
+## `calendar-days`
+
+An exception to the work week, one per date (kn-dev spec p10/20 R6): a holiday, or an extra working day. A correction is an edit or a delete of the row.
+
+Calendar days · table `calendar_day` · core package · kind `data` · tenancy `tenant` · natural key `calendar`, `date`
+
+Immutable: `calendar`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `calendar` | `LOOKUP` → `calendars` | `calendar_id` | required | The calendar the row belongs to. Immutable. |
+| `date` | `DATE` | `calendar_date` | required | The civil date the exception is for. |
+| `kind` | `STRING` | `kind` | required, ≤ 7 chars, pattern `^(HOLIDAY\|WORKING)$` | HOLIDAY: not a working day. WORKING: a working day even if the work week says no. |
+| `name` | `STRING` | `name` | ≤ 100 chars | What the day is called. |
+| `note` | `STRING` | `note` | ≤ 500 chars | Free text. |
+
+## `period-schedules`
+
+How periods repeat, effective-dated (kn-dev spec p10/20 R8): a unit, a multiple, an anchor date and, for months, the days periods start on.
+
+Period schedules · table `period_schedule` · core package · kind `data` · tenancy `tenant` · natural key `calendar`, `key`, `effectiveFrom`
+
+Immutable: `calendar`, `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `calendar` | `LOOKUP` → `calendars` | `calendar_id` | required | The calendar the row belongs to. Immutable. |
+| `key` | `STRING` | `key` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The name a cutoff rule and `period` name. Unique per calendar and effective range. |
+| `effectiveFrom` | `DATE` | `effective_from` | required | The first date the schedule covers. |
+| `effectiveTo` | `DATE` | `effective_to` |  | The last date the schedule covers; empty is open-ended. |
+| `unit` | `STRING` | `unit` | required, ≤ 5 chars, pattern `^(day\|week\|month\|year)$` | day, week, month or year. A fortnight is week/2, a quarter month/3. |
+| `every` | `INTEGER` | `every` | required, default `1` | The multiple of the unit. |
+| `anchorDate` | `DATE` | `anchor_date` | required | The first day of one period: it fixes the phase. `400 anchorInvalid` when the pattern cannot generate it. |
+| `daysOfMonth` | `JSON` | `days_of_month` | default `[]` | With unit month: the days periods start on, 1 to 31 ascending (`[1, 16]` is two a month); 31 and 30 mean the last day when the month is shorter. |
+
+## `cutoff-rules`
+
+When a period's cutoff is, effective-dated (kn-dev spec p10/20 R9): a number of working days from a period boundary, at a local time of the calendar's zone.
+
+Cutoff rules · table `cutoff_rule` · core package · kind `data` · tenancy `tenant` · natural key `calendar`, `key`, `effectiveFrom`
+
+Immutable: `calendar`, `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `calendar` | `LOOKUP` → `calendars` | `calendar_id` | required | The calendar the row belongs to. Immutable. |
+| `key` | `STRING` | `key` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The name `cutoff`, `calendar.cutoff` and `CUTOFFREACHED` take. Unique per calendar and effective range. |
+| `effectiveFrom` | `DATE` | `effective_from` | required | The first reference date the rule covers. |
+| `effectiveTo` | `DATE` | `effective_to` |  | The last reference date the rule covers; empty is open-ended. |
+| `schedule` | `STRING` | `schedule` | ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | A period schedule key of the same calendar or its chain. Without one the anchor is the reference date. |
+| `anchor` | `STRING` | `anchor` | required, ≤ 14 chars, pattern `^(period-start\|period-end\|reference-date)$` | period-start or period-end with a schedule; reference-date without one (`400 anchorInvalid` otherwise). |
+| `offsetWorkingDays` | `INTEGER` | `offset_working_days` | required, default `0` | Working days from the rolled anchor; negative is before it. |
+| `roll` | `STRING` | `roll` | required, default `"following"`, ≤ 18 chars, pattern `^(following\|preceding\|modified-following)$` | How a non-working anchor moves to a working day. |
+| `localTime` | `STRING` | `local_time` | required, default `"23:59:59"`, ≤ 8 chars, pattern `^([01][0-9]\|2[0-3]):[0-5][0-9](:[0-5][0-9])?$` | HH:MM[:SS], a wall-clock time in the calendar's zone. A time a DST change skips is the first instant after the gap; one it repeats is its first occurrence. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the cutoff is for. |
+
+## `snapshot-specs`
+
+A named recipe for a data snapshot (kn-dev spec p10/07 R1): the settings, config items and records a capture pins, with parameters in place of values. Config: a capture reads the spec and the caller's own access; the spec grants no read.
+
+Snapshot specs · table `snapshot_spec` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | Unique per tenant. Immutable. Lowercase letters, digits, dots, dashes and underscores. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the spec pins and for whom. |
+| `params` | `JSON` | `params` | default `[]` | The declared parameters: [{name, type (string\|integer\|boolean\|date\|uuid), required, default}]. A selector's value may be {"param": name}. |
+| `settings` | `JSON` | `settings` | default `[]` | Setting selectors: [{key}] or [{prefix}]. |
+| `config` | `JSON` | `config` | default `[]` | Config selectors: [{type, name}]. |
+| `records` | `JSON` | `records` | default `[]` | Record selectors: [{collection, id \| filter + limit, sort, fields}]. A filter selector needs a limit. |
+| `permission` | `STRING` | `permission` | ≤ 100 chars | A permission the capturer must hold besides API_ACCESS; empty is none. |
+| `retainDays` | `INTEGER` | `retain_days` |  | Days a snapshot of this spec is kept; empty uses snapshots.default-retain-days; 0 keeps it forever. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive spec is refused at capture. |
+
+## `calculation-runs`
+
+One run of a calculation kind over a set of subjects (kn-dev spec p10/06 R6): versioned per (kind, key), computed in chunks, closed to become final. Written by POST /api/calculation-runs, the engine and PATCH status (cancel, close); never by the generic write.
+
+Calculation runs · table `calculation_run` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `kind` | `STRING` | `kind` | required, system-maintained, ≤ 100 chars | The calculation kind's key. |
+| `key` | `STRING` | `key` | required, system-maintained, ≤ 100 chars | The run's business key, e.g. a period. |
+| `version` | `INTEGER` | `version` | required, system-maintained | Server-assigned, 1 for the first run of a key. |
+| `mode` | `STRING` | `mode` | required, system-maintained, ≤ 10 chars | CALCULATE or VERIFY. |
+| `asOf` | `DATE` | `as_of` | system-maintained | The date the pins and inputs are read as of. |
+| `params` | `JSON` | `params` | system-maintained | The kind's params. |
+| `subjects` | `JSON` | `subjects` | system-maintained | {filter} or {ids}. |
+| `failurePolicy` | `JSON` | `failure_policy` | system-maintained | {mode: stop} or {mode: tolerate, count}. |
+| `status` | `STRING` | `status` | required, system-maintained, ≤ 50 chars | QUEUED, PLANNING, CALCULATING, CALCULATED, CLOSED, FAILED or CANCELLED. |
+| `snapshot` | `LOOKUP` → `data-snapshots` | `snapshot_id` | system-maintained | The configuration pin: a data snapshot (R11). |
+| `engine` | `JSON` | `engine` | system-maintained | The engine and its digest at planning (R14). |
+| `subjectsTotal` | `INTEGER` | `subjects_total` | system-maintained | Subjects planned. |
+| `subjectsSkipped` | `INTEGER` | `subjects_skipped` | system-maintained | Explicit ids the owner could not read. |
+| `subjectsSucceeded` | `INTEGER` | `subjects_succeeded` | system-maintained | Subjects done. |
+| `subjectsFailed` | `INTEGER` | `subjects_failed` | system-maintained | Subjects that failed. |
+| `subjectsMatched` | `INTEGER` | `subjects_matched` | system-maintained | VERIFY: hashes that matched. |
+| `subjectsDiffer` | `INTEGER` | `subjects_differ` | system-maintained | VERIFY: hashes that differ. |
+| `subjectsMissing` | `INTEGER` | `subjects_missing` | system-maintained | VERIFY: subjects with no stored result. |
+| `chunksTotal` | `INTEGER` | `chunks_total` | system-maintained | Chunk jobs the run makes. |
+| `chunksDone` | `INTEGER` | `chunks_done` | system-maintained | Chunk jobs finished. |
+| `resultRecords` | `INTEGER` | `result_records` | system-maintained | Output records written. |
+| `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When created. |
+| `plannedAt` | `DATETIME` | `planned_at` | system-maintained | When planning ended. |
+| `startedAt` | `DATETIME` | `started_at` | system-maintained | When the first chunk started. |
+| `calculatedAt` | `DATETIME` | `calculated_at` | system-maintained | When the last subject finished. |
+| `closedAt` | `DATETIME` | `closed_at` | system-maintained | When closed. |
+| `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When the run became final. |
+| `errorCode` | `STRING` | `error_code` | system-maintained, ≤ 100 chars | Why the run failed. |
+| `reason` | `STRING` | `reason` | system-maintained, ≤ 500 chars | Required text from version 2 on. |
+| `owner` | `LOOKUP` → `users` | `owner_id` | system-maintained | The user the run acts as. |
+| `supersedes` | `LOOKUP` → `calculation-runs` | `supersedes_id` | system-maintained | The previous version of the key. |
+| `verifies` | `LOOKUP` → `calculation-runs` | `verifies_id` | system-maintained | VERIFY only: the run being replayed. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the run was created at. |
+
+## `defined-value-revalidation-results`
+
+One record a re-validation run could not move to the set it resolves now (kn-dev spec p10/11 R39): the run, the record, the set it stayed on, the set it failed against and the errors, in the write's error shape. Written by the run of a real (not dry) re-validation; the API only reads them.
+
+Defined value re-validation results · table `defined_value_revalidation_result` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | system-maintained | The org node of the record that failed. |
+| `run` | `STRING` | `run` | required, system-maintained, ≤ 100 chars | The run: the request id of the re-validation call. |
+| `recordCollection` | `STRING` | `record_collection` | required, system-maintained, ≤ 100 chars | The collection of the record that failed. |
+| `record` | `STRING` | `record_id` | required, system-maintained | The id of the record that failed (with recordCollection, a polymorphic reference). |
+| `field` | `STRING` | `field` | required, system-maintained, ≤ 100 chars | The DEFINED_VALUES field of the record. |
+| `fromSet` | `STRING` | `from_set_id` | system-maintained | The set the record is pinned to. |
+| `toSet` | `STRING` | `to_set_id` | system-maintained | The set the run resolved now, when it resolved one. |
+| `errors` | `JSON` | `errors` | system-maintained | The refusal, in the write's error shape: an array of error objects. |
+
+## `llm-models`
+
+A named model endpoint the LLM step may call (kn-dev spec p10/12 R1): protocol, base URL on an approved host, the provider's model id, the bound credential, defaults, limits and price. A model is a place tenant data can go, so writing one needs MANAGE_LLM_MODELS and a PAT needs session consent (R2).
+
+LLM models · table `llm_model` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The natural key. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the model is for. |
+| `protocol` | `STRING` | `protocol` | required, ≤ 60 chars, pattern `^[a-z][a-z0-9-]*$` | A key of the llm-protocols catalog (R3). |
+| `baseUrl` | `STRING` | `base_url` | required, ≤ 2000 chars | An absolute https URL without userinfo, query or fragment; its host:port is an approved host (egressHostNotApproved). |
+| `model` | `STRING` | `model` | required, ≤ 200 chars | The provider's model id. |
+| `credential` | `STRING` | `credential` | required, ≤ 100 chars | The tenant credential (api-key or bearer-token) bound to baseUrl (credentialBindingMismatch). |
+| `defaults` | `JSON` | `defaults` |  | {temperature 0-2 (default 0), maxOutputTokens, topP?}. |
+| `limits` | `JSON` | `limits` |  | {maxInputBytes, maxOutputTokens}. |
+| `pricing` | `JSON` | `pricing` |  | {inputPerMillionTokens, outputPerMillionTokens (decimal strings), currency (ISO 4217)}. |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A call's timeout when the task sets none; at most llm.call.max-timeout-seconds. |
+| `active` | `BOOLEAN` | `active` | default `true` | An inactive model is refused by new calls. |
+
+## `llm-prompts`
+
+A prompt as immutable numbered versions (kn-dev spec p10/12 R4, R5): system text, a user template over declared variables, and the output schema the answer is validated against. A published version never changes.
+
+LLM prompts · table `llm_prompt` · core package · kind `config` · tenancy `tenant` · natural key `name`, `version`
+
+Immutable: `name`, `version`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 60 chars, pattern `^[a-z][a-z0-9-]{0,59}$` | The prompt's name. Immutable. |
+| `version` | `INTEGER` | `version` | required | The version, 1 or more; a POST without it takes max + 1 of the name (R4). Immutable. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the prompt does. |
+| `status` | `STRING` | `status` | required, default `"DRAFT"`, ≤ 12 chars | DRAFT, PUBLISHED or RETIRED (R5). |
+| `system` | `STRING` | `system` | ≤ 20000 chars | The static system text: no variable (systemNotTemplated, R7). |
+| `user` | `STRING` | `user_template` | required, ≤ 100000 chars | The user template: {{name}} substitution only (R6). |
+| `variables` | `JSON` | `variables` |  | JSON Schema object of the variables the template may use. |
+| `outputSchema` | `JSON` | `output_schema` |  | JSON Schema of the answer, object at the root; required to publish (R8). |
+| `model` | `STRING` | `model` | ≤ 40 chars | The default model (an llm-models name). |
+| `parameters` | `JSON` | `parameters` |  | {temperature, maxOutputTokens} overrides. |
+| `reviewRequired` | `BOOLEAN` | `review_required` | default `false` | A step that names this prompt must set a review (R28). |
+| `changeNote` | `STRING` | `change_note` | ≤ 1000 chars | Why this version exists. |
+
+## `llm-calls`
+
+One row per model call (kn-dev spec p10/12 R17): tokens, cost, latency, status, prompt version and model. Written only by the LLM step as PlatformWriter::LLM_CALLS; read with MANAGE_WORKFLOWS (its content may hold what field security hides elsewhere).
+
+LLM calls · table `llm_call` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the run was created at. |
+| `status` | `STRING` | `status` | required, system-maintained, ≤ 20 chars | STARTED, SUCCEEDED, FAILED, INVALID_OUTPUT, BLOCKED, REPLAYED, PENDING_REVIEW, APPROVED or REJECTED. |
+| `attempt` | `INTEGER` | `attempt` | required, system-maintained | 1, then 2 for a repair attempt. |
+| `promptName` | `STRING` | `prompt_name` | system-maintained, ≤ 60 chars | The prompt's name. |
+| `promptVersion` | `INTEGER` | `prompt_version` | system-maintained | The version the call resolved (R9). |
+| `model` | `STRING` | `model` | system-maintained, ≤ 40 chars | The model's name. |
+| `providerModel` | `STRING` | `provider_model` | system-maintained, ≤ 200 chars | The provider's model id at call time. |
+| `protocol` | `STRING` | `protocol` | system-maintained, ≤ 60 chars | The protocol key. |
+| `requestHash` | `STRING` | `request_hash` | system-maintained, ≤ 64 chars | The canonical request hash (R32). |
+| `responseHash` | `STRING` | `response_hash` | system-maintained, ≤ 64 chars | SHA-256 of the answer's text. |
+| `inputTokens` | `LONG` | `input_tokens` | system-maintained | The provider's input tokens or the estimate. |
+| `outputTokens` | `LONG` | `output_tokens` | system-maintained | The provider's output tokens or the estimate. |
+| `usageEstimated` | `BOOLEAN` | `usage_estimated` | system-maintained | Whether the tokens are ceil(bytes/4). |
+| `cost` | `STRING` | `cost` | system-maintained, ≤ 40 chars | A decimal string, six places, at the model's price at call time (R18). |
+| `currency` | `STRING` | `currency` | system-maintained, ≤ 3 chars | ISO 4217. |
+| `latencyMs` | `LONG` | `latency_ms` | system-maintained | Provider latency. |
+| `finishReason` | `STRING` | `finish_reason` | system-maintained, ≤ 20 chars | stop, length, content-filter or other. |
+| `errorName` | `STRING` | `error_name` | system-maintained, ≤ 60 chars | The Llm.* error name of a failed call. |
+| `errorCode` | `STRING` | `error_code` | system-maintained, ≤ 200 chars | The cause code, never a value. |
+| `providerRequestId` | `STRING` | `provider_request_id` | system-maintained, ≤ 200 chars | The provider's request id header. |
+| `replayed` | `BOOLEAN` | `replayed` | system-maintained | Served from a recording (R30). |
+| `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When the call was started. |
+| `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When it ended. |
+| `input` | `JSON` | `input` | system-maintained | The rendered messages, under llm.calls.record-content full (R19). |
+| `output` | `JSON` | `output` | system-maintained | The validated answer, under record-content output or full, or a reviewed call. |
+| `step` | `STRING` | `step_name` | system-maintained, ≤ 100 chars | The flow state name. |
+| `run` | `LOOKUP` → `flow-runs` | `run_id` | system-maintained | The flow run. |
+| `flow` | `LOOKUP` → `flows` | `flow_id` | system-maintained | The flow. |
+| `actor` | `LOOKUP` → `users` | `actor_id` | system-maintained | The run's actor. |
+| `review` | `LOOKUP` → `approval-requests` | `review_id` | system-maintained | The approval request of a reviewed call (R27). |
+
+## `llm-recordings`
+
+A stored model answer keyed by request hash, replayed in tests without any call (kn-dev spec p10/12 R30, R31). Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the retention and field-security posture of llm-calls.
+
+LLM recordings · table `llm_recording` · core package · kind `config` · tenancy `tenant` · natural key `requestHash`
+
+Immutable: `requestHash`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `requestHash` | `STRING` | `request_hash` | required, unique, ≤ 64 chars, pattern `^[0-9a-f]{64}$` | The canonical request hash (R32). |
+| `protocol` | `STRING` | `protocol` | required, ≤ 60 chars | The protocol key. |
+| `providerModel` | `STRING` | `provider_model` | required, ≤ 200 chars | The provider's model id. |
+| `promptName` | `STRING` | `prompt_name` | ≤ 60 chars | The prompt's name. |
+| `promptVersion` | `INTEGER` | `prompt_version` |  | The prompt version. |
+| `response` | `TEXT` | `response` | required | The protocol-normalized answer text. |
+| `usage` | `JSON` | `usage` |  | {inputTokens, outputTokens, estimated}. |
+| `finishReason` | `STRING` | `finish_reason` | ≤ 20 chars | stop, length, content-filter or other. |
+| `source` | `STRING` | `source` | required, default `"IMPORTED"`, ≤ 10 chars | RECORDED or IMPORTED. |
+| `recordedAt` | `DATETIME` | `recorded_at` |  | When it was recorded or imported. |
+
+## `llm-protocols`
+
+The wire shapes the LLM step speaks (kn-dev spec p10/12 R3): read-only to tenants, seeded by core's package; each entry joins an adapter in core-llm.
+
+LLM protocols · table `llm_protocol` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 60 chars, pattern `^[a-z][a-z0-9-]*$` | The protocol key. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | required, ≤ 1000 chars | What the shape is. |
+| `request` | `JSON` | `request` | required | JSON Schema of the provider's request body as the adapter writes it. |
+| `response` | `JSON` | `response` | required | JSON Schema of the provider's answer as the adapter reads it. |
+| `supportsOutputSchema` | `BOOLEAN` | `supports_output_schema` | default `false` | The adapter passes the output schema natively. |
+| `finishReasons` | `JSON` | `finish_reasons` | required | The map from the provider's names to stop, length, content-filter, other. |
+| `usage` | `JSON` | `usage` | required | Where the token counts are. |
+| `since` | `STRING` | `since` | ≤ 20 chars | The first platform version. |
+
+## `calculation-kinds`
+
+What a calculation run can compute (kn-dev spec p10/06 R1): key, engine, subject collection, params schema, inputs, pins, outputs and permission. Only packages write it: core's and an installed module's (a catalog, as job-types).
+
+Calculation kinds · table `calculation_kind` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The kind's key: a run's kind. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | required, ≤ 500 chars | What a run computes. |
+| `owner` | `STRING` | `owner` | required, ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | core, or module:<id>. |
+| `engine` | `JSON` | `engine` | required | {type:'wasm',capability} or {type:'action',tool} (R2). |
+| `subjectCollection` | `STRING` | `subject_collection` | required, ≤ 63 chars | The collection a run's subjects are records of. |
+| `params` | `JSON` | `params` | required | JSON Schema of a run's params. |
+| `asOfRequired` | `BOOLEAN` | `as_of_required` | default `true` | Whether a run needs asOf. |
+| `inputs` | `JSON` | `inputs` | required | Input assembly: [{name, collection, filter, limit?, fields?}] (R9). |
+| `pins` | `STRING` | `pins` | ≤ 100 chars | The snapshot-specs item captured at planning (R11). |
+| `outputs` | `JSON` | `outputs` | required | Output collections: [{key, collection, runField, subjectField, lineField?, events?, trace?}] (R10). |
+| `permission` | `STRING` | `permission` | required, default `"RUN_CALCULATIONS"`, ≤ 100 chars | The permission that starts a run of this kind (R22). |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A chunk's deadline for this kind; empty takes calc.chunk-timeout-seconds. |
+| `since` | `STRING` | `since` | ≤ 50 chars | The package version that added the kind. |
+
+## `data-snapshots`
+
+An immutable capture of settings, config items and records, with a digest (kn-dev spec p10/07 R8). Written only by POST /api/data-snapshots and the flow tool snapshot.capture; items live in data_snapshot_item and are read through /items.
+
+Data snapshots · table `data_snapshot` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `spec` | `STRING` | `spec` | required, system-maintained, ≤ 100 chars | The spec's name at capture. |
+| `specVersion` | `INTEGER` | `spec_version` | system-maintained | The spec's config version at capture. |
+| `label` | `STRING` | `label` | system-maintained, ≤ 200 chars | The capturer's note. |
+| `parameters` | `JSON` | `parameters` | system-maintained | The parameter values the capture bound. |
+| `algorithm` | `STRING` | `algorithm` | required, system-maintained, ≤ 50 chars | The digest algorithm. |
+| `digest` | `STRING` | `digest` | required, system-maintained, ≤ 80 chars | sha256 over the items' digests and the spec name; who and when are not in it. |
+| `itemCount` | `INTEGER` | `item_count` | required, system-maintained | How many items. |
+| `byteSize` | `INTEGER` | `byte_size` | required, system-maintained | Stored size of the items' values. |
+| `capturedAt` | `DATETIME` | `captured_at` | required, system-maintained | When the capture read its data. |
+| `capturedBy` | `LOOKUP` → `users` | `captured_by_id` | system-maintained | The capturer. |
+| `subjectCollection` | `STRING` | `subject_collection` | system-maintained, ≤ 63 chars | The subject record's collection, by name. |
+| `subject` | `LOOKUP` | `subject_id` | system-maintained | The record the snapshot is about, when the capture named one: polymorphic, its type is subjectCollection. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the capture was made at. |
+| `retainUntil` | `DATETIME` | `retain_until` | system-maintained | The retention job deletes the snapshot after this; empty keeps it. |
+
 ## `validation-rules`
 
 Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.
@@ -1046,6 +1945,8 @@ Scheduled jobs · table `scheduled_job` · core package · kind `config` · tena
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | Lowers the type's timeout; never above it. |
 | `runAs` | `STRING` | `run_as` | ≤ 320 chars | The user a user type runs as: an active user's email. Refused on a system type. |
 | `fanOut` | `JSON` | `fan_out` |  | null, or {nodeType}: one run per active org node of that type, each at its node as runAs's nearest covering assignment (kn-dev spec p9/06 R22). The root's type is refused (rootTypeNotAllowed), as is a job type whose entry does not take a fan-out (fanOutNotSupported); deleting the named type is 409 IN_USE. Without it a user type's run is at the root, and runAs needs a live root assignment (runAsNotAtRoot). |
+| `calendar` | `STRING` | `calendar` | ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The key of a calendar the schedule reads for working days (kn-dev spec p10/20 R21). Empty with `onNonWorkingDay` `run`. An unknown key is `reference`; deleting the calendar is 409 IN_USE. |
+| `onNonWorkingDay` | `STRING` | `on_non_working_day` | required, default `"run"`, ≤ 8 chars, pattern `^(run\|skip\|next\|previous)$` | What a slot on a non-working day of `calendar` does: run, skip (SKIPPED NON_WORKING_DAY), next or previous (the same local time on the next or previous working day). Not `run` needs `calendar` (`calendarRequired`). |
 | `nextRunAt` | `DATETIME` | `next_run_at` | system-maintained | The next slot; empty when inactive. |
 | `lastRunAt` | `DATETIME` | `last_run_at` | system-maintained | When the last run ended. |
 | `lastStatus` | `STRING` | `last_status` | system-maintained, ≤ 20 chars | The last final run's status. |
@@ -1067,8 +1968,8 @@ Job runs · table `job_run` · core package · kind `log` · tenancy `tenant`
 | `trigger` | `STRING` | `trigger` | system-maintained, ≤ 10 chars, pattern `^(SCHEDULE\|MANUAL)$` | SCHEDULE (a slot) or MANUAL (run now). |
 | `dueAt` | `DATETIME` | `due_at` | system-maintained | The slot; the request time of a manual run. |
 | `status` | `STRING` | `status` | system-maintained, ≤ 10 chars, pattern `^(QUEUED\|RUNNING\|SUCCEEDED\|FAILED\|SKIPPED\|CANCELLED)$` | QUEUED, RUNNING, SUCCEEDED, FAILED, SKIPPED or CANCELLED. |
-| `reason` | `STRING` | `reason` | system-maintained, ≤ 20 chars | Why a run was SKIPPED: OVERLAP or MISSED. |
-| `errorCode` | `STRING` | `error_code` | system-maintained, ≤ 30 chars | Why a run FAILED: TIMEOUT, TARGET_MISSING, TARGET_INACTIVE, PARAMETERS_INVALID, HANDLER_FAILED or ABANDONED. |
+| `reason` | `STRING` | `reason` | system-maintained, ≤ 20 chars | Why a run was SKIPPED: OVERLAP, MISSED or NON_WORKING_DAY (the schedule's calendar says its slot is not a working day, kn-dev spec p10/20 R21). |
+| `errorCode` | `STRING` | `error_code` | system-maintained, ≤ 30 chars | Why a run FAILED: TIMEOUT, TARGET_MISSING, TARGET_INACTIVE, PARAMETERS_INVALID, HANDLER_FAILED, ABANDONED or CALENDAR_NOT_DEFINED (no rule of the schedule's calendar covers the slot's date, kn-dev spec p10/20 R7). |
 | `errorDetail` | `STRING` | `error_detail` | system-maintained, ≤ 1000 chars | The failure, in a sentence. |
 | `attempts` | `INTEGER` | `attempts` | system-maintained | Attempts made. |
 | `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When the run was queued. |
@@ -1120,7 +2021,7 @@ Immutable: `key`, `kind`.
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer shows. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the tool does. |
 | `category` | `STRING` | `category` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]*$` | The group the designer shows it under. |
-| `kind` | `STRING` | `kind` | required, one of core, flow, module, api-operation, script | How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20); api-operation, an operation of an apis item (kn-dev spec p6/10 C3), derived by core in the item's write and refused to every other writer (derivedRow). script is reserved. A tenant writes only flow rows. Immutable. |
+| `kind` | `STRING` | `kind` | required, one of core, flow, module, api-operation, connector-operation, script | How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20); api-operation, an operation of an apis item (kn-dev spec p6/10 C3), derived by core in the item's write and refused to every other writer (derivedRow); connector-operation, an operation of a connectors item (kn-dev spec p10/16 R25), derived the same way. script is reserved. A tenant writes only flow rows. Immutable. |
 | `owner` | `STRING` | `owner` | ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool and an api-operation row; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none. |
 | `inputSchema` | `JSON` | `input_schema` |  | The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's. |
 | `outputSchema` | `JSON` | `output_schema` |  | The JSON Schema of the tool's result. Not on a flow row. |
@@ -1133,7 +2034,8 @@ Immutable: `key`, `kind`.
 | `configEditor` | `STRING` | `config_editor` | ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The components key of the designer's parameter form; empty: the generic JSON Schema form. |
 | `flow` | `STRING` | `flow` | ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | Kind flow only: the flow it runs, which must have an inputSchema. The flow cannot be deleted while a tool names it. |
 | `api` | `STRING` | `api` | ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | Kind api-operation only: the apis item the row is derived from (kn-dev spec p6/10 C3). Deleting the item deletes its rows; refused on any other kind. |
-| `operation` | `STRING` | `operation` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]{0,49}$` | Kind api-operation only: the key of the operation in the apis item's operations that the row is derived from (kn-dev spec p6/10 C3); refused on any other kind. |
+| `connector` | `STRING` | `connector` | ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | Kind connector-operation only: the connectors item the row is derived from (kn-dev spec p10/16 R25). Deleting the item deletes its rows; refused on any other kind. |
+| `operation` | `STRING` | `operation` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]{0,49}$` | Kinds api-operation and connector-operation only: the key of the operation in the apis item's operations that the row is derived from (kn-dev spec p6/10 C3); refused on any other kind. |
 | `since` | `STRING` | `since` | ≤ 20 chars, pattern `^p[0-9]+/[0-9a-z]+$` | The slice that added it (package entries). |
 
 ## `flows`
@@ -1422,6 +2324,7 @@ Immutable: `name`, `collection`.
 | `allowRecall` | `BOOLEAN` | `allow_recall` | required, default `true` | The submitter may recall a pending request. An approvals admin may whatever it says (C8). |
 | `allowSelfApproval` | `BOOLEAN` | `allow_self_approval` | required, default `false` | False: the submitter is never one of their request's approvers (C5, D4). |
 | `fieldUpdates` | `JSON` | `field_updates` |  | What each outcome (submit, approve, reject, recall) writes on the record, through the write pipeline with the acting user's attribution (C9, C10). |
+| `outcomeTransitions` | `JSON` | `outcome_transitions` |  | The lifecycle transition each outcome (submit, approve, reject, recall) fires on the record, as the approval's own write (kn-dev spec p10/01 R22). |
 | `steps` | `JSON` | `steps` | required | The ordered steps: a name, an optional BOOLEAN condition, the approvers (a user by email, a LOOKUP field to users, or the submitter's manager) and requireAll (C2). |
 
 ## `approval-requests`
@@ -1702,6 +2605,8 @@ Message templates · table `message_template` · core package · kind `config` �
 | `text` | `TEXT` | `text` | ≤ 524288 chars |  |
 | `variables` | `JSON` | `variables` | required | Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots. |
 | `transactional` | `BOOLEAN` | `transactional` | required, default `true` | False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2). |
+| `channels` | `JSON` | `channels` |  | Per-channel template parts beyond email (kn-dev spec p10/13 R9): an object from a channel key other than email to its parts, sms {text}, push {title, body}, in-app {title, body, route}, chat {text}. Each part is a template source under the email rules (R10); no channel part may use a secret variable. |
+| `category` | `STRING` | `category` | ≤ 41 chars, pattern `^[a-z][a-z0-9-]{0,40}$` | The notification category a person opts in or out of (R13). Absent: account for a transactional template, activity for a bulk one. A transactional template needs a mandatory category (categoryNotMandatory). |
 
 ## `auth-methods`
 
@@ -1775,6 +2680,13 @@ Immutable: `clientType`.
 | `selfSignup` | `BOOLEAN` | `self_signup` | required, default `false` | Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks. |
 | `signupProfile` | `STRING` | `signup_profile` | ≤ 100 chars | The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User. |
 | `initiateLoginUri` | `STRING` | `initiate_login_uri` | ≤ 2000 chars | OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs. |
+| `firstParty` | `BOOLEAN` | `first_party` | required, default `false` | The tenant builds and runs this app (kn-dev spec p10/15 R1): its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session. |
+| `requireDpop` | `BOOLEAN` | `require_dpop` | required, default `false` | The app's code is redeemed and its refresh token used with a DPoP proof of one device key (kn-dev spec p10/15 R2, p8/03 R4-R9). Needs a public app with authorization_code and refresh_token. |
+| `browserSessionBound` | `BOOLEAN` | `browser_session_bound` | required, default `true` | The app's grant records the browser session it came from (kn-dev spec p10/15 R3, p8/03 R11). false needs requireDpop: signing out of the browser then does not end the app. |
+| `refreshIdleTimeoutSeconds` | `INTEGER` | `refresh_idle_timeout_seconds` |  | The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's. |
+| `refreshMaxAgeSeconds` | `INTEGER` | `refresh_max_age_seconds` |  | The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's. |
+| `realtime` | `BOOLEAN` | `realtime` | required, default `false` | The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session. |
+| `rateLimitPerMinute` | `INTEGER` | `rate_limit_per_minute` |  | Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default. |
 | `clientId` | `STRING` | `client_id` | unique, system-maintained, ≤ 30 chars | The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree. |
 | `principalId` | `STRING` | `principal_id` | system-maintained, ≤ 36 chars | The app's SERVICE user, created when the app first gets client_credentials; managed only by the app. |
 
@@ -1801,6 +2713,10 @@ Immutable: `name`, `orgNodeId`.
 | `linkRule` | `STRING` | `link_rule` | required, default `"confirm-password"`, one of verified-email, confirm-password, never | Whether, and on what proof, an identity of this provider that is not linked yet may be linked to an existing user with its verified email: at once (verified-email), after the user's own password (confirm-password), or never. |
 | `emailTrust` | `STRING` | `email_trust` | required, default `"claim"`, one of claim, asserted | claim: the ID token's email_verified must be true. asserted: the admin states this provider only issues addresses it verified, for providers that send no email_verified. |
 | `provisioning` | `JSON` | `provisioning` |  | Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing. |
+| `activatePending` | `BOOLEAN` | `activate_pending` | default `false` | Kn-dev spec p10/14 R1: an unlinked identity whose verified email equals the email of exactly one PENDING_ACTIVATION user links to it and activates it at the first sign-in through this provider. Needs linkRule verified-email (OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL). |
+| `acrValues` | `JSON` | `acr_values` | default `[]` | Kn-dev spec p10/14 R15: 0-5 unique strings of 1-255 characters, sent space-joined as acr_values at every start. A constant of the provider: nothing of the pending request's own acr_values reaches the provider. |
+| `backchannelLogout` | `BOOLEAN` | `backchannel_logout` | default `false` | Kn-dev spec p10/14 R18: whether the provider may end this tenant's sessions of its identities with an OpenID Connect Back-Channel Logout token posted to backchannelLogoutUri. |
+| `sessionMaxAgeSeconds` | `INTEGER` | `session_max_age_seconds` |  | Kn-dev spec p10/14 R28: null (no cap) or 300-31536000. A session and refresh family opened through this provider end at most this long after they were opened (the earlier of this and the tenant's limit). |
 | `discoveryStatus` | `STRING` | `discovery_status` | system-maintained, default `"pending"`, one of pending, discovered, error | The last discovery attempt's outcome. Written by discovery only. |
 | `discoveryError` | `STRING` | `discovery_error` | system-maintained, ≤ 63 chars | The last failed discovery's code (DESTINATION_BLOCKED, UNREACHABLE, TIMEOUT, TLS_FAILED, UNEXPECTED_ANSWER, ISSUER_MISMATCH, UNSUPPORTED), else null. |
 | `discoveredAt` | `DATETIME` | `discovered_at` | system-maintained | When the endpoints were fetched from the current issuer's discovery document; null while the provider is not ready. |
@@ -1810,6 +2726,8 @@ Immutable: `name`, `orgNodeId`.
 | `tokenEndpointAuthMethod` | `STRING` | `token_endpoint_auth_method` | system-maintained, one of client_secret_basic, client_secret_post | How the client authenticates at the token endpoint, chosen from the document (client_secret_basic first). |
 | `idTokenSigningAlgs` | `JSON` | `id_token_signing_algs` | system-maintained | The document's id_token_signing_alg_values_supported met with RS256, PS256 and ES256, in that order. |
 | `issParameterSupported` | `BOOLEAN` | `iss_parameter_supported` | system-maintained, default `false` | The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss. |
+| `backchannelLogoutSupported` | `BOOLEAN` | `backchannel_logout_supported` | system-maintained, default `false` | The discovery document's backchannel_logout_supported. |
+| `backchannelLogoutSessionSupported` | `BOOLEAN` | `backchannel_logout_session_supported` | system-maintained, default `false` | The discovery document's backchannel_logout_session_supported. |
 | `orgNodeId` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node this provider is bound to (kn-dev spec p9/09 R12): it speaks only for the ACTIVE email domains of that node's subtree, and the sessions it signs in bind only assignments there. Never the root; empty for a tenant-wide provider. Immutable: a provider moves between nodes by a delete and a create. A node-bound row is the node's data, never in a config tree, an export, a plan or a sandbox copy. A node a provider names cannot be deleted. |
 
 ## `egress-hosts`
@@ -1849,6 +2767,230 @@ Immutable: `name`.
 | `credential` | `STRING` | `credential` | ≤ 100 chars | The name of the tenant credential of type api-key, basic-auth or bearer-token every call carries; its baseUrl must equal this item's (credentialBindingMismatch). A credential an API names cannot be deleted. Empty: calls carry none. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A call's timeout when neither the task nor the operation sets one; at most apis.call.max-timeout-seconds. |
 | `operations` | `JSON` | `operations` | required | The operations, 1 to apis.max-operations with unique keys: method, path template, parameter and body schemas, the response's kept headers and schema, the accepted statuses, idempotency, timeout and retry. |
+
+## `connectors`
+
+The outside systems this tenant's processes call and hear back from (kn-dev spec p10/16 R1): api-backed (an apis item) or module-backed (a provider module's connector port), with per-tenant enablement (default off), limits, retry, a record policy and an inbound route for signed vendor messages. Holds no secret: credentials are named by the apis item, the module's consent and the inbound secret credential.
+
+Connectors · table `connector` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `kind`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The natural key, the middle part of each operation's tool key connector.<name>.<operation>. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the setup pages show. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the connector is for. |
+| `kind` | `STRING` | `kind` | required, one of api, module | api: an apis item's operations; module: a tenant module that provides the port <module-id>.connector (R1, R3, R4). Immutable. |
+| `api` | `STRING` | `api` | ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | Kind api: the apis item by name. An apis item a connector names cannot be deleted, and its api.* tools are refused at run time (Api.Managed, R28). |
+| `module` | `STRING` | `module` | ≤ 100 chars | Kind module: the provider module's id. |
+| `port` | `STRING` | `port` | ≤ 150 chars | Kind module: the port, <module-id>.connector, version 1 (R4). |
+| `operations` | `JSON` | `operations` |  | Kind module: the operations as data, {key, description, inputSchema, outputSchema, idempotent, idempotencyHeader, timeoutSeconds, reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double}, so core validates, limits and records whatever the module does (R4). |
+| `operationSettings` | `JSON` | `operation_settings` |  | Kind api: per apis-operation key, what p6/10 lacks: {reference, record, awaitsCallback, poll, errorCodePath, safeToTest, testInput, double} (R3). Keys must name the apis item's operations. |
+| `enabled` | `BOOLEAN` | `enabled` |  | Whether calls and the inbound route run. Default false; a bundle or git apply cannot turn it on (R2). Enabling needs the connector complete: connectorIncomplete names what is missing. |
+| `mode` | `STRING` | `mode` | one of live, double | live calls the vendor; double answers from each operation's double data and never leaves the platform (R35). |
+| `allowedCallers` | `JSON` | `allowed_callers` |  | {flows (default true), modules: [module ids], system: [module ids]} (R29). A system module must also be in the platform setting connectors.system-callers. |
+| `retry` | `JSON` | `retry` |  | {maxAttempts 1-10, initialSeconds, factor, maxSeconds, jitter, on: [unreachable, timeout, rate-limited, server-error]} (R14). maxAttempts above 1 makes calls asynchronous. |
+| `limits` | `JSON` | `limits` |  | {perMinute, perDay, concurrent, inboundPerMinute}, each optional (R31). |
+| `record` | `JSON` | `record` |  | {allowPii} (R17): whether pii-classified members may be recorded. Each operation's own record lists the pointers. |
+| `inbound` | `JSON` | `inbound` |  | {enabled, scheme, signatureHeader, timestampHeader, eventIdPath, referencePath, statusPath, statusMap, secret, toleranceSeconds} (R20-R24). secret names a connector-webhook-secret credential. |
+| `callbackTimeoutSeconds` | `INTEGER` | `callback_timeout_seconds` |  | How long a PENDING request waits for its result before EXPIRED; default 86400, at most connectors.callback.max-timeout-seconds (R18). |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | The call timeout when the operation sets none; at most connectors.call.max-timeout-seconds (R13). |
+
+## `connector-requests`
+
+One call of a connector operation and everything that happened to it (kn-dev spec p10/16 R10): status, idempotency key, external reference, the allowlisted exchange. Written by core only; no secret, header, token or raw body is a field.
+
+Connector requests · table `connector_request` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `connector` | `STRING` | `connector` | required, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The connector's name (kept after the connector is deleted). |
+| `operation` | `STRING` | `operation` | required, ≤ 100 chars | The operation's key. |
+| `status` | `STRING` | `status` | required, one of QUEUED, SENDING, PENDING, SUCCEEDED, FAILED, UNKNOWN, EXPIRED, CANCELLED | QUEUED, SENDING, PENDING, SUCCEEDED, FAILED, UNKNOWN, EXPIRED or CANCELLED (R18). |
+| `idempotencyKey` | `STRING` | `idempotency_key` | required, ≤ 200 chars, pattern `^[A-Za-z0-9_.:-]{1,200}$` | The key; unique per connector and operation (R12). |
+| `externalReference` | `STRING` | `external_reference` | ≤ 500 chars | The vendor's own id, read from its answer; matches a later inbound message (R22). |
+| `correlation` | `JSON` | `correlation` |  | The caller's {kind, id}, so its own record is found when the request completes. |
+| `callerKind` | `STRING` | `caller_kind` | required, one of flow, module, system | flow, module or system (R29). |
+| `caller` | `STRING` | `caller` | required, ≤ 200 chars | The flow run, install or module id. |
+| `mode` | `STRING` | `mode` | required, one of live, double | live or double. |
+| `attempts` | `INTEGER` | `attempts` | required | Attempts made. |
+| `httpStatus` | `INTEGER` | `http_status` |  | The vendor's HTTP status. |
+| `error` | `JSON` | `error` |  | {name, cause?, vendorCode?}: an R16 name and a static cause; never a vendor body. |
+| `request` | `JSON` | `request` |  | The allowlisted members of the input, by pointer (R17). |
+| `response` | `JSON` | `response` |  | The allowlisted members of the answer, by pointer (R17). |
+| `requestBytes` | `INTEGER` | `request_bytes` | required | The input's size. |
+| `responseBytes` | `INTEGER` | `response_bytes` | required | The answer's size. |
+| `durationMs` | `INTEGER` | `duration_ms` |  | How long the last send took. |
+| `sentAt` | `DATETIME` | `sent_at` |  | When the first attempt was sent. |
+| `completedAt` | `DATETIME` | `completed_at` |  | When it became terminal. |
+| `expiresAt` | `DATETIME` | `expires_at` | required | When the retention job may delete it (R19). |
+
+## `connector-events`
+
+One inbound delivery from a vendor (kn-dev spec p10/16 R22): verified, matched to a request by its external reference, or kept as an orphan. A redelivery of one event id changes nothing.
+
+Connector events · table `connector_event` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `connector` | `STRING` | `connector` | required, ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | The connector's name (kept after the connector is deleted). |
+| `eventId` | `STRING` | `event_id` | required, ≤ 500 chars | The vendor's delivery id, or the SHA-256 of the body. |
+| `reference` | `STRING` | `reference` | ≤ 500 chars | The external reference the message names. |
+| `statusRaw` | `STRING` | `status_raw` | ≤ 500 chars | The vendor's status text. |
+| `matched` | `BOOLEAN` | `matched` |  | Whether a request had the reference. False is an orphan (R23). |
+| `ignored` | `BOOLEAN` | `ignored` |  | True when the request was already terminal. |
+| `request` | `LOOKUP` → `connector-requests` | `request_id` |  | The request it finished or named. |
+| `source` | `STRING` | `source` | required, one of vendor, double, module | vendor, double or module. |
+| `redacted` | `JSON` | `redacted` |  | The body, redacted by the operation's response allowlist. |
+| `receivedAt` | `DATETIME` | `received_at` | required | When it arrived. |
+
+## `notification-channels`
+
+The ways a person can be reached (kn-dev spec p10/13 R1): email, sms, push, in-app and chat. The platform's catalog, written by kn-notify's package only: a new transport kind is code, a tenant adds no row.
+
+Notification channels · table `notification_channel` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 31 chars, pattern `^[a-z][a-z0-9-]{0,30}$` | The channel's key, as channel-providers.channel and a template's channels member name it. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label setup pages show. |
+| `addressing` | `STRING` | `addressing` | required, one of user, target | user: a person's own address on the channel; target: a named room the provider row configures (R15). |
+| `parts` | `JSON` | `parts` |  | The template part names the channel renders (R9). |
+| `quietHours` | `BOOLEAN` | `quiet_hours` | required, default `false` | Whether a person's quiet hours may defer a delivery on the channel (R22). |
+| `defaultEnabled` | `BOOLEAN` | `default_enabled` | required, default `true` | The last step of the preference resolution (R20). |
+
+## `channel-providers`
+
+What carries one channel for this tenant (kn-dev spec p10/13 R2): a built-in transport or a connector operation (spec p10/16), in priority order, with a unit cost and an own pace. Holds no secret: credentials are the connector's or the platform's (R53).
+
+Channel providers · table `channel_provider` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `channel`, `kind`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z0-9][a-z0-9-]{0,62}$` | The natural key. |
+| `channel` | `STRING` | `channel` | required, ≤ 31 chars, pattern `^[a-z][a-z0-9-]{0,30}$` | The catalog row this provider carries. Immutable. |
+| `kind` | `STRING` | `kind` | required, one of native, connector | native: a built-in transport; connector: a spec p10/16 connector operation. Immutable. |
+| `native` | `STRING` | `native` | one of smtp, apns, fcm, inbox | Kind native: smtp, apns, fcm or inbox. |
+| `connector` | `STRING` | `connector` | ≤ 40 chars, pattern `^[a-z][a-z0-9-]{0,39}$` | Kind connector: the connectors item by name. |
+| `operation` | `STRING` | `operation` | ≤ 100 chars | Kind connector: one of the connector's operation keys. |
+| `mapping` | `JSON` | `mapping` |  | Kind connector: the operation's input member names to template strings of the channel's parts and to, deliveryId, locale and tenant.* (R6). Checked against the operation's input schema on save. |
+| `priority` | `INTEGER` | `priority` | required, default `100` | Lower first, 0-1000 (R4). |
+| `enabled` | `BOOLEAN` | `enabled` | required, default `true` | Whether the provider carries attempts. |
+| `unitCost` | `STRING` | `unit_cost` | default `"0"`, ≤ 14 chars, pattern `^[0-9]{1,7}(\.[0-9]{1,6})?$` | The cost of one message in the tenant's own unit, a decimal of up to 6 places (R50). |
+| `maxPerMinute` | `INTEGER` | `max_per_minute` |  | The provider's own pace, a token bucket per tenant (R8). |
+| `targets` | `JSON` | `targets` |  | Chat only: an object from a target name to its address (R15). |
+
+## `notification-categories`
+
+What kind of message it is (kn-dev spec p10/13 R18): the unit a person opts in or out of, with the tenant's default per channel and whether it is mandatory or urgent.
+
+Notification categories · table `notification_category` · core package · kind `config` · tenancy `tenant` · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 41 chars, pattern `^[a-z][a-z0-9-]{0,40}$` | The natural key, as a template's category names it. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the category is for. |
+| `mandatory` | `BOOLEAN` | `mandatory` | required, default `false` | A user cannot switch it off on any channel (R18, R20). |
+| `defaults` | `JSON` | `defaults` |  | An object from channel key to bool: the tenant's default per channel (R20 step 4). |
+| `urgent` | `BOOLEAN` | `urgent` | required, default `false` | Ignores quiet hours (R22). |
+
+## `notification-destinations`
+
+A user's address on a channel that is not their account mail (kn-dev spec p10/13 R14): a phone number, verified by a code before anything is sent to it. A user reads and writes only their own rows.
+
+Notification destinations · table `notification_destination` · core package · kind `data` · tenancy `tenant` · natural key `user`, `channel`, `address`
+
+Immutable: `user`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `user` | `LOOKUP` → `users` | `user_id` | required | The owner. |
+| `channel` | `STRING` | `channel` | required, one of sms, ≤ 31 chars | sms in this slice (R14). |
+| `address` | `STRING` | `address` | required, ≤ 16 chars, pattern `^\+[1-9][0-9]{6,14}$` | For sms an E.164 number. |
+| `verifiedAt` | `DATETIME` | `verified_at` | system-maintained | Set when the code was confirmed (R16). |
+| `primary` | `BOOLEAN` | `primary` | required, default `false` | At most one primary per user and channel. |
+
+## `notification-preferences`
+
+A user's opt-in or opt-out per category or template key and channel, and their quiet hours (kn-dev spec p10/13 R19, R22). A user reads and writes only their own rows.
+
+Notification preferences · table `notification_preference` · core package · kind `data` · tenancy `tenant` · natural key `user`, `event`, `channel`
+
+Immutable: `user`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `user` | `LOOKUP` → `users` | `user_id` | required | The owner. |
+| `event` | `STRING` | `event` | required, ≤ 100 chars | A category key or a template key, or quiet-hours. |
+| `channel` | `STRING` | `channel` | required, ≤ 31 chars, pattern `^([a-z][a-z0-9-]{0,30}\|\*)$` | A channel key, or * for quiet hours. |
+| `enabled` | `BOOLEAN` | `enabled` | required, default `true` | Whether the event is on for the channel. |
+| `window` | `JSON` | `window` |  | Quiet hours only: {start, end, timezone} (R22). |
+
+## `notifications`
+
+The in-app inbox (kn-dev spec p10/13 R31): one row per message a user is told in the app. Only kn-notify creates a row; a user lists their own, and sets readAt and archivedAt.
+
+Notifications · table `notification` · core package · kind `log` · tenancy `tenant`
+
+Immutable: `recipient`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `recipient` | `LOOKUP` → `users` | `recipient_id` | required | The user the row is for. |
+| `title` | `STRING` | `title` | required, ≤ 200 chars | The rendered title. |
+| `body` | `TEXT` | `body` | required, ≤ 4096 chars | The rendered body. |
+| `route` | `STRING` | `route` | ≤ 200 chars | A ui-routes key, the grammar of a push's route. |
+| `params` | `JSON` | `params` |  | At most 20 string members. |
+| `category` | `STRING` | `category` | ≤ 41 chars | The template's category. |
+| `templateKey` | `STRING` | `template_key` | ≤ 100 chars | The template's key. |
+| `collapseKey` | `STRING` | `collapse_key` | system-maintained, ≤ 100 chars | A send's collapse key (R36). |
+| `deliveryId` | `STRING` | `delivery_id` | system-maintained, ≤ 36 chars | The delivery the row was written for: a redelivered work item writes one row. |
+| `readAt` | `DATETIME` | `read_at` |  | When the user read it; null is unread (R32). |
+| `archivedAt` | `DATETIME` | `archived_at` |  | When the user archived it. |
 
 ## `bulk-jobs`
 

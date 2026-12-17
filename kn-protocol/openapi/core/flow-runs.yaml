@@ -789,7 +789,8 @@ components:
                           const: flows
                         id:
                           type: string
-                          format: uuid
+                          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                          x-kn-id-prefix: from-type
                 retryOf:
                   type: object
                   required:
@@ -805,7 +806,8 @@ components:
                           const: flow-runs
                         id:
                           type: string
-                          format: uuid
+                          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                          x-kn-id-prefix: from-type
                 record:
                   type: object
                   required:
@@ -826,7 +828,8 @@ components:
                           description: The record's collection.
                         id:
                           type: string
-                          format: uuid
+                          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                          x-kn-id-prefix: from-type
     cancel:
       type: object
       required:
@@ -843,7 +846,8 @@ components:
               const: flow-runs
             id:
               type: string
-              format: uuid
+              pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+              x-kn-id-prefix: from-type
             attributes:
               type: object
               required:
@@ -905,7 +909,8 @@ components:
                           const: flow-runs
                         id:
                           type: string
-                          format: uuid
+                          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                          x-kn-id-prefix: from-type
     waiting:
       description: 'A waiting run''s `waiting` attribute (spec p3/08 C5); null when the run is not waiting.'
       type:
@@ -955,4 +960,5 @@ components:
           properties:
             id:
               type: string
-              format: uuid
+              pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+              x-kn-id-prefix: from-type

@@ -224,7 +224,7 @@ describe('RecordDetail', () => {
     );
   });
 
-  it('edits a currency inline as one control and shows the map from the settings (spec p2/05)', async () => {
+  it('edits a money value inline as one control and shows the map from the settings (spec p2/05)', async () => {
     const user = userEvent.setup();
     const { server } = renderBlock(<RecordDetail collection="venues" id={id(201)} routes={ROUTES} />, {
       settings: { 'ui.map.image-url': 'https://maps.example.test/{lat},{lng},{zoom}/{width}x{height}' },
@@ -234,15 +234,15 @@ describe('RecordDetail', () => {
     expect(map).toHaveAttribute('src', 'https://maps.example.test/52.37,4.89,14/600x300');
     await user.click(screen.getByRole('button', { name: /edit fee/i }));
     expect(screen.getByTestId('field-fee')).toHaveFocus();
-    // Moving to the code input stays in the control: no save yet.
+    // Moving to the currency picker stays in the control: no save yet.
     await user.tab();
-    expect(screen.getByTestId('field-fee-currency_code')).toHaveFocus();
+    expect(screen.getByTestId('field-fee-currency')).toHaveFocus();
     expect(requests(server, 'PATCH')).toHaveLength(0);
-    await user.clear(screen.getByTestId('field-fee-currency_code'));
-    await user.type(screen.getByTestId('field-fee-currency_code'), 'GBP{Enter}');
+    await user.selectOptions(screen.getByTestId('field-fee-currency'), 'USD');
+    await user.type(screen.getByTestId('field-fee'), '{Enter}');
     await waitFor(() => expect(requests(server, 'PATCH')).toHaveLength(1));
     expect(requests(server, 'PATCH')[0]?.body).toEqual({
-      data: { type: 'venues', id: id(201), attributes: { fee: 1234.5, fee_currency_code: 'GBP' } },
+      data: { type: 'venues', id: id(201), attributes: { fee: { amount: '1234.50', currency: 'USD' } } },
     });
   });
   it('shows the approval badge and hides edit and delete when locked', async () => {

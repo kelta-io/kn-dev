@@ -3,6 +3,7 @@
   "displayName": "Org node email domains",
   "description": "A tenant's verified mail domains, each bound to a node of its org tree (kn-dev spec p9/09 R1). PENDING until a DNS check finds its proof (p9/10's proof, R9), ACTIVE while it holds, LAPSED once lost. Unique per tenant only (C1). A node-bound identity provider speaks only for the ACTIVE domains of its subtree (R15); signInMethod lets the sign-in page discover a domain's method (R21). Data, not config; only a root binding reaches it.",
   "table": "org_node_email_domain",
+  "idPrefix": "ons",
   "naturalKey": [
     "domain"
   ],

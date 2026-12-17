@@ -35,6 +35,7 @@ import { ChartNode } from '../../blocks/src/chart/Chart.tsx';
 import { DashboardNode, DashboardTileNode } from '../../blocks/src/dashboard/Dashboard.tsx';
 import { DataTableNode } from '../../blocks/src/data-table/DataTable.tsx';
 import { DateRangeInputNode } from '../../blocks/src/date-range/DateRangeInput.tsx';
+import { DefinedValuesNode } from '../../blocks/src/defined/DefinedValues.tsx';
 import { IntervalTreeNode } from '../../blocks/src/interval-tree/IntervalTree.tsx';
 import { AccordionItemNode, AccordionNode } from '../../blocks/src/layout/Accordion.tsx';
 import { AlertNode } from '../../blocks/src/layout/Alert.tsx';
@@ -203,6 +204,7 @@ export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
   'kn.date-range-input': DateRangeInputNode as never,
   'kn.toggle-input': ToggleInputNode as never,
   'kn.slider-input': SliderInputNode as never,
+  'kn.defined-values': DefinedValuesNode as never,
   'kn.tag-input': TagInputNode as never,
   'kn.wizard': WizardNode as never,
   'kn.wizard-step': WizardStepNode as never,

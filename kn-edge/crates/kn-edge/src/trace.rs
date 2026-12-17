@@ -41,6 +41,7 @@ pub(crate) fn request_span(method: &str, target: &[u8]) -> Span {
         amr = Empty,
         actor = Empty,
         http.response.status_code = Empty,
+        kn.api.deprecated = Empty,
     )
 }
 
@@ -94,6 +95,12 @@ pub(crate) fn stamp(span: &Span, stamp: &Stamp) {
 /// spec p5/17 C2, C9).
 pub(crate) fn status(span: &Span, status: u16) {
     span.record("http.response.status_code", i64::from(status));
+}
+
+/// Names the route of a deprecated operation on the entry span (kn-dev spec p10/15 R28), so the
+/// request log shows which apps still call it.
+pub(crate) fn deprecated(span: &Span, route: &str) {
+    span.record("kn.api.deprecated", route);
 }
 
 /// The span context of a W3C `traceparent` (already checked by kn-edge-core) and `tracestate`.

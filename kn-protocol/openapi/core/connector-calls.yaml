@@ -1,0 +1,162 @@
+# Connector calls, inbound reports and the self-test (kn-dev spec p10/16 R23, R30, R38). Documents
+# are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`. The signed vendor
+# receiver is `openapi/core/connector-events.yaml`; a system module's call is
+# `POST /internal/connector-calls` (`openapi/internal/connectors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next connector calls
+  version: 1.0.0
+  description: |-
+    A connector (`apis`-backed or module-backed) is called through one function whatever the door (flows tools, this route, the internal route). A tenant module's install principal calls with the token every call already gave it; the install must be `active`, hold `CALL_CONNECTORS` through its consent and be listed in the connector's `allowedCallers.modules`. The answer is a created, unstored `connector-calls` resource. `input`, `output` and `error.cause` are sensitive and never logged.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/connector-calls:
+    post:
+      operationId: createConnectorCall
+      x-kn-agent: {expose: never, reason: module-principal}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      x-kn-no-location: Nonpersisted answer; the request record is read through the connector-requests collection.
+      summary: A module calls a connector operation through core.
+      description: |-
+        Checks, in order: (1) the caller is an install's `SERVICE` principal, else `403 FORBIDDEN`; (2) the install is `active`, else `409 MODULE_NOT_ACTIVE`; (3) the body, else `400 INVALID_PAYLOAD` at its pointer; (4) the install holds `CALL_CONNECTORS`, else `403 FORBIDDEN`; (5) the call function's own checks: the connector exists, is enabled and lists the module (`403 FORBIDDEN`), the input fits the operation's schema (`400`), the idempotency key is not reused with another input (`409 IDEMPOTENCY_KEY_REUSED`), the connector's and the tenant's limits (`429 RATE_LIMIT_EXCEEDED`). A vendor failure is not an HTTP error: it is a `201` whose `status` is `FAILED` and whose `error.name` is `Connector.*`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/connectors/connector-calls.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The call's outcome.
+          headers:
+            Cache-Control:
+              description: '`no-store`.'
+              schema: { type: string, const: no-store }
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/connectors/connector-calls.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '429':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/connector-inbound:
+    post:
+      operationId: createConnectorInbound
+      x-kn-agent: {expose: never, reason: module-principal}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      x-kn-no-location: Nonpersisted; the report is applied to the request record and answers `204`.
+      summary: A module-backed connector's module reports a result.
+      description: |-
+        The same function as the signed receiver (R23): the report is matched to the awaiting request by `reference`, deduplicated by `eventId` and applied by the connector's status mapping. The install must hold `CALL_CONNECTORS` and be the connector's module, else `403 FORBIDDEN`. `204` with no body.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: connector-inbound }
+                    attributes:
+                      $ref: ../../schemas/connectors/connector-calls.v1.schema.json#/$defs/inboundReport
+      responses:
+        '204':
+          description: Applied or ignored as a duplicate; no body.
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+  /api/connector-tests:
+    post:
+      operationId: createConnectorTest
+      x-kn-agent: {expose: never, reason: refused}
+      x-kn-caller: member
+      x-kn-tree: {scope: root-only}
+      x-kn-no-location: Nonpersisted answer.
+      summary: Tests a connector's credential, one safe operation and its signed inbound path.
+      description: |-
+        Needs `MANAGE_CONNECTORS` (R38). Answers `201` of type `connector-tests` with `credential`, `operation` and `inbound`, each `PASSED`, `NOT_APPLICABLE`, `SKIPPED` or a code. Nothing in the answer carries a secret or a vendor body.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: connector-tests }
+                    attributes:
+                      type: object
+                      required: [connector]
+                      additionalProperties: false
+                      properties:
+                        connector: { type: string }
+      responses:
+        '201':
+          description: The test's result; not stored.
+          headers:
+            Cache-Control:
+              description: '`no-store`.'
+              schema: { type: string, const: no-store }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      properties:
+                        attributes:
+                          $ref: ../../schemas/connectors/connector-calls.v1.schema.json#/$defs/testResult
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType

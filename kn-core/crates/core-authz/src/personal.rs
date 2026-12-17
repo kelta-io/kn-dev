@@ -95,6 +95,7 @@ impl<'a> Own<'a> {
             tenant_id: self.caller.tenant.id,
             user_id: self.owner(),
             via: None,
+            credential: Default::default(),
         }
     }
 
@@ -120,7 +121,8 @@ impl<'a> Own<'a> {
         };
         let mut resource = resource_with(self.collection, &self.links, keep, |name| row.get(name).cloned())
             .map_err(|e| ApiError::internal(&e))?;
-        resource["links"] = serde_json::json!({ "self": self.self_link(id) });
+        let wire_id = self.collection.prefixes.wire(self.collection.name(), id);
+        resource["links"] = serde_json::json!({ "self": self.self_link(&wire_id) });
         Ok(resource)
     }
 
@@ -137,7 +139,12 @@ impl<'a> Own<'a> {
     }
 
     fn id(&self, id: &str) -> Result<Uuid, ApiError> {
-        Uuid::parse_str(id).map_err(|_| self.not_found())
+        self.collection
+            .prefixes
+            .stored(self.collection.name(), id)
+            .ok()
+            .or_else(|| Uuid::try_parse(id).ok())
+            .ok_or_else(|| self.not_found())
     }
 }
 
@@ -371,7 +378,12 @@ async fn delete_menu(
 
 async fn list_views(State(state): State<AuthzState>, head: RequestHead) -> Result<Response, ApiError> {
     let own = Own::new(&state, &head, LIST_VIEWS).await?;
-    let wanted = filtered(&head, &Filter("collectionId"))?;
+    let wanted = filtered(&head, &Filter("collectionId"))?.map(|value| {
+        own.state
+            .pipeline
+            .stored_id("collections", &value)
+            .map_or(value, |id| id.to_string())
+    });
     list_where(&own, wanted.as_deref().map(|value| ("collectionId", value))).await
 }
 

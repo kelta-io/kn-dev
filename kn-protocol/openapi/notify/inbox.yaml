@@ -1,0 +1,127 @@
+# Kelta Next inbox, destinations and channel usage (kn-dev spec p10/13). JSON:API 1.1 exactly (kn-dev spec p2/40, through `kn-jsonapi`), under kn-notify's
+# `/api/` segment `notify`. Errors use the JSON:API error envelope (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next inbox, destinations and channel usage
+  version: 1.0.0
+  description: |
+    The in-app inbox's bulk read, a user's destination verifications and the channel usage (kn-dev spec p10/13 R16, R32, R52). The inbox itself is the `notifications` collection (`/api/notifications`, R31): a user lists, gets, filters, sorts and `PATCH`es `readAt` and `archivedAt` of only their own rows through the ordinary record API, and nobody but kn-notify creates a row.
+
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/notify/inbox-reads:
+    post:
+      operationId: markInboxRead
+      x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own inbox."}
+      summary: Marks every unread row of the caller's inbox created at or before `before` read; `meta.updated` is the count.
+      x-kn-caller: member
+      x-kn-tree: {scope: self}
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/notify/inbox-read.v1.schema.json#/$defs/create' }
+      responses:
+        '201':
+          description: The bulk read; `Location` is its `links.self`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/inbox-read.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/notify/destination-verifications:
+    post:
+      operationId: startDestinationVerification
+      x-kn-agent: {expose: never, reason: caller-credential, detail: "A person's own contact number: only the person writes it."}
+      summary: Sends a six-digit code to the caller's own number (the 5-per-hour cap of R16; `409 CODE_ATTEMPTS_EXHAUSTED` is the confirm's).
+      x-kn-caller: member
+      x-kn-tree: {scope: self}
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/notify/destination-verification.v1.schema.json#/$defs/create' }
+      responses:
+        '201':
+          description: The pending verification; the code is never answered.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/destination-verification.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/notify/destination-verifications/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+        description: The verification's id. Another user's, or anything not a UUID, is `404`.
+    patch:
+      operationId: confirmDestinationVerification
+      x-kn-agent: {expose: never, reason: caller-credential, detail: "A person's own contact number: only the person writes it."}
+      summary: Confirms the code; the destination's `verifiedAt` is set.
+      x-kn-caller: member
+      x-kn-tree: {scope: self}
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/notify/destination-verification.v1.schema.json#/$defs/confirm' }
+      responses:
+        '200':
+          description: The verification, `VERIFIED`.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/destination-verification.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/notify/channel-usage:
+    get:
+      operationId: listChannelUsage
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_NOTIFICATION_LOG}, toolset: admin}
+      summary: Per channel the current hour and day count and cost and the effective limits.
+      x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
+      responses:
+        '200':
+          description: One resource per channel.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/channel-usage.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; kn-notify reads the caller from the edge's `Kn-Assertion`.

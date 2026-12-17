@@ -22,6 +22,7 @@
 pub mod assignments;
 mod audit;
 mod closure;
+pub mod extras;
 pub mod hop;
 pub mod lifecycle;
 pub mod node_events;
@@ -122,7 +123,9 @@ pub fn bind(builder: HooksBuilder, tree: &OrgTree) -> HooksBuilder {
             Arc::new(templates::TemplateHooks(tree.clone())),
         );
     // Kn-dev spec p9/02: the assignments, after the node hooks (R6's guard after R13's).
-    assignments::bind(builder)
+    let builder = assignments::bind(builder);
+    // Kn-dev spec p10/10: an assignment's extra nodes.
+    extras::bind(builder, tree.settings.clone())
 }
 
 /// `org-tree.reach-array-max` (kn-dev spec p9/03 R20, spike 00 A2): the most nodes a reach is
@@ -131,19 +134,23 @@ pub const REACH_ARRAY_MAX_KEY: &str = "org-tree.reach-array-max";
 /// `org-tree.reach-array-max`'s seeded default (K).
 pub const REACH_ARRAY_MAX_DEFAULT: u64 = 2048;
 
-/// A binding's reach (kn-dev spec p9/03 R20), read in its own transaction.
+/// A binding's reach (kn-dev spec p9/03 R20; p10/10 R12: plus its assignment's live extra
+/// nodes), read in its own transaction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reach {
     /// The root: every node, no condition.
     All,
     /// At most K nodes: the bound node's subtree, with `up` its ancestors too.
     Nodes(Vec<uuid::Uuid>),
-    /// More than K: the subquery of the bound node.
+    /// More than K: the subquery of the bound node, with `assignment` (kn-dev spec p10/10 R15)
+    /// the bound assignment whose live extra nodes' subtrees join it.
     Subtree {
         /// The bound node.
         node: uuid::Uuid,
         /// `down-and-up`.
         up: bool,
+        /// The bound assignment, when it has live extra nodes.
+        assignment: Option<uuid::Uuid>,
     },
 }
 
@@ -176,6 +183,16 @@ pub async fn reach(tx: &mut kn_db::TenantTx<'_>, up: bool, max: u64) -> Result<R
         .fetch_all(tx.conn())
         .await?;
         ids.extend(ancestors);
+    }
+    // Kn-dev spec p10/10 R12: the subtrees of the bound assignment's live extra nodes. The
+    // `up` reads stay the bound node's own.
+    let assignment = tx.assignment();
+    let extras = tx.extra_node_ids(limit).await?;
+    if let Some(assignment) = assignment
+        && !extras.is_empty()
+    {
+        ids.extend(extras);
+        return Ok(classify_with(ids, node, up, max, Some(assignment)));
     }
     Ok(classify(ids, node, up, max))
 }
@@ -237,11 +254,24 @@ pub async fn reach_pairs(
 /// The reach `ids` (the subtree read with `LIMIT max + 1`, with `up` the ancestors too) make
 /// for a binding at `node` (kn-dev spec p9/03 R20): the sorted ids while at most `max`, past it
 /// the closure subquery of `node`.
-pub fn classify(mut ids: Vec<uuid::Uuid>, node: uuid::Uuid, up: bool, max: u64) -> Reach {
-    if u64::try_from(ids.len()).unwrap_or(u64::MAX) > max {
-        return Reach::Subtree { node, up };
-    }
+pub fn classify(ids: Vec<uuid::Uuid>, node: uuid::Uuid, up: bool, max: u64) -> Reach {
+    classify_with(ids, node, up, max, None)
+}
+
+/// [`classify`] for a binding whose assignment (`assignment`) has live extra nodes, whose subtrees
+/// `ids` holds too (kn-dev spec p10/10 R15): the union of at most `max` nodes, or the subquery of
+/// the bound node with the extras' branch.
+pub fn classify_with(
+    mut ids: Vec<uuid::Uuid>,
+    node: uuid::Uuid,
+    up: bool,
+    max: u64,
+    assignment: Option<uuid::Uuid>,
+) -> Reach {
     ids.sort_unstable();
     ids.dedup();
+    if u64::try_from(ids.len()).unwrap_or(u64::MAX) > max {
+        return Reach::Subtree { node, up, assignment };
+    }
     Reach::Nodes(ids)
 }

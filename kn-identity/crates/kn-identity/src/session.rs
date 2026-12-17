@@ -206,6 +206,14 @@ pub struct Session {
     /// (R34) That method's node: the tenant's id for a tenant-wide method.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_method_node: Option<Uuid>,
+    /// (kn-dev spec p10/14 R22) The ID token's `sid`, ≤ 255 characters; absent when the provider
+    /// sent none. A back-channel logout token with this `sid` ends the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idp_sid: Option<String>,
+    /// (kn-dev spec p10/14 R29) The provider's `sessionMaxAgeSeconds` cap on this session's refresh
+    /// family, in seconds; absent when the provider has none. The code and the grant carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_cap_seconds: Option<u64>,
 }
 
 /// A sign-in method as a sign-in proved it (kn-dev spec p9/09 R34): its `auth-methods` id and its
@@ -293,6 +301,8 @@ impl Session {
             amr: Vec::new(),
             auth_method_id: None,
             auth_method_node: None,
+            idp_sid: None,
+            refresh_cap_seconds: None,
         }
     }
 
@@ -321,7 +331,26 @@ impl Session {
             amr: Vec::new(),
             auth_method_id: None,
             auth_method_node: None,
+            idp_sid: None,
+            refresh_cap_seconds: None,
         }
+    }
+
+    /// Kn-dev spec p10/14 R22, R28, R29: what the provider adds to a federated session: the ID
+    /// token's `sid` (kept when 1 to 255 characters) and the provider's cap, which ends the
+    /// session at the earlier of the tenant's limit and `touched_at` plus the cap, and rides to the
+    /// refresh family.
+    #[must_use]
+    pub fn with_provider(mut self, sid: Option<&str>, cap_seconds: Option<u64>) -> Self {
+        self.idp_sid = sid
+            .filter(|sid| (1..=255).contains(&sid.chars().count()))
+            .map(str::to_owned);
+        if let Some(cap) = cap_seconds {
+            let ends = self.touched_at + Duration::from_secs(cap);
+            self.expires_at = self.expires_at.min(ends);
+            self.refresh_cap_seconds = Some(cap);
+        }
+        self
     }
 
     /// The method this session recorded (kn-dev spec p9/09 R34).

@@ -1,0 +1,191 @@
+# The KMS adapter protocol (kn-dev spec p10/18 R13): what core's `kms` key provider calls. Core
+# embeds no cloud SDK; a deployment runs an adapter (a sidecar, or a small service in front of its
+# cloud KMS or its transit-style secrets engine) that translates these four calls to its KMS's own
+# API. This is an outbound integration contract, not a Kelta Next API: it is not JSON:API (rule 2
+# covers the platform's own `/api/**` routes) and the document is the contract (rule 9). The
+# stand-in under kn-dev `compose/kms-stand-in/` implements it over an in-memory key set.
+openapi: 3.1.0
+info:
+  title: KMS adapter protocol
+  version: 1.0.0
+  description: |-
+    Every call is a JSON body over HTTPS (HTTP only to a loopback host) with `Authorization: Bearer <KN_KMS_TOKEN>`, under `kms.timeout-ms`, at most `kms.max-concurrent-calls` in flight per pod, behind a circuit breaker.
+
+    A **KEK** is a key-encryption key the KMS holds and never releases, named by `kekRef` (the setting `protection.kek-ref`; `default` names the adapter's own default KEK). A **DEK** is a 32-byte AES-256 key core generates through the adapter and stores only wrapped. Every wrap is bound to the **context**, a flat map of strings core sends on `generate`, `unwrap` and `rewrap` (`owner`: the tenant UUID or `platform`; `purpose`: `field` or `vault`; `dek`: the DEK id). The adapter passes the map to its KMS as the encryption context (or as additional authenticated data): an `unwrap` with another context fails. Bytes are standard Base64 with padding.
+
+    Core reads the status like this: `2xx` is an answer; `401` is core's token being refused and counts as the KMS being unavailable; `403` is `Denied` (the KMS refuses this KEK for this caller: access revoked, key disabled; core reads the tenant's data as revoked, R29); `404` is `NotFound` (no such KEK; read as `Denied`); `422` is `Invalid` (the context or the bytes do not verify); `429` and `5xx`, a timeout and a connection failure are `Unavailable`. A body of an error is `{"error": {"code": string, "message": string}}`; core never shows it and never logs a key, a wrapped value or a context.
+servers:
+- url: https://kms-adapter.invalid
+  description: '`KN_KMS_ENDPOINT`.'
+security:
+- bearer: []
+paths:
+  /v1/generate:
+    post:
+      operationId: generate
+      summary: A new random DEK, wrapped under the KEK and bound to the context.
+      description: >-
+        The adapter returns 32 random bytes as `plaintext` and the same key as `wrapped`. Core keeps `plaintext` in memory and stores only `wrapped`. The call has no side effect a KMS cannot ignore: core may discard the answer (a concurrent creator won, R5).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kekRef, context]
+              additionalProperties: false
+              properties:
+                kekRef:
+                  $ref: '#/components/schemas/kekRef'
+                context:
+                  $ref: '#/components/schemas/context'
+      responses:
+        '200':
+          description: The key.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plaintext, wrapped]
+                additionalProperties: false
+                properties:
+                  plaintext:
+                    $ref: '#/components/schemas/base64'
+                  wrapped:
+                    $ref: '#/components/schemas/base64'
+        default:
+          $ref: '#/components/responses/error'
+  /v1/unwrap:
+    post:
+      operationId: unwrap
+      summary: The DEK a wrapped value holds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kekRef, wrapped, context]
+              additionalProperties: false
+              properties:
+                kekRef:
+                  $ref: '#/components/schemas/kekRef'
+                wrapped:
+                  $ref: '#/components/schemas/base64'
+                context:
+                  $ref: '#/components/schemas/context'
+      responses:
+        '200':
+          description: The key. `422` when the wrapped bytes or the context do not verify.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plaintext]
+                additionalProperties: false
+                properties:
+                  plaintext:
+                    $ref: '#/components/schemas/base64'
+        default:
+          $ref: '#/components/responses/error'
+  /v1/rewrap:
+    post:
+      operationId: rewrap
+      summary: A wrapped DEK moved from one KEK to another (or to the KEK's newest version), without the plaintext reaching core.
+      description: An adapter whose KMS cannot re-wrap server-side may unwrap and wrap inside the adapter; it never returns the plaintext.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oldKekRef, newKekRef, wrapped, context]
+              additionalProperties: false
+              properties:
+                oldKekRef:
+                  $ref: '#/components/schemas/kekRef'
+                newKekRef:
+                  $ref: '#/components/schemas/kekRef'
+                wrapped:
+                  $ref: '#/components/schemas/base64'
+                context:
+                  $ref: '#/components/schemas/context'
+      responses:
+        '200':
+          description: The wrapped key under the new KEK, bound to the same context.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [wrapped]
+                additionalProperties: false
+                properties:
+                  wrapped:
+                    $ref: '#/components/schemas/base64'
+        default:
+          $ref: '#/components/responses/error'
+  /v1/keys/{kekRef}:
+    parameters:
+    - name: kekRef
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/kekRef'
+    get:
+      operationId: checkKey
+      summary: Whether core may use the KEK (status, and the revoke preview).
+      responses:
+        '200':
+          description: '`usable` false names why in `reason` (a short phrase; never a secret). A KEK the KMS has disabled is `200` with `usable: false`, or `403`.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [usable]
+                additionalProperties: false
+                properties:
+                  usable:
+                    type: boolean
+                  reason:
+                    type: string
+                    maxLength: 200
+        default:
+          $ref: '#/components/responses/error'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    kekRef:
+      type: string
+      minLength: 1
+      maxLength: 512
+      description: The KEK's name at the KMS. `default` is the adapter's own default KEK.
+    base64:
+      type: string
+      contentEncoding: base64
+      maxLength: 8192
+    context:
+      type: object
+      description: The encryption context. Core sends `owner`, `purpose` and `dek`; the adapter binds the wrap to every member it receives.
+      minProperties: 1
+      maxProperties: 16
+      additionalProperties:
+        type: string
+        maxLength: 256
+  responses:
+    error:
+      description: A refusal. See the status mapping in the description.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string

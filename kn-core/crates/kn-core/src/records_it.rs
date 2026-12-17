@@ -42,6 +42,7 @@ use crate::collections::Scopes;
 use crate::tenancy::CoreSegments;
 use crate::testing::migrated;
 
+mod erasure;
 mod flow_runs;
 mod golden;
 mod hierarchy;
@@ -50,11 +51,13 @@ mod include;
 mod jobs;
 mod list;
 mod metrics;
+mod money;
 mod protection;
 mod retention;
 mod rich_text_migration;
 
 // Kn-dev spec p9/03.
+mod calendars;
 mod cascade;
 mod hooks;
 mod org_node;
@@ -65,11 +68,17 @@ mod placement;
 mod reach;
 // Kn-dev spec p9/05.
 mod aggregate;
+mod analytics;
+mod range_keys;
 mod tree;
 mod tree_scope;
 mod unique;
 // Kn-dev spec p9/11.
 mod node_quotas;
+// Kn-dev spec p10/02.
+mod atomic;
+mod ledger;
+mod number_series;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";
@@ -85,6 +94,8 @@ fn platform_setting(key: &str, value: &str) -> String {
     )
 }
 
+pub(crate) use crate::testing::{bare, test_prefix};
+
 fn record(value: Value) -> Record {
     match value {
         Value::Object(map) => map.into_iter().collect(),
@@ -93,7 +104,7 @@ fn record(value: Value) -> Record {
 }
 
 fn id_of(record: &Record) -> Uuid {
-    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(record["id"].as_str().unwrap()).unwrap()
 }
 
 fn code(body: &Value) -> &str {
@@ -317,6 +328,7 @@ impl Gate for TestGate {
             tenant_id: caller.0,
             user_id: caller.1,
             via: None,
+            credential: Default::default(),
         })
     }
 }
@@ -336,6 +348,7 @@ impl Server {
         let routes = crate::metric_definitions::add::<RecordsState<TestGate>, TestGate>(Routes::new());
         // Kn-dev spec p9/11 R23–R25: a node's usage, over the same gate.
         let routes = crate::node_usage::api::add::<RecordsState<TestGate>, TestGate>(routes);
+        let routes = crate::defined_fields::add::<RecordsState<TestGate>, TestGate>(routes);
         let routes = core_api::routes::add::<RecordsState<TestGate>, TestGate>(routes)
             .method_not_allowed_fallback(move |id: kn_service::RequestId, head: RequestHead| {
                 core_api::routes::method_not_allowed(method_settings.clone(), id, head)
@@ -386,7 +399,8 @@ impl Parts {
         let emitter = crate::testing::emitter_on(db).await;
         let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(db)).unwrap();
         let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone())
-            .with_field_keys(crate::testing::test_field_keys());
+            .with_field_keys(crate::testing::test_field_keys_on(db))
+            .with_settings(settings.clone());
         let loader = Loader::new(registry, emitter.clone());
         let provisioner = Provisioner::new(
             pipeline.clone(),
@@ -458,6 +472,7 @@ struct Harness {
     http: reqwest::Client,
     provisioner: Provisioner,
     tenants: TenantRegistry,
+    settings: kn_settings::Settings,
 }
 
 impl Harness {
@@ -476,13 +491,52 @@ impl Harness {
     }
 
     async fn on(tdb: TestDatabase) -> Self {
+        Self::on_checked(tdb, core_metadata::GroupChecks::default(), false).await
+    }
+
+    /// With the ledger's balance check registered, as `service()` wires it (kn-dev spec p10/04 R9).
+    async fn with_ledger(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        Self::on_checked(
+            provisioned(pool, connect).await,
+            core_metadata::GroupChecks::default(),
+            true,
+        )
+        .await
+    }
+
+    /// [`Harness::with_ledger`] with platform settings `(key, value)` written first.
+    async fn with_ledger_settings(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
+        let tdb = provisioned(pool, connect).await;
+        for (key, value) in settings {
+            tdb.run_as_platform(&platform_setting(key, value)).await;
+        }
+        Self::on_checked(tdb, core_metadata::GroupChecks::default(), true).await
+    }
+
+    /// With the group checks `checks` registered (kn-dev spec p10/02 R22), on [`provisioned`]'s
+    /// template.
+    async fn with_checks(pool: PgPoolOptions, connect: PgConnectOptions, checks: core_metadata::GroupChecks) -> Self {
+        Self::on_checked(provisioned(pool, connect).await, checks, false).await
+    }
+
+    async fn on_checked(tdb: TestDatabase, checks: core_metadata::GroupChecks, ledger: bool) -> Self {
         let db = tdb.db();
         let (tenants, settings, emitter, pipeline, provisioner) = Parts::on(&db).await;
+        let checks = if ledger {
+            core_metadata::GroupChecks::new(vec![Arc::new(core_metadata::LedgerGroupCheck::new(settings.clone()))])
+        } else {
+            checks
+        };
+        let pipeline = pipeline.with_group_checks(checks);
         let (tenant, admin) = provisioned_tenant(&tdb).await;
         let scope = tenants.scope(tenant).await.unwrap().unwrap();
         let users = UserCollections::new(db.clone(), Arc::new(Scopes(tenants.clone())));
         users.load().await.unwrap();
-        let dispatcher = crate::settings::dispatcher(&settings, &tenants, &users);
+        let host =
+            crate::host_data::HostRegistry::new(db.clone(), tenants.clone(), settings.clone(), pipeline.registry_arc());
+        host.bind_users(users.clone());
+        let pipeline = pipeline.with_host_source(Arc::new(host.clone()));
+        let dispatcher = host.follow(crate::settings::dispatcher(&settings, &tenants, &users));
         let engine = Engine::new(pipeline.clone(), users)
             .with_cascade_authority(Arc::new(core_query::cascade::OpenCascadeAuthority));
         let rules = Arc::new(Mutex::new(Rules::default()));
@@ -493,7 +547,9 @@ impl Harness {
         };
         let state = RecordsState::new(gate, engine.clone(), db.clone(), settings.clone(), dispatcher.clone());
         let limit = crate::settings::body_limit(&settings, &tenants);
-        let server = Server::start(state, settings, limit).await;
+        let server = Server::start(state, settings.clone(), limit).await;
+        crate::testing::learn("usr", admin);
+        crate::testing::learn("org", scope.id().as_uuid());
         Self {
             tdb,
             db,
@@ -508,6 +564,7 @@ impl Harness {
             http: reqwest::Client::new(),
             provisioner,
             tenants,
+            settings,
         }
     }
 
@@ -538,6 +595,7 @@ impl Harness {
             tenant_id: self.scope.id(),
             user_id: self.admin,
             via: None,
+            credential: Default::default(),
         }
     }
 
@@ -556,7 +614,8 @@ impl Harness {
     async fn define(&self, name: &str, display_field: Option<&str>, fields: Value, echo: bool) -> Uuid {
         let actor = self.actor();
         let request = Request::testing(&actor, None, None);
-        let mut attributes = json!({"name": name, "displayName": name, "fields": fields});
+        let mut attributes =
+            json!({"name": name, "idPrefix": test_prefix(name), "displayName": name, "fields": fields});
         if let Some(field) = display_field {
             attributes["displayField"] = json!(field);
         }
@@ -571,7 +630,9 @@ impl Harness {
             .unwrap();
         let pending = std::mem::take(&mut defined.pending);
         self.commit(tx, pending, echo).await;
-        id_of(&defined.collection)
+        let id = id_of(&defined.collection);
+        crate::testing::learn("col", id);
+        id
     }
 
     /// A system record of `kind` written through the pipeline, committed without the echo.
@@ -629,7 +690,29 @@ impl Harness {
         body: Option<&str>,
         headers: &[(&str, &str)],
     ) -> reqwest::Response {
-        let body = body.map(|b| identified(&method, rest, b));
+        self.send_with(true, method, rest, body, headers).await
+    }
+
+    /// [`Self::send`]; `wired` false leaves every id as the test wrote it.
+    async fn send_with(
+        &self,
+        wired: bool,
+        method: Method,
+        rest: &str,
+        body: Option<&str>,
+        headers: &[(&str, &str)],
+    ) -> reqwest::Response {
+        // Kn-dev spec p10/09 R44: a test names a record by the UUID it holds; the routes take the
+        // wire id, so a bare UUID in the path or a linkage is written as one here.
+        let rest = &if wired {
+            self.wired_path(&crate::testing::rewire(rest))
+        } else {
+            rest.to_owned()
+        };
+        let body = body.map(|b| {
+            let b = identified(&method, rest, b);
+            if wired { self.wired_body(&b) } else { b }
+        });
         let mut request = self
             .http
             .request(method, format!("http://{}{}", self.server.addr, self.path(rest)));
@@ -642,6 +725,58 @@ impl Harness {
         request.send().await.unwrap()
     }
 
+    /// The wire id of `uuid` as a record of `collection` (a system collection's prefix, else the test
+    /// prefix [`test_prefix`]).
+    fn wire(&self, collection: &str, uuid: &str) -> String {
+        let Ok(parsed) = Uuid::parse_str(uuid) else {
+            return uuid.to_owned();
+        };
+        let prefix = self
+            .pipeline
+            .registry()
+            .prefixes()
+            .prefix_of(collection)
+            .map_or_else(|| test_prefix(collection), |p| p.to_string());
+        kn_wire_id::encode(kn_wire_id::Prefix::parse(&prefix).unwrap(), parsed)
+    }
+
+    /// `rest` with each bare-UUID path segment written as the wire id of the path's collection.
+    fn wired_path(&self, rest: &str) -> String {
+        let (path, query) = rest.split_once('?').map_or((rest, None), |(p, q)| (p, Some(q)));
+        let mut segments = path.split('/');
+        let collection = segments.next().unwrap_or_default().to_owned();
+        let mut out = vec![collection.clone()];
+        out.extend(segments.map(|s| self.wire(&collection, s)));
+        let path = out.join("/");
+        match query {
+            Some(query) => format!("{path}?{query}"),
+            None => path,
+        }
+    }
+
+    /// A body whose identifiers (`{"type", "id"}`, at any depth) carry bare UUIDs, written as wire ids.
+    fn wired_body(&self, body: &str) -> String {
+        fn walk(this: &Harness, value: &mut Value) {
+            match value {
+                Value::Object(object) => {
+                    if let (Some(Value::String(kind)), Some(Value::String(id))) = (object.get("type"), object.get("id"))
+                    {
+                        let wired = this.wire(kind, id);
+                        object.insert("id".into(), Value::String(wired));
+                    }
+                    object.values_mut().for_each(|v| walk(this, v));
+                }
+                Value::Array(items) => items.iter_mut().for_each(|v| walk(this, v)),
+                _ => {}
+            }
+        }
+        let Ok(mut document) = serde_json::from_str::<Value>(body) else {
+            return body.to_owned();
+        };
+        walk(self, &mut document);
+        document.to_string()
+    }
+
     /// A request with a JSON:API body (when given): status and document.
     async fn call(&self, method: Method, rest: &str, body: Option<Value>) -> (StatusCode, Value) {
         let text = body.map(|b| b.to_string());
@@ -651,6 +786,17 @@ impl Harness {
             &[]
         };
         read(self.send(method, rest, text.as_deref(), headers).await).await
+    }
+
+    /// [`Self::call`] with the ids exactly as written: a bare UUID stays bare.
+    async fn call_raw(&self, method: Method, rest: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let text = body.map(|b| b.to_string());
+        let headers: &[(&str, &str)] = if text.is_some() {
+            &[("content-type", JSON_API)]
+        } else {
+            &[]
+        };
+        read_wire(self.send_with(false, method, rest, text.as_deref(), headers).await).await
     }
 
     async fn create(&self, collection: &str, attributes: Value) -> Value {
@@ -693,6 +839,13 @@ impl Harness {
 }
 
 async fn read(response: reqwest::Response) -> (StatusCode, Value) {
+    let (status, mut body) = read_wire(response).await;
+    crate::testing::unwire_value(&mut body);
+    (status, body)
+}
+
+/// [`read`] with the wire ids as served.
+async fn read_wire(response: reqwest::Response) -> (StatusCode, Value) {
     let status = response.status();
     let bytes = response.bytes().await.unwrap();
     let body = if bytes.is_empty() {
@@ -880,7 +1033,9 @@ async fn collection_without_fields_serves_crud(pool: PgPoolOptions, connect: PgC
         .call(
             Method::POST,
             "collections",
-            Some(document(json!({"name": "bare", "displayName": "Bare"}))),
+            Some(document(
+                json!({"name": "bare", "idPrefix": "bre", "displayName": "Bare"}),
+            )),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -1246,6 +1401,7 @@ async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgCo
             tenant_id: scope.id(),
             user_id: Uuid::now_v7(),
             via: None,
+            credential: Default::default(),
         };
         let request = Request::testing(&actor, None, None);
         let mut tx = db.begin_tenant(&scope, kn_db::NodeBinding::root("test")).await.unwrap();
@@ -1813,7 +1969,7 @@ async fn define_keyed(h: &Harness, name: &str, fields: Value, keys: Value) {
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
-        "name": name, "displayName": name, "fields": fields, "uniqueConstraints": keys
+        "name": name, "idPrefix": test_prefix(name), "displayName": name, "fields": fields, "uniqueConstraints": keys
     }}});
     let mut tx =
         h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
@@ -1899,13 +2055,7 @@ async fn unique_key_violation_maps_to_its_item(pool: PgPoolOptions, connect: PgC
 #[sqlx::test(migrations = false)]
 async fn decimals_beyond_a_double_round_trip_exact(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    define_keyed(
-        &h,
-        "ledgers",
-        json!([{"name": "amount", "type": "CURRENCY"}]),
-        json!([]),
-    )
-    .await;
+    define_keyed(&h, "ledgers", json!([{"name": "amount", "type": "RATE"}]), json!([])).await;
     let big = h.create("ledgers", json!({"amount": "9999999999999999.99"})).await;
     assert_eq!(big["attributes"]["amount"], json!("9999999999999999.99"));
     let id = big["id"].as_str().unwrap();
@@ -1932,9 +2082,15 @@ mod picklists;
 mod formulas;
 
 mod conditional_fields;
+mod decisions;
+mod defined_fields;
 mod derived_values;
+mod lifecycles;
+mod lookups;
 mod rollups;
 mod rules;
+mod seal;
+mod wire_ids;
 
 mod search;
 

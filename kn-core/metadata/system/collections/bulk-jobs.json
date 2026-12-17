@@ -3,6 +3,7 @@
   "displayName": "Bulk jobs",
   "description": "One bulk record job (kn-dev spec p6/09): one file, one collection, one operation. Created by POST with the file as base64 (C5); every row is written through the record entry as the job's owner (C2, C3); cancelled by PATCH status CANCELLED (C14). The job's own fields are written by the batch runner; fileName and columns are computed per reader (C22).",
   "table": "bulk_job",
+  "idPrefix": "bjo",
   "kind": "log",
   "immutableFields": [
     "operation",

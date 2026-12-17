@@ -128,6 +128,17 @@ secret (the `.p8` key). Every refusal is `422 CREDENTIAL_UNAVAILABLE`. The answe
 a read sets `lastUsedAt`, counts `kn_vault_reads_total{capability="notify.apns"}` and is audited
 `platform-credential.read` through the read window.
 
+`notify.fcm` (kn-dev spec p10/13 R40, `vault::fcm`) is `notify.apns`'s twin for Android:
+`POST /internal/vault/capabilities/notify.fcm/reads` (internal token; kn-notify only), body exactly
+`{"appId": "<android application id>"}`. Core refuses an app id outside the platform setting
+`native.android.app-ids`, finds the active platform credentials of kn-notify's type
+`fcm-service-account` whose binding property `appId` is that app id, refuses unless there is exactly
+one, and opens its secret. The answer carries `properties` (`appId`, `projectId`, `clientEmail`) and
+`secret.privateKey`; every refusal is `422 CREDENTIAL_UNAVAILABLE`. Counted as
+`kn_vault_reads_total{capability="notify.fcm"}` and audited `platform-credential.read` through the
+read window. The credential's test is kn-notify's native one (C23 of p4/07): it exchanges a token and
+sends a `validate_only` message.
+
 `identity.oidc-client` (kn-dev spec p5/06 C3) answers the client secret of a tenant's OpenID
 Provider: `POST /internal/vault/capabilities/identity.oidc-client/reads` (internal token;
 kn-identity only), body exactly `{"tenantId": "<uuid>", "provider": "<name>"}` (an object, no
@@ -265,3 +276,15 @@ list setup-grade permissions alone.
 No secret is in a response other than the capability's, a log, a span, an event, an error, the
 tree, a version or a test row. `authz_it::vault::the_secret_reaches_no_stage_event_history_audit_or_log`
 sends canaries through create, update, test and delete and greps every place a value could land.
+
+## Envelope keys (kn-dev spec p10/18)
+
+Every vault credential is sealed with a per-tenant data key (DEK, purpose `vault`; the platform's own
+has owner `platform`), itself wrapped by a key-encryption key: the `local` ring (HKDF of
+`KELTA_ENCRYPTION_KEY`) or an external KMS through the adapter protocol
+(`kn-protocol/openapi/external/kms-adapter.v1.yaml`). A revoked tenant key makes the tenant's
+credentials unreadable (`KEY_REVOKED`) without touching other tenants. `protection status`,
+`rewrap` and `rewrap-keys` cover the key rows; the admin routes are `data-keys` and
+`data-key-actions` (`openapi/core/data-keys.yaml`, platform admin, session-only). Startup steps that
+seal read the key cache only, so the platform's vault key is warmed first. See
+`runbooks/field-keys.md`.

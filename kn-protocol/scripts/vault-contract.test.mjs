@@ -1,14 +1,14 @@
 // The vault's sealing envelope (kn-dev spec p3/05 C5): every vector is recomputed here from the
-// masters with node:crypto, so a Rust implementation and these files cannot agree on a mistake.
+// fixed DEKs (spec p10/18 R7) with node:crypto, so a Rust implementation and these files cannot agree on a mistake.
 import assert from 'node:assert/strict'
-import { createCipheriv, createDecipheriv, createHash, hkdfSync } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
 const root = join(import.meta.dirname, '..')
 const vectors = JSON.parse(readFileSync(join(root, 'schemas/vault/envelope-vectors.json'), 'utf8'))
-const masters = Object.fromEntries(Object.entries(vectors.masters).map(([slot, b64]) => [slot, Buffer.from(b64, 'base64')]))
+const deks = vectors.deks.map((d) => ({ ...d, key: Buffer.from(d.key, 'hex') }))
 
 // RFC 8785 for the values a binding or a secret holds: objects of strings.
 function jcs(value) {
@@ -19,19 +19,13 @@ function jcs(value) {
 }
 
 const uuid = (text) => Buffer.from(text.replaceAll('-', ''), 'hex')
-const kidOf = (master) => Buffer.from(hkdfSync('sha256', master, 'kn-core/field-protection/key-id/v1', 'key-id', 8))
 
-function keyOf(master, scope, tenantId) {
-  const info = scope === 'tenant' ? Buffer.concat([Buffer.from('aes-256-gcm\0'), uuid(tenantId)]) : Buffer.from('aes-256-gcm\x01')
-  return Buffer.from(hkdfSync('sha256', master, 'kn-core/vault/v1', info, 32))
-}
-
-function aadOf(kid, { scope, tenantId, credentialId, credentialType, binding }) {
+function aadOf(dekId, { scope, tenantId, credentialId, credentialType, binding }) {
   const type = Buffer.from(credentialType)
   return Buffer.concat([
     Buffer.from('KN-VAULT\0'),
-    Buffer.from([1]),
-    kid,
+    Buffer.from([2]),
+    uuid(dekId),
     Buffer.from([scope === 'tenant' ? 0 : 1]),
     scope === 'tenant' ? uuid(tenantId) : Buffer.alloc(16),
     uuid(credentialId),
@@ -42,46 +36,44 @@ function aadOf(kid, { scope, tenantId, credentialId, credentialType, binding }) 
   ])
 }
 
-// Opens an envelope with the whole ring, as core does: the kid picks the master.
+// Opens an envelope as core does: the DEK id in the header picks the key, among the slot owner's.
 function open(envelope, context) {
-  if (envelope.length < 2 + 1 + 8 + 12 + 16 || envelope.subarray(0, 2).toString() !== 'KV' || envelope[2] !== 1) return { outcome: 'malformed' }
-  const kid = envelope.subarray(3, 11)
-  const slot = Object.keys(masters).find((name) => kidOf(masters[name]).equals(kid))
-  if (!slot) return { outcome: 'unknown-key' }
-  const decipher = createDecipheriv('aes-256-gcm', keyOf(masters[slot], context.scope, context.tenantId), envelope.subarray(11, 23))
-  decipher.setAAD(aadOf(kid, context))
+  if (envelope.length < 2 + 1 + 16 + 12 + 16 || envelope.subarray(0, 2).toString() !== 'KV' || envelope[2] !== 2) return { outcome: 'malformed' }
+  const owner = context.scope === 'tenant' ? context.tenantId : 'platform'
+  const id = envelope.subarray(3, 19).toString('hex')
+  const dek = deks.find((d) => d.owner === owner && d.id.replaceAll('-', '') === id)
+  if (!dek) return { outcome: 'unknown-key' }
+  const decipher = createDecipheriv('aes-256-gcm', dek.key, envelope.subarray(19, 31))
+  decipher.setAAD(aadOf(dek.id, context))
   decipher.setAuthTag(envelope.subarray(envelope.length - 16))
   try {
-    return { outcome: 'opened', plaintext: Buffer.concat([decipher.update(envelope.subarray(23, envelope.length - 16)), decipher.final()]).toString() }
+    return { outcome: 'opened', plaintext: Buffer.concat([decipher.update(envelope.subarray(31, envelope.length - 16)), decipher.final()]).toString() }
   } catch {
     return { outcome: 'tag' }
   }
 }
 
-test('the ring has two masters with distinct key ids', () => {
-  assert.equal(masters.current.length, 32)
-  assert.equal(masters.previous.length, 32)
-  assert.notDeepEqual(kidOf(masters.current), kidOf(masters.previous))
+test('the DEKs are 32 bytes with distinct ids', () => {
+  assert.equal(new Set(deks.map((d) => d.id)).size, deks.length)
+  for (const d of deks) assert.equal(d.key.length, 32, d.name)
 })
 
-test('every positive vector derives, seals and opens exactly', () => {
+test('every positive vector seals and opens exactly', () => {
   assert.ok(vectors.vectors.length >= 5)
   const scopes = new Set(vectors.vectors.map((v) => v.scope))
   assert.deepEqual([...scopes].sort(), ['platform', 'tenant'])
-  assert.ok(vectors.vectors.some((v) => v.master === 'previous'), 'a vector under the previous master')
   for (const v of vectors.vectors) {
-    const master = masters[v.master]
-    const kid = kidOf(master)
-    assert.equal(kid.toString('hex'), v.kid, v.name)
-    assert.equal(keyOf(master, v.scope, v.tenantId).toString('hex'), v.key, v.name)
+    const dek = deks.find((d) => d.id === v.dekId)
+    assert.ok(dek, v.name)
+    assert.equal(dek.key.toString('hex'), v.key, v.name)
     assert.equal(jcs(v.binding), v.bindingJcs, v.name)
     assert.equal(createHash('sha256').update(v.bindingJcs).digest('hex'), v.bindingDigest, v.name)
     assert.equal(jcs(v.secret), v.plaintext, v.name)
-    const aad = aadOf(kid, v)
+    const aad = aadOf(v.dekId, v)
     assert.equal(aad.toString('hex'), v.aad, v.name)
-    const cipher = createCipheriv('aes-256-gcm', keyOf(master, v.scope, v.tenantId), Buffer.from(v.nonce, 'hex'))
+    const cipher = createCipheriv('aes-256-gcm', dek.key, Buffer.from(v.nonce, 'hex'))
     cipher.setAAD(aad)
-    const sealed = Buffer.concat([Buffer.from('KV'), Buffer.from([1]), kid, Buffer.from(v.nonce, 'hex'), cipher.update(v.plaintext), cipher.final(), cipher.getAuthTag()])
+    const sealed = Buffer.concat([Buffer.from('KV'), Buffer.from([2]), uuid(v.dekId), Buffer.from(v.nonce, 'hex'), cipher.update(v.plaintext), cipher.final(), cipher.getAuthTag()])
     assert.equal(sealed.toString('hex'), v.envelope, v.name)
     assert.deepEqual(open(sealed, v), { outcome: 'opened', plaintext: v.plaintext }, v.name)
   }

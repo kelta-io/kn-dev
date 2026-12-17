@@ -5,14 +5,29 @@ export type FormulaValue = null | boolean | number | string | readonly FormulaVa
 /** Own data properties of one immutable record snapshot. */
 export type FormulaValues = Readonly<Record<string, FormulaValue | undefined>>;
 /** Logical context type; numeric strings are numeric only when declared NUMBER. */
-export type FormulaValueType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' | 'DATETIME' | 'JSON' | 'NULL' | 'UNKNOWN';
+export type FormulaValueType = 'TEXT' | 'NUMBER' | 'BOOLEAN' | 'DATE' | 'DATETIME' | 'JSON' | 'MONEY' | 'NULL' | 'UNKNOWN';
 export type FormulaFieldSchema = Readonly<Record<string, {
     readonly type: Exclude<FormulaValueType, 'NULL' | 'UNKNOWN'>;
     readonly nullable?: boolean;
 }>>;
+/** One `fx-rates` row (kn-dev spec p10/03 R13): one unit of `base` is `rate` units of `quote`. */
+export interface FormulaRateRow {
+    readonly base: string;
+    readonly quote: string;
+    readonly rate: string;
+    readonly source: string;
+    readonly validFrom: string;
+    readonly validTo?: string;
+}
 export interface FormulaEnvironment {
     readonly now: string;
     readonly tz: string;
+    /** Currency code to ISO 4217 exponent (spec p10/03 R21): `MONEY()` and `CONVERT()` need it. */
+    readonly currencies?: Readonly<Record<string, number>>;
+    /** The rates `CONVERT` and `FXRATE` resolve against (R15). */
+    readonly rates?: readonly FormulaRateRow[];
+    /** The default rate source (the setting `money.fx.default-source`). */
+    readonly defaultSource?: string;
 }
 export interface FormulaLimits {
     readonly maxExpressionBytes: number;
@@ -20,7 +35,7 @@ export interface FormulaLimits {
     readonly maxEvaluationSteps: number;
     readonly maxOutputBytes: number;
 }
-export type FormulaDiagnosticCode = 'SYNTAX' | 'UNKNOWN_FIELD' | 'UNKNOWN_FUNCTION' | 'ARITY' | 'TYPE' | 'RETURN_TYPE' | 'CYCLE' | 'LIMIT' | 'DIVISION_BY_ZERO' | 'OVERFLOW' | 'INVALID_REGEX' | 'INVALID_DATE' | 'DEPENDENCY_ERROR';
+export type FormulaDiagnosticCode = 'SYNTAX' | 'UNKNOWN_FIELD' | 'UNKNOWN_FUNCTION' | 'ARITY' | 'TYPE' | 'RETURN_TYPE' | 'CYCLE' | 'LIMIT' | 'DIVISION_BY_ZERO' | 'OVERFLOW' | 'INVALID_REGEX' | 'INVALID_DATE' | 'DEPENDENCY_ERROR' | 'PRIOR_VALUE_UNAVAILABLE' | 'MONEY_ROUNDING_REQUIRED' | 'MONEY_ROUNDING_MODE' | 'MONEY_CURRENCIES_UNAVAILABLE' | 'MONEY_CURRENCY_MISMATCH' | 'MONEY_SCALE' | 'MONEY_CURRENCY' | 'FX_RATE_NOT_FOUND' | 'FX_SOURCE_REQUIRED' | 'LOOKUP_UNAVAILABLE' | 'LOOKUP_LITERAL' | 'LOOKUP_TABLE_SCOPE' | 'LOOKUP_KEY_MISMATCH' | 'LOOKUP_NO_UNIQUE_KEY' | 'LOOKUP_FIELD_TYPE' | 'LOOKUP_ASOF_TYPE' | 'LOOKUP_KEY_TYPE' | 'LOOKUP_LIMIT' | 'LOOKUP_NESTED' | 'LOOKUP_NOT_READABLE' | 'LOOKUP_NOT_FOUND' | 'LOOKUP_TIMEOUT' | 'LOOKUP_AMBIGUOUS' | 'DECIDE_UNAVAILABLE' | 'CALENDAR_UNAVAILABLE' | 'DECIDE_LITERAL' | 'DECIDE_INPUTS' | 'DECIDE_INPUT_TYPE' | 'DECIDE_COLLECT' | 'DECIDE_TABLE' | 'DECISION_PURE' | 'DECISION_NO_MATCH' | 'DECISION_AMBIGUOUS' | 'DECISION_LIMIT' | 'DECISION_INPUT_INVALID';
 export interface FormulaDiagnostic {
     readonly code: FormulaDiagnosticCode;
     readonly message: string;

@@ -1,6 +1,26 @@
 # P10.17 — Analytics extraction: declared, classified, versioned schemas for external replication
 
-> **Status:** ⚪ Draft (2026-12-15). **Security slice.** It changes `kn-sdk-rust/crates/kn-db/src/ddl.rs`
+> **Status:** 🟡 Partial (2026-12-16). **Security slice.** Built: the published-schema renderer, the
+> read-only role contract with its check (`kn-db` `analytics`, R12-R16, R21-R23, R38 at the database
+> level), migration 0340 (tables, key and hash function, grants table), the `analytics-schemas` config
+> type, permissions, settings, errors, the `core-analytics` planner (types, policy, redactions, contract
+> diff, keyed pseudonym, metrics), the tombstone of every hard delete of a user collection and the
+> write-time `updatedAt` stamp (R16, R17), the grants and contract schemas and the grants OpenAPI.
+> Also built (2026-12-16, second session): the apply hook (R32: validator R2-R11/R28/R30, effect that
+> plans and renders the schemas in `TenantTx::ddl` and stores the applied contract, change rows and
+> key, rolling the declaration back on failure), the delete guards R29 and R25 and the keep guard (R30),
+> the `analyticsExposable` attribute (R2), the grants route with its role check (R22, R24, R25), the
+> maintenance job (retire at the sunset, grant expiry, tombstone prune), the audit events (R41) and
+> the black-box cases of the existing `acceptance/api` spec.
+> Also built (2026-12-16, third session): the cursor-index job and the `applying` completion (R20),
+> the health job (replica lag from `KN_ANALYTICS_REPLICA_URL`, freshness, drift, auto-repair, the
+> catalog self-check R38 at runtime, re-apply of `blocked`; R34-R37), the reconcile re-creation of a
+> missing view (R36), the config plan DDL lines, `analytics-schema.changed` as a flow trigger, R42,
+> the tombstone prune dry-run until armed, and the seeded list, new and edit pages (R43).
+> Not built: R43's column table, what-changed list and grants page, the kn-observability dashboard
+> row, a DB or HTTP test of the grants route, `external_tenant_records_unmanaged_grants` (waits for
+> p8/01), the `acceptance/analytics/` suite and the replica overlay, and the R42 DB test. See
+> Implementation outcomes. It changes `kn-sdk-rust/crates/kn-db/src/ddl.rs`
 > and `migrate.rs` (the DDL session and the role contract: `.github/security-paths.yaml`, spec p9/03),
 > adds a database role and grants that expose tenant data outside the application, touches field
 > classification (spec p2/21) and adds platform-admin routes. Craig reviews the spec; the reviewer bot
@@ -264,3 +284,140 @@ overlay); `kn-protocol/README.md`; `inventory/features.yaml` (the three new rows
 `core.query.changes-feed` note); `specs/p10/README.md` index; this status line. A **security PR**
 (`kn-db` DDL and migrate, `core-storage` delete path, the platform-admin routes, the role provisioning),
 so it waits for Craig's review.
+
+
+## 9. Implementation outcomes (2026-12-16)
+
+Open questions answered by this slice's recommendations, and what the code found:
+
+- **R12 shortening** uses `kn_db::names::bounded` (SHA-256 based), not md5: one function for every
+  generated identifier. The schema name is `an_<slug>__<name>_v<N>[__n<8hex>]`.
+- **Natural key separator** of `analytics-schemas` is `:` (`name:version`).
+- **R17 (`updated_at`)**: the stamp was `session.now()`, the application clock at session creation:
+  neither the transaction start nor the instant of the write, so a slow request could stamp earlier
+  than a commit a cursor had already passed. It is now `write_time(session.now())` in
+  `core-metadata/src/pipeline.rs` (a fresh clock at the write, microsecond-truncated, never before the
+  session's instant). The commit gap that remains is covered by `analytics.watermark-lag-seconds`
+  (60). Platform-origin collections already use the database `now()`.
+- **R16 and p10/08**: p10/08 builds no soft delete (its C9), so the soft-delete branch of R16 is
+  dropped: every hard delete of a user collection (and of `org-nodes` and `org-node-types`) writes a
+  `record_tombstone` row in the delete's transaction (`core-metadata/src/tombstone.rs`). It is
+  separate from p10/08's `erasure_tombstone`. The column naming the node is `node_id`.
+- **R38** reads "exactly one table" as exactly one data table, plus the allowed public sources
+  (`record_tombstone`, `org_node_closure`, `analytics_schema_change`).
+- **R22**: `kn migrate` logs `ANALYTICS_ROLE_UNSAFE` with the first problem and does not stop; core
+  keeps declarations `blocked` while the check fails.
+- **Quota**: `quota.analytics-schemas` (a count quota on the config type) replaces the spec's
+  `analytics.max-schemas-per-tenant`.
+- **Grants contract** lives at `openapi/core/analytics-grants.yaml` (the pattern of
+  `platform-credentials.yaml`), not `openapi/admin/`.
+- **Hash redaction (R10)**: HMAC-SHA-256 as `sha256(opad || sha256(ipad || value))` with the two padded
+  key halves stored in `analytics_key`; no extension and no loop. The function is SECURITY DEFINER and
+  only `kn_platform` (the views' owner) may execute it.
+
+Superseded by the second session below. Remaining at the first session: the `analytics-schemas` validator and apply effect (parse with
+`core_analytics::declaration`, plan with `core_analytics::plan`, apply with `DdlOp::Analytics` in
+`TenantTx::ddl`, store the applied contract and change rows), delete guards (R29, R25),
+lifecycle and `analytics.retire` (R30), the `analyticsExposable` collection attribute, the grants
+route handler, the jobs (`analytics.index`, `.health`, `.tombstone.prune`), audit and change events
+(R41), seeded pages (R43), the replica overlay and the `acceptance/analytics/` suite.
+
+### Second session (2026-12-16): the apply, the guards, the grants route and the maintenance job
+
+- **Hooks live in `core-analytics`** (`rules.rs`), not `core-metadata`: they need `core-query`'s filter
+  grammar, which depends on `core-metadata`. `kn_core::wiring::bind` calls `rules::bind`.
+- **Record filter (R3)** is an object of `field` to a scalar, a list, or `{op: value}`, parsed by
+  `core_query::grammar::filters` and rendered by `core_query::sql::filter_text` (values inlined, a
+  secret, encrypted or server-only field refused). An invalid filter is a `400 INVALID_QUERY` at
+  `/views/<i>/filter`.
+- **The hash key (R10)** is generated inside Postgres (`kn_analytics_ensure_key`, SECURITY DEFINER,
+  run through `AnalyticsOp::EnsureKey` in the DDL session): the app role can write no key row, and a
+  random key never leaves the database. Migration 0340 also fixed `kn_analytics_hash` (the parameter
+  shadowed a column) and gave a tenant's transaction a read policy on `analytics_grant`.
+- **System collections** (`org-nodes`, `org-node-types`, with `analyticsExposable: true`) live in
+  `public`; `DataView.public` qualifies the table.
+- **Automatic columns lead** (`id`, `updated_at`, `org_node_id`), then the declared ones, so a
+  column added to a declaration is appended and R28's by-position diff stays additive.
+- **A column added** is accepted within a version and written to `_schema_changes`; **a removal,
+  retype, looser redaction, filter change or classification change** is
+  `409 ANALYTICS_BREAKING_CHANGE` with `meta.changes [{kind, view, column}]`.
+- **Lifecycle (R30)**: a new declaration is `active` (a platform actor may seed another status);
+  `active -> deprecated` needs `sunsetAt` at least `analytics.deprecation.min-days` ahead; a retire
+  before `sunsetAt` is `409 ANALYTICS_SUNSET_NOT_REACHED`; a retired declaration is immutable. Deleting
+  an `active` or `deprecated` declaration is `409 ANALYTICS_SCHEMA_KEPT` (new code): retire it. A
+  retired, blocked or unapplied one may be deleted. The maintenance job retires at the sunset.
+- **R29**: a delete or deactivate or retype of a field a published column names, and a delete of its
+  collection, is `409 IN_USE` (`meta.dependants {type: analytics-schemas, key: name:version, path}`).
+  R25: a node an `analytics_grant` names cannot be deleted (`IN_USE`, dependants `analytics-grants`).
+  Neither is yet a graph G2 edge; the guards read `analytics_schema` directly.
+- **Audit category** is `config` (the event category set is closed; `analytics` is not in it), tenant
+  scope for the schema events, platform scope for the grant events. `analytics.replica-lag` is an
+  audited platform event (no unaudited platform event type exists).
+  `analytics-schema.changed` is audited; it is not yet a flow trigger.
+- **Grants route**: the row is committed first and the privileges rendered after, deleting the row if
+  that fails; a delete revokes first and deletes the row after, so no privilege outlives its record.
+  The tenant is always managed: `UNMANAGED` (an external-database tenant) waits for spec p8/01.
+- **Apply while `analytics.enabled` is false** stores the declaration with `status: blocked` and
+  renders nothing; it is re-applied by saving it again (the health job will do it, not built).
+- **Remaining**: R42's writer-holds-read check on a `pii` field; the cursor-index job (R20: the apply
+  records `applying` and the rows that need it, the job does not exist yet, so a table over
+  `analytics.index.sync-rows` stays `applying`); the health job (replica lag from
+  `KN_ANALYTICS_REPLICA_URL`, freshness, drift gauges, re-apply of `blocked`); the catalog self-check
+  job (R38 runs in `kn-db` and `check_catalog`, not as a job); the reconcile re-creation of a missing
+  view (R36); the config plan DDL lines; `analytics-schema.changed` as a flow trigger; the seeded
+  pages (R43), the kn-observability dashboard row (R37); the `acceptance/analytics/` suite and the
+  replica overlay; tombstone prune is not dry-run-until-armed (it prunes at the retention).
+
+### Third session (2026-12-16): the jobs, the reconcile, R42 and the seeded pages
+
+- **Jobs**: `core.analytics.index` (every 5 minutes), `core.analytics.health` (every minute, gated by
+  `analytics.health.interval-seconds`) and `core.analytics.maintain` (now takes `armed`, default
+  false; unarmed it only counts `matchedTombstones` and returns `dryRun: true`). Seeded in
+  `job-types.json` and `scheduled-jobs.json`.
+- **Index job (R20)**: `Db::build_analytics_cursor_index` takes a detached pooled connection, `SET ROLE
+  kn_platform`, drops an invalid leftover index and runs `CREATE INDEX CONCURRENTLY`; the declaration
+  is then applied again and returns to `active` or `deprecated`. The apply defers an index only when the
+  table is over `analytics.index.sync-rows` and the index is not yet valid.
+- **Health job**: per tenant it detects drift (`MISSING_VIEW`, `DEFINITION_CHANGED`, `ORPHAN_OBJECT`),
+  repairs the first two when `analytics.drift.auto-repair` is on, stores `drift` and `lastChangeAt`
+  (new DATETIME attribute of `analytics-schemas`, migration 0340 edited in place: nothing is in
+  production), and publishes aggregated gauges without a tenant, view or column label (R37). Replica
+  lag is read from `KN_ANALYTICS_REPLICA_URL` (optional, a secret; a malformed value refuses startup,
+  its text never in the error) with a 5 s timeout; `analytics.replica-lag` is audited once per
+  transition over `analytics.replica.max-lag-seconds`.
+- **Catalog self-check (R38)**: `kn_db::analytics::platform_catalog_check` over the expected set (this
+  tenant's schemas plus other tenants' main schemas); a problem naming this tenant's schema revokes the
+  grants and sets `blocked` (`ANALYTICS_CATALOG_UNSAFE`, audited); a blocked declaration whose schemas
+  are clean is re-applied.
+- **Deviation (reconcile R36)**: the migrate step has no tenant settings, so `core_analytics::reconcile`
+  re-creates a missing view with conservative switches (pii and sensitive off); a declaration that no
+  longer plans keeps its drift for the health job, which runs with real settings. The test lives in
+  `kn_core::records_it::analytics`, not `core_storage::reconcile::tests`.
+- **Deviation (R33)**: drift kinds are not R33 notice kinds, so drift does not emit
+  `analytics-schema.changed`; it sets `drift` and the gauge. `analytics-schema.changed` is now
+  `triggerable` with `readPermission: VIEW_ANALYTICS`.
+- **R42**: a user writer of a declaration must be able to read each `pii` or `sensitive` column that is
+  not redacted to null: `columnNotReadable` at `views` (`meta.column`) when the field is `HIDDEN` for
+  the writer's profile or the collection is unreadable.
+- **Audit**: the target type enum gained `analytics-schema`, `analytics-grant` and `analytics`; ten
+  analytics event records that the package lacked were added to `event-types.json` (a package test had
+  failed on them).
+- **Config plan**: `analytics_lines` renders `AnalyticsCreateSchema`, `AnalyticsCreateView`,
+  `AnalyticsCreateCursorIndex` and `AnalyticsDropSchema` lines.
+- **Seeded pages (R43)**: views `core.analytics`, `core.analytics.new`, `core.analytics.edit` and
+  routes `/analytics`, `/analytics/new`, `/analytics/:id` (setup category `dataModel`) on the generic
+  record list and config editor. Not built: the column table, the what-changed list and the grants page
+  (the grants route is not a collection: it needs a bespoke component).
+- **kn-observability row (R37)**: deferred. Its dashboards are tenant-scoped; these gauges are
+  platform-wide with no tenant label, so they do not fit a tenant view. Decide with Craig whether a
+  platform-level page is wanted.
+- **Test names**: the DB tests live in `kn_core::records_it::analytics` (not `analytics_it`):
+  `large_table_index_is_built_by_the_job_and_declaration_is_applying`,
+  `health_publishes_lag_freshness_and_drift`, `catalog_self_check_fails_on_a_planted_cross_tenant_view`,
+  `apply_names_only_its_tenant`, `maintain_dry_runs_the_prune_until_armed`.
+- **Remaining**: the grants route DB test, `external_tenant_records_unmanaged_grants`, an R42 DB test, a
+  flow-trigger run test, a replica-lag test against a real streaming replica, the
+  `acceptance/analytics/` suite with the replica overlay, R43's remaining pages, the dashboard row. The
+  `acceptance/api` afterEach now deprecates a declaration it cannot delete, but quota
+  `quota.analytics-schemas` (10) still counts deprecated ones until retired.
+

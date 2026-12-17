@@ -131,6 +131,24 @@ export function crossReferenceProblems(manifest) {
       }
     }
   }
+  // Kn-dev spec p10/06 R3: a calculator runs a component of the calculation world, and no other
+  // capability may run one.
+  const worlds = new Map((manifest.wasmComponents ?? []).map((c) => [c.key, c.world]))
+  const runners = ['hooks', 'validators', 'calculators'].flatMap((list) => (manifest[list] ?? []).map((entry, i) => [`/${list}/${i}`, entry]))
+  for (const [pointer, entry] of runners) {
+    const component = entry.wasm?.component
+    if (component === undefined || !worlds.has(component)) continue
+    if (pointer.startsWith('/calculators/') !== (worlds.get(component) === 'kn:extension/calculation@1.0.0')) {
+      out.push({ code: 'INVALID_MANIFEST', constraint: 'calculatorWorld', pointer: `${pointer}/wasm/component` })
+    }
+  }
+  // Kn-dev spec p10/06 R2: a pure action is a plain http action.
+  for (const [i, action] of (manifest.actions ?? []).entries()) {
+    if (action.pure !== true) continue
+    const plain = (action.runtime ?? 'http') === 'http' && action.permission === undefined &&
+      action.async === undefined && action.direct !== true
+    if (!plain) out.push({ code: 'INVALID_MANIFEST', constraint: 'pureAction', pointer: `/actions/${i}/pure` })
+  }
   // Spec p4/11 → Capabilities: a field a hook sets is a field of every collection it lists, so a
   // hook on `*` sets none.
   for (const [i, hook] of (manifest.hooks ?? []).entries()) {

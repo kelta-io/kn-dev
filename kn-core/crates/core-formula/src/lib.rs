@@ -11,8 +11,11 @@ mod env;
 mod error;
 #[cfg(any(test, feature = "conformance"))]
 mod evaluator;
+mod host;
 mod json_number;
 mod limits;
+mod money;
+mod money_fns;
 mod parser;
 mod program;
 mod text;
@@ -36,16 +39,26 @@ pub(crate) use value::Value;
 mod test_java_port;
 #[cfg(any(test, feature = "conformance"))]
 mod test_vectors;
+#[cfg(test)]
+mod tests;
 
 pub use engine::{
-    CheckReport, CompiledFormula, Diagnostic, ENGINE_VERSION, Engine, Environment, EvaluationBudget, tzdb_version,
+    CheckReport, CompiledFormula, Diagnostic, ENGINE_VERSION, Engine, Environment, EvaluationBudget, PRIOR_PREFIX,
+    tzdb_version,
+};
+pub use host::{
+    AsOf, CalendarCall, CalendarFn, Capabilities, DecideCall, DecideCatalog, DecideSignature, FormulaHost, HostAnswer,
+    HostRef, LookupCall, LookupCatalog, LookupSignature, Refusal,
 };
 pub use limits::Limits;
+pub use money::{Conversion, ConvertError, RateError, RateMatch, RateRow, convert_amount, resolve_rate};
 pub use types::{FieldSchema, FieldType, ValueType};
 
 #[cfg(any(test, feature = "conformance"))]
 fn builtin_names() -> Vec<&'static str> {
-    builtins::ALL.iter().map(|builtin| builtin.name()).collect()
+    // The frozen reference vectors name the 21 functions of the two references; the money
+    // functions (spec p10/03) have their own vectors.
+    builtins::ALL.iter().take(21).map(|builtin| builtin.name()).collect()
 }
 
 #[cfg(any(test, feature = "conformance"))]

@@ -202,8 +202,9 @@ fn filter_value_forms() {
         Typed::Instant("2026-03-01T00:00:00Z".into())
     );
     assert_eq!(value("filter[data][contains]", "{\"a\""), Typed::Json("{\"a\"".into()));
-    let id = "0192F1A2-B3C4-7D5E-8F70-8192A3B4C5D6";
-    assert_eq!(value("filter[owner]", id), Typed::Uuid(Uuid::parse_str(id).unwrap()));
+    let owner = "usr_02y92jMBzpuyVNAm2mKVwk";
+    let id = Uuid::parse_str("0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6").unwrap();
+    assert_eq!(value("filter[owner]", owner), Typed::Uuid(id));
     // Out of range and fractional integers are wrong values.
     assert!(parse_with(&[("filter[size][eq]", "3000000000")]).is_err());
     assert!(parse_with(&[("filter[size][eq]", "1.5")]).is_err());
@@ -225,17 +226,22 @@ fn filter_value_forms() {
 #[test]
 fn non_uuid_values_match_nothing() {
     assert_eq!(only_filter(&[("filter[id]", "42")]), Condition::Nothing);
-    assert_eq!(only_filter(&[("filter[owner][eq]", "nobody")]), Condition::Nothing);
     let id = "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6";
     let condition = only_filter(&[("filter[id][in]", &format!("x,{id},y"))]);
     assert!(
         matches!(condition, Condition::In { ref values, .. } if values == &[Typed::Uuid(Uuid::parse_str(id).unwrap())])
     );
-    assert_eq!(only_filter(&[("filter[owner][in]", "x,y")]), Condition::Nothing);
-    assert!(matches!(
-        only_filter(&[("filter[owner][neq]", "x")]),
-        Condition::IsNull { null: false, .. }
-    ));
+    for (filter, value) in [
+        ("filter[owner][eq]", "nobody"),
+        ("filter[owner][in]", "x,y"),
+        ("filter[owner][neq]", "x"),
+    ] {
+        let error = parse_with(&[(filter, value)]).unwrap_err();
+        assert_eq!(
+            error.id.as_deref().map(|(reason, prefix)| (*reason, prefix.as_deref())),
+            Some(("malformed", Some("usr")))
+        );
+    }
 }
 
 /// C15: a server-only field is unknown to filters and sorts, with the same detail as a field
@@ -431,7 +437,7 @@ fn hierarchy_operators_refused_elsewhere() {
 #[test]
 fn org_node_operators() {
     let collection = crate::testing::user_gadgets();
-    let node = "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6";
+    let node = "org_02y92jMBzpuyVNAm2mKVwk";
     for op in ["eq", "neq", "in"] {
         let key = format!("filter[orgNode][{op}]");
         let query =
@@ -486,7 +492,7 @@ fn org_node_operators() {
 #[test]
 fn org_node_is_reserved() {
     assert_eq!(
-        core_model::tree::RESERVED_NAMES,
+        core_model::tree::RESERVED_NAMES[..3],
         ["orgNode", "org_node_id", "orgNodeId"]
     );
     for name in core_model::tree::RESERVED_NAMES {
@@ -508,9 +514,16 @@ fn org_node_is_reserved() {
     let org_node: Vec<&core_model::Field> = collection
         .fields
         .iter()
-        .filter(|f| core_model::tree::RESERVED_NAMES.contains(&f.name()))
+        .filter(|f| f.name() == core_model::tree::ORG_NODE_FIELD)
         .collect();
     assert_eq!(org_node.len(), 1, "one orgNode");
+    // Kn-dev spec p10/08 R36: `erasedAt` is the other reserved name every user collection has.
+    assert!(
+        collection
+            .fields
+            .iter()
+            .any(|f| f.name() == core_model::tree::ERASED_AT_FIELD)
+    );
     assert_eq!(org_node[0].name(), core_model::tree::ORG_NODE_FIELD);
     assert_eq!(org_node[0].column.as_str(), core_model::tree::ORG_NODE_COLUMN);
     // The registry refuses a second declaration of the name on a user collection.

@@ -118,6 +118,7 @@ impl Scope {
             tenant_id: self.caller.tenant.id,
             user_id: self.caller.principal.user_id,
             via: None,
+            credential: Default::default(),
         }
     }
 
@@ -164,7 +165,11 @@ async fn admin(state: &AuthzState, head: &RequestHead, user: &str) -> Result<Sco
         return Err(ApiError::forbidden(MANAGE_USERS_REQUIRED));
     }
     let not_found = || ApiError::not_found(format!("User '{user}' not found"));
-    let owner = Uuid::parse_str(user).map_err(|_| not_found())?;
+    let owner = state
+        .pipeline
+        .stored_id("users", user)
+        .or_else(|| Uuid::try_parse(user).ok())
+        .ok_or_else(not_found)?;
     let tenant = caller.tenant.id.as_uuid();
     let below = (!caller.binding.is_root(tenant)).then_some(caller.binding.node);
     let mut tx = match below {
@@ -294,7 +299,10 @@ fn assignment_refused() -> ApiError {
 /// Mint step 1: a `personal-access-tokens` document without an id (spec p2/40 rule 6); its
 /// attributes and the `orgAssignment` relationship it names, if any (kn-dev spec p9/02 R24,
 /// `personal-access-token.v1` `$defs/create`).
-fn mint_attributes(body: &Bytes) -> Result<(Map<String, Value>, Option<Uuid>), ApiError> {
+fn mint_attributes(
+    body: &Bytes,
+    stored_assignment: impl FnOnce(&str) -> Option<Uuid>,
+) -> Result<(Map<String, Value>, Option<Uuid>), ApiError> {
     let data = resource_object(body, Target::Create(PERSONAL_ACCESS_TOKENS))?;
     let attributes = match data.get("attributes") {
         None | Some(Value::Null) => Map::new(),
@@ -309,7 +317,9 @@ fn mint_attributes(body: &Bytes) -> Result<(Map<String, Value>, Option<Uuid>), A
                 data.get("type").and_then(Value::as_str),
                 data.get("id").and_then(Value::as_str),
             ) {
-                (Some("org-assignments"), Some(id)) => Uuid::parse_str(id).map_err(|_| assignment_refused())?,
+                (Some("org-assignments"), Some(id)) => stored_assignment(id)
+                    .or_else(|| Uuid::try_parse(id).ok())
+                    .ok_or_else(assignment_refused)?,
                 _ => return Err(assignment_refused()),
             };
             Some(id)
@@ -443,7 +453,7 @@ async fn mint_own(State(state): State<AuthzState>, head: RequestHead, body: Byte
     let scope = own(&state, &head).await?;
     // Kn-dev spec p9/02 R24: a self-service token takes the caller's own binding; a named
     // `orgAssignment` is ignored.
-    let (attributes, _) = mint_attributes(&body)?;
+    let (attributes, _) = mint_attributes(&body, |id| state.pipeline.stored_id("org-assignments", id))?;
     let view = state
         .settings
         .tenant(scope.caller.tenant.id)
@@ -491,7 +501,7 @@ async fn mint_user(
 ) -> Result<Response, ApiError> {
     let scope = admin(&state, &head, &user).await?;
     grant_holder_check(&state, &scope).await?;
-    let (attributes, assignment) = mint_attributes(&body)?;
+    let (attributes, assignment) = mint_attributes(&body, |id| state.pipeline.stored_id("org-assignments", id))?;
     let binding = assignment.map_or(MintBinding::Root, MintBinding::Assignment);
     mint(&state, &scope, &attributes, binding).await
 }
@@ -514,7 +524,7 @@ mod tests {
 
     #[test]
     fn mint_document_checks() {
-        let attrs = |body: &str| mint_attributes(&Bytes::from(body.to_owned()));
+        let attrs = |body: &str| mint_attributes(&Bytes::from(body.to_owned()), |_| None);
         assert_eq!(attrs("{}").unwrap_err().code(), "INVALID_PAYLOAD");
         assert_eq!(
             attrs(r#"{"name":"x","expiresInDays":1}"#).unwrap_err().code(),

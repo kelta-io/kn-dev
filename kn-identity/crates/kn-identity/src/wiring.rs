@@ -497,6 +497,21 @@ pub fn recovery_cleanup(state: AppState) -> BackgroundTask {
     })
 }
 
+/// The task `impersonation sweep` (kn-dev spec p10/14 R44, R53).
+pub const IMPERSONATION_SWEEP: &str = "impersonation sweep";
+
+/// The `impersonation sweep`, every `identity.impersonation.sweep-seconds` (restartable: it holds
+/// no state, every ending is a row).
+pub fn impersonation_sweep(state: AppState) -> BackgroundTask {
+    BackgroundTask::restartable(IMPERSONATION_SWEEP, move |cancel| {
+        let state = state.clone();
+        async move {
+            crate::impersonation::sweep::run(state, cancel).await;
+            Ok(())
+        }
+    })
+}
+
 /// The `sign-in link cleanup`, hourly (kn-dev spec p5/10 → Retention; restartable: it holds no
 /// state).
 pub fn sign_in_link_cleanup(state: AppState) -> BackgroundTask {

@@ -68,6 +68,7 @@ const KEYCLOAK: &str = "keycloak";
 /// that runs it.
 const CLIENT_DOCS_FILE: &str = "compose/client-docs.yaml";
 const CLIENT_DOCS_CA: &str = "compose/client-docs/certs/ca.test-only.pem";
+const VENDOR_CA: &str = "compose/vendor-stand-in/certs/ca.test-only.pem";
 const CLIENT_DOCS: &str = "client-docs";
 const CLIENT_DOCS_HOST: &str = "client-docs.test";
 const CLIENT_DOCS_OVERLAY: &str = "compose/overlays/p8.test.yaml";
@@ -559,6 +560,23 @@ fn both_topologies_include_one_infrastructure() {
     assert!(
         root().join("compose").join(script).is_file(),
         "{script}: the role init script"
+    );
+}
+
+/// Kn-dev spec p2/48 R8: the database init script creates `btree_gist` in the application
+/// database, which a range key's exclusion constraint needs.
+#[test]
+fn the_init_script_creates_btree_gist_in_the_app_database() {
+    let script = std::fs::read_to_string(root().join("compose/postgres/10-kelta-next.sh")).unwrap();
+    let create = script
+        .find("CREATE EXTENSION IF NOT EXISTS btree_gist")
+        .expect("the init script creates btree_gist");
+    let connect = script[..create]
+        .rfind("--dbname \"$APP_DATABASE\"")
+        .expect("in the application database");
+    assert!(
+        script.find("CREATE DATABASE").unwrap() < connect,
+        "after the database exists"
     );
 }
 
@@ -1679,15 +1697,16 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
     let sns = std::fs::read_to_string(root().join(SNS_CA)).unwrap();
     let keycloak = std::fs::read_to_string(root().join(KEYCLOAK_CA)).unwrap();
     let client_docs = std::fs::read_to_string(root().join(CLIENT_DOCS_CA)).unwrap();
+    let vendor = std::fs::read_to_string(root().join(VENDOR_CA)).unwrap();
     let bundle = std::fs::read_to_string(root().join(TEST_CA_BUNDLE)).unwrap();
     assert_eq!(
         bundle,
-        format!("{stand_in}{fixture}{relay}{sns}{keycloak}{client_docs}"),
-        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, {SNS_CA}, {KEYCLOAK_CA}, then {CLIENT_DOCS_CA} (compose/overlays/p4.test.yaml says how to rebuild it)"
+        format!("{stand_in}{fixture}{relay}{sns}{keycloak}{client_docs}{vendor}"),
+        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, {SNS_CA}, {KEYCLOAK_CA}, {CLIENT_DOCS_CA}, then {VENDOR_CA} (compose/overlays/p4.test.yaml says how to rebuild it)"
     );
     assert_eq!(
         bundle.matches("-----BEGIN CERTIFICATE-----").count(),
-        6,
+        7,
         "{TEST_CA_BUNDLE}"
     );
     assert!(
@@ -1969,9 +1988,10 @@ fn phase_five_test_overlays_trust_the_bundle_and_include_keycloak() {
     let bundle = std::fs::read_to_string(root().join(TEST_CA_BUNDLE)).unwrap();
     let ca = std::fs::read_to_string(root().join(KEYCLOAK_CA)).unwrap();
     let client_docs = std::fs::read_to_string(root().join(CLIENT_DOCS_CA)).unwrap();
+    let vendor = std::fs::read_to_string(root().join(VENDOR_CA)).unwrap();
     assert!(
-        bundle.ends_with(&format!("{ca}{client_docs}")),
-        "{TEST_CA_BUNDLE}: Keycloak's CA is the fifth, before the client document host's"
+        bundle.ends_with(&format!("{ca}{client_docs}{vendor}")),
+        "{TEST_CA_BUNDLE}: Keycloak's CA is the fifth, before the client document host's and the vendor stand-in's"
     );
     assert!(!ca.contains("PRIVATE KEY"), "{KEYCLOAK_CA}: no CA key is committed");
     let dir = root().join("compose/keycloak/certs");

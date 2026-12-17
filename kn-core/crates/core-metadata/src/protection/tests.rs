@@ -31,7 +31,6 @@ fn the_type_matrix_of_the_core_catalog() {
         "BOOLEAN",
         "DATE",
         "DATETIME",
-        "CURRENCY",
         "PERCENT",
         "JSON",
         "ARRAY",

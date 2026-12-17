@@ -6,7 +6,7 @@ import { $getRoot, $getSelection, type LexicalEditor } from 'lexical';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { FieldControl } from './FieldControl.tsx';
-import { AMOUNT, type ControlValue, fromControlValue, toControlValue } from './fields.ts';
+import { AMOUNT, type ControlValue, CURRENCY, fromControlValue, toControlValue } from './fields.ts';
 import { blocksMessages } from './messages.ts';
 import { field, id, TASKS, VENUES } from './testing/fixtures.ts';
 import { renderBlock } from './testing/render.tsx';
@@ -131,52 +131,88 @@ describe('FieldControl', () => {
     expect(screen.getByTestId('field-website')).toHaveAttribute('type', 'url');
   });
 
-  it('currency edits amount and code', async () => {
+  it('money edits amount and currency by exponent', async () => {
+    // Spec p10/03 R33: the amount's digits follow the currency's exponent, the currency is a
+    // picker (a fixed field shows its code), both bound to the one object.
     const user = userEvent.setup();
     const changes = vi.fn();
     const fee = fieldOf('fee');
     renderBlock(
-      <Controlled name="fee" initial={toControlValue('currency', 12.5, { currency_code: 'EUR' })} onChange={changes} />,
+      <Controlled
+        name="fee"
+        initial={toControlValue('money', { amount: '12.50', currency: 'EUR' })}
+        onChange={changes}
+      />,
     );
     const amount = await screen.findByTestId('field-fee');
     expect(amount).toHaveAttribute('type', 'text');
     expect(amount).toHaveAttribute('inputmode', 'decimal');
-    expect(amount).toHaveValue('12.5');
+    expect(amount).toHaveValue('12.50');
     expect(amount).toHaveAccessibleName(/^Fee/);
-    // The code input is bound to the entry's companion suffix, not to the type key.
-    const code = screen.getByTestId('field-fee-currency_code');
-    expect(code).toHaveValue('EUR');
-    expect(code).toHaveAttribute('maxlength', '3');
+    const code = screen.getByTestId('field-fee-currency');
+    await waitFor(() => expect(code).toHaveValue('EUR'));
+    expect(amount).toHaveAttribute('data-step', '0.01');
+    // The picker offers the active currencies only.
+    expect([...(code as HTMLSelectElement).options].map((option) => option.value)).toEqual([
+      '',
+      'USD',
+      'EUR',
+      'JPY',
+      'KWD',
+    ]);
+    // A digit beyond the exponent is refused as typed.
     await user.clear(amount);
-    await user.type(amount, '99.95');
-    await user.clear(code);
-    await user.type(code, 'usd');
+    await user.type(amount, '99.955');
+    expect(amount).toHaveValue('99.95');
+    expect(changes.mock.lastCall?.[0]).toEqual({ [AMOUNT]: '99.95', [CURRENCY]: 'EUR' });
+    // JPY has no fraction; KWD has three.
+    await user.selectOptions(code, 'JPY');
+    await waitFor(() => expect(amount).toHaveAttribute('data-step', '1'));
+    await user.clear(amount);
+    await user.type(amount, '1200.');
+    expect(amount).toHaveValue('1200');
+    await user.selectOptions(code, 'KWD');
+    await waitFor(() => expect(amount).toHaveAttribute('data-step', '0.001'));
+    await user.type(amount, '.1234');
+    expect(amount).toHaveValue('1200.123');
     const last = changes.mock.lastCall?.[0] as ControlValue;
-    expect(last).toEqual({ [AMOUNT]: '99.95', currency_code: 'USD' });
-    expect(fromControlValue(fee, 'currency', last, t)).toEqual({
+    expect(last).toEqual({ [AMOUNT]: '1200.123', [CURRENCY]: 'KWD' });
+    const dinars = [{ code: 'KWD', exponent: 3 }];
+    expect(fromControlValue(fee, 'money', last, t, undefined, dinars)).toEqual({
       ok: true,
-      value: 99.95,
-      companions: { fee_currency_code: 'USD' },
+      value: { amount: '1200.123', currency: 'KWD' },
     });
-    expect(fromControlValue(fee, 'currency', { [AMOUNT]: '1', currency_code: 'EU' }, t)).toEqual({
+    // The wire amount carries exactly the exponent's digits; a non-zero digit beyond is refused.
+    expect(fromControlValue(fee, 'money', { [AMOUNT]: '5.5', [CURRENCY]: 'KWD' }, t, undefined, dinars)).toEqual({
+      ok: true,
+      value: { amount: '5.500', currency: 'KWD' },
+    });
+    expect(fromControlValue(fee, 'money', { [AMOUNT]: '5.5555', [CURRENCY]: 'KWD' }, t, undefined, dinars)).toEqual({
+      ok: false,
+      error: 'Fee takes at most 3 digits after the point',
+    });
+    expect(fromControlValue(fee, 'money', { [AMOUNT]: '1', [CURRENCY]: 'EU' }, t)).toEqual({
       ok: false,
       error: 'Fee needs a 3-letter currency code, like EUR',
     });
-    expect(fromControlValue(fee, 'currency', { [AMOUNT]: '', currency_code: '' }, t)).toEqual({
-      ok: true,
-      value: null,
-      companions: { fee_currency_code: null },
-    });
+    expect(fromControlValue(fee, 'money', { [AMOUNT]: '', [CURRENCY]: '' }, t)).toEqual({ ok: true, value: null });
   });
 
-  it('currency names its companion from the entry, never from the type key', async () => {
-    renderBlock(<Controlled name="price" of={field('price', 'MONEY')} initial={null} />);
-    expect(await screen.findByTestId('field-price-unit')).toHaveValue('');
-    expect(screen.queryByTestId('field-price-currency_code')).toBeNull();
-    expect(fromControlValue(field('price', 'MONEY'), 'currency', { [AMOUNT]: '3', unit: 'CHF' }, t)).toEqual({
+  it('a fixed money field shows its code, not editable', async () => {
+    const fixed = { ...field('price', 'MONEY'), money: { currency: { mode: 'fixed', code: 'JPY' } } };
+    const changes = vi.fn();
+    const user = userEvent.setup();
+    renderBlock(<Controlled name="price" of={fixed} initial={toControlValue('money', null)} onChange={changes} />);
+    const code = await screen.findByTestId('field-price-currency');
+    expect(code).toHaveTextContent('JPY');
+    expect(code.tagName).toBe('SPAN');
+    const amount = screen.getByTestId('field-price');
+    await waitFor(() => expect(amount).toHaveAttribute('data-step', '1'));
+    await user.type(amount, '1500');
+    // The fixed code is taken: the wire object carries it.
+    expect(fromControlValue(fixed, 'money', changes.mock.lastCall?.[0] as ControlValue, t)).toEqual({
       ok: true,
-      value: 3,
-      companions: { price_unit: 'CHF' },
+      value: { amount: '1500', currency: 'JPY' },
     });
   });
 

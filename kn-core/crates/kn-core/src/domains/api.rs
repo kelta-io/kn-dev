@@ -105,7 +105,7 @@ fn reference() -> ApiError {
 }
 
 /// The domain a check document names; a missing one is `400 reference`.
-fn parse(bytes: &[u8]) -> Result<Uuid, ApiError> {
+fn parse(bytes: &[u8], prefixes: &core_model::Prefixes) -> Result<Uuid, ApiError> {
     let malformed = |pointer: &str| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -145,7 +145,7 @@ fn parse(bytes: &[u8]) -> Result<Uuid, ApiError> {
     linkage
         .get("id")
         .and_then(Value::as_str)
-        .and_then(|id| Uuid::try_parse(id).ok())
+        .and_then(|id| prefixes.stored(DOMAINS, id).ok().or_else(|| Uuid::try_parse(id).ok()))
         .ok_or_else(reference)
 }
 
@@ -162,7 +162,7 @@ async fn create(
     if user.is_none() {
         return Err(ApiError::no_credential());
     }
-    let domain = parse(bytes)?;
+    let domain = parse(bytes, records_state.engine().pipeline().registry().prefixes())?;
     let scope = gate.scope(&identity);
     let db = records_state.db();
     let mut tx = db
@@ -184,7 +184,7 @@ async fn create(
     let client = (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent));
     // R11, R35: a domain the caller cannot see is `400 reference`; one it cannot change `403`.
     let read = gate.access(&caller, &mut tx, &collection, Operation::Read).await?;
-    let id = domain.to_string();
+    let id = records_state.wire_id(DOMAINS, domain);
     if let Err(error) = engine.get(&mut tx, &collection, &id, &read).await {
         let error = ApiError::from(error);
         return Err(if error.status() == StatusCode::NOT_FOUND {

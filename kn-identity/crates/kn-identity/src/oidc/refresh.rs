@@ -68,8 +68,33 @@ pub fn hash_of(presented: &Secret<String>) -> Secret<[u8; 32]> {
 /// `family_end`, or now + `identity.refresh.max-age-seconds` for a new family; the token at the
 /// earlier of now + `identity.refresh.idle-timeout-seconds` and the family's end (R6, C3).
 pub fn lifetimes(values: &Values, now: Timestamp, family_end: Option<Timestamp>) -> (Timestamp, Timestamp) {
-    let family = family_end.unwrap_or_else(|| now + values.refresh_max_age());
-    let idle = now + values.refresh_idle();
+    lifetimes_of(values, None, now, family_end)
+}
+
+/// [`lifetimes`] for `client`: a connected app's own limits (kn-dev spec p10/15 R5) shorten the
+/// tenant's, never lengthen them. A family already started keeps the end it has.
+pub fn lifetimes_for(
+    values: &Values,
+    client: &Client,
+    now: Timestamp,
+    family_end: Option<Timestamp>,
+) -> (Timestamp, Timestamp) {
+    lifetimes_of(values, client.app.as_ref(), now, family_end)
+}
+
+fn lifetimes_of(
+    values: &Values,
+    app: Option<&crate::clients::AppLink>,
+    now: Timestamp,
+    family_end: Option<Timestamp>,
+) -> (Timestamp, Timestamp) {
+    let shorter = |tenant: std::time::Duration, own: Option<u64>| {
+        own.map_or(tenant, |seconds| tenant.min(std::time::Duration::from_secs(seconds)))
+    };
+    let max_age = shorter(values.refresh_max_age(), app.and_then(|a| a.refresh_max_age_seconds));
+    let idle_limit = shorter(values.refresh_idle(), app.and_then(|a| a.refresh_idle_seconds));
+    let family = family_end.unwrap_or_else(|| now + max_age);
+    let idle = now + idle_limit;
     (idle.min(family), family)
 }
 
@@ -655,7 +680,7 @@ async fn run(
         None => issue(&state.keys, &request),
     };
     let next = new_token();
-    let (refresh_expires_at, _) = lifetimes(&values, issued_at, grant.refresh_expires_at);
+    let (refresh_expires_at, _) = lifetimes_for(&values, client, issued_at, grant.refresh_expires_at);
     sql::rotate(
         &mut tx,
         &lock,
@@ -1038,6 +1063,35 @@ mod tests {
 
     const DAY: Duration = Duration::from_secs(86_400);
 
+    /// Kn-dev spec p10/14 R59 (W11): the refresh grant has no federation step. The source of the
+    /// grant, its token-endpoint dispatch and the family store names no provider, outbound client
+    /// or key cache, so a broker outage ends no live session and `kn_identity_refresh_total` has no
+    /// `provider` outcome.
+    #[test]
+    fn no_provider_call() {
+        for (name, source) in [
+            ("oidc/refresh.rs", include_str!("refresh.rs")),
+            ("oidc/token.rs", include_str!("token.rs")),
+        ] {
+            let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+            for call in [
+                "federation::",
+                ".federation.",
+                "Outbound",
+                "outbound(",
+                "kn_egress",
+                "jwks::",
+            ] {
+                assert!(!code.contains(call), "{name} names {call}");
+            }
+        }
+        let code = include_str!("refresh.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or_default();
+        assert!(!code.contains("\"provider"), "a refresh outcome named for a provider");
+    }
+
     /// C19: `__Secure-kn_rt` with `Secure` on an `https` base, `kn_rt` without it on an `http`
     /// loopback base; `Path=<path of I>/oauth2/`, `HttpOnly`, `SameSite=Strict`, no `Domain`,
     /// `Max-Age` = the seconds until the refresh expiry; the clear has `Max-Age=0`.
@@ -1156,6 +1210,40 @@ mod tests {
         let (token, new_family) = lifetimes(&shorter, t0, None);
         assert_eq!(new_family, t0 + Duration::from_secs(7200));
         assert_eq!(token, t0 + Duration::from_secs(3600));
+    }
+
+    /// Kn-dev spec p10/15 R5: an app's limits shorten the tenant's and never lengthen them, and an
+    /// existing family keeps its end.
+    #[test]
+    fn app_limits_are_shortened_only() {
+        let link = |idle, max| crate::clients::AppLink {
+            app_id: Uuid::nil(),
+            tenant_id: Uuid::nil(),
+            name: "mobile".into(),
+            principal_id: None,
+            grant_types: Vec::new(),
+            loopback_any_port: true,
+            description: None,
+            refresh_idle_seconds: idle,
+            refresh_max_age_seconds: max,
+        };
+        let t0 = Timestamp::now();
+        let tenant = values_with(&[(REFRESH_IDLE, json!(3600)), (REFRESH_MAX_AGE, json!(7200))]);
+        let (token, family) = lifetimes_of(&tenant, Some(&link(Some(600), Some(1800))), t0, None);
+        assert_eq!(token, t0 + Duration::from_secs(600));
+        assert_eq!(family, t0 + Duration::from_secs(1800));
+        // Longer than the tenant's: the tenant's wins.
+        let (token, family) = lifetimes_of(&tenant, Some(&link(Some(99_999), Some(99_999))), t0, None);
+        assert_eq!(token, t0 + Duration::from_secs(3600));
+        assert_eq!(family, t0 + Duration::from_secs(7200));
+        // None: the tenant's.
+        let (_, same) = lifetimes_of(&tenant, Some(&link(None, None)), t0, None);
+        assert_eq!(same, t0 + Duration::from_secs(7200));
+        // A family already started keeps its end; the token never outlives it.
+        let end = t0 + DAY + DAY;
+        let (token, kept) = lifetimes_of(&tenant, Some(&link(Some(600), Some(60))), t0 + DAY, Some(end));
+        assert_eq!(kept, end);
+        assert_eq!(token, t0 + DAY + Duration::from_secs(600));
     }
 
     fn issued() -> Issued {

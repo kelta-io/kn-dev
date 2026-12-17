@@ -9,9 +9,9 @@
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
 use core_model::{
-    Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleBinding, OwnerScope, OwnerSpec,
-    ReferenceSpec, RuleEvent, RuleSeverity, SystemCollectionRegistry, Tenancy, Tree, UniqueItem, UniqueScope,
-    ValidationRule,
+    Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, Lifecycle, LifecycleState, ModuleBinding,
+    Need, OwnerScope, OwnerSpec, RangeItem, ReferenceSpec, RuleEvent, RuleSeverity, SealOperations, SealRule,
+    SystemCollectionRegistry, Tenancy, Transition, Tree, UniqueItem, UniqueScope, ValidationRule,
 };
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
@@ -66,6 +66,12 @@ pub struct FieldAttributes {
     pub applicable_when: Option<String>,
     /// `derive` (kn-dev spec p8/16): the formula and lookups write stage 6c stores the value from.
     pub derive: Option<core_model::DeriveSpec>,
+    /// `money` (kn-dev spec p10/03 R2): a MONEY field's currency rule and bounds.
+    pub money: Option<core_model::MoneySpec>,
+    /// `erasureAction` (kn-dev spec p10/08 R1): `clear`, `replace` or `keep`; none is the default.
+    pub erasure_action: Option<core_model::ErasureAction>,
+    /// `erasureReplacement` (R2): the text `replace` writes.
+    pub erasure_replacement: Option<String>,
 }
 
 /// One field of a user collection.
@@ -127,7 +133,9 @@ impl UserField {
             unique: self.unique,
             // Spec p2/27: `COUNT` and `SUM` of no children are `0`, also on a new parent.
             default: match &a.rollup {
-                Some(rollup) => rollup.starts_at_zero().then(|| Value::from(0)),
+                // A money rollup has no zero without an exponent: no children is null (kn-dev spec
+                // p10/03 R26).
+                Some(rollup) => (rollup.starts_at_zero() && !is_money(&self.type_key)).then(|| Value::from(0)),
                 None => a.default.clone().filter(|v| !v.is_null()),
             },
             enum_values,
@@ -135,6 +143,7 @@ impl UserField {
             formula: a.formula.clone(),
             rollup: a.rollup.clone(),
             auto_number: a.auto_number.clone(),
+            money: a.money.clone(),
             validation,
             reference: self.reference_target.as_ref().map(|target| ReferenceSpec {
                 relationship_name: a.relationship_name.clone(),
@@ -147,6 +156,8 @@ impl UserField {
             server_only: a.classification == Some(Classification::Secret),
             encrypted: a.encrypted,
             classification: a.classification,
+            erasure_action: a.erasure_action,
+            erasure_replacement: a.erasure_replacement.clone(),
             // Spec p2/27: only the platform writes a rollup or a number.
             system_maintained: a.system_maintained || a.rollup.is_some() || a.auto_number.is_some(),
             type_config: a.type_config.clone(),
@@ -176,9 +187,19 @@ pub struct UserCollection {
     /// `uniqueConstraints`: each item's field names, in index column order, and its scope (spec
     /// p2/05 → Unique constraints contract; kn-dev spec p9/03 R31).
     pub unique_constraints: Vec<UniqueItem>,
+    /// `rangeKeys`: each item's key fields, `from` and `to` fields and scope (kn-dev spec p2/48).
+    pub range_keys: Vec<RangeItem>,
+    /// `ledger` (kn-dev spec p10/04 R1): the account, amount, effective date and dimension fields
+    /// of an append-only ledger collection.
+    pub ledger: Option<core_model::Ledger>,
+    /// `erasureDeleteAllowed` (kn-dev spec p10/08 R13).
+    pub erasure_delete_allowed: bool,
     /// The tenant's own field types its fields use (spec p2/05 → Tenant field types contract),
     /// read with the definition.
     pub field_types: Vec<FieldTypeEntry>,
+    /// The tenant's currencies, read with the definition when a field is `MONEY` (kn-dev spec
+    /// p10/03 R12): the exponents its values are checked and served against.
+    pub currencies: Option<std::sync::Arc<core_catalogs::money::CurrencyTable>>,
     /// `ownerField`.
     pub owner_field: Option<String>,
     /// `ownerScope`, as stored.
@@ -188,6 +209,12 @@ pub struct UserCollection {
     /// Its active validation rules, in name order (spec p2/26), read with the definition, so a
     /// rule write's version bump makes a stale pod retry (spec p1/08 C21).
     pub rules: Vec<ValidationRule>,
+    /// Its active seal rules, in name order (kn-dev spec p2/47), read with the definition like the
+    /// rules, so a seal rule write's version bump makes a stale pod retry.
+    pub seals: Vec<SealRule>,
+    /// Its active lifecycles (kn-dev spec p10/01), in name order, read with the definition like
+    /// the seals, so a lifecycle write's version bump makes a stale pod retry.
+    pub lifecycles: Vec<Lifecycle>,
     /// Its module bindings, in run order (kn-dev spec p4/11), read with the definition like the
     /// rules: the rows of `module_wasm_binding` that name it or `*`.
     pub extensions: Vec<ModuleBinding>,
@@ -197,6 +224,8 @@ pub struct UserCollection {
     pub flow_access: FlowAccess,
     /// `icon` (kn-dev spec p8/14 R10): a name of the icon set, or none.
     pub icon: Option<String>,
+    /// `idPrefix` (kn-dev spec p10/09 R7): the collection's wire id prefix.
+    pub id_prefix: Option<String>,
     /// `treeScope` and `treeReads` (kn-dev spec p9/03 R13, R14).
     pub tree: Tree,
 }
@@ -229,7 +258,11 @@ impl UserCollection {
 
     /// The catalog its fields resolve against: `base` with the tenant's own entries it uses.
     pub fn catalog(&self, base: &FieldTypeCatalog) -> FieldTypeCatalog {
-        base.with_tenant_entries(self.field_types.iter().cloned())
+        let catalog = base.with_tenant_entries(self.field_types.iter().cloned());
+        match &self.currencies {
+            Some(table) => catalog.with_currencies(table.clone()),
+            None => catalog,
+        }
     }
 
     /// The collection resolved against `registry` and its tenant's field types, with its unique
@@ -259,8 +292,33 @@ impl UserCollection {
                 scope: item.scope,
             })
             .collect();
+        collection.range_keys = self
+            .range_keys
+            .iter()
+            .filter_map(|item| {
+                let column = |name: &str| collection.own_field(name).map(|f| f.column.clone());
+                let kind = match collection.own_field(&item.from)?.entry.storage_type? {
+                    core_catalogs::StorageType::Datetime => core_model::RangeKind::DateTime,
+                    _ => core_model::RangeKind::Date,
+                };
+                Some(core_model::RangeKey {
+                    key: item.key.clone(),
+                    key_columns: item.key.iter().map(|n| column(n)).collect::<Option<_>>()?,
+                    from: item.from.clone(),
+                    from_column: column(&item.from)?,
+                    to: item.to.clone(),
+                    to_column: column(&item.to)?,
+                    kind,
+                    scope: item.scope,
+                })
+            })
+            .collect();
         collection.tree = self.tree;
+        collection.ledger = self.ledger.clone();
+        collection.erasure_delete_allowed = self.erasure_delete_allowed && self.ledger.is_none();
         collection.rules = self.rules.clone();
+        collection.seals = self.seals.clone();
+        collection.lifecycles = self.lifecycles.clone();
         collection.extensions = self.extensions.clone();
         collection.definition_stamp = Some((self.id, self.version));
         // Spec p2/21 Annex A: the identities a sealed value binds.
@@ -308,6 +366,7 @@ impl UserCollection {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(CollectionSpec {
             tree_scope: None,
+            range_keys: Vec::new(),
             tree_reads: None,
             name: self.name.clone(),
             display_name: self.display_name.clone().unwrap_or_else(|| self.name.clone()),
@@ -317,6 +376,7 @@ impl UserCollection {
             module_write: None,
             writable_by: None,
             native_write: None,
+            analytics_exposable: false,
             field_grants: true,
             tenancy: Tenancy::Tenant,
             kind: Kind::Data,
@@ -338,6 +398,8 @@ impl UserCollection {
             flow_access: self.flow_access,
             agent: None,
             icon: self.icon.clone(),
+            deprecated: false,
+            id_prefix: self.id_prefix.clone(),
             fields,
         })
     }
@@ -353,6 +415,7 @@ type CollectionRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
     Option<bool>,
     bool,
     String,
@@ -365,7 +428,7 @@ macro_rules! collection_select {
     ($where:literal) => {
         concat!(
             "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-             unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), \
+             unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed, 'idPrefix', id_prefix)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), \
              coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ",
             $where
         )
@@ -376,16 +439,16 @@ const COLLECTIONS: &str = collection_select!("ORDER BY name");
 const SELECTED_COLLECTIONS: &str = collection_select!("AND id = ANY($2) ORDER BY name");
 
 const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
+     unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed, 'idPrefix', id_prefix)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
 
 /// [`COLLECTION`] by name, `FOR SHARE`: a write that rebuilds a stale definition holds it, so no
 /// definition change can commit under the write (spec p1/08 C21).
 const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
+     display_field_id, unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed, 'idPrefix', id_prefix)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
 
 /// [`COLLECTION`] by name, read in the caller's transaction (its snapshot, for a read).
 const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
+     display_field_id, unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed, 'idPrefix', id_prefix)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
 
 /// The active rollups of the tenant reading collection `$2`, in parent and field order (p2/27).
 const ROLLUPS_READING: &str = "SELECT c.name, f.name, f.rollup::text FROM field f \
@@ -425,7 +488,8 @@ macro_rules! field_select {
                    FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
                 ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification, \
                 f.rollup::text, f.auto_number::text, coalesce(f.searchable, false), \
-                coalesce(f.hierarchical, false), f.applicable_when, f.derive::text ",
+                coalesce(f.hierarchical, false), f.applicable_when, f.derive::text, f.money::text, \
+                f.erasure_action, f.erasure_replacement ",
             $from
         )
     };
@@ -532,6 +596,157 @@ pub async fn stored_rules(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Vec<Validat
         .fetch_all(tx.conn())
         .await?;
     rows.iter().map(|r| rule(r).map(|(_, rule)| rule)).collect()
+}
+
+/// The columns of a `seal_rule` row, in [`seal`]'s order.
+macro_rules! seal_select {
+    ($from:literal) => {
+        concat!(
+            "SELECT collection_id, name, condition, operations, allowed_fields, override_by, error_message, allow_erasure ",
+            $from
+        )
+    };
+}
+
+const SEALS: &str = seal_select!("FROM seal_rule WHERE tenant_id = $1 AND active ORDER BY collection_id, name");
+const SELECTED_SEALS: &str = seal_select!(
+    "FROM seal_rule WHERE tenant_id = $1 AND collection_id = ANY($2) AND active ORDER BY collection_id, name"
+);
+const COLLECTION_SEALS: &str =
+    seal_select!("FROM seal_rule WHERE tenant_id = $1 AND collection_id = $2 AND active ORDER BY name");
+/// Every seal rule of collection `$2`, active or not.
+const STORED_SEALS: &str = seal_select!("FROM seal_rule WHERE tenant_id = $1 AND collection_id = $2 ORDER BY name");
+
+fn strings_of(value: Value) -> Vec<String> {
+    match value {
+        Value::Array(items) => items
+            .into_iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn seal(row: &PgRow) -> Result<(Uuid, SealRule), DbError> {
+    let operations: Value = row.try_get(3)?;
+    let allowed: Value = row.try_get(4)?;
+    let rule = SealRule {
+        name: row.try_get(1)?,
+        condition: row.try_get(2)?,
+        operations: SealOperations::parse(&strings_of(operations)),
+        allowed_fields: strings_of(allowed),
+        override_by: row.try_get::<Option<String>, _>(5)?.filter(|p| !p.is_empty()),
+        message: row.try_get(6)?,
+        allow_erasure: row.try_get(7)?,
+    };
+    Ok((row.try_get(0)?, rule))
+}
+
+/// Every seal rule of collection `id`, active or not, in name order.
+pub async fn stored_seals(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Vec<SealRule>, DbError> {
+    let rows = sqlx::query(STORED_SEALS)
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await?;
+    rows.iter().map(|r| seal(r).map(|(_, rule)| rule)).collect()
+}
+
+/// The columns of a `lifecycle` row, in [`lifecycle`]'s order.
+macro_rules! lifecycle_select {
+    ($from:literal) => {
+        concat!(
+            "SELECT name, field_name, initial_state, create_states, states, transitions, collection_name ",
+            $from
+        )
+    };
+}
+
+const LIFECYCLES: &str =
+    lifecycle_select!("FROM lifecycle WHERE tenant_id = $1 AND active ORDER BY collection_name, name");
+const COLLECTION_LIFECYCLES: &str =
+    lifecycle_select!("FROM lifecycle WHERE tenant_id = $1 AND collection_name = $2 AND active ORDER BY name");
+
+fn need(value: Option<&Value>) -> Need {
+    value.and_then(Value::as_str).map(Need::parse).unwrap_or_default()
+}
+
+fn transition(value: &Value) -> Option<Transition> {
+    let text = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
+    Some(Transition {
+        name: text("name")?,
+        display_name: text("displayName").unwrap_or_else(|| text("name").unwrap_or_default()),
+        from: strings_of(value.get("from").cloned().unwrap_or(Value::Null)),
+        to: text("to")?,
+        guard: text("guard").filter(|g| !g.trim().is_empty()),
+        guard_message: text("guardMessage"),
+        permission: text("permission").filter(|p| !p.is_empty()),
+        reason: need(value.get("reason")),
+        effective_date: need(value.get("effectiveDate")),
+        inputs: strings_of(value.get("inputs").cloned().unwrap_or(Value::Null)),
+        set: value
+            .get("set")
+            .and_then(Value::as_array)
+            .map(|set| {
+                set.iter()
+                    .filter_map(|entry| {
+                        Some((
+                            entry.get("field")?.as_str()?.to_owned(),
+                            entry.get("value").cloned().unwrap_or(Value::Null),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        approval_only: value.get("approvalOnly").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+/// A stored lifecycle row, with the collection it governs.
+pub fn lifecycle(row: &PgRow) -> Result<(String, Lifecycle), DbError> {
+    let create: Option<Value> = row.try_get(3)?;
+    let states: Value = row.try_get(4)?;
+    let transitions: Value = row.try_get(5)?;
+    let initial_state: String = row.try_get(2)?;
+    let mut create_states = strings_of(create.unwrap_or(Value::Null));
+    if create_states.is_empty() {
+        create_states = vec![initial_state.clone()];
+    }
+    let lifecycle = Lifecycle {
+        name: row.try_get(0)?,
+        field: row.try_get(1)?,
+        initial_state,
+        create_states,
+        states: states
+            .as_array()
+            .map(|states| {
+                states
+                    .iter()
+                    .filter_map(|state| {
+                        Some(LifecycleState {
+                            name: state.get("name")?.as_str()?.to_owned(),
+                            is_final: state.get("final").and_then(Value::as_bool).unwrap_or(false),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        transitions: transitions
+            .as_array()
+            .map(|all| all.iter().filter_map(transition).collect())
+            .unwrap_or_default(),
+    };
+    Ok((row.try_get(6)?, lifecycle))
+}
+
+/// Every active lifecycle of collection `name`, in name order.
+pub async fn stored_lifecycles(tx: &mut TenantTx<'_>, name: &str) -> Result<Vec<Lifecycle>, DbError> {
+    let rows = sqlx::query(COLLECTION_LIFECYCLES)
+        .bind(tx.tenant().as_uuid())
+        .bind(name)
+        .fetch_all(tx.conn())
+        .await?;
+    rows.iter().map(|r| lifecycle(r).map(|(_, l)| l)).collect()
 }
 
 /// The columns of a `module_wasm_binding` row, in [`binding`]'s order.
@@ -670,6 +885,19 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
                 .map(serde_json::from_value)
                 .transpose()
                 .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field derive: {error}").into())))?,
+            money: json(row.try_get(29)?, "money")?
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field money: {error}").into())))?,
+            erasure_action: row
+                .try_get::<Option<String>, _>(30)?
+                .map(|text| {
+                    core_model::ErasureAction::parse(&text).ok_or_else(|| {
+                        DbError::Database(sqlx::Error::Decode(format!("field.erasure_action: {text}").into()))
+                    })
+                })
+                .transpose()?,
+            erasure_replacement: row.try_get(31)?,
         },
     };
     Ok((row.try_get(1)?, field))
@@ -705,11 +933,68 @@ fn unique_constraints(text: Option<String>) -> Result<Vec<UniqueItem>, DbError> 
     }
 }
 
+/// `erasureDeleteAllowed` of the combined column; an absent member is `true`.
+fn stored_erasure_delete_allowed(text: Option<&str>) -> bool {
+    text.and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .and_then(|v| v.get("erasureDeleteAllowed").and_then(Value::as_bool))
+        .unwrap_or(true)
+}
+
+/// The `idPrefix` of the combined column (kn-dev spec p10/09 R7).
+fn stored_id_prefix(text: Option<&str>) -> Option<String> {
+    let value: Value = serde_json::from_str(text?).ok()?;
+    value.get("idPrefix")?.as_str().map(str::to_owned)
+}
+
+/// The `ledger` of the combined column (`{"rangeKeys": …, "ledger": …}`).
+fn stored_ledger(text: Option<&str>) -> Option<core_model::Ledger> {
+    let value: Value = serde_json::from_str(text?).ok()?;
+    core_model::Ledger::from_value(value.get("ledger")?)
+}
+
+/// `rangeKeys` as stored: `[{"key": [...], "from": f, "to": t, "scope": "node" | "tenant"}, …]`,
+/// `NULL` as none; an absent scope is `node` (kn-dev spec p2/48 R1).
+fn stored_range_keys(text: Option<String>) -> Result<Vec<RangeItem>, DbError> {
+    // The column is the combined `{"rangeKeys": …, "ledger": …}` the selects build.
+    let text = text
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .map(|v| v.get("rangeKeys").map_or_else(|| "null".to_owned(), Value::to_string));
+    #[derive(serde::Deserialize)]
+    struct Item {
+        #[serde(default)]
+        key: Vec<String>,
+        from: String,
+        to: String,
+        #[serde(default)]
+        scope: Option<String>,
+    }
+    match json(text, "range_keys")? {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(value) => serde_json::from_value::<Vec<Item>>(value)
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|i| RangeItem {
+                        key: i.key,
+                        from: i.from,
+                        to: i.to,
+                        scope: i.scope.as_deref().and_then(UniqueScope::parse).unwrap_or_default(),
+                    })
+                    .collect()
+            })
+            .map_err(|e| DbError::Database(sqlx::Error::Decode(format!("collection.range_keys: {e}").into()))),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn collection(
     row: CollectionRow,
     fields: Vec<UserField>,
     types: &[FieldTypeEntry],
+    currencies: Option<std::sync::Arc<core_catalogs::money::CurrencyTable>>,
     rules: Vec<ValidationRule>,
+    seals: Vec<SealRule>,
+    lifecycles: Vec<Lifecycle>,
     bindings: &[(String, ModuleBinding)],
 ) -> Result<UserCollection, DbError> {
     let (
@@ -720,6 +1005,7 @@ fn collection(
         display_name,
         display_field_id,
         constraints,
+        range_keys,
         owner_field,
         owner_scope,
         reads,
@@ -736,6 +1022,7 @@ fn collection(
         .cloned()
         .collect();
     let extensions = bindings_of(bindings, &name);
+    let currencies = currencies.filter(|_| fields.iter().any(|f| is_money(&f.type_key)));
     Ok(UserCollection {
         id,
         name,
@@ -745,17 +1032,56 @@ fn collection(
         display_name,
         display_field,
         unique_constraints: unique_constraints(constraints)?,
+        id_prefix: stored_id_prefix(range_keys.as_deref()),
+        ledger: stored_ledger(range_keys.as_deref()),
+        erasure_delete_allowed: stored_erasure_delete_allowed(range_keys.as_deref()),
+        range_keys: stored_range_keys(range_keys)?,
         field_types,
+        currencies,
         owner_field,
         owner_scope,
         owner_scope_reads: reads,
         rules,
+        seals,
+        lifecycles,
         extensions,
         track_history,
         flow_access: FlowAccess::parse(&flow_access),
         icon,
         tree: Tree::stored(Some(&tree_scope), tree_reads.as_deref()),
     })
+}
+
+/// The key of the `MONEY` field type.
+const MONEY_TYPE: &str = "MONEY";
+
+/// Whether `key` is a field type whose values are money: `MONEY` and the money rollup (kn-dev spec
+/// p10/03 R26).
+fn is_money(key: &str) -> bool {
+    key == MONEY_TYPE || key == "ROLLUP_SUMMARY_MONEY"
+}
+
+const TENANT_CURRENCIES: &str = "SELECT code, exponent, name, symbol, active FROM currency WHERE tenant_id = $1";
+
+/// The transaction's tenant's currencies (kn-dev spec p10/03 R12): the packaged ISO rows it was
+/// seeded with and the rows it added, as the table its `MONEY` fields read.
+pub async fn tenant_currencies(
+    tx: &mut TenantTx<'_>,
+) -> Result<std::sync::Arc<core_catalogs::money::CurrencyTable>, DbError> {
+    let rows: Vec<(String, i32, String, Option<String>, bool)> = sqlx::query_as(TENANT_CURRENCIES)
+        .bind(tx.tenant().as_uuid())
+        .fetch_all(tx.conn())
+        .await?;
+    let records: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|(code, exponent, name, symbol, active)| {
+            serde_json::json!({"code": code, "exponent": exponent, "name": name, "symbol": symbol, "active": active})
+        })
+        .collect();
+    let own = core_catalogs::money::CurrencyTable::from_records(records.iter());
+    Ok(std::sync::Arc::new(
+        core_catalogs::money::CurrencyTable::packaged().overlaid_with(&own),
+    ))
 }
 
 /// The prefix of a tenant field type's key (spec p2/05 D7).
@@ -861,6 +1187,11 @@ async fn load_definitions(
     } else {
         Vec::new()
     };
+    let currencies = if by_collection.values().flatten().any(|f| is_money(&f.type_key)) {
+        Some(tenant_currencies(tx).await?)
+    } else {
+        None
+    };
     let rules = match selected {
         Some(ids) => {
             sqlx::query(SELECTED_RULES)
@@ -876,6 +1207,27 @@ async fn load_definitions(
         let (collection_id, rule) = rule(row)?;
         rules_of.entry(collection_id).or_default().push(rule);
     }
+    let seals = match selected {
+        Some(ids) => {
+            sqlx::query(SELECTED_SEALS)
+                .bind(tenant)
+                .bind(ids)
+                .fetch_all(tx.conn())
+                .await?
+        }
+        None => sqlx::query(SEALS).bind(tenant).fetch_all(tx.conn()).await?,
+    };
+    let mut seals_of: std::collections::BTreeMap<Uuid, Vec<SealRule>> = Default::default();
+    for row in &seals {
+        let (collection_id, rule) = seal(row)?;
+        seals_of.entry(collection_id).or_default().push(rule);
+    }
+    let lifecycle_rows = sqlx::query(LIFECYCLES).bind(tenant).fetch_all(tx.conn()).await?;
+    let mut lifecycles_of: std::collections::BTreeMap<String, Vec<Lifecycle>> = Default::default();
+    for row in &lifecycle_rows {
+        let (collection, lifecycle) = lifecycle(row)?;
+        lifecycles_of.entry(collection).or_default().push(lifecycle);
+    }
     let bindings = sqlx::query(BINDINGS)
         .bind(tenant)
         .fetch_all(tx.conn())
@@ -887,7 +1239,18 @@ async fn load_definitions(
         .map(|row| {
             let fields = by_collection.remove(&row.0).unwrap_or_default();
             let rules = rules_of.remove(&row.0).unwrap_or_default();
-            collection(row, fields, &types, rules, &bindings)
+            let seals = seals_of.remove(&row.0).unwrap_or_default();
+            let lifecycles = lifecycles_of.remove(&row.1).unwrap_or_default();
+            collection(
+                row,
+                fields,
+                &types,
+                currencies.clone(),
+                rules,
+                seals,
+                lifecycles,
+                &bindings,
+            )
         })
         .collect()
 }
@@ -920,6 +1283,11 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
     } else {
         Vec::new()
     };
+    let currencies = if fields.iter().any(|f| is_money(&f.type_key)) {
+        Some(tenant_currencies(tx).await?)
+    } else {
+        None
+    };
     let rules = sqlx::query(COLLECTION_RULES)
         .bind(tx.tenant().as_uuid())
         .bind(row.0)
@@ -928,6 +1296,15 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
         .iter()
         .map(|r| rule(r).map(|(_, rule)| rule))
         .collect::<Result<Vec<_>, _>>()?;
+    let seals = sqlx::query(COLLECTION_SEALS)
+        .bind(tx.tenant().as_uuid())
+        .bind(row.0)
+        .fetch_all(tx.conn())
+        .await?
+        .iter()
+        .map(|r| seal(r).map(|(_, rule)| rule))
+        .collect::<Result<Vec<_>, _>>()?;
+    let lifecycles = stored_lifecycles(tx, &row.1).await?;
     let bindings = sqlx::query(COLLECTION_BINDINGS)
         .bind(tx.tenant().as_uuid())
         .bind(&row.1)
@@ -936,7 +1313,7 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
         .iter()
         .map(binding)
         .collect::<Result<Vec<_>, _>>()?;
-    collection(row, fields, &types, rules, &bindings)
+    collection(row, fields, &types, currencies, rules, seals, lifecycles, &bindings)
 }
 
 /// The user collection named `name`, read in `tx` (spec p1/08 C21: a registry miss and a stale

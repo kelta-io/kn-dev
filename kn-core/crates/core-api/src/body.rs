@@ -96,6 +96,89 @@ pub fn resource_object_value(body: Value, target: Target<'_>) -> Result<Map<Stri
     Ok(data)
 }
 
+/// `POST /api/record-transitions` (kn-dev spec p10/01 R14): the subject record's collection and
+/// id, and what the firing asks.
+///
+/// # Errors
+/// `400` at the member that is wrong.
+pub fn transition(bytes: &[u8]) -> Result<(String, String, core_metadata::lifecycles::Firing), ApiError> {
+    let mut data = resource_object(bytes, Target::Create("record-transitions"))?;
+    let attributes = match data.remove("attributes") {
+        Some(Value::Object(map)) => map,
+        None => Map::new(),
+        Some(_) => return Err(not_object("/data/attributes")),
+    };
+    let invalid = |pointer: &str, detail: &str| {
+        ApiError::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail).with_source(Source::Pointer(pointer.into()))
+    };
+    let required = |pointer: &str, detail: &str| {
+        ApiError::new(StatusCode::BAD_REQUEST, "required", detail).with_source(Source::Pointer(pointer.into()))
+    };
+    for name in attributes.keys() {
+        if !["transition", "lifecycle", "reason", "effectiveDate", "fields"].contains(&name.as_str()) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "unknownAttribute",
+                format!("A record transition takes no attribute '{name}'"),
+            )
+            .with_source(Source::Pointer(format!("/data/attributes/{name}"))));
+        }
+    }
+    let text = |name: &str, max: usize| -> Result<Option<String>, ApiError> {
+        match attributes.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if s.chars().count() <= max => Ok(Some(s.clone())),
+            Some(_) => Err(invalid(
+                &format!("/data/attributes/{name}"),
+                &format!("{name} must be a string of at most {max} characters"),
+            )),
+        }
+    };
+    let transition = text("transition", 100)?
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| required("/data/attributes/transition", "transition is required"))?;
+    let effective_date = text("effectiveDate", 10)?;
+    if let Some(date) = &effective_date
+        && !(date.len() == 10
+            && date.as_bytes()[4] == b'-'
+            && date.as_bytes()[7] == b'-'
+            && date.chars().filter(|c| c.is_ascii_digit()).count() == 8)
+    {
+        return Err(invalid(
+            "/data/attributes/effectiveDate",
+            "effectiveDate must be a date: YYYY-MM-DD",
+        ));
+    }
+    let fields = match attributes.get("fields") {
+        None | Some(Value::Null) => Record::new(),
+        Some(Value::Object(map)) => map.clone(),
+        Some(_) => return Err(not_object("/data/attributes/fields")),
+    };
+    let record = data
+        .get("relationships")
+        .and_then(|r| r.get("record"))
+        .and_then(|r| r.get("data"))
+        .and_then(Value::as_object)
+        .ok_or_else(|| required("/data/relationships/record", "the record is required"))?;
+    let (Some(Value::String(kind)), Some(Value::String(id))) = (record.get("type"), record.get("id")) else {
+        return Err(required(
+            "/data/relationships/record",
+            "the record needs a type and an id",
+        ));
+    };
+    Ok((
+        kind.clone(),
+        id.clone(),
+        core_metadata::lifecycles::Firing {
+            lifecycle: text("lifecycle", 100)?,
+            transition,
+            reason: text("reason", 2000)?,
+            effective_date,
+            fields,
+        },
+    ))
+}
+
 /// What a write's body sends.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sent {
@@ -185,6 +268,16 @@ pub fn sent(bytes: &[u8], target: Target<'_>, collection: &Collection) -> Result
                         },
                         _ => return Err(linkage()),
                     };
+                    // Kn-dev spec p10/09 R22: the id carries the prefix of the type's collection.
+                    let id = match (&kind, &id) {
+                        (Value::String(kind), Value::String(raw)) => Value::String(linkage_id(
+                            &collection.prefixes,
+                            kind,
+                            raw,
+                            &format!("/data/relationships/{name}/data/id"),
+                        )?),
+                        _ => id,
+                    };
                     attributes.insert(sibling.to_owned(), kind);
                     attributes.insert(name.clone(), id);
                     sent.insert(name);
@@ -208,7 +301,12 @@ pub fn sent(bytes: &[u8], target: Target<'_>, collection: &Collection) -> Result
                     Some(Value::Null) => Value::Null,
                     Some(Value::Object(identifier)) => match (identifier.get("type"), identifier.get("id")) {
                         (Some(Value::String(kind)), Some(Value::String(id))) if kind == expected => {
-                            Value::String(id.clone())
+                            Value::String(linkage_id(
+                                &collection.prefixes,
+                                expected,
+                                id,
+                                &format!("/data/relationships/{name}/data/id"),
+                            )?)
                         }
                         _ => return Err(linkage()),
                     },
@@ -224,6 +322,45 @@ pub fn sent(bytes: &[u8], target: Target<'_>, collection: &Collection) -> Result
         attributes,
         relationships: sent,
     })
+}
+
+/// A linkage id of `collection` (kn-dev spec p10/09 R22) as the stored UUID text: `400 INVALID_ID`
+/// at `pointer` when it is no wire id of that collection. A collection with no prefix in the table
+/// (a package fixture that sets none) keeps the text as sent.
+fn linkage_id(prefixes: &core_model::Prefixes, collection: &str, id: &str, pointer: &str) -> Result<String, ApiError> {
+    match prefixes.stored_or_bare(collection, id) {
+        Ok(uuid) => Ok(uuid.to_string()),
+        Err(core_model::IdProblem::NoPrefix) => Ok(id.to_owned()),
+        Err(problem) => Err(invalid_id(pointer, &problem)),
+    }
+}
+
+/// A wire id as the stored UUID text; any other text unchanged. For the code that hands a request's
+/// id to a check that reads stored ids (the group checks).
+pub fn stored_text(id: &str) -> String {
+    kn_wire_id::decode(id).map_or_else(|_| id.to_owned(), |(_, uuid)| uuid.to_string())
+}
+
+/// The UUID a wire id encodes, or a bare UUID: for a flow tool's parameter, which a flow author may
+/// have read from a wire id or from a stored one (kn-dev spec p10/09 R35).
+#[must_use]
+pub fn stored_uuid(id: &str) -> Option<uuid::Uuid> {
+    kn_wire_id::decode(id)
+        .map(|(_, uuid)| uuid)
+        .ok()
+        .or_else(|| uuid::Uuid::try_parse(id).ok())
+}
+
+/// The `400 INVALID_ID` of kn-dev spec p10/09 R22, R29.
+pub(crate) fn invalid_id(pointer: &str, problem: &core_model::IdProblem) -> ApiError {
+    let mut meta = Map::new();
+    meta.insert("reason".into(), Value::from(problem.reason()));
+    if let Some(expected) = problem.expected() {
+        meta.insert("expectedPrefix".into(), Value::from(expected.to_string()));
+    }
+    ApiError::new(StatusCode::BAD_REQUEST, "INVALID_ID", "Invalid id")
+        .with_source(Source::Pointer(pointer.to_owned()))
+        .with_meta(meta)
 }
 
 /// The version a `_revert` body names (spec p1/03 → History contract; spec p2/40 A14):
@@ -315,11 +452,14 @@ mod tests {
         }
         let ok = create(
             &json!({"data": {"type": "gadgets", "attributes": {"name": "a"}, "relationships": {
-                "owner": {"data": {"type": "users", "id": "u1"}},
+                "owner": {"data": {"type": "users", "id": "usr_02y92jMBzpuyVNAm2mKVwk"}},
             }}}),
         )
         .unwrap();
-        assert_eq!(Value::Object(ok.attributes), json!({"name": "a", "owner": "u1"}));
+        assert_eq!(
+            Value::Object(ok.attributes),
+            json!({"name": "a", "owner": "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6"})
+        );
         assert_eq!(ok.relationships, ["owner".to_owned()].into());
         assert!(reference_fields(&gadgets()).contains("owner"));
         assert!(!reference_fields(&gadgets()).contains("name"));

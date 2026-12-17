@@ -3,6 +3,7 @@
 > **Status:** ✅ Built (Phase 2; gated: `reports/p2-parity.md` records the gate as passed on both topologies, 2026-11-11, and the inventory row `core.formula.formula-fields` is `complete`). Spec approved by Craig, 2026-11-02. The engine, WASM reader, packaged SDK facade, computed-field runtime and editor/check integration are merged and covered by the gate's deployed acceptance.
 > **Repos:** kn-core, kn-sdk-web, kn-protocol · **Extractor session:** Phase 2 orchestration, 2026-11-02 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`; spike d vectors record their original `ef881096` sources.
+> **Note (kn-dev spec p10/05):** the engine stays synchronous and pure by default. A host may pass `Capabilities`, so `LOOKUP`, `LOOKUPREQUIRED` and `DECIDE` compile on server surfaces and evaluate by a pending-pass loop; without them they are `LOOKUP_UNAVAILABLE` / `DECIDE_UNAVAILABLE`, as in wasm and TS.
 
 ## 1. Scope
 

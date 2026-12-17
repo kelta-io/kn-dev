@@ -19,7 +19,7 @@ pub const FEDERATED_USERS: &str = "/internal/tenants/{tenantId}/federated-users"
 pub const MAX_ANSWER_BYTES: usize = 64 << 10;
 
 /// At most this many claim pointers are sent (kn-protocol `federated-user.v1` `claims`).
-pub const MAX_CLAIMS: usize = 70;
+pub const MAX_CLAIMS: usize = 71;
 /// A claim string's length bounds, in characters.
 const MAX_CLAIM_CHARS: usize = 1024;
 /// A claim array's length bound.
@@ -43,6 +43,17 @@ pub struct Provisioning {
     /// The users fields each claim pointer maps to.
     #[serde(default = "default_attributes")]
     pub attributes: BTreeMap<String, String>,
+    /// Where a created user is placed (kn-dev spec p10/14 R5): only the claim pointer is read.
+    #[serde(default)]
+    pub placement: Option<Placement>,
+}
+
+/// `placement`: only the claim pointer of `by: claim` is read here.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Placement {
+    /// The claim pointer, with `by: claim`.
+    #[serde(default)]
+    pub claim: Option<String>,
 }
 
 /// A condition, or a rule's condition: only its claim pointer is read here.
@@ -77,6 +88,7 @@ impl Provisioning {
             .chain(&self.profile.rules)
             .map(|c| c.claim.as_str())
             .chain(self.attributes.values().map(String::as_str))
+            .chain(self.placement.iter().filter_map(|p| p.claim.as_deref()))
             .collect()
     }
 
@@ -121,6 +133,9 @@ pub enum Mode {
     Create,
     /// A linked user's sign-in.
     Reapply,
+    /// A first sign-in of an identity whose verified email matches a `PENDING_ACTIVATION` user
+    /// (kn-dev spec p10/14 R2): core makes the user `ACTIVE`.
+    Activate,
 }
 
 /// The request body (kn-protocol `federated-user.v1` `$defs/request`). Core never receives `sub`:

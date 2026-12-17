@@ -393,6 +393,12 @@ Kn-dev spec p9/11 R21: the postauth body carries the verified `nid` (`orgNodeId`
 the node key of the nearest `rate.node-share` (`LimitingKey::Node`); the edge never
 computes it, so `hold` keeps no memo for it. Tests `admission::it::{postauth_body_carries_the_node,
 node_share_denial_headers, exempt_drops_node_key}`, `usage::tests::calls_are_reported_per_node`.
+Kn-dev spec p10/15 R16-R18: the postauth body carries `appId` (the verified client id) for an
+`amr app` token, only when the setting `edge.rate-limit.app-per-minute` is a number (it is the switch;
+`null` means no per-app budget). Core adds the `app` key (`LimitingKey::App`), so an app token on a
+tenant with no daily budget still makes the one call; a denial of it renders `meta.budget: app`
+(`errors::tests::an_app_denial_names_its_budget`). A deprecated route's answer (`Deprecation`
+header from the service) sets the entry span field `kn.api.deprecated` (R28).
 
 ## P5/19 the CLI's files
 
@@ -571,3 +577,5 @@ Custom hosts; [`docs/routes.md`](docs/routes.md) → Custom hosts.
   set_challenge, delay_custom_hosts, delay_certificates}`, `EdgeBuilder::{tls_listener,
   build_loaded_without_hosts}`, `testing::{tls_client, server_name, is_unrecognized_name}`, and the
   harness's `Running::start_tls`/`TlsClient`.
+
+- Impersonation tokens (kn-dev spec p10/14 R44 to R51): `jwt.rs` reads the `kn-impersonation` token's `act` claim into `Verified.impersonation`; the pipeline attributes the request to the staff user (`actor.via`), refuses a write of a read-only token (`ro`), and counts a malformed one in `impersonation_refused`. kn-identity mints and ends them (`kn-identity/.claude/docs/impersonation.md`).

@@ -49,6 +49,7 @@ pub mod plan;
 pub mod ports;
 pub mod principals;
 pub mod publish;
+pub mod pure_action;
 pub mod quotas;
 pub mod ring;
 pub mod route_answer;

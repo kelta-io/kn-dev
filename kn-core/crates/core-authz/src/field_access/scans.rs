@@ -93,6 +93,8 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "core-metadata/src/collections.rs",
                 "core-metadata/src/definitions.rs",
                 "core-metadata/src/guards/references.rs",
+                // Kn-dev spec p10/04 R4: a ledger's six system fields are written as definitions.
+                "core-metadata/src/ledger.rs",
             ][..],
         ),
         (
@@ -211,6 +213,17 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "kn-core/src/org_lifecycle/purge.rs",
             ],
         ),
+        // Kn-dev spec p10/08 R11: the erase operation's writer, held by the erasure jobs only.
+        (
+            concat!("PlatformWriter::", "ERASURE"),
+            // R18: the grant-holder hook admits the erasure's user anonymization beside the purge's.
+            &["core-authz/src/users.rs", "kn-core/src/erasure_jobs.rs"],
+        ),
+        // Kn-dev spec p10/12 R17, R31: the LLM step's call rows and recordings, and the guard closing its scope.
+        (
+            concat!("PlatformWriter::", "LLM_CALLS"),
+            &["core-metadata/src/pipeline.rs", "kn-core/src/llm/calls.rs"],
+        ),
         // Kn-dev spec p6/09 C9: a bulk record job's progress, and the guard closing its scope.
         (
             concat!("PlatformWriter::", "BULK_JOBS"),
@@ -250,6 +263,24 @@ fn bulk_source_is_set_only_by_its_constructor() {
     );
 }
 
+/// Kn-dev spec p10/06 R10: only the record entry's calculation row builds a calculation request,
+/// and only the pipeline, its history and the bindings classifier name the source it records.
+#[test]
+fn calculation_source_is_set_only_by_its_constructor() {
+    assert_eq!(
+        users_of(&[concat!("Request::", "calculation(")]),
+        set(&["core-api/src/records.rs"])
+    );
+    assert_eq!(
+        users_of(&[concat!("ChangeSource::", "Calculation")]),
+        set(&[
+            "core-metadata/src/extensions.rs",
+            "core-metadata/src/history.rs",
+            "core-metadata/src/pipeline.rs",
+        ])
+    );
+}
+
 /// A writer is never read from a request: no `Deserialize` on the type or its purpose.
 #[test]
 fn a_platform_writer_has_no_deserialize() {
@@ -275,6 +306,9 @@ fn request_caller_is_used_only_by_the_access_stage() {
     assert_eq!(
         users_of(&[concat!("Request::", "caller(")]),
         set(&[
+            // Kn-dev spec p10/11 R33: the revalidate job writes each record back as the caller, through
+            // the access stage's gate.
+            "kn-core/src/defined_fields/revalidate.rs",
             "core-api/src/records.rs",
             "core-authz/src/collections.rs",
             "core-authz/src/config_plan.rs",
@@ -284,6 +318,9 @@ fn request_caller_is_used_only_by_the_access_stage() {
             "core-authz/src/package_apply.rs",
             "core-authz/src/personal.rs",
             "core-settings/src/service.rs",
+            // Kn-dev spec p10/11 R39: the re-validation run writes each record as the caller, with
+            // the caller's admissions, a savepoint per record.
+            "kn-core/src/defined_fields/revalidate.rs",
         ])
     );
 }
@@ -312,11 +349,22 @@ fn direct_store_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&reads),
         set(&[
+            // Kn-dev spec p10/13 R13: the template save validator reads the channel and category
+            // rows it checks parts against; it serves none of them.
+            "core-metadata/src/message_templates.rs",
+            // Kn-dev spec p10/08 R8, R9: the erasure jobs read the record they erase or anonymize,
+            // through the erase operation; they serve none of its fields.
+            "kn-core/src/erasure_jobs.rs",
+            // Kn-dev spec p10/08 R40: `kn erasure reapply` reads the tombstones and the restored row
+            // it clears again; it prints counts only.
+            "kn-core/src/erasure_cli.rs",
             "core-api/src/formula_checks.rs",
             // Kn-dev spec p3/11: the approvals engine reads the record it locks and decides on,
             // its process's users and the references a pin holds; it serves none of them (§2).
             "core-approvals/src/decide.rs",
             "core-approvals/src/process.rs",
+            // Kn-dev spec p10/10 R4: a reach relation's rows are read to name approvers; none is served.
+            "core-approvals/src/reach.rs",
             "core-approvals/src/steps.rs",
             "core-approvals/src/submit.rs",
             // Kn-dev spec p8/10 R8, R18: the route and slot rows the manifest reads, for an agent's
@@ -351,6 +399,8 @@ fn direct_store_reads_are_the_checked_list() {
             "core-metadata/src/collection_schema.rs",
             "core-metadata/src/collections.rs",
             "core-metadata/src/config.rs",
+            // Kn-dev spec p10/03 R13: an fx-rates write finds its two currencies by code.
+            "core-metadata/src/currencies.rs",
             "core-metadata/src/define.rs",
             "core-metadata/src/definitions.rs",
             // Kn-dev spec p8/16 R12: a lookup reads its target row after the writer's read
@@ -362,6 +412,9 @@ fn direct_store_reads_are_the_checked_list() {
             "core-metadata/src/guards.rs",
             "core-metadata/src/guards/references.rs",
             "core-metadata/src/history.rs",
+            // Kn-dev spec p10/01 R10, R2: the in-use check counts the records that hold a state
+            // and the picklist check reads the lifecycles of a field; nothing is served.
+            "core-metadata/src/lifecycles.rs",
             "core-metadata/src/loader.rs",
             "core-metadata/src/menus.rs",
             "core-metadata/src/picklists.rs",
@@ -397,9 +450,13 @@ fn direct_store_reads_are_the_checked_list() {
             // `setting-values` row it writes, before and after, for its `record_version`; an operator
             // command that serves no record field.
             "kn-core/src/admission/operator.rs",
+            // Kn-dev spec p10/07 R15–R17: the snapshot list reads its own table (`store::list`),
+            // never a record field; each item's content is read again through the record API as
+            // the caller before it is served.
             // Kn-dev spec p6/12 Generate step 3: a generation reads its template, theme and assets,
             // config rows no caller reads through it; the record itself is read through the record
             // API (`core_api::records::documents_read`).
+            "kn-core/src/data_snapshots/read.rs",
             "kn-core/src/documents/generate.rs",
             // Kn-dev spec p6/12 C30: template options list the collection's active templates,
             // config rows the caller does not read through it (key, label, description only).
@@ -427,14 +484,64 @@ fn raw_sql_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&raw),
         set(&[
+            // Kn-dev spec p10/17 R28, R33: the analytics health checks read the published objects
+            // and the applied contracts' names; no record field.
+            "core-analytics/src/health.rs",
+            "kn-core/src/analytics/health.rs",
+            // Kn-dev spec p10/08: the erase operation's hold, edge, version and search probes and
+            // the erasure jobs' request ledger. Ids, counts and statuses; no record field is served.
+            "core-metadata/src/erasure.rs",
+            "core-metadata/src/erasure/hooks.rs",
+            "core-metadata/src/pipeline.rs",
+            "kn-core/src/erasure_jobs.rs",
+            // Kn-dev spec p10/15 R9: the connected-apps `meta.warnings` reads the app's redirect
+            // addresses and the tenant's CORS setting for the app's own owner; no record field is served.
+            "kn-core/src/app_origin_warnings.rs",
+            // Kn-dev spec p10/15 R13, R16: the registry's refresh reads each tenant's connected apps
+            // into memory for the realtime and budget checks; no record field is served.
+            "kn-core/src/app_registry.rs",
+            // Kn-dev spec p10/16 R26: the run-cancel hook reads the connector run's own rows; no record
+            // field is served.
+            "kn-core/src/connectors/run_cancel.rs",
+            // Kn-dev spec p10/08 R33, R40: the history job's held-collection lookup and the reapply
+            // command's tombstone read: ids, names and counts.
+            "core-jobs/src/retention/history.rs",
+            "kn-core/src/erasure_cli.rs",
+            // Kn-dev spec p10/11 R33: the revalidate job's set-to-field lookup.
+            "kn-core/src/defined_fields/revalidate.rs",
             // Kn-dev spec p9/09: the email domains' store (the only Rust that names
             // `org_node_email_domain*`), the ceiling's profile facts, the node-bound name rule,
             // the lookup's node path and JIT provisioning at a node. None serves a field through
             // `/api`: the domains through their collection, the rest only decide or answer
             // internal routes.
             "kn-core/src/email_domains/store.rs",
+            // Kn-dev spec p10/03 R20: the `fx-rates` rows a derive expression's CONVERT freezes.
+            "core-metadata/src/money.rs",
             "core-metadata/src/ceiling.rs",
             "core-metadata/src/node_bound.rs",
+            // Kn-dev spec p10/19 R10-R11: the touch hook reads the writer's `profile.touch_mode` and
+            // org-node closure; `audit.record` reads a tenant's `audit_custom_type` row; neither
+            // serves a record field.
+            "core-metadata/src/touch.rs",
+            // Kn-dev spec p10/11 R11, R17: the definition sets and items a write resolves.
+            "core-metadata/src/defined_write.rs",
+            "core-metadata/src/defined_sets.rs",
+            "core-metadata/src/defined_serve.rs",
+            "core-metadata/src/tombstone.rs",
+            "kn-core/src/protection/keys.rs",
+            "kn-core/src/record_tools/audit_record.rs",
+            // Kn-dev spec p10/01 R17: the lifecycle engine appends the `record_transition` row of a
+            // firing and looks a collection's id up by name; it serves no record field (the rows
+            // are read through the collection's generic routes).
+            "core-metadata/src/lifecycles.rs",
+            // Kn-dev spec p10/12 R2, R5: the model and prompt rules read the protocol catalog, the
+            // newest version of a prompt and a model's name; they serve no record field.
+            "core-metadata/src/llm.rs",
+            // Kn-dev spec p10/05 R19: the decision-table loader reads a table's row and its
+            // version (`record_version`) by name for an evaluation; the definition is config the
+            // route's `VIEW_SETUP` check and the flow tool's own check already gate, and no field
+            // of a record is served through it.
+            "core-metadata/src/decisions.rs",
             "core-authz/src/internal/sign_in_policy.rs",
             "kn-core/src/federation/provision/node.rs",
             // Kn-dev spec p9/11: node quotas read their own rows, the closure, the counters and
@@ -448,10 +555,46 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p3/11: the pending request of a record, a request's assignments and a
             // process's pending count; `/api` serves the rows only through the three collections.
             "core-approvals/src/store.rs",
+            // Kn-dev spec p10/10: the count of a tenant's reach relations (R2).
+            "core-approvals/src/reach.rs",
+            // Kn-dev spec p10/10 R11: the extra-node rows' own checks (assignment, node, count).
+            "core-org-tree/src/extras.rs",
             // Kn-dev spec p3/12 C1: a record read's `meta.approval` serves the pending request's
             // id, submitter and step (which the record's readers read anyway, p3/11 C13) and the
             // caller's own assignment id; nothing else of either row.
             "core-approvals/src/meta.rs",
+            // Kn-dev spec p10/02 R16: the idempotency key row (claim, replay, complete). It holds
+            // the principal's stored answer, which is the answer that principal already got; it is
+            // read only under the caller's own key and serves no collection.
+            // Kn-dev spec p10/20: the calendar store reads the five calendar tables (config rows
+            // the caller reads through `read` on `calendars`, checked before any evaluation), the
+            // hooks lock and count them, and the rescan reads scheduled jobs' slots; none serves
+            // a record field.
+            "core-calendars/src/hooks.rs",
+            "core-calendars/src/pg.rs",
+            "core-calendars/src/rescan.rs",
+            "core-jobs/src/calendar_rescan.rs",
+            // Kn-dev spec p10/11 R40: after a publish, one read of the set's field and collection
+            // names and whether it revalidates onPublish: config rows, never record data.
+            "kn-core/src/defined_fields/revalidate.rs",
+            // Kn-dev spec p10/17 R29, R32: the applier reads the declarations and the grants (config
+            // items and a platform table, no classified field), and the guards read the declarations
+            // a field, a collection or a node is named by.
+            "core-analytics/src/apply.rs",
+            "core-analytics/src/rules.rs",
+            "kn-core/src/analytics/grants.rs",
+            "kn-core/src/analytics/jobs.rs",
+            "core-api/src/atomic/keys.rs",
+            // Kn-dev spec p10/04 R14: the replay lookup of a posting key reads the entry id and the
+            // group and hash stamps of the caller's own node, by the key the caller sent; the
+            // entries themselves are read through the record entry, as the caller.
+            "core-api/src/atomic/ledger.rs",
+            // Kn-dev spec p10/04: the ledger attribute's checks read the collection's own
+            // definition rows, whether it holds records and its seal rules (never a record
+            // field), and the group check sums the amounts of one posting key; neither serves
+            // a field through `/api`.
+            "core-metadata/src/ledger.rs",
+            "core-metadata/src/ledger_group.rs",
             "core-authz/src/access.rs",
             // Kn-dev spec p8/10 R8: the component versions of the default record page.
             "core-authz/src/agent_views.rs",
@@ -465,6 +608,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/audit_log.rs",
             "core-authz/src/author.rs",
             "core-authz/src/caller.rs",
+            // Kn-dev spec p10/11 R25: the definition rows' read permissions, never a record's field.
+            "core-authz/src/defined_read.rs",
             "core-authz/src/config_export.rs",
             "core-authz/src/config_plan.rs",
             // Kn-dev spec p8/19 R7, R12, R14: a launch's flow row (under `FOR SHARE`) and the
@@ -504,6 +649,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // user, its edition and its inherited values; nothing is served but the row.
             "core-authz/src/sandboxes.rs",
             "core-authz/src/runtime.rs",
+            // Kn-dev spec p10/01 R28: the subject of one transition row, read to decide the row's
+            // read as its record's; nothing is served.
+            "core-authz/src/transition_scope.rs",
             // Spec p2/41: the message catalog, served whole to the caller its area admits.
             "core-authz/src/ui_messages.rs",
             "core-authz/src/users.rs",
@@ -523,6 +671,7 @@ fn raw_sql_reads_are_the_checked_list() {
             // Spec p3/07 C3: a collection's record flows, read to start their runs; nothing is
             // served.
             "core-flow-runs/src/records.rs",
+            "core-flow-runs/src/signals.rs",
             "core-flow-runs/src/store.rs",
             // Kn-dev spec p9/02: a user's live assignments (`/api/me/org-assignments` serves the
             // caller's own, ids and names only) and the binding's liveness checks.
@@ -546,7 +695,16 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/auto_number.rs",
             "core-metadata/src/checks.rs",
             "core-metadata/src/config.rs",
+            // Kn-dev spec p10/16 R2: the save rules read the API and credential items; no field reaches `/api`.
+            "core-metadata/src/connectors.rs",
+            // Kn-dev spec p10/16 R26, R40: the awaited request's signal row, the flow tool's request
+            // rows and the refused-delivery audit window; none serves a field through `/api`.
+            "core-flow-runs/src/signals.rs",
+            "kn-core/src/connectors/flow_tool.rs",
+            "kn-core/src/connectors/refused.rs",
+            "core-metadata/src/defined_serve.rs",
             "core-metadata/src/definitions.rs",
+            "core-metadata/src/defined_sets.rs",
             "core-metadata/src/field_types.rs",
             "core-metadata/src/fields.rs",
             // Kn-dev spec p9/06 R5, R15, R16: a `runAs` user's assignment profiles and root
@@ -573,6 +731,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/rollups.rs",
             "core-metadata/src/search_index.rs",
             "core-metadata/src/store.rs",
+            "core-metadata/src/tombstone.rs",
+            "core-metadata/src/touch.rs",
             "core-metadata/src/unique_constraints.rs",
             // Spec p4/02 C2: the module signing key rows, a platform table no `/api` route serves.
             // Kn-dev spec p4/03 C1, C22: the installs, applies and notices; `/api` serves them only
@@ -682,15 +842,38 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/admission/operator.rs",
             "kn-core/src/admission/recovery.rs",
             "kn-core/src/api_calls/caller.rs",
+            // Kn-dev spec p10/15 R13, R17: core's view of the connected apps (active, realtime,
+            // per-minute budget) loaded for the config registry; no record field is served.
+            // Kn-dev spec p10/15 R9, R10: a connected app's redirect origins and the tenant's
+            // effective CORS patterns, read for the item's `meta.warnings`; no record field.
+            "kn-core/src/app_origin_warnings.rs",
+            "kn-core/src/app_registry.rs",
             "kn-core/src/audit/capacity.rs",
             "kn-core/src/audit/intake.rs",
             "kn-core/src/audit/receipts.rs",
+            "kn-core/src/audit_chain/api.rs",
+            "kn-core/src/audit_chain/cli.rs",
+            "kn-core/src/audit_chain/export.rs",
+            "kn-core/src/audit_chain/keys.rs",
+            "kn-core/src/audit_chain/platform.rs",
+            "kn-core/src/audit_chain/port.rs",
+            "kn-core/src/audit_chain/record.rs",
+            "kn-core/src/audit_chain/retention.rs",
+            "kn-core/src/audit_chain/seal.rs",
+            "kn-core/src/audit_chain/verify.rs",
+            "kn-core/src/audit_chain/verify_job.rs",
             "kn-core/src/audit_writer.rs",
             "kn-core/src/audit_writer/dead.rs",
             // Kn-dev spec p6/09 C9: the bulk job's own tables, its active count and the queue.
             "kn-core/src/bulk_jobs/batch.rs",
             "kn-core/src/bulk_jobs/hooks.rs",
             "kn-core/src/bulk_jobs/store.rs",
+            // Kn-dev spec p10/06: the calculation run tables' own SQL, and the create, plan and route
+            // reads of the run's kind, subjects and permissions, each under the caller's or owner's tx.
+            "kn-core/src/calculations/create.rs",
+            "kn-core/src/calculations/plan.rs",
+            "kn-core/src/calculations/routes.rs",
+            "kn-core/src/calculations/store.rs",
             // Kn-dev spec p9/10 R15, R16: a host's certificate and its key's vault reference
             // (platform tables); served only to kn-edge's system call.
             "kn-core/src/certificates/store.rs",
@@ -701,15 +884,35 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/config_git/connection.rs",
             "kn-core/src/config_git/push.rs",
             "kn-core/src/config_git/store.rs",
+            // Kn-dev spec p10/16: the connector request store and the inbound decision (system collections).
+            // Spec p10/16: the attempt, poll, expiry and retention jobs, the token store, the
+            // inbound registry and the connector loader read `connector*` tables, config and logs
+            // no caller reads through them; each answer is the allowlisted record (R17).
+            "kn-core/src/connectors/flow_tool.rs",
+            "kn-core/src/connectors/inbound.rs",
+            "kn-core/src/connectors/jobs.rs",
+            "kn-core/src/connectors/oauth2.rs",
+            "kn-core/src/connectors/receiver.rs",
+            "kn-core/src/connectors/refused.rs",
+            "kn-core/src/connectors/registry.rs",
+            "kn-core/src/connectors/runtime.rs",
+            "kn-core/src/connectors/store.rs",
             // Kn-dev spec p6/12 C22–C24, C27, Generate steps 8 and 9: the document tables (no
             // collection maps them); every route checks C24 before it answers a row.
             "kn-core/src/documents/store.rs",
+            // Kn-dev spec p10/07 R16, R17: the snapshot tables (no collection maps their
+            // columns); `data_snapshots::read` checks the row's visibility and re-reads every
+            // item as the caller before it serves content.
+            "kn-core/src/data_snapshots/store.rs",
             // Kn-dev spec p9/10: the server columns of `org_node_domain` (the proof, the check
             // clock, the mirrored certificate) and its check log; `org-node-domains` serves only
             // its computed `verification`, `routing` and `certificate`, and the token never.
             "kn-core/src/domains/store.rs",
             "kn-core/src/edge.rs",
             "kn-core/src/edge/internal.rs",
+            // Kn-dev spec p10/14 R38-R58: the impersonation checks read the grant, the target's
+            // status and type and the assignments; they answer a verdict, never a record field.
+            "kn-core/src/federation/impersonation.rs",
             // Kn-dev spec p5/06 C4: the discovery cooldown (`oidc_provider_state`, no collection)
             // and the job's lock of the provider's issuer; the result is written through the
             // pipeline.
@@ -725,6 +928,12 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p9/12 R36: the purged-record ledger of a live export, which answers
             // record access for a purged record (ids only).
             "kn-core/src/internal/record_access.rs",
+            // Kn-dev spec p10/12 R12: the model call reads the prompt and the model rows it runs
+            // and counts the run tree's calls; its answer is a model's text, never a record field.
+            "kn-core/src/llm/mod.rs",
+            // Kn-dev spec p10/12: the retention sweep of the call and recording tables of a model
+            // run; it deletes by age and answers no record field.
+            "kn-core/src/llm/retention.rs",
             // Kn-dev spec p9/02 C8: migrate reads each tenant's users without a root assignment
             // and its unbound PATs; it serves no record field.
             "kn-core/src/migrate/org_tree.rs",
@@ -768,10 +977,12 @@ fn raw_sql_reads_are_the_checked_list() {
             // read in the step's transaction; neither serves a record field.
             "kn-core/src/org_lifecycle/tools.rs",
             "kn-core/src/protection.rs",
+            "kn-core/src/protection/keys.rs",
             "kn-core/src/quota.rs",
             // Kn-dev spec p3/11 C15: `approval.submit` resolves a process name to its id; the
             // answer is only the id the request names.
             "kn-core/src/record_tools.rs",
+            "kn-core/src/record_tools/audit_record.rs",
             // Kn-dev spec p4/16 C4: migrate deletes the stored values of the retired
             // `modules.ui.*` settings; it serves no record field.
             "kn-core/src/settings.rs",
@@ -787,6 +998,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p8/02 R52: the `apns` platform credential bound to an app id (no tenant
             // field), opened for kn-notify's APNs send (`notify.apns`).
             "kn-core/src/vault/apns.rs",
+            // Kn-dev spec p10/13 R40: the `fcm-service-account` platform credential bound to an app
+            // id (no tenant field), opened for kn-notify's FCM send (`notify.fcm`).
+            "kn-core/src/vault/fcm.rs",
             // Spec p3/15 C12: the `config.git` capability and its read windows.
             "kn-core/src/vault/config_git.rs",
             // Kn-dev spec p5/17 C18: a distribution module's platform credential of its own type.
@@ -825,6 +1039,10 @@ fn apply_hooks_on_opened_types_read_the_pinned_principal() {
     assert_eq!(
         users_of(&["= u.profile_id"]),
         set(&[
+            // Kn-dev spec p10/17 R42: the analytics declaration's readability check. A delegated or
+            // pinned write holds nothing there (it publishes no `pii` or `sensitive` column), so it
+            // never decides on the caller's raw profile.
+            "core-analytics/src/rules.rs",
             "core-authz/src/author.rs",
             "core-authz/src/records.rs",
             "core-authz/src/views.rs",

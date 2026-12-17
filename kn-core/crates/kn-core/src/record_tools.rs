@@ -40,11 +40,16 @@ use core_api::RecordsState;
 
 use crate::admission::ledger::{self, Spend};
 
+pub mod audit_record;
 pub mod documents;
 pub mod literals;
+pub mod posting;
+pub mod transaction;
 
-/// The five keys, each a `flow-tools` core entry of kn-core's package (C1).
-pub const KEYS: [&str; 5] = [CREATE, UPDATE, DELETE, QUERY, AGGREGATE];
+/// The six keys, each a `flow-tools` core entry of kn-core's package (C1).
+pub const KEYS: [&str; 6] = [CREATE, UPDATE, DELETE, QUERY, AGGREGATE, TRANSACTION];
+/// `record.transaction` (kn-dev spec p10/02 R25).
+pub const TRANSACTION: &str = transaction::KEY;
 /// `record.create`.
 pub const CREATE: &str = "record.create";
 /// `record.update`.
@@ -57,6 +62,8 @@ pub const QUERY: &str = "record.query";
 pub const AGGREGATE: &str = "record.aggregate";
 /// Submits a record for approval (kn-dev spec p3/11 C15).
 pub const SUBMIT: &str = "approval.submit";
+/// `record.transition` (kn-dev spec p10/01 R21).
+pub const TRANSITION: &str = "record.transition";
 /// The submit's collection.
 const REQUESTS: &str = "approval-requests";
 
@@ -301,7 +308,7 @@ pub(crate) async fn identity_record_access(
     };
     for (id, answer) in ids.iter().zip(answers.iter_mut()) {
         // A display-field lookup never stands in for an id.
-        if Uuid::parse_str(id).is_err() {
+        if !kn_wire_id::is_wire_shaped(id) {
             continue;
         }
         let savepoint = tx.savepoint().await.map_err(|e| ApiError::internal(&e))?;
@@ -361,7 +368,8 @@ pub(crate) async fn records_exist(
         return Ok((false, answers));
     };
     for (id, answer) in ids.iter().zip(answers.iter_mut()) {
-        if let Ok(uuid) = Uuid::parse_str(id) {
+        // Kn-dev spec p10/09 R37: a record tool names a record by its wire id.
+        if let Ok(uuid) = resolved.collection.prefixes.stored(collection, id) {
             *answer = core_metadata::store::exists(
                 &mut core_metadata::store::Tx::Tenant(&mut tx),
                 &resolved.collection,
@@ -402,6 +410,7 @@ pub fn tools(records: RecordsState<RecordGate>) -> Tools {
         (QUERY, Kind::Query),
         (AGGREGATE, Kind::Aggregate),
         (SUBMIT, Kind::Submit),
+        (TRANSITION, Kind::Transition),
     ]
     .into_iter()
     .fold(Tools::new(), |tools, (key, kind)| {
@@ -411,6 +420,32 @@ pub fn tools(records: RecordsState<RecordGate>) -> Tools {
         });
         tools.with_step(key, tool)
     })
+    .with_step(
+        audit_record::KEY,
+        Arc::new(audit_record::AuditRecord {
+            records: shared.clone(),
+        }) as Arc<dyn StepTool>,
+    )
+    .with_step(
+        TRANSACTION,
+        Arc::new(transaction::Transaction {
+            records: shared.clone(),
+        }) as Arc<dyn StepTool>,
+    )
+    .with_step(
+        posting::POST,
+        Arc::new(posting::Ledger {
+            records: shared.clone(),
+            reverse: false,
+        }) as Arc<dyn StepTool>,
+    )
+    .with_step(
+        posting::REVERSE,
+        Arc::new(posting::Ledger {
+            records: shared,
+            reverse: true,
+        }) as Arc<dyn StepTool>,
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -421,6 +456,7 @@ enum Kind {
     Query,
     Aggregate,
     Submit,
+    Transition,
 }
 
 struct RecordTool {
@@ -576,6 +612,23 @@ fn operation(kind: Kind, parameters: &Value) -> Result<(String, ToolOperation), 
             ToolOperation::Update(id.clone(), document(&collection, Some(&id), parameters))
         }
         Kind::Delete => ToolOperation::Delete(id()?),
+        Kind::Transition => {
+            let id = id()?;
+            let transition = text("transition").ok_or_else(|| invalid_parameters("transition"))?;
+            let mut attributes = Map::new();
+            attributes.insert("transition".into(), json!(transition));
+            for key in ["lifecycle", "reason", "effectiveDate", "fields"] {
+                if let Some(value) = parameters.get(key) {
+                    attributes.insert(key.into(), value.clone());
+                }
+            }
+            let document = json!({"data": {
+                "type": "record-transitions",
+                "attributes": attributes,
+                "relationships": {"record": {"data": {"type": collection, "id": id}}},
+            }});
+            ToolOperation::Transition(id, Bytes::from(document.to_string()))
+        }
         Kind::Query => ToolOperation::List(query_params(&collection, parameters)?),
         Kind::Aggregate => ToolOperation::Aggregate(aggregate_params(parameters)?),
         // Built in the step's transaction ([`submission`]): its process is named by key.
@@ -620,9 +673,10 @@ async fn submission(
                 .await
                 .map_err(|_| FlowError::new(BUSY, "the process could not be read"))?;
         let process = process.ok_or_else(|| FlowError::new(NOT_APPLICABLE, "no approval process has that name"))?;
+        let process_id = records.wire_id("approval-processes", process);
         relationships.insert(
             "process".into(),
-            json!({"data": {"type": "approval-processes", "id": process.to_string()}}),
+            json!({"data": {"type": "approval-processes", "id": process_id}}),
         );
     }
     let mut data = Map::new();
@@ -685,6 +739,16 @@ fn is_name(name: &str) -> bool {
     chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// A field name, or a `MONEY` field's member `<name>.amount` or `<name>.currency` (spec p10/03
+/// R27); whether the name exists is the record API's to answer.
+fn is_field_name(name: &str) -> bool {
+    let base = name
+        .strip_suffix(".amount")
+        .or_else(|| name.strip_suffix(".currency"))
+        .unwrap_or(name);
+    is_name(base)
+}
+
 fn query_invalid(parameter: &str, cause: &str) -> FlowError {
     FlowError::new(QUERY_INVALID, format!("INVALID_QUERY at {parameter}: {cause}")).with_details(vec![Detail {
         code: "INVALID_QUERY".to_owned(),
@@ -704,7 +768,7 @@ fn filter_params(parameters: &Value, params: &mut Vec<(String, String)>) -> Resu
     let mut fields: Vec<_> = filter.iter().collect();
     fields.sort_by_key(|(field, _)| *field);
     for (field, conditions) in fields {
-        let Some(conditions) = conditions.as_object().filter(|_| is_name(field)) else {
+        let Some(conditions) = conditions.as_object().filter(|_| is_field_name(field)) else {
             return Err(query_invalid(
                 &format!("filter[{field}]"),
                 "a field takes an object of operators",
@@ -751,7 +815,7 @@ fn names(parameters: &Value, member: &str, parameter: &str) -> Result<Option<Str
     for item in items {
         let name = item.as_str().unwrap_or_default();
         let bare = name.strip_prefix('-').filter(|_| member == "sort").unwrap_or(name);
-        if !is_name(bare) {
+        if !is_field_name(bare) {
             return Err(query_invalid(parameter, "a name holds letters, digits and underscores"));
         }
         joined.push(name);
@@ -823,7 +887,7 @@ fn output(
             };
             Ok(json!({"type": collection, "id": id, "deleted": true}))
         }
-        Kind::Create | Kind::Update | Kind::Submit => {
+        Kind::Create | Kind::Update | Kind::Submit | Kind::Transition => {
             Ok(resource(document.and_then(|d| d.get("data")).ok_or_else(defect)?))
         }
         Kind::Query => {

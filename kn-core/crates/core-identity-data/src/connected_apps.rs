@@ -59,6 +59,14 @@ pub const SIGNUP_PROFILE_INVALID: &str = "SIGNUP_PROFILE_INVALID";
 pub const SIGNUP_PROFILE_NEEDS_SIGNUP: &str = "SIGNUP_PROFILE_NEEDS_SIGNUP";
 /// An `initiateLoginUri` of the wrong form, or of no redirect URI's origin.
 pub const INITIATE_LOGIN_URI: &str = "INITIATE_LOGIN_URI";
+/// `firstParty` without a public `authorization_code` app (kn-dev spec p10/15 R1).
+pub const FIRST_PARTY_NEEDS_PUBLIC_CODE: &str = "FIRST_PARTY_NEEDS_PUBLIC_CODE";
+/// `requireDpop` without a public app with `authorization_code` and `refresh_token` (R2).
+pub const REQUIRE_DPOP_NEEDS_PUBLIC_REFRESH: &str = "REQUIRE_DPOP_NEEDS_PUBLIC_REFRESH";
+/// `browserSessionBound: false` without `requireDpop` (R3).
+pub const SESSION_UNBOUND_NEEDS_DPOP: &str = "SESSION_UNBOUND_NEEDS_DPOP";
+/// `realtime` without `firstParty` (R11).
+pub const REALTIME_NEEDS_FIRST_PARTY: &str = "REALTIME_NEEDS_FIRST_PARTY";
 /// The profile a `signupProfile` of null means.
 pub const DEFAULT_SIGNUP_PROFILE: &str = "Portal User";
 /// The redirect URI query members a sign-in link's redemption answers with (RFC 6749 §4.1.2,
@@ -333,6 +341,45 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
     }
     errors.extend(permission_shape(permissions));
     errors.extend(portal_problems(record, code, public, &uris));
+    errors.extend(app_profile_problems(record, code, public, &grants));
+    errors
+}
+
+/// The customer-app members' rules (kn-dev spec p10/15 R1, R2, R3, R11), each at its pointer.
+/// A member that is absent is its default: `false`, and `true` for `browserSessionBound`.
+fn app_profile_problems(record: &Record, code: bool, public: bool, grants: &BTreeSet<&str>) -> Vec<FieldError> {
+    let mut errors = Vec::new();
+    let first_party = flag(record, "firstParty");
+    if first_party && !(public && code) {
+        errors.push(FieldError::new(
+            "firstParty",
+            FIRST_PARTY_NEEDS_PUBLIC_CODE,
+            "firstParty needs a public app with authorization_code".to_owned(),
+        ));
+    }
+    let dpop = flag(record, "requireDpop");
+    if dpop && !(public && code && grants.contains("refresh_token")) {
+        errors.push(FieldError::new(
+            "requireDpop",
+            REQUIRE_DPOP_NEEDS_PUBLIC_REFRESH,
+            "requireDpop needs a public app with authorization_code and refresh_token".to_owned(),
+        ));
+    }
+    let unbound = record.get("browserSessionBound").and_then(Value::as_bool) == Some(false);
+    if unbound && !dpop {
+        errors.push(FieldError::new(
+            "browserSessionBound",
+            SESSION_UNBOUND_NEEDS_DPOP,
+            "A grant that is not tied to a browser session needs requireDpop".to_owned(),
+        ));
+    }
+    if flag(record, "realtime") && !first_party {
+        errors.push(FieldError::new(
+            "realtime",
+            REALTIME_NEEDS_FIRST_PARTY,
+            "realtime needs firstParty".to_owned(),
+        ));
+    }
     errors
 }
 
@@ -588,6 +635,10 @@ impl ValidatorHook for Rules {
             "selfSignup",
             "signupProfile",
             "initiateLoginUri",
+            "firstParty",
+            "requireDpop",
+            "browserSessionBound",
+            "realtime",
         ]
         .iter()
         .map(|name| StoredRead::new(Trigger::AnyUpdate, collection.name(), name))

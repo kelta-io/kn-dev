@@ -49,9 +49,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::store::on_conn;
 use core_catalogs::Relationship;
 use core_events::{ConfigChange, ConfigChanged, emit_config_changed, emit_platform_config_changed};
-use core_model::{Collection, Kind, SystemCollectionRegistry, Tenancy};
+use core_model::{Collection, Kind, Origin, SystemCollectionRegistry, Tenancy};
 use core_outbox::{Emitter, Event, RecordChange, RecordWrite, record_key, record_subject};
 use core_protection::FieldKeys;
 use futures::FutureExt as _;
@@ -114,6 +115,14 @@ pub struct Request<'a> {
     approval: Option<Approval>,
     /// A bulk record job's row (kn-dev spec p6/09 C19): set only by [`Request::bulk`].
     bulk: Option<Uuid>,
+    /// A calculation run's result row (kn-dev spec p10/06 R10, R22): set only by [`Request::calculation`].
+    calculation: Option<Uuid>,
+    /// Whether the defined-values stage re-resolves and re-pins every field it judges (kn-dev spec
+    /// p10/11 R39): set only by [`Request::revalidating`].
+    revalidating: bool,
+    /// The transition this write fires (kn-dev spec p10/01 R11): the one writer of a bound field.
+    /// Set only by [`Request::transitioning`].
+    transition: Option<Transitioning<'a>>,
     /// What this request's writes share (kn-dev spec p4/11 C18): one instant, one budget. A write
     /// with none gets its own.
     session: Option<&'a WriteSession>,
@@ -123,6 +132,16 @@ pub struct Request<'a> {
     /// `query.cascade.max-records` for this writer (kn-dev spec p9/03 R29: a master's move takes
     /// its children); `None` is unbounded, for a writer that keeps integrity.
     cascade_max: Option<u64>,
+}
+
+/// The transition a write fires (kn-dev spec p10/01 R11, R14): stage 4b admits its lifecycle's
+/// bound field, and stage 8a judges its guard.
+#[derive(Clone, Copy, Debug)]
+pub struct Transitioning<'a> {
+    /// The lifecycle's name.
+    pub lifecycle: &'a str,
+    /// The transition's name.
+    pub transition: &'a str,
 }
 
 /// What [`Request::approval_outcome`] adds to the `APPROVALS` writer: the request it acts for and
@@ -181,6 +200,9 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            calculation: None,
+            revalidating: false,
+            transition: None,
         }
     }
 
@@ -215,12 +237,42 @@ impl<'a> Request<'a> {
             }),
             approval: None,
             bulk: None,
+            calculation: None,
+            revalidating: false,
+            transition: None,
         }
     }
 
     /// The run that writes, on a record tool's write (kn-dev spec p3/06 C11).
     pub fn flow_run(&self) -> Option<Uuid> {
         self.workflow.map(|workflow| workflow.run)
+    }
+
+    /// The same request firing `transition` (kn-dev spec p10/01 R11): the transition engine's
+    /// write of the bound field. Scan-pinned to [`crate::lifecycles`].
+    #[must_use]
+    pub(crate) fn transitioning(mut self, transition: Transitioning<'a>) -> Self {
+        self.transition = Some(transition);
+        self
+    }
+
+    /// The transition this write fires.
+    pub fn transition(&self) -> Option<Transitioning<'a>> {
+        self.transition
+    }
+
+    /// Whether the caller holds `permission` explicitly on `collection` (kn-dev spec p10/01 R16,
+    /// p2/47 C3): no shortcut for a broad permission.
+    pub fn holds(&self, collection: &str, permission: &str) -> bool {
+        self.admissions
+            .and_then(|admissions| admissions.entry(collection))
+            .is_some_and(|entry| entry.holds(permission))
+    }
+
+    /// Whether this write's actor is a record session's, a flow's or a bulk row's, or the approvals
+    /// writer: every writer that meets lifecycles (kn-dev spec p10/01 R11).
+    pub(crate) fn meets_lifecycles(&self) -> bool {
+        !matches!(self.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS)
     }
 
     /// A bulk record job's row as the job's owner `actor`, admitted by `admissions` (kn-dev spec
@@ -241,7 +293,43 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: Some(job),
+            calculation: None,
+            revalidating: false,
+            transition: None,
         }
+    }
+
+    /// A calculation run's result row as the run's owner `actor`, admitted by `admissions` (kn-dev
+    /// spec p10/06 R10, R22): every stage runs as for [`Request::caller`] (the owner's own field
+    /// access, validation rules and unique constraints); its history source is `CALCULATION`.
+    /// Scan-pinned to core-kn's calculation engine.
+    pub fn calculation(
+        actor: &'a Actor,
+        admissions: &'a Admissions,
+        correlation_id: Option<&'a str>,
+        run: Uuid,
+    ) -> Self {
+        let mut request = Self::caller(actor, admissions, correlation_id, None);
+        request.calculation = Some(run);
+        request
+    }
+
+    /// This write re-resolves the set of every `DEFINED_VALUES` field it carries and re-pins it
+    /// (kn-dev spec p10/11 R39): the re-validation run's write. The values are still judged by the
+    /// stage, as the caller; a failure writes nothing.
+    pub fn revalidating(mut self) -> Self {
+        self.revalidating = true;
+        self
+    }
+
+    /// Whether [`Request::revalidating`] was called.
+    pub fn is_revalidating(&self) -> bool {
+        self.revalidating
+    }
+
+    /// The calculation run whose result row writes (kn-dev spec p10/06 R10).
+    pub fn calculation_run(&self) -> Option<Uuid> {
+        self.calculation
     }
 
     /// The bulk record job whose row writes (kn-dev spec p6/09 C19).
@@ -283,6 +371,9 @@ impl<'a> Request<'a> {
                 via,
             }),
             bulk: None,
+            calculation: None,
+            revalidating: false,
+            transition: None,
         }
     }
 
@@ -353,12 +444,16 @@ impl<'a> Request<'a> {
 
     /// A record version's `change_source`: `WORKFLOW` for a record tool's write, else the actor's
     /// (spec p2/30 C6).
-    fn data_change_source(&self) -> history::ChangeSource {
-        match (self.workflow, self.approval, self.bulk) {
-            (Some(_), _, _) => history::ChangeSource::Workflow,
-            (None, Some(_), _) => history::ChangeSource::Approval,
-            (None, None, Some(_)) => history::ChangeSource::Bulk,
-            (None, None, None) => self.actor.data_change_source(),
+    pub(crate) fn data_change_source(&self) -> history::ChangeSource {
+        if self.revalidating && self.workflow.is_none() {
+            return history::ChangeSource::Revalidation;
+        }
+        match (self.workflow, self.approval, self.bulk, self.calculation) {
+            (Some(_), _, _, _) => history::ChangeSource::Workflow,
+            (None, Some(_), _, _) => history::ChangeSource::Approval,
+            (None, None, Some(_), _) => history::ChangeSource::Bulk,
+            (None, None, None, Some(_)) => history::ChangeSource::Calculation,
+            (None, None, None, None) => self.actor.data_change_source(),
         }
     }
 
@@ -390,6 +485,9 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            calculation: None,
+            revalidating: false,
+            transition: None,
         }
     }
 
@@ -414,6 +512,9 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            calculation: None,
+            revalidating: false,
+            transition: None,
         }
     }
 
@@ -524,6 +625,9 @@ impl<'a> Request<'a> {
             workflow: None,
             approval: None,
             bulk: None,
+            calculation: None,
+            revalidating: false,
+            transition: None,
         }
     }
 }
@@ -575,6 +679,28 @@ impl Written {
     }
 }
 
+/// What a seal check guards: a delete, and whether the write is an erasure (kn-dev spec p10/08).
+#[derive(Clone, Copy)]
+struct SealMode<'a> {
+    delete: bool,
+    erasure: bool,
+    /// The override permissions an erasure's confirmer held (kn-dev spec p10/08 R43).
+    overrides: Option<&'a BTreeSet<String>>,
+}
+
+impl SealMode<'_> {
+    const WRITE: Self = Self {
+        delete: false,
+        erasure: false,
+        overrides: None,
+    };
+    const DELETE: Self = Self {
+        delete: true,
+        erasure: false,
+        overrides: None,
+    };
+}
+
 /// The write pipeline, shared by every write path.
 #[derive(Clone)]
 pub struct Pipeline {
@@ -589,6 +715,9 @@ pub struct Pipeline {
     input_only: Option<Arc<InputOnly>>,
     record_lock: Option<Arc<dyn RecordLock>>,
     judged_cycles: Option<Arc<BTreeSet<NodeId>>>,
+    group_checks: crate::group_check::GroupChecks,
+    host: Option<Arc<dyn crate::lookups::HostSource>>,
+    settings: Option<kn_settings::Settings>,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -733,7 +862,57 @@ impl Pipeline {
             input_only: None,
             record_lock: None,
             judged_cycles: None,
+            group_checks: crate::group_check::GroupChecks::default(),
+            host: None,
+            settings: None,
         }
+    }
+
+    /// The source of the reference data a tenant's formulas read (kn-dev spec p10/05 R2, R26);
+    /// wired once, in `main()`. None by default: a pipeline without one refuses `LOOKUP` and `DECIDE`.
+    #[must_use]
+    pub fn with_host_source(mut self, source: Arc<dyn crate::lookups::HostSource>) -> Self {
+        self.host = Some(source);
+        self
+    }
+
+    /// The wired source of the formulas' reference data, for the flow tool `lookup.evaluate`.
+    pub fn host_source(&self) -> Option<Arc<dyn crate::lookups::HostSource>> {
+        self.host.clone()
+    }
+
+    /// The reference data of `tenant`'s formulas, when a source is wired.
+    pub async fn host_data(&self, tenant: kn_db::TenantId) -> Option<crate::lookups::HostData> {
+        match &self.host {
+            Some(source) => Some(source.data(tenant).await),
+            None => None,
+        }
+    }
+
+    /// The group checks every write runs once before its commit (kn-dev spec p10/02 R22); wired
+    /// once, in `main()`. None by default.
+    #[must_use]
+    pub fn with_group_checks(mut self, checks: crate::group_check::GroupChecks) -> Self {
+        self.group_checks = checks;
+        self
+    }
+
+    /// The settings stage 9 reads for a number series: its `assignWhen` formula limits and the cap
+    /// on its scope values (kn-dev spec p10/04 R26, R30); wired once, in `main()`.
+    #[must_use]
+    pub fn with_settings(mut self, settings: kn_settings::Settings) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+
+    /// The settings wired to this pipeline, when any.
+    pub fn settings(&self) -> Option<&kn_settings::Settings> {
+        self.settings.as_ref()
+    }
+
+    /// The registered group checks.
+    pub fn group_checks(&self) -> &crate::group_check::GroupChecks {
+        &self.group_checks
     }
 
     /// Checks every update and delete of a user collection's record against `lock` (kn-dev spec
@@ -926,11 +1105,126 @@ impl Pipeline {
         self
     }
 
+    /// The seal admission (kn-dev spec p2/47 R5, R13): the stored record `before`, loaded under its
+    /// row lock, against the active seal rules of `collection`, for an update with `body` or a
+    /// delete. Every writer is bound but a platform writer other than the approvals writer (R7):
+    /// platform infrastructure loads and repairs records whatever a tenant's rules say. The
+    /// receipts of a used override's audit event.
+    #[allow(clippy::too_many_arguments)]
+    async fn seal(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: &Record,
+        body: Option<&Record>,
+        mode: SealMode<'_>,
+    ) -> Result<Vec<PendingReceipt>, WriteError> {
+        let SealMode {
+            delete,
+            erasure,
+            overrides,
+        } = mode;
+        let platform =
+            !erasure && matches!(request.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS);
+        if collection.seals.is_empty() || platform {
+            return Ok(Vec::new());
+        }
+        let mut receipts = Vec::new();
+        for (_, hook) in self.hooks.every_seal() {
+            let context = self.context(collection, request);
+            receipts.extend(
+                hook.check(
+                    context,
+                    tx,
+                    crate::hooks::SealedWrite {
+                        before,
+                        body,
+                        delete,
+                        erasure,
+                        overrides,
+                    },
+                )
+                .await?,
+            );
+        }
+        Ok(receipts)
+    }
+
+    /// The legal hold admission (kn-dev spec p10/08 R31, R32): a held record is not deleted, and is
+    /// not updated while its hold freezes updates, but by a caller holding `MANAGE_LEGAL_HOLDS`.
+    /// A platform writer is exempt (R31), as it is from a seal; so is an erasure, which checks the
+    /// hold itself and reports `held`. One probe of the `legal_hold` rows, no cache.
+    async fn hold(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: &Record,
+        delete: bool,
+    ) -> Result<(), WriteError> {
+        if collection.origin != Origin::User || matches!(request.actor, Actor::Platform(_)) {
+            return Ok(());
+        }
+        let Some(settings) = self.settings.as_ref() else {
+            return Ok(());
+        };
+        let Some(hold) = crate::erasure::matching(tx, collection, before, settings).await? else {
+            return Ok(());
+        };
+        if delete || (hold.freeze && !request.holds(collection.name(), crate::erasure::MANAGE_LEGAL_HOLDS)) {
+            return Err(WriteError::record_on_hold(&hold.name));
+        }
+        Ok(())
+    }
+
+    /// The guard of the transition `request` fires (kn-dev spec p10/01 R5, R16): judged on the
+    /// merged record, once, with the stored one as the prior value.
+    async fn guard(
+        &self,
+        tx: &Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: &Record,
+        body: &Record,
+    ) -> Result<(), WriteError> {
+        let Some(fired) = request.transition() else {
+            return Ok(());
+        };
+        let mut after = before.clone();
+        after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
+        for (_, hook) in self.hooks.every_lifecycle() {
+            let context = self.context(collection, request);
+            let write = crate::hooks::GuardedWrite {
+                lifecycle: fired.lifecycle,
+                transition: fired.transition,
+                before,
+                after: &after,
+            };
+            hook.check(context, tx.tenant(), write).await?;
+        }
+        Ok(())
+    }
+
+    /// The guards of `collection`'s lifecycles on the stored `record` (kn-dev spec p10/01 R19).
+    pub async fn guards(
+        &self,
+        collection: &Collection,
+        tenant: Option<kn_db::TenantId>,
+        record: &Record,
+    ) -> Result<BTreeMap<(String, String), bool>, WriteError> {
+        let mut all = BTreeMap::new();
+        for (_, hook) in self.hooks.every_lifecycle() {
+            all.extend(hook.guards(collection, tenant, record).await?);
+        }
+        Ok(all)
+    }
+
     /// Stage 8a (spec p2/26): the rules of `collection` over the final merged record. A warning
     /// names a field only if the caller may see it.
     async fn rules(
         &self,
-        tx: &Tx<'_, '_>,
+        tx: &mut Tx<'_, '_>,
         request: &Request<'_>,
         collection: &Collection,
         before: Option<&Record>,
@@ -946,7 +1240,7 @@ impl Pipeline {
         let mut warnings = Vec::new();
         for (_, hook) in self.hooks.every_rules() {
             let context = self.context(collection, request);
-            warnings.extend(hook.check(context, tx.tenant(), before.is_none(), &after).await?);
+            warnings.extend(hook.check(context, tx, before.is_none(), before, &after).await?);
         }
         for warning in &mut warnings {
             if warning
@@ -1058,7 +1352,16 @@ impl Pipeline {
         if request.in_cascade || collection.rollups.is_empty() {
             return Ok(Vec::new());
         }
-        let parents = crate::rollups::parents_of(collection, before, after);
+        let mut parents = crate::rollups::parents_of(collection, before, after);
+        // Kn-dev spec p10/04 R12: a posting group's entries leave their parents to its last one,
+        // which recomputes each once.
+        if let (Some(session), Some(stamp)) = (request.session, request.session.and_then(WriteSession::ledger_stamp)) {
+            if !stamp.last {
+                session.defer_rollups(parents);
+                return Ok(Vec::new());
+            }
+            parents.extend(session.take_deferred_rollups());
+        }
         self.maintain_rollups(tx, request, collection, parents).await
     }
 
@@ -1090,6 +1393,24 @@ impl Pipeline {
     /// The system collections.
     pub fn registry(&self) -> &SystemCollectionRegistry {
         &self.registry
+    }
+
+    /// The wire id (kn-dev spec p10/09 R14) of the stored id `id` of the system collection or
+    /// register resource `collection`.
+    pub fn wire_id(&self, collection: &str, id: impl std::fmt::Display) -> String {
+        self.registry.prefixes().wire(collection, &id.to_string())
+    }
+
+    /// A hand-built resource object with its ids as wire ids (see [`core_model::Prefixes::wire_resource`]).
+    pub fn wire_resource(&self, resource: &mut serde_json::Value, attributes: &[(&str, &str)]) {
+        self.registry.prefixes().wire_resource(resource, attributes);
+    }
+
+    /// The stored UUID of a request's wire id of the system collection or register resource
+    /// `collection` (R21): `None` for a malformed, wrong-prefix or bare id, which the caller answers
+    /// as an unknown record.
+    pub fn stored_id(&self, collection: &str, text: &str) -> Option<Uuid> {
+        self.registry.prefixes().stored(collection, text).ok()
     }
 
     /// The system collections, shared.
@@ -1142,6 +1463,7 @@ impl Pipeline {
             pipeline: self,
             admissions: request.admissions,
             in_cascade: request.in_cascade,
+            calculation: request.calculation.is_some(),
         }
     }
 
@@ -1177,6 +1499,13 @@ impl Pipeline {
     /// entry for `collection`, whose closure flags may close the write. The record routes answer
     /// these first with their pointers; this is the assertion a path that skipped them meets.
     fn admit(&self, request: &Request<'_>, collection: &Collection, write: Option<Write>) -> Result<(), WriteError> {
+        // Kn-dev spec p10/14 R46: a `read-only` impersonation writes nothing, whatever the route.
+        if request.actor.is_read_only_impersonation() {
+            return Err(WriteError::Refused {
+                code: "IMPERSONATION_READ_ONLY",
+                detail: "This support session can only read".into(),
+            });
+        }
         module_host_scope(request.actor, collection)?;
         native_module_scope(request.actor, collection)?;
         connected_apps_scope(request.actor, collection)?;
@@ -1186,6 +1515,7 @@ impl Pipeline {
         sandbox_scope(request.actor, collection)?;
         api_tools_scope(request.actor, collection)?;
         bulk_jobs_scope(request.actor, collection)?;
+        llm_calls_scope(request.actor, collection)?;
         org_invitations_scope(request.actor, collection)?;
         org_node_provision_scope(request.actor, collection, matches!(write, Some(Write::Create)))?;
         org_node_purge_scope(request.actor, collection, matches!(write, Some(Write::Update)))?;
@@ -1349,9 +1679,13 @@ impl Pipeline {
         if api {
             let write = if stored.is_some() { "edit" } else { "create" };
             let entry = request.admissions.and_then(|a| a.entry(collection.name()));
-            let restricted = entry
-                .as_ref()
-                .is_none_or(|entry| body.keys().chain(protected.names()).any(|name| entry.restricts(name)));
+            let restricted = entry.as_ref().is_none_or(|entry| {
+                body.keys()
+                    .chain(protected.names())
+                    // Kn-dev spec p10/01 R16: the transition is the authorization of the bound field.
+                    .filter(|name| !crate::lifecycles::fires(request, collection, name))
+                    .any(|name| entry.restricts(name))
+            });
             if restricted {
                 return Err(WriteError::Forbidden(admission::forbidden_detail(
                     write,
@@ -1446,6 +1780,18 @@ impl Pipeline {
         if !refused.is_empty() {
             return Err(WriteError::Validation(refused));
         }
+        // 4a (kn-dev spec p10/04 R4, R10): a posting's values for the ledger's system fields, put
+        // on after the caller's own were refused above; no other path writes them.
+        if collection.ledger.is_some()
+            && stored.is_none()
+            && let Some(stamp) = request.session.and_then(WriteSession::ledger_stamp)
+        {
+            body.extend(stamp.values());
+        }
+        // 4b (kn-dev spec p10/01 R11, R12): a lifecycle's bound field changes only by a transition.
+        if request.meets_lifecycles() && !collection.lifecycles.is_empty() {
+            crate::lifecycles::managed(request, collection, &mut body, stored, &normalized)?;
+        }
         // 5. (R7, C8): one rule for collection- and field-level immutability.
         if let Some(stored) = stored {
             let mut refused = Vec::new();
@@ -1460,6 +1806,22 @@ impl Pipeline {
                     body.remove(&name);
                 } else {
                     refused.push(FieldError::new(&name, "immutable", render("immutable", &[])));
+                }
+            }
+            // Kn-dev spec p10/04 R25: a scope field is immutable on a record that holds a number
+            // of its series: moving it would put the document in two series.
+            for series in &collection.fields {
+                let Some(scope) = series.spec.auto_number.as_ref().and_then(|a| a.scope.as_ref()) else {
+                    continue;
+                };
+                let (Some(name), true) = (&scope.field, stored.get(series.name()).is_some_and(|v| !v.is_null())) else {
+                    continue;
+                };
+                if let Some(value) = body.get(name)
+                    && normalized(name, value) != *stored.get(name).unwrap_or(&Value::Null)
+                    && !refused.iter().any(|e| e.field.as_deref() == Some(name.as_str()))
+                {
+                    refused.push(FieldError::new(name, "immutable", render("immutable", &[])));
                 }
             }
             if !refused.is_empty() {
@@ -1575,6 +1937,16 @@ impl Pipeline {
         if !errors.is_empty() {
             return Err(WriteError::Validation(errors));
         }
+        // Kn-dev spec p2/48 R6: an inverted range never reaches the database.
+        let errors = crate::range_keys::validate_record(collection, body, stored);
+        if !errors.is_empty() {
+            return Err(WriteError::Validation(errors));
+        }
+        // Kn-dev spec p10/04 R7: an entry's amount is never zero.
+        let errors = crate::ledger_group::validate_record(collection, body);
+        if !errors.is_empty() {
+            return Err(WriteError::Validation(errors));
+        }
         // Kn-dev spec p2/42 R15: a hierarchical self lookup never closes a cycle.
         crate::hierarchy::check(tx, collection, body, stored).await?;
         let validators = &self.hooks.of(collection.name()).validators;
@@ -1660,6 +2032,11 @@ impl Pipeline {
         fixed: Option<Uuid>,
     ) -> Result<Written, WriteError> {
         refuse_protected(collection, &body)?;
+        // The key is made available first (spec p10/18 R8, R10, R16): a cache hit is the common
+        // case, and no row is read or locked yet when a cold one asks the provider.
+        protected
+            .ensure_key(self.field_keys.as_deref(), tx.tenant().map(|t| t.as_uuid()))
+            .await?;
         self.check_security_footprint(collection, None)?;
         self.fence(tx, collection).await?;
         let own_session;
@@ -1679,6 +2056,10 @@ impl Pipeline {
             .await?;
         personal::refuse_named_owner(collection, &body)?;
         let mut body = self.screen(tx, request, collection, body, &protected, None)?;
+        // 4b (kn-dev spec p10/01 R12): a create without the state takes the lifecycle's initial one.
+        if request.meets_lifecycles() {
+            crate::lifecycles::initial(collection, &mut body);
+        }
         // 5b.
         Self::owner_stage(request, collection, None, &mut body)?;
         // 6.
@@ -1716,6 +2097,19 @@ impl Pipeline {
             .await
             .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        // 7b (kn-dev spec p10/11): defined values resolve, pin and validate.
+        crate::defined_write::stage(
+            &self.registry,
+            self.settings.as_ref(),
+            tx,
+            request,
+            collection,
+            None,
+            &mut body,
+            session.now(),
+        )
+        .await
+        .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
         // 7a (kn-dev spec p9/03 R28): references every reader of the record reads.
         crate::placement::references(tx, &self.registry, collection, None, &body).await?;
         // 8, the module validators.
@@ -1762,7 +2156,7 @@ impl Pipeline {
             body.insert("createdBy".into(), actor_id.clone());
             body.insert("updatedBy".into(), actor_id);
         }
-        crate::auto_number::assign(tx, request, collection, &mut body).await?;
+        crate::auto_number::assign(tx, request, self.settings.as_ref(), collection, None, &mut body).await?;
         // 9a: after the id, so a hook can name the row.
         let mut stored_first = Vec::new();
         for (_, hook) in &self.hooks.of(collection.name()).pre_store {
@@ -1782,7 +2176,9 @@ impl Pipeline {
             }
         }
         // 10.
-        let sealed = protected.seal(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)?;
+        let sealed = protected
+            .seal_ready(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)
+            .await?;
         let mut stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
         // 10a.
         if !withheld.is_empty() {
@@ -1801,9 +2197,17 @@ impl Pipeline {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
         }
+        for (_, hook) in self.hooks.every_effects() {
+            let context = self.context(collection, request);
+            effects.extend(hook.after_write(context, tx, None, &stored).await?);
+        }
         for hook in own {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
+        }
+        // 10b′ (kn-dev spec p10/01 R12): the stage trail's first row.
+        if request.meets_lifecycles() {
+            crate::lifecycles::created(self, tx, request, collection, &stored).await?;
         }
         // 10c.
         effects.extend(self.rollups(tx, request, collection, None, Some(&stored)).await?);
@@ -1871,6 +2275,7 @@ impl Pipeline {
     ) -> Result<Record, WriteError> {
         self.update_admission(tx, request, collection, id, precondition, None)
             .await
+            .map(|(before, _)| before)
     }
 
     /// The steps of an update before its stages: see [`Pipeline::admit_update`].
@@ -1882,9 +2287,14 @@ impl Pipeline {
         id: Uuid,
         precondition: Precondition<'_>,
         body: Option<&Record>,
-    ) -> Result<Record, WriteError> {
+    ) -> Result<(Record, Vec<PendingReceipt>), WriteError> {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
+        }
+        // Kn-dev spec p10/04 R3: an entry is never edited or deleted, by anyone; first, before
+        // the lock, the field stages and any seal or approval.
+        if collection.ledger.is_some() {
+            return Err(WriteError::ledger_append_only(collection.name()));
         }
         self.check_security_footprint(collection, Some(id))?;
         self.fence(tx, collection).await?;
@@ -1896,8 +2306,32 @@ impl Pipeline {
             .ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
-        // Kn-dev spec p3/11 C11: after the owner scope's `404`, before the stale write.
         let checked = precondition(&before);
+        // Kn-dev spec p10/08 R31, R32, R37: a held record, an erased one.
+        if !matches!(checked, Err(WriteError::NotFound)) {
+            self.hold(tx, request, collection, &before, false).await?;
+            if let Some(body) = body
+                && !matches!(request.actor, Actor::Platform(_))
+            {
+                let refused = crate::erasure::refused_on_erased(collection, &before, body);
+                if !refused.is_empty() {
+                    return Err(WriteError::record_erased(refused));
+                }
+            }
+        }
+        // Kn-dev spec p2/47 R13: after the owner scope's `404`, the personal reach and the
+        // placement, before the stale write and the approval lock. An admission with no body can
+        // not be audited as an override, so it overrides nothing.
+        let mut overrides = Vec::new();
+        if !matches!(checked, Err(WriteError::NotFound)) {
+            overrides = self
+                .seal(tx, request, collection, &before, body, SealMode::WRITE)
+                .await?;
+            if body.is_none() && !overrides.is_empty() {
+                return Err(crate::seal::refuse_unbodied(collection, &before));
+            }
+        }
+        // Kn-dev spec p3/11 C11: after the owner scope's `404`, before the stale write.
         if !matches!(checked, Err(WriteError::NotFound)) {
             self.lock_check(tx, request, collection, id, Access::Update).await?;
         }
@@ -1906,7 +2340,7 @@ impl Pipeline {
         // 1a.
         self.access(tx, request, collection, Access::Update, Some(&before), body)
             .await?;
-        Ok(before)
+        Ok((before, overrides))
     }
 
     /// [`Pipeline::update`] with `precondition` checked on the locked record before stage 1a
@@ -1923,6 +2357,11 @@ impl Pipeline {
         precondition: Precondition<'_>,
     ) -> Result<Written, WriteError> {
         refuse_protected(collection, &body)?;
+        // The key is made available first (spec p10/18 R8, R10, R16): a cache hit is the common
+        // case, and no row is read or locked yet when a cold one asks the provider.
+        protected
+            .ensure_key(self.field_keys.as_deref(), tx.tenant().map(|t| t.as_uuid()))
+            .await?;
         let own_session;
         let session = match request.session {
             Some(session) => session,
@@ -1931,7 +2370,7 @@ impl Pipeline {
                 &own_session
             }
         };
-        let before = self
+        let (before, overrides) = self
             .update_admission(tx, request, collection, id, precondition, Some(&body))
             .await?;
         personal::refuse_named_owner(collection, &body)?;
@@ -1961,6 +2400,19 @@ impl Pipeline {
             .await
             .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 7b (kn-dev spec p10/11): defined values resolve, pin and validate.
+        crate::defined_write::stage(
+            &self.registry,
+            self.settings.as_ref(),
+            tx,
+            request,
+            collection,
+            Some(&before),
+            &mut body,
+            session.now(),
+        )
+        .await
+        .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         // 7a (kn-dev spec p9/03 R28).
         crate::placement::references(tx, &self.registry, collection, Some(&before), &body).await?;
         // 8, the module validators.
@@ -1975,6 +2427,8 @@ impl Pipeline {
             .rules(tx, request, collection, Some(&before), &body)
             .await
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 8a, the transition's guard (kn-dev spec p10/01 R16).
+        self.guard(tx, request, collection, &before, &body).await?;
         // 8a′.
         self.applicability(
             tx,
@@ -1991,7 +2445,7 @@ impl Pipeline {
         // 8b.
         self.quota(tx, request, collection, Some(&before), &body).await?;
         // 9a.
-        let mut stored_first = Vec::new();
+        let mut stored_first = overrides;
         for (_, hook) in &self.hooks.of(collection.name()).pre_store {
             let context = self.context(collection, request);
             stored_first.extend(hook.before_store(context, tx, Some(&before), &mut body).await?);
@@ -2008,19 +2462,35 @@ impl Pipeline {
             );
             body.insert("updatedBy".into(), actor_id);
         }
-        // 10.
-        let sealed = protected.seal(
-            self.field_keys.as_deref(),
-            tx.tenant().map(|t| t.as_uuid()),
+        // 9, R26: a series that waits for its condition takes its number here.
+        crate::auto_number::assign(
+            tx,
+            request,
+            self.settings.as_ref(),
             collection,
-            id,
-        )?;
+            Some(&before),
+            &mut body,
+        )
+        .await?;
+        // 10.
+        let sealed = protected
+            .seal_ready(
+                self.field_keys.as_deref(),
+                tx.tenant().map(|t| t.as_uuid()),
+                collection,
+                id,
+            )
+            .await?;
         let stored = store::update_sealed(tx, collection, id, &body, &sealed)
             .await?
             .ok_or(WriteError::NotFound)?;
         // 10b.
         let mut effects = stored_first;
         for (_, hook) in &self.hooks.of(collection.name()).effects {
+            let context = self.context(collection, request);
+            effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);
+        }
+        for (_, hook) in self.hooks.every_effects() {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);
         }
@@ -2103,6 +2573,11 @@ impl Pipeline {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
+        // Kn-dev spec p10/04 R3: an entry is never edited or deleted, by anyone; first, before
+        // the lock, the field stages and any seal or approval.
+        if collection.ledger.is_some() {
+            return Err(WriteError::ledger_append_only(collection.name()));
+        }
         self.check_security_footprint(collection, Some(id))?;
         self.fence(tx, collection).await?;
         // Kn-dev spec p9/03 R27: before the lock, which finds no ancestor's record.
@@ -2112,10 +2587,30 @@ impl Pipeline {
             .await?
             .ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
+        // Kn-dev spec p10/04 R27: a record that holds a gapless number is never deleted.
+        for field in &collection.fields {
+            if field.spec.auto_number.as_ref().is_some_and(|a| a.gapless)
+                && before.get(field.name()).is_some_and(|v| !v.is_null())
+            {
+                return Err(WriteError::number_retained(field.name()));
+            }
+        }
         personal::check_reach(collection, &before, self.personal_owner)?;
         // Kn-dev spec p9/12 R25: a record at a frozen node is not deleted (but by the purge).
         crate::placement::stored_frozen(tx, collection, &before, true).await?;
         let checked = precondition(&before);
+        // Kn-dev spec p10/08 R31: a held record is not deleted.
+        if !matches!(checked, Err(WriteError::NotFound)) {
+            self.hold(tx, request, collection, &before, true).await?;
+        }
+        // Kn-dev spec p2/47 R13: before the stale write and the approval lock.
+        let overrides = match checked {
+            Err(WriteError::NotFound) => Vec::new(),
+            _ => {
+                self.seal(tx, request, collection, &before, None, SealMode::DELETE)
+                    .await?
+            }
+        };
         let locked = match checked {
             Err(WriteError::NotFound) => false,
             _ => self.lock_check(tx, request, collection, id, Access::Delete).await?,
@@ -2146,12 +2641,15 @@ impl Pipeline {
         if let Some((runtime, call)) = self.stage(request, collection, session) {
             runtime.before_delete(call, tx, &before).await?;
         }
-        let mut prepared = Vec::new();
+        let mut prepared = overrides;
         for (_, guard) in self.hooks.every_delete_guards().iter().chain(&hooks.delete_guards) {
             let context = self.context(collection, request);
             prepared.extend(guard.prepare(context, tx, &before).await?);
         }
         let deleted = store::delete(tx, collection, id).await?.ok_or(WriteError::NotFound)?;
+        // Kn-dev spec p10/17 R16: a hard delete leaves a tombstone in the same transaction, so an
+        // extraction tool sees the record go; a rollback rolls it back with the delete.
+        crate::tombstone::write(tx, collection, id, &deleted, request).await?;
         if let Some(apply) = &self.apply {
             apply.removed(collection.name(), id);
         }
@@ -2185,6 +2683,148 @@ impl Pipeline {
             pending: prepared,
             changed: true,
             warnings: Vec::new(),
+        })
+    }
+
+    /// The erase operation (kn-dev spec p10/08 R11): the only code that anonymizes or erases a
+    /// user-collection record, in the caller's transaction, bound to the record's node. In order:
+    /// the hold check (R30), the approval lock, the seal check (R43), the write or the delete, the
+    /// history scrub and the search removal (R14), the tombstone (R16). Idempotent: an anonymized
+    /// or missing record is `skipped-already`. The events and the request's items are the caller's.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn erase(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        mode: crate::erasure::Mode,
+        cause: crate::erasure::Cause<'_>,
+        pending: &mut Vec<PendingReceipt>,
+    ) -> Result<crate::erasure::Outcome, WriteError> {
+        use crate::erasure::{self, Mode, Outcome};
+        if collection.origin != Origin::User {
+            return Err(WriteError::Internal(
+                "only a user collection's records are erased".to_owned(),
+            ));
+        }
+        self.fence(tx, collection).await?;
+        let Some(before) = store::find(tx, collection, id, true).await? else {
+            return Ok(Outcome::SkippedAlready);
+        };
+        let done = before
+            .get(core_model::tree::ERASED_AT_FIELD)
+            .is_some_and(|v| !v.is_null());
+        if done && mode == Mode::Anonymize {
+            return Ok(Outcome::SkippedAlready);
+        }
+        if let Some(settings) = self.settings.as_ref()
+            && let Some(hold) = erasure::matching(tx, collection, &before, settings).await?
+        {
+            return Ok(Outcome::Held(hold.name));
+        }
+        if let Some(lock) = &self.record_lock
+            && lock.probe(tx, collection.name(), id).await?.is_some()
+        {
+            return Ok(Outcome::Locked);
+        }
+        let instead = mode == Mode::Delete && !collection.erasure_delete_allowed;
+        let delete = mode == Mode::Delete && !instead;
+        let now = jiff::Timestamp::now().to_string();
+        let body = erasure::anonymize_body(collection, id, &now);
+        match self
+            .seal(
+                tx,
+                request,
+                collection,
+                &before,
+                (!delete).then_some(&body),
+                SealMode {
+                    delete,
+                    erasure: true,
+                    overrides: cause.overrides,
+                },
+            )
+            .await
+        {
+            Ok(_) => {}
+            Err(WriteError::Conflict { code, .. }) if code == crate::seal::RECORD_SEALED => return Ok(Outcome::Sealed),
+            Err(e) => return Err(e),
+        }
+        let node = before
+            .get(core_model::tree::ORG_NODE_FIELD)
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse::<Uuid>().ok());
+        let erased = erasure::erased_fields(collection);
+        let names: Vec<String> = erased.iter().map(|f| f.name.clone()).collect();
+        let (keys, field_ids) = erasure::history_keys(collection, &erased);
+        if delete {
+            let savepoint = sqlx::query("SAVEPOINT kn_erase");
+            on_conn!(tx, |conn| savepoint.execute(conn).await)?;
+            match store::delete(tx, collection, id).await {
+                Ok(_) => {}
+                Err(WriteError::Database(e))
+                    if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503") =>
+                {
+                    let back = sqlx::query("ROLLBACK TO SAVEPOINT kn_erase");
+                    on_conn!(tx, |conn| back.execute(conn).await)?;
+                    return Ok(Outcome::BlockedInUse);
+                }
+                Err(e) => return Err(e),
+            }
+            let release = sqlx::query("RELEASE SAVEPOINT kn_erase");
+            on_conn!(tx, |conn| release.execute(conn).await)?;
+            crate::tombstone::write(tx, collection, id, &before, request).await?;
+            // The parents' rollups no longer count the record (spec p10/08 R12).
+            pending.extend(self.rollups(tx, request, collection, Some(&before), None).await?);
+            erasure::remove_history_and_search(tx, collection, &[id], None).await?;
+            erasure::tombstone(tx, collection, id, node, "delete", &names, cause).await?;
+            return Ok(Outcome::Erased);
+        }
+        // Anonymize (R12). A ledger entry takes this one write (R44).
+        if collection.ledger.is_some()
+            && let Tx::Tenant(inner) = &mut *tx
+        {
+            inner.erasure_write().await?;
+        }
+        erasure::remove_history_and_search(tx, collection, &[id], Some((&keys, &field_ids))).await?;
+        let after = store::update(tx, collection, id, &body)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+        // Spec p10/08 R12: a formula reads the cleared row, and the parents' rollups recompute.
+        pending.extend(
+            self.rollups(tx, request, collection, Some(&before), Some(&after))
+                .await?,
+        );
+        if history::data::tracked(collection) {
+            let tenant = tx
+                .tenant()
+                .ok_or_else(|| WriteError::Internal("an erasure needs a tenant".into()))?;
+            history::write_data_version(
+                tx,
+                collection,
+                history::data::NewDataVersion {
+                    record_id: id,
+                    change_type: ChangeType::Erased,
+                    snapshot: history::data::snapshot(collection, &after),
+                    changed_fields: keys.clone(),
+                    changed_by: request.stamp(tenant),
+                    changed_via: None,
+                    source: history::ChangeSource::Erasure,
+                    flow_run: None,
+                    approval_request: None,
+                    bulk_job: None,
+                    module_changes: Vec::new(),
+                },
+            )
+            .await?;
+        }
+        let label = if instead { "anonymized-instead" } else { "anonymize" };
+        erasure::tombstone(tx, collection, id, node, label, &names, cause).await?;
+        Ok(if instead {
+            Outcome::AnonymizedInstead
+        } else {
+            Outcome::Erased
         })
     }
 
@@ -2651,6 +3291,19 @@ fn bulk_jobs_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteEr
     }
     Err(WriteError::Forbidden(format!(
         "The bulk jobs writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p10/12 R17, R31: `LLM_CALLS`' scope is closed: `llm-calls` and `llm-recordings` rows only.
+fn llm_calls_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::LLM_CALLS)
+        || matches!(collection.name(), "llm-calls" | "llm-recordings")
+    {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The LLM calls writer does not write {}",
         collection.name()
     )))
 }

@@ -1,0 +1,112 @@
+{
+  "name": "reach-relations",
+  "displayName": "Reach relations",
+  "description": "A relation between users and the subjects they look after, kept in a collection of the tenant's own (kn-dev spec p10/10): a reporting line, a coordinator list. An approval process step names one in an approver entry (`reach` and `subject`), and the step's approvers are the users the relation relates to the record's subject when the step starts. A relation never grants reach by itself; the platform does not know what a relation means.",
+  "table": "reach_relation",
+  "idPrefix": "rre",
+  "naturalKey": [
+    "name"
+  ],
+  "moduleWrite": "user",
+  "displayField": "name",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "MANAGE_APPROVALS",
+    "CUSTOMIZE_APPLICATION",
+    "MODIFY_ALL_DATA"
+  ],
+  "writePermission": [
+    "MANAGE_APPROVALS",
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+      },
+      "description": "The natural key, unique per tenant. Immutable."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      }
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "access": true,
+      "description": "An inactive relation resolves nobody."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "required": true,
+      "access": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "reference": {
+        "collection": "collections"
+      },
+      "description": "The relation collection, by name: a user collection whose rows relate a user to a subject. It cannot be deleted while a relation names it.",
+      "column": "collection_name"
+    },
+    {
+      "name": "userField",
+      "type": "STRING",
+      "required": true,
+      "access": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "reference": {
+        "collection": "fields",
+        "within": {
+          "attribute": "collection"
+        }
+      },
+      "description": "A single-valued LOOKUP to users on the relation collection: the user who looks after the subject. It cannot be deleted while a relation names it.",
+      "column": "user_field"
+    },
+    {
+      "name": "subjectField",
+      "type": "STRING",
+      "required": true,
+      "access": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "reference": {
+        "collection": "fields",
+        "within": {
+          "attribute": "collection"
+        }
+      },
+      "description": "A single-valued LOOKUP on the relation collection, to any collection and indexed: the subject the user looks after. It cannot be deleted while a relation names it.",
+      "column": "subject_field"
+    },
+    {
+      "name": "activeWhen",
+      "type": "TEXT",
+      "widget": "formula.boolean",
+      "access": true,
+      "description": "An optional BOOLEAN formula over a relation row, with TODAY() and NOW() in the tenant's zone: a row counts only while it is true. Absent: every row counts."
+    }
+  ]
+}

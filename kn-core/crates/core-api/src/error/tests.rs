@@ -95,6 +95,39 @@ fn every_case() -> Vec<(&'static str, ApiError)> {
             .into(),
         ),
         (
+            "range overlap",
+            EngineError::RangeOverlap {
+                collection: "rates".into(),
+                fields: vec!["plan".into(), "startsOn".into(), "endsOn".into()],
+                from: "startsOn".into(),
+                to: "endsOn".into(),
+                to_sent: true,
+            }
+            .into(),
+        ),
+        (
+            "range overlap open",
+            EngineError::RangeOverlap {
+                collection: "rates".into(),
+                fields: vec!["plan".into(), "startsOn".into(), "endsOn".into()],
+                from: "startsOn".into(),
+                to: "endsOn".into(),
+                to_sent: false,
+            }
+            .into(),
+        ),
+        (
+            "range overlap restricted",
+            EngineError::RangeOverlap {
+                collection: "rates".into(),
+                fields: Vec::new(),
+                from: "startsOn".into(),
+                to: "endsOn".into(),
+                to_sent: true,
+            }
+            .into(),
+        ),
+        (
             "referenced",
             EngineError::ReferencedRecord {
                 collection: "gadgets".into(),

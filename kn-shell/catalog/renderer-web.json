@@ -11,6 +11,7 @@
       "core.collections.delete",
       "core.connected-apps.grants",
       "core.connected-apps.secrets",
+      "core.connectors.test",
       "core.credentials.test",
       "core.modules.dead-letter-discard",
       "core.modules.dead-letter-replay",
@@ -83,6 +84,7 @@
       "kn.dashboard-tile",
       "kn.data-table",
       "kn.date-range-input",
+      "kn.defined-values",
       "kn.dependants-list",
       "kn.document-template-editor",
       "kn.documents",
@@ -179,6 +181,7 @@
   "menuActions": [
     "shell.api-tokens",
     "shell.density",
+    "shell.impersonate",
     "shell.sign-out",
     "shell.switch-assignment",
     "shell.switch-workspace",

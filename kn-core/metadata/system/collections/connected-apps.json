@@ -3,6 +3,7 @@
   "displayName": "Connected apps",
   "description": "OAuth 2.0 clients a tenant registers (kn-dev spec p5/08): machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
   "table": "connected_app",
+  "idPrefix": "coa",
   "fieldGrants": false,
   "naturalKey": [
     "name"
@@ -156,6 +157,68 @@
         "maxLength": 2000
       },
       "description": "OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs."
+    },
+    {
+      "name": "firstParty",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "access": true,
+      "description": "The tenant builds and runs this app (kn-dev spec p10/15 R1): its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session."
+    },
+    {
+      "name": "requireDpop",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "access": true,
+      "description": "The app's code is redeemed and its refresh token used with a DPoP proof of one device key (kn-dev spec p10/15 R2, p8/03 R4-R9). Needs a public app with authorization_code and refresh_token."
+    },
+    {
+      "name": "browserSessionBound",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "access": true,
+      "description": "The app's grant records the browser session it came from (kn-dev spec p10/15 R3, p8/03 R11). false needs requireDpop: signing out of the browser then does not end the app."
+    },
+    {
+      "name": "refreshIdleTimeoutSeconds",
+      "type": "INTEGER",
+      "access": true,
+      "validation": {
+        "minValue": 300.0,
+        "maxValue": 31536000.0
+      },
+      "description": "The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's."
+    },
+    {
+      "name": "refreshMaxAgeSeconds",
+      "type": "INTEGER",
+      "access": true,
+      "validation": {
+        "minValue": 300.0,
+        "maxValue": 31536000.0
+      },
+      "description": "The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's."
+    },
+    {
+      "name": "realtime",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "access": true,
+      "description": "The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session."
+    },
+    {
+      "name": "rateLimitPerMinute",
+      "type": "INTEGER",
+      "access": true,
+      "validation": {
+        "minValue": 1.0,
+        "maxValue": 1000000.0
+      },
+      "description": "Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default."
     },
     {
       "name": "clientId",

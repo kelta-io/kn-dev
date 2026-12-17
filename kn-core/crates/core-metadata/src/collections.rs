@@ -40,7 +40,7 @@ use crate::messages::render;
 use crate::pipeline::Request;
 use crate::store::{Record, Tx};
 use crate::tree_scope;
-use crate::unique_constraints;
+use crate::{ledger, range_keys, unique_constraints};
 
 /// The longest collection name: a Postgres identifier (C8).
 pub const MAX_NAME_BYTES: usize = 63;
@@ -55,6 +55,20 @@ impl CollectionRules {
     /// Rules reading `config`.
     pub fn new(config: Arc<Config>) -> Self {
         Self { config }
+    }
+
+    /// `metadata.range-keys.max-per-collection` for the transaction's tenant (kn-dev spec p2/48 R2).
+    async fn range_key_limit(&self, tx: &Tx<'_, '_>) -> Result<u64, WriteError> {
+        let tenant = tx
+            .tenant()
+            .ok_or_else(|| WriteError::Internal("a collection write needs a tenant".to_owned()))?;
+        let view = self
+            .config
+            .settings
+            .tenant(tenant)
+            .await
+            .map_err(|_| WriteError::Internal("range key settings unavailable".to_owned()))?;
+        Ok(view.u64_or(range_keys::MAX_PER_COLLECTION, range_keys::DEFAULT_MAX_PER_COLLECTION))
     }
 
     /// Whether `name` is reserved: a system collection served to the tenant, or a first path
@@ -142,6 +156,8 @@ impl NormalizeHook for CollectionRules {
         let api = context.actor.is_api_caller();
         let mut errors = Vec::new();
         unique_constraints::normalize(is_user_collection(before.unwrap_or(body)), api, before.is_none(), body)?;
+        range_keys::normalize(is_user_collection(before.unwrap_or(body)), api, before.is_none(), body)?;
+        ledger::normalize(is_user_collection(before.unwrap_or(body)), api, body)?;
         // Kn-dev spec p9/03 R13, R14. A system collection's settings are checked for an API
         // caller only: the package loader writes them.
         let user = is_user_collection(before.unwrap_or(body));
@@ -200,6 +216,16 @@ impl NormalizeHook for CollectionRules {
             COLLECTIONS,
             &["systemCollection"],
         );
+        reads.extend(StoredRead::each(
+            &Trigger::Field(range_keys::ATTRIBUTE.into()),
+            COLLECTIONS,
+            &["systemCollection"],
+        ));
+        reads.extend(StoredRead::each(
+            &Trigger::Field(ledger::ATTRIBUTE.into()),
+            COLLECTIONS,
+            &["systemCollection"],
+        ));
         for field in ["name", "path", "currentVersion"] {
             reads.extend(StoredRead::each(
                 &Trigger::Field(field.into()),
@@ -237,6 +263,18 @@ impl ValidatorHook for CollectionRules {
                 let name = text(after, "name").unwrap_or_default().to_owned();
                 errors = unique_constraints::problems(tx, &catalog, uuid(after, "id"), &name, after).await?;
             }
+            // Kn-dev spec p2/48.
+            if before.map(range_keys::items) != Some(range_keys::items(after)) {
+                let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
+                let name = text(after, "name").unwrap_or_default().to_owned();
+                let limit = self.range_key_limit(tx).await?;
+                errors.extend(range_keys::problems(tx, &catalog, uuid(after, "id"), &name, after, limit).await?);
+            }
+            // Kn-dev spec p10/04 R1.
+            if before.map(|b| b.get(ledger::ATTRIBUTE)) != Some(after.get(ledger::ATTRIBUTE)) {
+                let name = text(after, "name").unwrap_or_default().to_owned();
+                errors.extend(ledger::problems(tx, uuid(after, "id"), &name, before, after).await?);
+            }
             // C22.
             let Some(display) = uuid(after, "displayFieldId") else {
                 return Ok(errors);
@@ -261,6 +299,13 @@ impl ValidatorHook for CollectionRules {
             let field = crate::store::find(tx, fields, display, false).await?;
             if field.as_ref().and_then(|f| uuid(f, "collectionId")) != Some(id) {
                 errors.extend(wrong());
+            } else if field.as_ref().and_then(|f| text(f, "fieldType")) == Some("MONEY") {
+                // Kn-dev spec p10/03 R9.
+                errors.push(FieldError::new(
+                    "displayFieldId",
+                    "moneyKey",
+                    "A MONEY field cannot be the display field: a name is text",
+                ));
             } else if field.as_ref().is_some_and(crate::protection::is_protected) {
                 // Spec p2/21 R13.
                 errors.push(invalid(
@@ -280,7 +325,11 @@ impl ValidatorHook for CollectionRules {
         let protected = StoredRead::each(
             &display,
             FIELDS,
-            &[crate::protection::ENCRYPTED, crate::protection::CLASSIFICATION],
+            &[
+                crate::protection::ENCRYPTED,
+                crate::protection::CLASSIFICATION,
+                "fieldType",
+            ],
         );
         let mut reads = StoredRead::each(
             &unique,
@@ -288,6 +337,47 @@ impl ValidatorHook for CollectionRules {
             &["systemCollection", "name", unique_constraints::ATTRIBUTE],
         );
         reads.extend(protected);
+        // Kn-dev spec p2/48: the range keys' checks read the same.
+        let range = Trigger::Field(range_keys::ATTRIBUTE.into());
+        reads.extend(StoredRead::each(
+            &range,
+            COLLECTIONS,
+            &["systemCollection", "name", range_keys::ATTRIBUTE],
+        ));
+        reads.extend(StoredRead::each(
+            &range,
+            FIELDS,
+            &[
+                "collectionId",
+                "name",
+                "fieldType",
+                "columnName",
+                "required",
+                crate::protection::ENCRYPTED,
+                crate::protection::CLASSIFICATION,
+            ],
+        ));
+        reads.extend(StoredRead::each(&range, FIELD_TYPES, &["key", "storageType"]));
+        // Kn-dev spec p10/04: the ledger's checks read the same fields and the collection's seal rules.
+        let ledger_trigger = Trigger::Field(ledger::ATTRIBUTE.into());
+        reads.extend(StoredRead::each(
+            &ledger_trigger,
+            COLLECTIONS,
+            &["systemCollection", "name", ledger::ATTRIBUTE],
+        ));
+        reads.extend(StoredRead::each(
+            &ledger_trigger,
+            FIELDS,
+            &[
+                "collectionId",
+                "name",
+                "fieldType",
+                "required",
+                "money",
+                crate::protection::CLASSIFICATION,
+            ],
+        ));
+        reads.extend(StoredRead::each(&ledger_trigger, "seal-rules", &["collectionId"]));
         reads.extend(StoredRead::each(
             &unique,
             FIELDS,
@@ -296,6 +386,7 @@ impl ValidatorHook for CollectionRules {
                 "name",
                 "fieldType",
                 "columnName",
+                "required",
                 crate::protection::ENCRYPTED,
                 crate::protection::CLASSIFICATION,
             ],
@@ -377,6 +468,10 @@ impl EffectHook for CollectionRules {
                     }
                     let lock_timeout = self.config.lock_timeout.get();
                     unique_constraints::apply(tx, context.registry, lock_timeout, id, &name, None, stored).await?;
+                    range_keys::apply(tx, context.registry, lock_timeout, id, &name, None, stored).await?;
+                    pending.extend(
+                        ledger::apply(&context, tx, context.registry, lock_timeout, id, &name, None, stored).await?,
+                    );
                     Ok(pending)
                 }
                 Some(previous) => {
@@ -384,6 +479,18 @@ impl EffectHook for CollectionRules {
                     tree_scope::apply(tx, lock_timeout, &name, previous, stored).await?;
                     unique_constraints::apply(tx, context.registry, lock_timeout, id, &name, Some(previous), stored)
                         .await?;
+                    range_keys::apply(tx, context.registry, lock_timeout, id, &name, Some(previous), stored).await?;
+                    let ledger_pending = ledger::apply(
+                        &context,
+                        tx,
+                        context.registry,
+                        lock_timeout,
+                        id,
+                        &name,
+                        Some(previous),
+                        stored,
+                    )
+                    .await?;
                     if !history::changed_fields(context.collection, previous, stored).is_empty() {
                         definition::bump_version(tenant_tx(tx)?, id).await?;
                     }
@@ -393,7 +500,7 @@ impl EffectHook for CollectionRules {
                     let display_moved = previous.get("displayFieldId") != stored.get("displayFieldId");
                     let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
                     crate::search_index::reconcile(tenant_tx(tx)?, id, &catalog, reactivated || display_moved).await?;
-                    Ok(Vec::new())
+                    Ok(ledger_pending)
                 }
             }
         }

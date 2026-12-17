@@ -141,7 +141,12 @@ async fn a_record_change_is_delivered_once_with_its_idempotency_key(pool: PgPool
     assert_eq!(sent["event"]["type"], "record.created");
     assert_eq!(sent["event"]["change"], "created");
     assert_eq!(sent["event"]["record"]["type"], COLLECTION);
-    assert_eq!(sent["event"]["record"]["id"], record.to_string());
+    assert_eq!(
+        sent["event"]["record"]["id"]
+            .as_str()
+            .and_then(|id| crate::testing::parse_any(id).ok()),
+        Some(record)
+    );
     assert!(sent.get("tenantId").is_none() && sent["event"].get("tenantId").is_none());
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(f.deliveries().len(), 1, "delivered once");
@@ -1040,7 +1045,12 @@ async fn an_unreadable_record_is_dropped(pool: PgPoolOptions, connect: PgConnect
     let events = events_of(&f.deliveries());
     assert_eq!(events.len(), 1, "{events:#?}");
     assert_eq!(events[0]["record"]["type"], COLLECTION);
-    assert_eq!(events[0]["record"]["id"], readable.to_string());
+    assert_eq!(
+        events[0]["record"]["id"]
+            .as_str()
+            .and_then(|id| crate::testing::parse_any(id).ok()),
+        Some(readable)
+    );
     assert!(f.dead_letters(install).await.is_empty());
 }
 
@@ -1057,9 +1067,11 @@ async fn a_slim_event_carries_type_and_id(pool: PgPoolOptions, connect: PgConnec
         .await;
     let event = events_of(&f.delivered(1).await).remove(0);
     assert_eq!(event["payloadOmitted"], true, "{event}");
+    let prefix = crate::testing::test_prefix(COLLECTION);
+    let prefixes = core_model::Prefixes::of([(COLLECTION, prefix.as_str())]);
     assert_eq!(
         event["record"],
-        json!({"type": COLLECTION, "id": id.to_string()}),
+        json!({"type": COLLECTION, "id": prefixes.wire(COLLECTION, &id.to_string())}),
         "{event}"
     );
     assert_eq!(event["previous"], Value::Null, "{event}");
@@ -1131,7 +1143,11 @@ async fn event_names_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
     let seen = f.delivered(1).await;
     let sent = body_of(&seen[0]);
     assert_eq!(sent["event"]["payload"]["invoiceId"], "inv-x");
-    assert_eq!(sent["event"]["orgNodeId"], json!(x), "the named node");
+    assert_eq!(
+        sent["event"]["orgNodeId"],
+        json!(f.h.registry.prefixes().wire("org-nodes", &x.to_string())),
+        "the named node"
+    );
 
     let root = f
         .publish(
@@ -1144,5 +1160,9 @@ async fn event_names_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
     let seen = f.delivered(2).await;
     let sent = body_of(&seen[1]);
     assert_eq!(sent["event"]["payload"]["invoiceId"], "inv-root");
-    assert_eq!(sent["event"]["orgNodeId"], json!(f.h.b.uuid()), "none names the root");
+    assert_eq!(
+        sent["event"]["orgNodeId"],
+        json!(f.h.registry.prefixes().wire("org-nodes", &f.h.b.uuid().to_string())),
+        "none names the root"
+    );
 }

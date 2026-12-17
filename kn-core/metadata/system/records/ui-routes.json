@@ -2286,6 +2286,393 @@
       "enabled": true,
       "sortOrder": 0,
       "nodeAdmin": true
+    },
+    {
+      "name": "core.analytics",
+      "path": "/analytics",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.analytics"
+      },
+      "title": "Analytics extraction",
+      "permissions": [
+        "VIEW_ANALYTICS"
+      ],
+      "enabled": true,
+      "sortOrder": 40,
+      "description": "Declared views a replication tool may read, with drift and freshness",
+      "icon": "database",
+      "setupCategory": "dataModel"
+    },
+    {
+      "name": "core.analytics.new",
+      "path": "/analytics/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.analytics.new"
+      },
+      "title": "New declaration",
+      "permissions": [
+        "MANAGE_ANALYTICS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.analytics.edit",
+      "path": "/analytics/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.analytics.edit"
+      },
+      "title": "Declaration",
+      "permissions": [
+        "VIEW_ANALYTICS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.connectors",
+      "path": "/connectors",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connectors"
+      },
+      "title": "Connectors",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 35,
+      "description": "Vendors the tenant's processes call: connectors, their request log and inbound events",
+      "icon": "network",
+      "setupCategory": "automation"
+    },
+    {
+      "name": "core.connectors.new",
+      "path": "/connectors/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connectors.new"
+      },
+      "title": "New connector",
+      "permissions": [
+        "MANAGE_CONNECTORS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.connectors.edit",
+      "path": "/connectors/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connectors.edit"
+      },
+      "title": "Connector",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.erasure",
+      "path": "/erasure",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure"
+      },
+      "title": "Erasure and retention",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 36,
+      "description": "Erasure requests, legal holds, retention policies and rules, and the tombstones of what was erased",
+      "icon": "eraser",
+      "setupCategory": "administration"
+    },
+    {
+      "name": "core.erasure-tombstones",
+      "path": "/erasure/tombstones",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure-tombstones"
+      },
+      "title": "Erasure tombstones",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 37,
+      "description": "The tombstones of what was erased, ids and field names only",
+      "icon": "eraser"
+    },
+    {
+      "name": "core.legal-holds.new",
+      "path": "/erasure/holds/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.legal-holds.new"
+      },
+      "title": "Place a legal hold",
+      "permissions": [
+        "MANAGE_LEGAL_HOLDS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.legal-holds.detail",
+      "path": "/erasure/holds/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.legal-holds.detail"
+      },
+      "title": "Legal hold",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.erasure-requests.new",
+      "path": "/erasure/requests/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure-requests.new"
+      },
+      "title": "Request an erasure",
+      "permissions": [
+        "ERASE_PERSONAL_DATA"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.erasure-requests.detail",
+      "path": "/erasure/requests/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure-requests.detail"
+      },
+      "title": "Erasure request",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.retention-policies.new",
+      "path": "/erasure/policies/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.retention-policies.new"
+      },
+      "title": "New retention policy",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.retention-policies.edit",
+      "path": "/erasure/policies/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.retention-policies.edit"
+      },
+      "title": "Retention policy",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.erasure-rules.new",
+      "path": "/erasure/rules/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure-rules.new"
+      },
+      "title": "New erasure rule",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.erasure-rules.edit",
+      "path": "/erasure/rules/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure-rules.edit"
+      },
+      "title": "Erasure rule",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.llm-models",
+      "path": "/llm",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-models"
+      },
+      "title": "LLM",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 35,
+      "description": "Models, prompts and the calls flows make to them",
+      "icon": "sparkles",
+      "setupCategory": "automation"
+    },
+    {
+      "name": "core.llm-models.new",
+      "path": "/llm/models/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-models.new"
+      },
+      "title": "New model",
+      "permissions": [
+        "MANAGE_LLM_MODELS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.llm-models.edit",
+      "path": "/llm/models/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-models.edit"
+      },
+      "title": "Model",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.llm-prompts.new",
+      "path": "/llm/prompts/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-prompts.new"
+      },
+      "title": "New prompt",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.llm-prompts.edit",
+      "path": "/llm/prompts/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-prompts.edit"
+      },
+      "title": "Prompt",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.calendars",
+      "path": "/calendars",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendars"
+      },
+      "title": "Calendars",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 36,
+      "description": "Working calendars, holidays and cutoffs that decide when work runs and when records stop changing",
+      "icon": "calendar",
+      "setupCategory": "automation"
+    },
+    {
+      "name": "core.calendar-cutoffs",
+      "path": "/calendars/cutoffs",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendar-cutoffs"
+      },
+      "title": "Calendar cutoffs",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 37,
+      "description": "The cutoffs that stop records changing at a calendar time",
+      "icon": "calendar"
     }
   ]
 }

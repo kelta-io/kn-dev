@@ -42,17 +42,25 @@ fn phase1_types_snapshot() {
         names,
         [
             "activity-sources",
+            "analytics-schemas",
             "apis",
             "approval-processes",
             "auth-methods",
+            "calculation-kinds",
+            "channel-providers",
             "collections",
             "components",
             "connected-apps",
+            "connectors",
             "credential-types",
             "credentials",
+            "currencies",
+            "decision-tables",
             "document-assets",
             "document-templates",
             "egress-hosts",
+            "erasure-reasons",
+            "erasure-rules",
             "event-types",
             "field-types",
             "fields",
@@ -60,11 +68,18 @@ fn phase1_types_snapshot() {
             "flows",
             "global-picklists",
             "job-types",
+            "lifecycles",
             "list-views",
+            "llm-models",
+            "llm-prompts",
+            "llm-protocols",
+            "llm-recordings",
             "member-quotas",
             "message-templates",
             "metrics",
             "node-quotas",
+            "notification-categories",
+            "notification-channels",
             "oidc-providers",
             "org-node-templates",
             "org-node-types",
@@ -73,8 +88,12 @@ fn phase1_types_snapshot() {
             "profile-object-permissions",
             "profile-system-permissions",
             "profiles",
+            "reach-relations",
+            "retention-policies",
             "scheduled-jobs",
+            "seal-rules",
             "setting-values",
+            "snapshot-specs",
             "trigger-types",
             "ui-hierarchies",
             "ui-menus",
@@ -110,7 +129,7 @@ fn required_excludes_defaults_and_system_maintained() {
     let collections = schema_of("collections");
     assert_eq!(
         collections["required"],
-        json!(["name"]),
+        json!(["name", "idPrefix"]),
         "currentVersion has a default and is system-maintained"
     );
     let fields = schema_of("fields");
@@ -441,7 +460,8 @@ fn user_collection_schema() {
     assert_eq!(
         names.iter().copied().collect::<BTreeSet<_>>(),
         // Kn-dev spec p9/03 R16: every user collection's `orgNode`.
-        BTreeSet::from(["account", "amount", "orgNode", "title"])
+        // Kn-dev spec p10/08 R36: and `erasedAt`.
+        BTreeSet::from(["account", "amount", "erasedAt", "orgNode", "title"])
     );
     assert_eq!(
         properties["account"]["x-kn-ref"],

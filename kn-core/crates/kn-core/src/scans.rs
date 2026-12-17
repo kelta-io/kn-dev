@@ -121,6 +121,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "R3's write path and the assignment rules",
     ),
     (
+        "kn-core/src/federation/impersonation.rs",
+        Reads::Bound,
+        "kn-dev spec p10/14 R40: the actor's and the target's profile come from their assignments at the stated nodes; platform_user only for the status and the type",
+    ),
+    (
         "kn-core/src/federation/provision.rs",
         Reads::Root,
         "JIT provisioning writes users.profileId, the root assignment (R3)",
@@ -154,6 +159,11 @@ const CLASSIFIED: &[(&str, Reads, &str)] = &[
         "core-metadata/src/flows.rs",
         Reads::Holders,
         "kn-dev spec p9/06 R5, R15, R16: runAs reads its assignments' profiles; platform_user only for the email and status",
+    ),
+    (
+        "core-analytics/src/rules.rs",
+        Reads::Root,
+        "kn-dev spec p10/17 R42: `analytics-schemas` is a root collection, so the writer is at the root, whose profile is the projection; a delegated write reads no profile",
     ),
     (
         "kn-core/src/migrate/org_tree.rs",
@@ -246,6 +256,8 @@ const GATE: &str = "the record gate without a bound user: the guest on a platfor
 const INTERNAL: &str = "an `/internal/**` route: the token names no one (R38)";
 const FLOW: &str = "a flow run, its steps and tools, a webhook delivery (R38; slice 06 binds a node)";
 const BACKGROUND: &str = "no verified caller: a job, consumer, background task or startup read (R38)";
+const SIGNED: &str = "a signed inbound delivery (kn-dev spec p10/16 R3): the signature, not a caller, admits \
+    it, and it names no node";
 const OPERATOR: &str = "an operator command or a migrate step (R38)";
 const DOMAINS: &str = "a custom domain's check, job or registry step (kn-dev spec p9/10): \
     `org-node-domains` is a root collection, so the check route's caller is at the root, and a job \
@@ -283,8 +295,8 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("core-authz:views", CONFIG),
     ("core-flow-runs:job", FLOW),
     ("core-flow-runs:webhook", FLOW),
+    ("core-jobs:calendar-rescan", BACKGROUND),
     ("core-jobs:retention", BACKGROUND),
-    ("core-jobs:retention/audit", BACKGROUND),
     ("core-jobs:run", BACKGROUND),
     ("core-jobs:scheduler", BACKGROUND),
     ("core-modules:actions", FLOW),
@@ -316,11 +328,20 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:admission/ledger", FLOW),
     ("kn-core:admission/operator", OPERATOR),
     ("kn-core:api_calls/caller", FLOW),
+    ("kn-core:app_registry", BACKGROUND),
     ("kn-core:audit/intake", BACKGROUND),
     ("kn-core:audit/receipts", BACKGROUND),
+    ("kn-core:audit_chain/admin", ROUTE),
+    ("kn-core:audit_chain/export-expiry", BACKGROUND),
+    ("kn-core:audit_chain/port", ROUTE),
+    ("kn-core:audit_chain/retention", BACKGROUND),
+    ("kn-core:audit_chain/seal", BACKGROUND),
+    ("kn-core:audit_chain/verify", BACKGROUND),
     ("kn-core:audit_writer", BACKGROUND),
     ("kn-core:audit_writer/dead", BACKGROUND),
     ("kn-core:bulk_jobs/retention", BACKGROUND),
+    ("kn-core:decision-tables", BACKGROUND),
+    ("kn:audit-redact", OPERATOR),
     ("kn-core:cli", OPERATOR),
     ("kn-core:collections", OPERATOR),
     ("kn-core:config_git/drift", BACKGROUND),
@@ -328,14 +349,18 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:config_git/request", ROUTE),
     ("kn-core:connected_apps", INTERNAL),
     ("kn-core:documents/preview", ROUTE),
+    ("kn-core:data_snapshots/retention", BACKGROUND),
     ("kn-core:documents/retention", BACKGROUND),
     ("kn-core:org_lifecycle/export", BACKGROUND),
+    ("kn-core:erasure_jobs", BACKGROUND),
+    ("kn-core:erasure_reapply", OPERATOR),
     ("kn-core:org_lifecycle/erase", BACKGROUND),
     ("offboarding-blockers", BACKGROUND),
     ("org-node-purge", BACKGROUND),
     ("kn-core:federation", ROUTE),
     ("kn-core:federation/job", BACKGROUND),
     ("kn-core:federation/provision", INTERNAL),
+    ("kn-core:federation/impersonation", INTERNAL),
     ("kn-core:flow_events", BACKGROUND),
     ("kn-core:flow_records", BACKGROUND),
     ("kn-core:internal/email_verifications", INTERNAL),
@@ -376,6 +401,30 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:vault/webhook", FLOW),
     ("kn-core:webhooks", FLOW),
     ("realtime-reach", REACH),
+    ("core-analytics:reconcile", BACKGROUND),
+    ("core-modules:pure-action", FLOW),
+    ("kn-core:analytics/grants", BACKGROUND),
+    ("kn-core:analytics/health", BACKGROUND),
+    ("kn-core:analytics/index", BACKGROUND),
+    ("kn-core:analytics/jobs", BACKGROUND),
+    ("kn-core:calculations/retention", BACKGROUND),
+    ("kn-core:calculations/wasm_engine", FLOW),
+    ("kn-core:llm/retention", BACKGROUND),
+    ("kn-core:llm", FLOW),
+    ("kn-core:connectors/doors", FLOW),
+    ("kn-core:connectors/flow-tool", FLOW),
+    ("kn-core:connectors/follow-up", BACKGROUND),
+    ("kn-core:connectors/inbound", SIGNED),
+    ("kn-core:connectors/load", BACKGROUND),
+    ("kn-core:connectors/oauth2", FLOW),
+    ("kn-core:connectors/refused-audit", SIGNED),
+    ("kn-core:connectors/registry", BACKGROUND),
+    ("kn-core:connectors/retention", BACKGROUND),
+    ("kn-core:connectors/self-test", ROUTE),
+    ("kn-core:connectors/sender", BACKGROUND),
+    ("kn-core:connectors/store", BACKGROUND),
+    ("kn-core:vault/connector-inbound", SIGNED),
+    ("kn-core:vault/oauth2", FLOW),
 ];
 
 /// Every source that calls `NodeBinding::node`, with why (R39).
@@ -478,6 +527,25 @@ fn export_parts_are_read_only_by_their_routes() {
         .collect();
     found.sort();
     assert_eq!(found, READERS, "the export parts' readers (kn-dev spec p9/12 R38)");
+}
+
+/// Kn-dev spec p10/19 R36: an audit export's parts are read only by its routes and its job (which
+/// sums the tenant's held bytes); the erasure only deletes them.
+#[test]
+fn audit_export_parts_are_read_only_by_their_routes() {
+    const READERS: &[&str] = &["kn-core/src/audit_chain/api.rs", "kn-core/src/audit_chain/export.rs"];
+    let needle = ["FROM ", "audit_export_part"].concat();
+    let delete = ["DELETE FROM ", "audit_export_part"].concat();
+    let mut found: Vec<String> = sources()
+        .into_iter()
+        .filter(|(_, text)| text.replace(delete.as_str(), "").contains(needle.as_str()))
+        .map(|(path, _)| path)
+        .collect();
+    found.sort();
+    assert_eq!(
+        found, READERS,
+        "the audit export parts' readers (kn-dev spec p10/19 R36)"
+    );
 }
 
 /// Kn-dev spec p9/08 R11: every SQL reader of `ui_message` names the set it reads, and the
@@ -586,4 +654,85 @@ fn org_node_usage_has_no_rust_writer() {
         writers.is_empty(),
         "only the database writes the node counters: {writers:?}"
     );
+}
+
+/// Kn-dev spec p10/09 R6: every `Uuid::parse_str` and `Uuid::try_parse` in the record API's crates
+/// that does not read a request's id. A request's id (a path, a body linkage, a query value) goes
+/// through `kn-wire-id` by way of `core_model::Prefixes`; a call that stays is listed with its
+/// reason and the number of calls, and a new one fails here.
+const ID_PARSES: &[(&str, usize, &str)] = &[
+    (
+        "core-api/src/formula_checks.rs",
+        3,
+        "a stored record id the check's own reads returned",
+    ),
+    ("core-api/src/formulas.rs", 1, "a stored id of a resolved record"),
+    (
+        "core-api/src/body.rs",
+        1,
+        "a flow tool parameter that explicitly accepts a stored UUID or a wire id",
+    ),
+    ("core-api/src/atomic/ledger.rs", 2, "a stored id of a ledger entry"),
+    (
+        "core-api/src/records.rs",
+        9,
+        "stored ids: the written record, the actor, a locked row; never the request's",
+    ),
+    ("core-query/src/cascade.rs", 1, "a stored id of a row the cascade read"),
+    ("core-query/src/cursor.rs", 1, "the cursor's own stored key"),
+    (
+        "core-query/src/eval.rs",
+        2,
+        "an in-memory record's stored id and a filter operand already typed",
+    ),
+    (
+        "core-query/src/get.rs",
+        2,
+        "the id shapes R25 distinguishes: bare UUID (refused by R26) and wire id",
+    ),
+    ("core-query/src/scope.rs", 1, "a stored owner value"),
+    ("core-query/src/running.rs", 1, "a stored id"),
+    (
+        "core-query/src/include.rs",
+        1,
+        "a stored parent id of a row the level read",
+    ),
+    (
+        "core-query/src/grammar.rs",
+        1,
+        "a plain UUID field's value (R16: not an id of a collection)",
+    ),
+    (
+        "core-query/src/engine.rs",
+        2,
+        "a stored id of a record the engine wrote or read",
+    ),
+];
+
+#[test]
+fn no_ad_hoc_id_parsing() {
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    for (path, text) in sources() {
+        if !(path.starts_with("core-api/src/") || path.starts_with("core-query/src/")) {
+            continue;
+        }
+        let n = text.matches("Uuid::parse_str(").count() + text.matches("Uuid::try_parse(").count();
+        if n > 0 {
+            seen.insert(path, n);
+        }
+    }
+    let listed: BTreeMap<&str, usize> = ID_PARSES.iter().map(|(p, n, _)| (*p, *n)).collect();
+    for (path, n) in &seen {
+        let allowed = listed.get(path.as_str()).copied().unwrap_or(0);
+        assert!(
+            *n <= allowed,
+            "{path} parses {n} ids with Uuid::parse_str/try_parse, {allowed} are listed: route a request's id through kn-wire-id (core_model::Prefixes) or list the call with its reason"
+        );
+    }
+    for (path, _, _) in ID_PARSES {
+        assert!(
+            seen.contains_key(*path),
+            "{path} no longer parses an id: drop it from ID_PARSES"
+        );
+    }
 }

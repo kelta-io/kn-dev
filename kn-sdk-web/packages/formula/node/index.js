@@ -41,7 +41,42 @@ var codes = /* @__PURE__ */ new Set([
 	"OVERFLOW",
 	"INVALID_REGEX",
 	"INVALID_DATE",
-	"DEPENDENCY_ERROR"
+	"DEPENDENCY_ERROR",
+	"PRIOR_VALUE_UNAVAILABLE",
+	"MONEY_ROUNDING_REQUIRED",
+	"MONEY_ROUNDING_MODE",
+	"MONEY_CURRENCIES_UNAVAILABLE",
+	"MONEY_CURRENCY_MISMATCH",
+	"MONEY_SCALE",
+	"MONEY_CURRENCY",
+	"FX_RATE_NOT_FOUND",
+	"FX_SOURCE_REQUIRED",
+	"LOOKUP_UNAVAILABLE",
+	"LOOKUP_LITERAL",
+	"LOOKUP_TABLE_SCOPE",
+	"LOOKUP_KEY_MISMATCH",
+	"LOOKUP_NO_UNIQUE_KEY",
+	"LOOKUP_FIELD_TYPE",
+	"LOOKUP_ASOF_TYPE",
+	"LOOKUP_KEY_TYPE",
+	"LOOKUP_LIMIT",
+	"LOOKUP_NESTED",
+	"LOOKUP_NOT_READABLE",
+	"LOOKUP_NOT_FOUND",
+	"LOOKUP_TIMEOUT",
+	"LOOKUP_AMBIGUOUS",
+	"DECIDE_UNAVAILABLE",
+	"CALENDAR_UNAVAILABLE",
+	"DECIDE_LITERAL",
+	"DECIDE_INPUTS",
+	"DECIDE_INPUT_TYPE",
+	"DECIDE_COLLECT",
+	"DECIDE_TABLE",
+	"DECISION_PURE",
+	"DECISION_NO_MATCH",
+	"DECISION_AMBIGUOUS",
+	"DECISION_LIMIT",
+	"DECISION_INPUT_INVALID"
 ]);
 function failure(message, code = "TYPE") {
 	return new FormulaError({
@@ -95,9 +130,19 @@ function explicitEnvironment(environment) {
 	const now = Object.getOwnPropertyDescriptor(environment, "now");
 	const tz = Object.getOwnPropertyDescriptor(environment, "tz");
 	if (!now || !tz || !Object.hasOwn(now, "value") || !Object.hasOwn(tz, "value") || typeof now.value !== "string" || typeof tz.value !== "string") throw failure("An explicit formula clock and time zone are required");
+	const extra = {};
+	for (const key of [
+		"currencies",
+		"rates",
+		"defaultSource"
+	]) {
+		const descriptor = Object.getOwnPropertyDescriptor(environment, key);
+		if (descriptor && Object.hasOwn(descriptor, "value") && descriptor.value !== void 0) extra[key] = descriptor.value;
+	}
 	return JSON.stringify({
 		now: now.value,
-		tz: tz.value
+		tz: tz.value,
+		...extra
 	});
 }
 function createEngine(transport, limits) {
@@ -210,7 +255,7 @@ function fixedDiagnostics(transport) {
 	}
 }
 var manifest_default = {
-	sourceCommit: "c061c41ee40725e73d917306f2756b1c05e94010",
+	sourceCommit: "5dcb47a86c1ac496cde3fb44294c95819f70219d",
 	engineVersion: "1.0.0",
 	tzdbVersion: "2026e",
 	rustc: "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
@@ -218,11 +263,11 @@ var manifest_default = {
 	files: {
 		"core_formula_wasm.d.ts": "4659bd3d297ce0626a63c46a5d42757e731c5dfdab94a1ffc58b8b9331551a6c",
 		"core_formula_wasm.js": "7aabd218a1a4338b9915b601c673679c9f29835b2305187f3368ad9ed4f0a691",
-		"core_formula_wasm_bg.wasm": "68b959d92453fe5420dd9c893c4e83839701144cfa432e2b21e5321c3dffcfb8",
+		"core_formula_wasm_bg.wasm": "17ba5e8cd97e8d39622b5903613d7a1d6d94cfa8a2386703e2d5bc5a44bf71de",
 		"core_formula_wasm_bg.wasm.d.ts": "8c02eab23e4709f7055974b8dcc94b05ea768df1f1c08bd161d2825e8aa4bec2"
 	},
-	wasmBytes: 2590310,
-	totalVectors: 365
+	wasmBytes: 2793574,
+	totalVectors: 463
 };
 // packages/formula/src/transport.ts
 /** Load only on explicit initialization; importing @kn/formula does not fetch/compile WASM. */

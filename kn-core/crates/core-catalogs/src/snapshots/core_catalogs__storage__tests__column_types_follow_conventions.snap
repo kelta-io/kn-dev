@@ -1,6 +1,5 @@
 ---
-source: crates/core-catalogs/src/storage.rs
-assertion_line: 362
+source: kn-core/crates/core-catalogs/src/storage.rs
 expression: "lines.join(\"\\n\")"
 ---
 string: text
@@ -16,5 +15,6 @@ uuid: uuid
 vector: vector(1536)
 bytes: bytea
 reference: uuid
+money: bigint
 integer bits 64: bigint
 string many: text[]

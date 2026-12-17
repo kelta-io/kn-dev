@@ -118,6 +118,9 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/retention.spec.ts` | Playwright `request` spec | spec p3/04 §6 |
 | `tests/credentials.spec.ts` | Playwright `request` spec | spec p3/05 §6 |
 | `tests/record-tools.spec.ts` | Playwright `request` spec | spec p3/06 §6 |
+| `tests/record-transaction.spec.ts` | Playwright `request` spec, kn-dev spec p10/02 (every case `forSlice('p10/02')`); written with the slice, not run on a stack yet | spec p10/02 R25, R26 |
+| `tests/calendars.spec.ts` | Playwright `request` spec, kn-dev spec p10/20 (every case `forSlice('p10/20')`); written with the slice, not run on a stack yet | spec p10/20 R1–R24 |
+| `tests/calculation-runs.spec.ts` | Playwright `request` spec, kn-dev spec p10/06 (every case `forSlice('p10/06')`); written with the slice, not run on a stack yet; the engine cases are kn-core `authz_it::calculations` | spec p10/06 R1, R6, R7 |
 | `tests/record-triggers.spec.ts` | Playwright `request` spec | spec p3/07 §6 |
 | `tests/wait-resume.spec.ts` | Playwright `request` spec | spec p3/08 §6 |
 | `tests/event-triggers.spec.ts` | Playwright `request` spec | spec p3/09 §6 |
@@ -142,8 +145,12 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/flow-definitions.spec.ts` | `core.flows.definitions`, `core.flows.step-catalog` |
 | `tests/flow-runs.spec.ts` | `core.flows.engine`, `core.flows.executions`, `core.flows.schedule-triggers` |
 | `tests/retention.spec.ts` | `core.flows.log-retention`, `identity.authorization-retention` |
+| `tests/record-transition-tool.spec.ts` | `core.flows.record-transition` |
 | `tests/credentials.spec.ts` | `core.tenancy.credentials-vault` |
 | `tests/record-tools.spec.ts` | `core.flows.record-actions`, `core.flows.sql-query` |
+| `tests/record-transaction.spec.ts` | `core.flows.record-transaction` |
+| `tests/calendars.spec.ts` | `core.calendars.data`, `core.calendars.evaluate`, `core.calendars.schedules` |
+| `tests/calculation-runs.spec.ts` | `core.calculations.runs`, `core.calculations.kinds` |
 | `tests/record-triggers.spec.ts` | `core.flows.record-triggers` |
 | `tests/wait-resume.spec.ts` | `core.flows.wait-resume` |
 | `tests/event-triggers.spec.ts` | `core.flows.nats-triggers` |
@@ -154,6 +161,8 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/webhooks.spec.ts` | `core.flows.webhook-triggers` |
 | `tests/git-connector.spec.ts` | — |
 | `tests/api-operations.spec.ts` | `external-data.call-api` |
-| `tests/bulk-jobs.spec.ts` | `dataops.bulk-jobs`, `dataops.csv-import` |
+| `tests/connectors.spec.ts` | `connectors.framework`, `connectors.oauth2-credential`, `connectors.request-log` |
+| `tests/connectors-inbound.spec.ts` | `connectors.inbound` |
+| `tests/bulk-jobs.spec.ts` | `dataops.bulk-jobs`, `dataops.csv-import`, `core.metadata.range-keys` |
 | `tests/member-flow-launch.spec.ts` | `core.flows.member-launchable`, `mcp.user-automation-tools` |
 | `tests/documents.spec.ts` | `documents.pdf-rendering`, `documents.templates`, `documents.template-editor`, `documents.generation` |

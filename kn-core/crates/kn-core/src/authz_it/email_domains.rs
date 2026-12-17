@@ -34,7 +34,7 @@ pub(super) async fn add(h: &Harness, t: &T, domain: &str, node: Uuid) -> (Status
 pub(super) async fn added(h: &Harness, t: &T, domain: &str) -> Uuid {
     let (status, answer) = add(h, t, domain, t.uuid()).await;
     assert_eq!(status, StatusCode::CREATED, "{answer}");
-    Uuid::parse_str(&resource_id(&answer)).unwrap()
+    crate::testing::parse_any(&resource_id(&answer)).unwrap()
 }
 
 impl World {
@@ -298,7 +298,7 @@ pub(crate) async fn email_domains_are_root_only(pool: PgPoolOptions, connect: Pg
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let binding = Binding {
         node: north,
-        assignment: Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap(),
+        assignment: crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap(),
     };
     let path = api_path(t, EMAIL_DOMAINS);
     let (status, answer) = h.call_bound(binding, Method::GET, &path, t, member, None).await;

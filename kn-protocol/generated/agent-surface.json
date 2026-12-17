@@ -32,6 +32,51 @@
       "gate": "none"
     },
     {
+      "area": "core/analytics-grants",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/analytics-grants",
+      "operationId": "listAnalyticsGrants",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/analytics-grants",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/analytics-grants",
+      "operationId": "createAnalyticsGrant",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/analytics-grants",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "getAnalyticsGrant",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/analytics-grants",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "updateAnalyticsGrant",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/analytics-grants",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "deleteAnalyticsGrant",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
       "area": "core/approvals",
       "server": "/{tenantSlug}",
       "method": "GET",
@@ -124,6 +169,212 @@
       "reason": "platform"
     },
     {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-exports",
+      "operationId": "adminListAuditExports",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/audit-exports",
+      "operationId": "adminStartAuditExport",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-exports/{id}",
+      "operationId": "adminGetAuditExport",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/audit-exports/{id}",
+      "operationId": "adminEraseAuditExport",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-signing-keys",
+      "operationId": "adminListAuditSigningKeys",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-verifications",
+      "operationId": "adminListAuditVerifications",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/audit-verifications",
+      "operationId": "adminStartAuditVerification",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-verifications/{id}",
+      "operationId": "adminGetAuditVerification",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-custom-types",
+      "operationId": "listAuditCustomTypes",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-custom-types",
+      "operationId": "createAuditCustomType",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-custom-types/{id}",
+      "operationId": "getAuditCustomType",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/audit-custom-types/{id}",
+      "operationId": "deleteAuditCustomType",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-exports",
+      "operationId": "listAuditExports",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-exports",
+      "operationId": "startAuditExport",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-exports/{id}",
+      "operationId": "getAuditExport",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/audit-exports/{id}",
+      "operationId": "eraseAuditExport",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-records",
+      "operationId": "createAuditRecord",
+      "expose": "tool",
+      "tier": "write",
+      "gate": {
+        "system": "WRITE_AUDIT"
+      }
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-signing-keys",
+      "operationId": "listAuditSigningKeys",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_AUDIT"
+      }
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-verifications",
+      "operationId": "listAuditVerifications",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-verifications",
+      "operationId": "startAuditVerification",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
+      "area": "core/audit-chain",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-verifications/{id}",
+      "operationId": "getAuditVerification",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+    },
+    {
       "area": "core/bulk-jobs",
       "server": "/{tenantSlug}",
       "method": "GET",
@@ -152,6 +403,88 @@
       "expose": "never",
       "reason": "refused",
       "detail": "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."
+    },
+    {
+      "area": "core/calculation-runs",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/calculation-runs",
+      "operationId": "listCalculationRuns",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+    },
+    {
+      "area": "core/calculation-runs",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calculation-runs",
+      "operationId": "createCalculationRun",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+    },
+    {
+      "area": "core/calculation-runs",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/calculation-runs/{id}",
+      "operationId": "getCalculationRun",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+    },
+    {
+      "area": "core/calculation-runs",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/calculation-runs/{id}",
+      "operationId": "patchCalculationRun",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+    },
+    {
+      "area": "core/calculation-runs",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/calculation-runs/{id}",
+      "operationId": "deleteCalculationRun",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+    },
+    {
+      "area": "core/calculation-runs",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calculation-runs/{id}/subject-retries",
+      "operationId": "retryCalculationSubjects",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+    },
+    {
+      "area": "core/calculation-runs",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/calculation-runs/{id}/subjects",
+      "operationId": "listCalculationSubjects",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+    },
+    {
+      "area": "core/calendars",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calendar-evaluations",
+      "operationId": "createCalendarEvaluation",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Evaluates a calendar operation; stores nothing.",
+      "gate": "none",
+      "toolset": "checks"
     },
     {
       "area": "core/collections",
@@ -447,6 +780,33 @@
       "toolset": "config"
     },
     {
+      "area": "core/connector-calls",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-calls",
+      "operationId": "createConnectorCall",
+      "expose": "never",
+      "reason": "module-principal"
+    },
+    {
+      "area": "core/connector-calls",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-inbound",
+      "operationId": "createConnectorInbound",
+      "expose": "never",
+      "reason": "module-principal"
+    },
+    {
+      "area": "core/connector-calls",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-tests",
+      "operationId": "createConnectorTest",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
       "area": "core/credentials",
       "server": "/{tenantSlug}",
       "method": "GET",
@@ -570,6 +930,175 @@
         "system": "MANAGE_CREDENTIALS"
       },
       "toolset": "admin"
+    },
+    {
+      "area": "core/data-keys",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-key-actions",
+      "operationId": "listDataKeyActions",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
+      "area": "core/data-keys",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/data-key-actions",
+      "operationId": "createDataKeyAction",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
+      "area": "core/data-keys",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-key-actions/{id}",
+      "operationId": "getDataKeyAction",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
+      "area": "core/data-keys",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-keys",
+      "operationId": "listDataKeys",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
+      "area": "core/data-keys",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-keys/{id}",
+      "operationId": "getDataKey",
+      "expose": "never",
+      "reason": "refused"
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots",
+      "operationId": "listDataSnapshots",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/data-snapshots",
+      "operationId": "captureDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "getDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "patchDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "deleteDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/_diff",
+      "operationId": "diffDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/_verify",
+      "operationId": "verifyDataSnapshot",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/data-snapshots",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/items",
+      "operationId": "listDataSnapshotItems",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+    },
+    {
+      "area": "core/decisions",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/decision-table-evaluations",
+      "operationId": "createDecisionTableEvaluation",
+      "expose": "tool",
+      "tier": "read",
+      "detail": "Evaluates a decision table on sample inputs; stores nothing.",
+      "gate": {
+        "system": "VIEW_SETUP"
+      },
+      "toolset": "checks"
+    },
+    {
+      "area": "core/defined-fields",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/defined-value-revalidations",
+      "operationId": "createDefinedValueRevalidation",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/11 R39: it rewrites many records' pins, so a person starts it."
+    },
+    {
+      "area": "core/defined-fields",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/field-definition-sets/{id}/_publish",
+      "operationId": "publishFieldDefinitionSet",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/11 R6: a published set changes what every record of a field is judged by, so a person publishes it."
+    },
+    {
+      "area": "core/defined-fields",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/{collection}/_defined-fields/{field}",
+      "operationId": "resolveDefinedFields",
+      "expose": "tool",
+      "tier": "read",
+      "gate": "none"
     },
     {
       "area": "core/documents",
@@ -2003,6 +2532,26 @@
       "reason": "module-principal"
     },
     {
+      "area": "core/record-transitions",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/record-transitions",
+      "operationId": "listRecordTransitions",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."
+    },
+    {
+      "area": "core/record-transitions",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/record-transitions",
+      "operationId": "createRecordTransition",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."
+    },
+    {
       "area": "core/records",
       "server": "/{tenantSlug}",
       "method": "GET",
@@ -2055,6 +2604,26 @@
         "action": "read"
       },
       "toolset": "records"
+    },
+    {
+      "area": "core/records",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/{collection}/_postings",
+      "operationId": "postLedgerEntries",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path."
+    },
+    {
+      "area": "core/records",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/{collection}/_reversals",
+      "operationId": "reverseLedgerGroup",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path."
     },
     {
       "area": "core/records",
@@ -3271,6 +3840,33 @@
       "reason": "public"
     },
     {
+      "area": "identity/impersonations",
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/impersonations",
+      "operationId": "listImpersonations",
+      "expose": "never",
+      "reason": "caller-credential"
+    },
+    {
+      "area": "identity/impersonations",
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/impersonations",
+      "operationId": "openImpersonation",
+      "expose": "never",
+      "reason": "caller-credential"
+    },
+    {
+      "area": "identity/impersonations",
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/impersonations/{id}",
+      "operationId": "endImpersonation",
+      "expose": "never",
+      "reason": "caller-credential"
+    },
+    {
       "area": "identity/mfa-factors",
       "server": "{issuer}",
       "method": "GET",
@@ -3502,6 +4098,32 @@
       "detail": "RFC 9728 discovery an MCP client reads before it signs in; no agent needs it."
     },
     {
+      "area": "notify/deliveries",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries",
+      "operationId": "listDeliveries",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_NOTIFICATION_LOG"
+      },
+      "toolset": "admin"
+    },
+    {
+      "area": "notify/deliveries",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries/{id}",
+      "operationId": "getDelivery",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_NOTIFICATION_LOG"
+      },
+      "toolset": "admin"
+    },
+    {
       "area": "notify/email-messages",
       "server": "/{tenantSlug}",
       "method": "GET",
@@ -3539,6 +4161,61 @@
         "system": "VIEW_EMAIL_LOG"
       },
       "toolset": "admin"
+    },
+    {
+      "area": "notify/inbox",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/channel-usage",
+      "operationId": "listChannelUsage",
+      "expose": "tool",
+      "tier": "read",
+      "gate": {
+        "system": "VIEW_NOTIFICATION_LOG"
+      },
+      "toolset": "admin"
+    },
+    {
+      "area": "notify/inbox",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/destination-verifications",
+      "operationId": "startDestinationVerification",
+      "expose": "never",
+      "reason": "caller-credential",
+      "detail": "A person's own contact number: only the person writes it."
+    },
+    {
+      "area": "notify/inbox",
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/notify/destination-verifications/{id}",
+      "operationId": "confirmDestinationVerification",
+      "expose": "never",
+      "reason": "caller-credential",
+      "detail": "A person's own contact number: only the person writes it."
+    },
+    {
+      "area": "notify/inbox",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/inbox-reads",
+      "operationId": "markInboxRead",
+      "expose": "never",
+      "reason": "caller-credential",
+      "detail": "The caller's own inbox."
+    },
+    {
+      "area": "notify/notifications",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/notifications",
+      "operationId": "sendNotification",
+      "expose": "tool",
+      "tier": "plan",
+      "gate": {
+        "system": "SEND_NOTIFICATIONS"
+      }
     },
     {
       "area": "notify/push",
@@ -3604,6 +4281,14 @@
       "write": "never",
       "reason": "platform",
       "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
+    },
+    {
+      "name": "analytics-schemas",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26)."
     },
     {
       "name": "apis",
@@ -3673,6 +4358,56 @@
       "detail": "A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass."
     },
     {
+      "name": "calculation-kinds",
+      "kind": "config",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
+    },
+    {
+      "name": "calculation-runs",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "A run starts through POST /api/calculation-runs and the flow tool calculation.run; the engine writes its progress (kn-dev spec p10/06 R6)."
+    },
+    {
+      "name": "calendar-days",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    },
+    {
+      "name": "calendar-rules",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    },
+    {
+      "name": "calendars",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    },
+    {
+      "name": "channel-providers",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    },
+    {
       "name": "collections",
       "kind": "config",
       "readOnly": false,
@@ -3716,6 +4451,32 @@
       "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
     },
     {
+      "name": "connector-events",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The receiver records it (kn-dev spec p10/16 R22)."
+    },
+    {
+      "name": "connector-requests",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The call function records it (kn-dev spec p10/16 R10); a call goes through a flow tool or the connector-calls route."
+    },
+    {
+      "name": "connectors",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    },
+    {
       "name": "credential-tests",
       "kind": "log",
       "readOnly": true,
@@ -3741,6 +4502,48 @@
       "write": "never",
       "reason": "secret",
       "detail": "Readable, since the secret is never served (rule 5); a write carries the secret."
+    },
+    {
+      "name": "currencies",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10)."
+    },
+    {
+      "name": "cutoff-rules",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    },
+    {
+      "name": "data-snapshots",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8)."
+    },
+    {
+      "name": "decision-tables",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17)."
+    },
+    {
+      "name": "defined-value-revalidation-results",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "A re-validation run records the records it could not move."
     },
     {
       "name": "document-assets",
@@ -3775,6 +4578,49 @@
       "detail": "Admins write it as the caller; kn-notify writes it through the native module-record routes."
     },
     {
+      "name": "erasure-reasons",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A catalog of reasons: an agent drafts plans a person approves."
+    },
+    {
+      "name": "erasure-request-items",
+      "kind": "log",
+      "readOnly": true,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "An erasure is a person's act (kn-dev spec p10/08 R27)."
+    },
+    {
+      "name": "erasure-requests",
+      "kind": "log",
+      "readOnly": false,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "An erasure is a person's act (kn-dev spec p10/08 R27, p8/04 R4)."
+    },
+    {
+      "name": "erasure-rules",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves (kn-dev spec p10/08 R24)."
+    },
+    {
+      "name": "erasure-tombstones",
+      "kind": "log",
+      "readOnly": true,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "An erasure is a person's act (kn-dev spec p10/08 R27)."
+    },
+    {
       "name": "event-types",
       "kind": "config",
       "readOnly": true,
@@ -3782,6 +4628,22 @@
       "write": "never",
       "reason": "platform",
       "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
+    },
+    {
+      "name": "field-definition-sets",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A published set changes what records accept: an agent drafts plans a person approves."
+    },
+    {
+      "name": "field-definitions",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Items are sealed with their set: an agent drafts plans a person approves."
     },
     {
       "name": "field-types",
@@ -3841,6 +4703,14 @@
       "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
     },
     {
+      "name": "fx-rates",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A rate moves money: an agent drafts plans a person approves."
+    },
+    {
       "name": "global-picklists",
       "kind": "config",
       "readOnly": false,
@@ -3867,12 +4737,72 @@
       "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
     },
     {
+      "name": "legal-holds",
+      "kind": "data",
+      "readOnly": false,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35)."
+    },
+    {
+      "name": "lifecycles",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32)."
+    },
+    {
       "name": "list-views",
       "kind": "config",
       "readOnly": false,
       "read": true,
       "write": "direct",
       "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    },
+    {
+      "name": "llm-calls",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The engine writes it (kn-dev spec p10/12 R34)."
+    },
+    {
+      "name": "llm-models",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34)."
+    },
+    {
+      "name": "llm-prompts",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34)."
+    },
+    {
+      "name": "llm-protocols",
+      "kind": "config",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "A catalog the core package seeds; no tenant caller writes it."
+    },
+    {
+      "name": "llm-recordings",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The engine and an admin import write it (kn-dev spec p10/12 R34)."
     },
     {
       "name": "member-quotas",
@@ -3925,12 +4855,64 @@
       "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
     },
     {
+      "name": "notification-categories",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "direct",
+      "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    },
+    {
+      "name": "notification-channels",
+      "kind": "config",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "A catalog kn-notify's package seeds; no tenant caller writes it."
+    },
+    {
+      "name": "notification-destinations",
+      "kind": "data",
+      "readOnly": false,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "A person's own contact number: only the person reads or writes it."
+    },
+    {
+      "name": "notification-preferences",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "never",
+      "reason": "refused",
+      "detail": "A person's own preferences: the person writes them."
+    },
+    {
+      "name": "notifications",
+      "kind": "log",
+      "readOnly": false,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "kn-notify writes the inbox; a person marks their own rows read."
+    },
+    {
       "name": "oidc-providers",
       "kind": "config",
       "readOnly": false,
       "read": true,
       "write": "plan",
       "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    },
+    {
+      "name": "org-assignment-nodes",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "An extra node widens what an assignment reaches: written only through a plan a person approves, as assignments are."
     },
     {
       "name": "org-assignments",
@@ -4017,6 +4999,14 @@
       "detail": "A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10)."
     },
     {
+      "name": "period-schedules",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4)."
+    },
+    {
       "name": "permissions",
       "kind": "config",
       "readOnly": true,
@@ -4058,6 +5048,31 @@
       "detail": "Profiles and permissions (security area): an agent drafts plans a person approves."
     },
     {
+      "name": "reach-relations",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1)."
+    },
+    {
+      "name": "record-transitions",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "The transition engine records each move; `POST /api/record-transitions` fires one."
+    },
+    {
+      "name": "retention-policies",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10)."
+    },
+    {
       "name": "sandboxes",
       "kind": "log",
       "readOnly": true,
@@ -4074,12 +5089,28 @@
       "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
     },
     {
+      "name": "seal-rules",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15)."
+    },
+    {
       "name": "setting-values",
       "kind": "config",
       "readOnly": false,
       "read": true,
       "write": "plan",
       "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A)."
+    },
+    {
+      "name": "snapshot-specs",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "plan",
+      "detail": "A spec decides what a capture pins; an agent drafts plans a person approves (kn-dev spec p10/07 R7)."
     },
     {
       "name": "tenant-module-applies",

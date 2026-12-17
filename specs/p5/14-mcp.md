@@ -223,7 +223,7 @@ The implementer's calls on what this spec left open (2026-11-18):
 | The per-PAT rate limiter | C18 | `M/observe/RateLimiter.java` |
 | `tool-timeout-ms` (never read) and gateway calls with no timeout | Rule 8: every platform call has C18's deadline. A reference bug | `M/client/GatewayHttpClient.java` |
 | The `ping` tool | MCP's own `ping` method does the job (C9) | `tools-list-user.json` |
-| `bulk_apply` (`POST /api/operations`) | JSON:API Atomic Operations are `later` (`core.query.atomic-operations`, spec p2/40 D9); an agent sends one call per record. Comes back with that row | `M/tool/user/BulkApplyTool.java` |
+| `bulk_apply` (`POST /api/operations`) | `POST /api/operations` exists (spec p10/02) but an agent never calls it (`x-kn-agent` `never`): a group of writes is an operation plan the person approves. Comes back with a plan kind for it | `M/tool/user/BulkApplyTool.java` |
 | `describe_api` and `kelta://openapi.json` | C16 | `DescribeApiTool.java`, `OpenApiSpecResource.java` |
 | `search`, `semantic_search`, `execute_flow`, `get_flow_run`, `list_approvals`, `submit_for_approval` | Slice 16; `semantic_search` with kn-ai (not planned) | README rows 16, Rows moved out |
 | `list_notifications`, `mark_notification_read` | With `notify.in-app-notifications` (`later`) | README → Rows moved out |

@@ -4,7 +4,15 @@
  */
 import type { CommandDefinition, Example } from '../../command.ts';
 import { bare, verbOf } from '../describe.ts';
-import { dispatch, READ_VERBS, staticOptions, VERB_SUMMARIES, type Verb, WRITE_VERBS } from './dispatch.ts';
+import {
+  dispatch,
+  READ_VERBS,
+  seedPullOptions,
+  staticOptions,
+  VERB_SUMMARIES,
+  type Verb,
+  WRITE_VERBS,
+} from './dispatch.ts';
 
 const VERB_EXAMPLES: Record<Verb, readonly Example[]> = {
   list: [
@@ -35,15 +43,30 @@ export const config: CommandDefinition = {
   ],
   asks: (args) => (args[1] === 'apply' || args[1] === 'delete') && !args.includes('--dry-run'),
   passthrough: true,
-  verbs: [...READ_VERBS, ...WRITE_VERBS].map((verb) =>
-    verbOf({
-      command: `kelta config <type> ${verb}`,
-      verb,
-      summary: VERB_SUMMARIES[verb],
-      parser: staticOptions(bare(`kelta config <type> ${verb}`), verb),
-      examples: VERB_EXAMPLES[verb],
-      ...(verb === 'apply' ? { flagsFrom: 'kelta config <type> schema' } : {}),
-    }),
-  ),
+  verbs: [...READ_VERBS, ...WRITE_VERBS]
+    .map((verb) =>
+      verbOf({
+        command: `kelta config <type> ${verb}`,
+        verb,
+        summary: VERB_SUMMARIES[verb],
+        parser: staticOptions(bare(`kelta config <type> ${verb}`), verb),
+        examples: VERB_EXAMPLES[verb],
+        ...(verb === 'apply' ? { flagsFrom: 'kelta config <type> schema' } : {}),
+      }),
+    )
+    .concat(
+      verbOf({
+        command: 'kelta config seed',
+        verb: 'seed',
+        summary: 'write the published rows of a collection as seed files (bundle seed/)',
+        parser: seedPullOptions(bare('kelta config seed').argument('<verb>', 'pull')),
+        examples: [
+          {
+            command: 'kelta config seed pull field-definition-sets --out <dir>',
+            description: 'the published definition sets as seed files',
+          },
+        ],
+      }),
+    ),
   run: (ctx, args) => dispatch(ctx, args),
 };

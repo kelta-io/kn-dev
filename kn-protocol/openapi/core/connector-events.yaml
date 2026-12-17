@@ -1,0 +1,95 @@
+# The signed inbound receiver for connectors (kn-dev spec p10/16 R20, R21). Not JSON:API (agent
+# guide rule 2): the vendor's own signature scheme is the authentication, and every answer but
+# `202` is an RFC 9457 problem document with no member beyond `type`, `status` and `title`. The
+# path is outside `/api/**`, so `scripts/jsonapi-lint.mjs` does not lint it.
+openapi: 3.1.0
+info:
+  title: Kelta Next connector events
+  version: 1.0.0
+  description: |-
+    A vendor posts a result to `POST /{slug}/connector-events/{connector}`, `{connector}` being the connector's `name`. The edge serves it from core's route `connectors.events` (`auth: public`, `maxBodyBytes` 1048576): a client's `Authorization` and `Cookie` never reach core and the tenant comes only from the edge assertion's `tid`. `connector-events` is a reserved first segment after a slug.
+
+    **The secret** is a tenant credential of type `webhook-secret` the connector names; it never leaves core's vault: the verify-only capability `connectors.inbound` answers verified or refused, and only a verified delivery sets the credential's `lastUsedAt`.
+
+    **Checks, in order**: the assertion's tenant; a body over `connectors.inbound.max-body-bytes` is `413`, a media type other than `application/json` or `application/*+json` is `415`; the connector is enabled with an inbound config (an unknown name is `401`, never `404`); the signature under the connector's scheme and tolerance (`401`); the body is an I-JSON object (`400`); the connector's inbound rate (`429`, `Retry-After`); then the result is matched to the request by its reference and applied, deduplicated by event id (`202` also for a duplicate, an unknown reference or a result for a finished request). No answer names the connector, the secret, the request or why a delivery was not authenticated; the receiver logs and traces the outcome, never the body, the signature or the key.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security: []
+paths:
+  /connector-events/{connector}:
+    post:
+      operationId: deliverConnectorEvent
+      x-kn-tree: {scope: public}
+      summary: A vendor's signed result for a connector request.
+      description: The signature is the authentication; the route takes no credential.
+      parameters:
+      - name: connector
+        in: path
+        required: true
+        description: The connector's `name`. Not a secret.
+        schema:
+          type: string
+          pattern: ^[a-z][a-z0-9-]{0,62}$
+      requestBody:
+        required: true
+        description: One I-JSON object, at most the cap.
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '202':
+          description: Accepted. No body.
+        '400':
+          description: The authenticated body is not an I-JSON object.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Not authenticated, whatever the reason. Always the same answer.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: The body is over the receiver's cap.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415':
+          description: A media type other than JSON.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          description: The connector's inbound rate is spent; `Retry-After` says when.
+          headers:
+            Retry-After:
+              required: true
+              schema: { type: string, pattern: '^[1-9][0-9]*$' }
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Try again later; nothing was written.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  schemas:
+    Problem:
+      type: object
+      required: [type, status, title]
+      additionalProperties: false
+      properties:
+        type: { const: 'about:blank' }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        title: { type: string }

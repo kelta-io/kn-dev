@@ -358,7 +358,7 @@ async fn an_export_waits_for_a_protected_writer_and_sees_its_commit(pool: PgPool
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    let id = Uuid::parse_str(created["data"]["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(created["data"]["id"].as_str().unwrap()).unwrap();
     let scope = h.scope(&h.a).await;
     let mut writer =
         h.db.begin_tenant(&scope, kn_db::NodeBinding::root("test"))

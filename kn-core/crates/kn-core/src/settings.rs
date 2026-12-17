@@ -225,6 +225,12 @@ pub const ROUTE_BODY_CAPS: &[RouteBodyCap] = &[
         setting: core_flows::webhooks::MAX_BODY_BYTES,
         derive: same,
     },
+    // Kn-dev spec p10/16 R20: a connector's inbound message.
+    RouteBodyCap {
+        path: "/connector-events/{connector}",
+        setting: crate::connectors::receiver::MAX_BODY_BYTES,
+        derive: same,
+    },
     // Kn-dev spec p6/09 C5: the file travels base64 in the create's body.
     RouteBodyCap {
         path: "/api/bulk-jobs",
@@ -423,8 +429,15 @@ fn dispatcher_on(
         FIELD_TYPES,
         "global-picklists",
         core_model::VALIDATION_RULES,
+        // Kn-dev spec p2/47: a seal rule belongs to its collection's definition too.
+        core_model::SEAL_RULES,
+        // Kn-dev spec p10/01: a lifecycle is part of its collection's definition too.
+        core_model::LIFECYCLES,
         // Kn-dev spec p4/11: a collection's definition carries its module bindings.
         core_model::module_bindings::TENANT_MODULES,
+        // Kn-dev spec p10/03 R12: a tenant's currencies are read with the definitions of the
+        // collections that hold a MONEY field, so a change reloads them.
+        "currencies",
     ] {
         let collections = collections.clone();
         dispatcher = dispatcher.on(name, move |delivery| {

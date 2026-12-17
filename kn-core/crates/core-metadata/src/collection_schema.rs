@@ -786,12 +786,15 @@ fn build(
             .get("fieldType")
             .and_then(Value::as_str)
             .and_then(|key| catalog.get(key))
-            .is_some_and(|entry| entry.is_unique());
+            .is_some_and(|entry| entry.is_unique())
+            && !crate::auto_number::scoped(row);
         field.insert(
             "unique".into(),
             json!(entry_unique || row.get("uniqueConstraint").and_then(Value::as_bool).unwrap_or(false)),
         );
         field.insert("immutable".into(), flag("immutable"));
+        // Kn-dev spec p10/15 R28.
+        field.insert("deprecated".into(), flag("deprecated"));
         field.insert("isRelationship".into(), json!(relationship.is_some()));
         field.insert(
             "description".into(),
@@ -931,12 +934,17 @@ fn build(
         "systemCollection": system,
         "readOnly": read_only,
         "icon": icon,
+        // Kn-dev spec p10/09 R7.
+        "idPrefix": collection.get("idPrefix").cloned().unwrap_or(Value::Null),
+        // Kn-dev spec p10/15 R28: a flag, `false` when unset.
+        "deprecated": collection.get("deprecated").and_then(Value::as_bool).unwrap_or(false),
         "displayField": display_field,
         "trackHistory": collection.get("trackHistory").and_then(Value::as_bool).unwrap_or(false),
         "kind": kind,
         "tenancy": tenancy,
         "treeScope": tree.scope.as_str(),
         "treeReads": tree.served_reads(),
+        "rangeKeys": range_keys_served(collection, system),
         "fields": out,
         "schema": json_schema,
         "schemaHash": schema_hash,
@@ -947,6 +955,22 @@ fn build(
         collection: collection.clone(),
         fields: served,
     })
+}
+
+/// Kn-dev spec p2/48 R1: the collection's range keys as `range-keys.v1` holds them, every `scope`
+/// written out; `[]` on a system collection.
+fn range_keys_served(collection: &Record, system: bool) -> Value {
+    let items = if system {
+        Vec::new()
+    } else {
+        crate::range_keys::items(collection).unwrap_or_default()
+    };
+    Value::Array(
+        items
+            .into_iter()
+            .map(|i| json!({"key": i.key, "from": i.from, "to": i.to, "scope": i.scope.as_str()}))
+            .collect(),
+    )
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@
 //! - [`engine`]: the scheduler and the workers a core process runs, their knobs read live.
 //! - [`retention`]: the retention job types, one per growing log (C15; spec p3/04).
 
+pub mod calendar_rescan;
 pub mod catalog;
 pub mod cron;
 pub mod engine;

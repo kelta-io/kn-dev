@@ -759,6 +759,8 @@ export type ModuleManifest = {
   subscriptions?: ModuleManifestSubscription[];
   hooks?: ModuleManifestHook[];
   validators?: ModuleManifestValidator[];
+  /** The pure functions calculation kinds name as `engine: {type: wasm, capability: <key>}` (kn-dev spec p10/06 R2, R3). Keys are unique (`unique`); each `wasm.component` is a `wasmComponents` entry of world `kn:extension/calculation@1.0.0` (`calculatorWorld`). */
+  calculators?: ModuleManifestCalculator[];
   /** The ports the module serves (kn-dev spec p4/07 C1). Ports are unique (`unique`). */
   provides?: ModuleManifestProvided[];
   /** The ports the module calls through core (kn-dev spec p4/07 C3). Ports are unique (`unique`); none is also in `provides` (`portSelf`). */
@@ -774,6 +776,8 @@ export type ModuleManifest = {
   quotas?: ModuleManifestQuota[];
   /** The module may ask core's record-access check (`POST /internal/modules/record-access`) whether the principal of a call core made to it may read or update records (kn-dev spec p6/04 C6). A distribution module's alone: a registered or fetched manifest that sets it is refused (`RUNTIME_NOT_ALLOWED` at `/recordAccess`). */
   recordAccess?: boolean;
+  /** (kn-dev spec p10/19 R3) What kind of actor this module is when it acts for a person: `integration` (the default) or `agent` (an AI agent: kn-mcp). Core copies it into `actor.via.kind` of every audit event a delegated request of the install causes, and such an event reads `actor.kind` `agent` instead of `delegated`. It is the distribution version's: an install cannot change it at run time. */
+  actorKind?: "integration" | "agent";
 };
 
 /**
@@ -935,6 +939,8 @@ export type ComponentDescriptor = {
  * Source: `schemas/metadata/collection-schema.v1.schema.json`.
  */
 export type CollectionSchema = {
+  /** The prefix of the collection's wire ids (kn-dev spec p10/09 R7). */
+  idPrefix?: string | null;
   name: string;
   displayName: string | null;
   systemCollection: boolean;
@@ -942,6 +948,8 @@ export type CollectionSchema = {
   readOnly: boolean;
   /** The collection's icon, a name of the icon set (kn-dev spec p8/14 R10); null when it has none. */
   icon?: string | null;
+  /** The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated`; the API is unchanged. Absent means false. */
+  deprecated?: boolean;
   /** The name of the field that labels a record (a user collection's displayFieldId, a system collection's displayField); null when there is none, and a record's display value is then its id. */
   displayField: string | null;
   /** Whether the collection's records keep versions (spec p2/30). The shell shows a record's History tab from it. */
@@ -954,6 +962,10 @@ export type CollectionSchema = {
   treeScope?: "node" | "tenant" | "root" | "root-write";
   /** What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down` (its reach) or `down-and-up` (also its ancestors' records, read-only); `null` on a `tenant`, `root` or `root-write` collection. */
   treeReads?: "down" | "down-and-up" | null;
+  /** The collection's range keys (kn-dev spec p2/48, `range-keys.v1`): no two records with equal `key` values may cover overlapping dates, `from` to `to`; a `DATE` range is closed at both ends, a `DATETIME` range half-open, an empty `to` open-ended. The shell shows it in the field editor's help. `[]` on a collection without one and on every system collection. */
+  rangeKeys?: unknown;
+  /** The collection's ledger attribute (kn-dev spec p10/04, `ledger.v1`), or `null`: the shell shows it in the collection editor's help. `null` on a collection without one and on every system collection. */
+  ledger?: (null | unknown);
   fields: CollectionSchemaField[];
   /** Spec p2/10: the collection's JSON Schema (collection-type-schema.v1), written by the generator of spec p2/08 for every collection; a config type's is its config type schema. `@kn/sdk` generates record types from it. */
   schema?: unknown;
@@ -1086,7 +1098,7 @@ export type RollupDefinition = {
 /**
  * Auto-number field definition v1
  *
- * The format of a per-tenant, per-field counter (kn-dev spec p2/27). prefix and padding apply to later numbers only.
+ * The format of a per-tenant, per-field counter (kn-dev spec p2/27), optionally one counter per scope value and without gaps (kn-dev spec p10/04 R24-R32). prefix and padding apply to later numbers only. `scope` and `gapless` absent is the field-wide counter assigned on create.
  *
  * Source: `schemas/metadata/auto-number.v1.schema.json`.
  */
@@ -1097,6 +1109,17 @@ export type AutoNumberDefinition = {
   padding?: number;
   /** The first number. Immutable after create. */
   startValue?: number;
+  /** One counter per scope value (kn-dev spec p10/04 R25): the value of a single-valued `STRING`, `PICKLIST` or `LOOKUP` field of the collection, or the record's org node. Numbering restarts at `startValue` for each value. An empty or null scope value at assignment is `400 seriesScopeRequired`; the scope field is immutable on a numbered record. Immutable with `gapless`. */
+  scope?: {
+    /** The scope field's name. */
+    field?: string;
+    /** The record's org node is the scope. */
+    node?: true;
+  };
+  /** A BOOLEAN formula over the record (kn-dev spec p10/04 R26). Absent: the number is assigned at create. Present: the field is null on create and assigned by the first write after which the formula is true and the field is still null, in that write's transaction, so a draft takes no number. An assigned number is never cleared or reassigned. `PRIORVALUE`, `LOOKUP` and `DECIDE` are refused. */
+  assignWhen?: string;
+  /** A record that holds a number cannot be deleted (`409 NUMBER_RETAINED`); `startValue` and `scope` are immutable on the field; a platform write that supplies a number sets the counter to the highest and refuses one below it (`409 NUMBER_NOT_NEXT`) (kn-dev spec p10/04 R27). */
+  gapless?: boolean;
 };
 
 /**
@@ -1105,7 +1128,7 @@ export type AutoNumberDefinition = {
  * Source: `schemas/metadata/formula-diagnostic.v1.schema.json`.
  */
 export type FormulaDiagnostic = {
-  code: "SYNTAX" | "UNKNOWN_FIELD" | "UNKNOWN_FUNCTION" | "ARITY" | "TYPE" | "RETURN_TYPE" | "CYCLE" | "LIMIT" | "DIVISION_BY_ZERO" | "OVERFLOW" | "INVALID_REGEX" | "INVALID_DATE" | "DEPENDENCY_ERROR";
+  code: "SYNTAX" | "UNKNOWN_FIELD" | "UNKNOWN_FUNCTION" | "ARITY" | "TYPE" | "RETURN_TYPE" | "CYCLE" | "LIMIT" | "DIVISION_BY_ZERO" | "OVERFLOW" | "INVALID_REGEX" | "INVALID_DATE" | "DEPENDENCY_ERROR" | "PRIOR_VALUE_UNAVAILABLE" | "LOOKUP_UNAVAILABLE" | "LOOKUP_LITERAL" | "LOOKUP_TABLE_SCOPE" | "LOOKUP_KEY_MISMATCH" | "LOOKUP_NO_UNIQUE_KEY" | "LOOKUP_FIELD_TYPE" | "LOOKUP_ASOF_TYPE" | "LOOKUP_KEY_TYPE" | "LOOKUP_LIMIT" | "LOOKUP_NESTED" | "LOOKUP_NOT_READABLE" | "LOOKUP_NOT_FOUND" | "LOOKUP_TIMEOUT" | "LOOKUP_AMBIGUOUS" | "DECIDE_UNAVAILABLE" | "CALENDAR_UNAVAILABLE" | "DECIDE_LITERAL" | "DECIDE_INPUTS" | "DECIDE_INPUT_TYPE" | "DECIDE_COLLECT" | "DECIDE_TABLE" | "DECISION_PURE" | "DECISION_NO_MATCH" | "DECISION_AMBIGUOUS" | "DECISION_LIMIT" | "DECISION_INPUT_INVALID" | "FX_RATE_NOT_FOUND" | "FX_SOURCE_REQUIRED" | "MONEY_CURRENCIES_UNAVAILABLE" | "MONEY_CURRENCY" | "MONEY_CURRENCY_MISMATCH" | "MONEY_ROUNDING_MODE" | "MONEY_ROUNDING_REQUIRED" | "MONEY_SCALE";
   /** A safe diagnostic with no record/source values. */
   message: string;
   /** Zero-based UTF-16 code-unit offset, when known. */
@@ -1499,6 +1522,8 @@ export type RecordResource = {
     formulaErrors?: FormulaDiagnosticErrors;
     /** Present only when an encrypted value the caller is served could not be opened (spec p2/21 C11). Each named attribute is null, a formula reading it is suppressed, and the response stays 200. */
     unavailableFields?: string[];
+    /** Present only when a named `unavailableFields` attribute is unreadable because of its key (kn-dev spec p10/18 R9, C4), never for another reason. `key-unavailable`, the key service did not answer (retry); `key-revoked`, the tenant's key is revoked or the provider denies it; `key-destroyed`, the key was destroyed and the value is unrecoverable. Each key is one of `unavailableFields`. */
+    unavailableReasons?: { [key: string]: "key-unavailable" | "key-revoked" | "key-destroyed" };
     /** The caller's approval state (kn-dev spec p3/12 C1). Only on `GET /api/{collection}/{id}` for a signed-in user, when the collection has an active approval process or the record has a `PENDING` request; never on a list, an `include`, a write's answer or a guest's read. */
     approval?: unknown;
     [key: string]: unknown;
@@ -1989,6 +2014,51 @@ export type RenderModelDateRangeInput = {
   /** A message key: `blocks.dateRange.order` after a hand-set range whose from is not before its to. */
   problem: string | null;
 };
+
+/**
+ * kn.defined-values render model v1
+ *
+ * The `model` of a `kn.defined-values` node (kn-dev spec p10/11 R36): the form of a `DEFINED_VALUES` field drawn from the resolved set (R35). `groups` hold the visible items in `group`, then `order`, then `key`; each item names the control its type uses elsewhere. `change {key, value}` sets (or, for null and an empty text, clears) one key and writes the whole `values` object to the node's `state` entry, never the pin; a key whose `visibleWhen` turns false is dropped from the object (R19). Errors show once the node's `showErrors` is true; they are advisory, the server decides (R17).
+ *
+ * Source: `schemas/ui/render-models/kn.defined-values.v1.schema.json`.
+ */
+export type RenderModelDefinedValues = ({
+  status: "ready";
+  label: string;
+  disabled: boolean;
+  readOnly: boolean;
+  /** The id of the set the form is drawn from. */
+  set: string | null;
+  groups: ({
+    /** The items' `group`; null for the items with none. */
+    label: string | null;
+    items: ({
+      key: string;
+      label: string;
+      control: "text" | "textarea" | "integer" | "number" | "toggle" | "date" | "datetime" | "select" | "multiselect";
+      /** The item's field type key. */
+      type: string;
+      /** `required`, or `requiredWhen` holding now. */
+      required: boolean;
+      help: string | null;
+      value: unknown;
+      /** The active options of a picklist item. */
+      options: {
+        value: string;
+        label: string;
+      }[];
+      error: string | null;
+    })[];
+  })[];
+} | {
+  status: "noSet";
+  /** No set applies yet (the resolution route answered 404). */
+  text: string;
+} | {
+  status: "invalid";
+  prop: string;
+  errorText: string;
+});
 
 /**
  * kn.favorite-toggle render model v1
@@ -4059,7 +4129,7 @@ export type UiMenuItemsItem = {
   /** Expanded per caller in the manifest. setup-categories is top level only. */
   source?: "collections" | "setup-categories";
   /** Shell mechanism with a stable name. The catalog is closed: a new action is a schema change. */
-  action?: "shell.switch-workspace" | "shell.switch-assignment" | "shell.api-tokens" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
+  action?: "shell.switch-workspace" | "shell.switch-assignment" | "shell.api-tokens" | "shell.impersonate" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
 } & (unknown | unknown | unknown | unknown);
 
 /**
@@ -6210,8 +6280,8 @@ export type ModuleManifestWasmComponent = {
   key: ModuleManifestKey;
   path: ModuleManifestPath;
   sha256: ModuleManifestSha256;
-  /** The WIT world the component implements (spec p4/11); its minor versions join the enum. */
-  world: "kn:extension/write@1.0.0";
+  /** The WIT world the component implements (spec p4/11; kn-dev spec p10/06 R3 for `calculation`: imports `log` only); its minor versions join the enum. */
+  world: "kn:extension/write@1.0.0" | "kn:extension/calculation@1.0.0";
   /** A wasm component, or a JavaScript bundle the engine runs (spec p4/11). The host never guesses a kind from the bytes. */
   type?: "component" | "javascript";
   /** What the module asks for; the lowest of these, the platform's settings and its hard caps applies (spec p4/11). */
@@ -6233,6 +6303,8 @@ export type ModuleManifestAction = {
   async?: {
     maxDurationSeconds: number;
   };
+  /** (kn-dev spec p10/06 R2, R31) `true`: the action is a pure function of its parameters, so a calculation kind may name it as its engine. The module promises determinism; the platform checks it by sampled replay. */
+  pure?: boolean;
   /** (kn-dev spec p5/16 C1) `true`: a user holding the action's `permission` may also call it directly, outside any flow, with `POST /api/module-action-calls`; it still runs from flows as before. A direct action declares `permission` (`directNeedsPermission`), one the module's own package declares in its `records/permissions.json`, in the module's namespace `<ID>__` (`directNeedsOwnPermission`: never `API_ACCESS` or a core permission, so the tenant grants each one through profiles), and is not `async` (`directNotAsync`); each is `INVALID_MANIFEST` at `/actions/<n>/direct` at fetch and seed. The consent's action capability says `direct`, and turning it on or changing a direct action's `permission` widens. The module acts as its own principal on a direct call, with parameters the caller chose: its handler authorizes every record they name for the caller (the assertion's `caller`). */
   direct?: boolean;
 };
@@ -6275,6 +6347,16 @@ export type ModuleManifestHook = {
   failurePolicy?: "fail" | "ignore";
   reads?: ModuleManifestCollectionName[];
   writes?: ModuleManifestFieldName[];
+};
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/calculator`. */
+export type ModuleManifestCalculator = {
+  key: ModuleManifestKey;
+  /** A calculator is wasm only: determinism by construction (kn-dev spec p10/06 R3). */
+  runtime: "wasm";
+  wasm: ModuleManifestWasm;
+  /** The most one subject's call may take; `calc.subject-timeout-ms` and the platform's hard caps lower it. */
+  timeoutMs?: number;
 };
 
 /** Source: `schemas/module/manifest.v2.schema.json#/$defs/validator`. */
@@ -7334,8 +7416,8 @@ export type ComponentDescriptorProp = {
   "x-kn-writes"?: "collection" | "configType";
   /** A view or route may bind the value instead of giving it literally (spec p1/11's `{"$route": …}`; slice 29 adds binding kinds). Absent: the builder offers literals only. */
   "x-kn-bindable"?: true;
-  /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
-  "x-kn-state"?: "boolean" | "integer" | "string" | "string-array";
+  /** The prop's literal value names a view state entry the component writes (kn-dev spec p6/06 C17, p2/44 R4): on a view node the value must name an entry of the view's `state` (`VIEW_STATE_UNRESOLVED`) whose schema's one concrete type is this one, with or without `null` (`VIEW_STATE_ASSIGNMENT`): `boolean`, `integer`, `object` (kn-dev spec p10/11 R36), `string`, or `string-array` (an `array` whose `items` are of type `string`). A string prop only, given literally. The view runtime hands the entry to the compiled block; it never changes what validates the prop itself. */
+  "x-kn-state"?: "boolean" | "integer" | "object" | "string" | "string-array";
   /** The prop's value is an icon name of kn-protocol `ui/icons/icon-set.json` (kn-dev spec p8/14 R3, R5): any other string is `VIEW_PROP_INVALID` at the node, in kn-core, kn-ui-core and `@kn/blocks`' check. A string prop only. The builder edits it with `kn.icon-picker`. */
   "x-kn-icon"?: true;
   /** The builder edits the prop's text in place on its stage (kn-dev spec p2/35 R33): a double click on the node opens a text field when the value is a literal string or a `$message` binding. A string prop only. An annotation: it never changes what validates. */
@@ -7412,6 +7494,8 @@ export type CollectionSchemaField = {
   required: boolean;
   /** The field's condition (kn-dev spec p8/13): a BOOLEAN formula over the record. While it is false or blank the field does not apply: forms leave it out and the server refuses a value for it (`notApplicable`); `required` holds only while it applies. Absent when the field has none, or when it reads a field the caller cannot read (the caller's form then treats the field as always applying). */
   applicableWhen?: string;
+  /** A MONEY field's currency rule and bounds (kn-dev spec p10/03 R2). */
+  money?: unknown;
   /** The field's derivation (kn-dev spec p8/16, `derive.v1`): its `expression`, `lookups` and `editable`. A caller who cannot read one of its sources gets only `{editable}`. Absent when the field has none. */
   derive?: {
     expression?: string;
@@ -7425,6 +7509,8 @@ export type CollectionSchemaField = {
   unique: boolean;
   /** Set on create only; an update that changes it is refused. */
   immutable: boolean;
+  /** The field is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its property `deprecated`; the API is unchanged. Absent means false. */
+  deprecated?: boolean;
   isRelationship: boolean;
   description: string | null;
   systemMaintained: boolean;
@@ -7864,11 +7950,24 @@ export type PrincipalResource = {
  *
  * Source: `schemas/core/principal.v1.schema.json#/$defs/document`.
  */
-export type PrincipalDocument = JsonApiDocumentResourceDocument & {
+export type PrincipalDocument = JsonApiDocumentResourceDocument & ({
   data?: PrincipalResource;
   included?: PrincipalPermissionsResource[];
+  meta?: {
+    /** (kn-dev spec p10/14 R50) Present only on a request with an impersonation token: who acts as the caller and in which mode. Absent otherwise. `expiresAt` is not served: no assertion names it (deviation D1); the shell has it from the answer that opened the impersonation. */
+    impersonation?: {
+      by: {
+        /** The staff user. */
+        id: string;
+        /** Their display name, null if core cannot read them. */
+        displayName: string | null;
+      };
+      mode: "read-only" | "read-write";
+    };
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
-};
+});
 
 /** Source: `schemas/core/principal-permissions.v1.schema.json#/$defs/resource`. */
 export type PrincipalPermissionsResource = {
@@ -8782,6 +8881,18 @@ export type RenderModelRecordFormControl = {
   decimal?: boolean;
   /** A hierarchical self lookup (spec p2/42 R24): the renderer offers a tree picker over the target collection instead of the search. */
   hierarchical?: boolean;
+  /** A `money` control's currency picker (kn-dev spec p10/03 R33): `fixed` when the field takes one code (shown, not editable), else the active served currencies narrowed by `money.currency.allowed`. `amount` is the typed amount's text, `null` until typed. The renderer sends `change {field, value: {amount, currency}}`. */
+  money?: {
+    fixed: boolean;
+    editable: boolean;
+    amount?: string | null;
+    currencies: ({
+      code: string;
+      symbol?: string | null;
+      name?: string | null;
+      exponent?: number | null;
+    })[];
+  };
 };
 
 /**

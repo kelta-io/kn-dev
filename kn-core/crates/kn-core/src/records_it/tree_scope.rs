@@ -49,15 +49,35 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
         // system collection stores the `treeReads` its package declares.
         let expected = match name.as_str() {
             // Kn-dev spec p9/13 R3: hierarchies too.
-            "list-views" | "ui-hierarchies" => ("root-write", None),
+            // Kn-dev spec p10/20, p10/03, p10/13: the calendar, currency and notification collections.
+            "list-views"
+            | "ui-hierarchies"
+            | "calendar-days"
+            | "calendar-rules"
+            | "calendars"
+            | "currencies"
+            | "cutoff-rules"
+            | "fx-rates"
+            | "notification-destinations"
+            | "notification-preferences"
+            | "notifications"
+            | "period-schedules" => ("root-write", None),
             "org-assignments"
             | "approval-assignments"
             | "approval-requests"
             | "bulk-job-results"
             | "bulk-jobs"
+            | "calculation-runs"
+            | "data-snapshots"
+            | "defined-value-revalidation-results"
+            | "field-definition-sets"
+            | "field-definitions"
             | "flow-run-steps"
             | "flow-runs"
-            | "flow-signals" => ("node", Some("down")),
+            | "flow-signals"
+            | "llm-calls"
+            | "org-assignment-nodes"
+            | "record-transitions" => ("node", Some("down")),
             // Kn-dev spec p9/11 R29: `node-quotas` and `node-entitlements` fall here.
             _ => ("root", None),
         };

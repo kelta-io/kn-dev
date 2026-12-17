@@ -126,6 +126,7 @@ fn answer_mapping() {
 fn action(timeout_ms: u64, max_duration: Option<u64>) -> Action {
     Action {
         direct: false,
+        pure_call: false,
         key: "sync-order".to_owned(),
         runtime: "http".to_owned(),
         timeout_ms,

@@ -1,0 +1,133 @@
+{
+  "name": "calculation-kinds",
+  "displayName": "Calculation kinds",
+  "description": "What a calculation run can compute (kn-dev spec p10/06 R1): key, engine, subject collection, params schema, inputs, pins, outputs and permission. Only packages write it: core's and an installed module's (a catalog, as job-types).",
+  "table": "calculation_kind",
+  "idPrefix": "cki",
+  "readOnly": true,
+  "moduleWrite": "host",
+  "naturalKey": [
+    "key"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "key"
+  ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
+  },
+  "fields": [
+    {
+      "name": "key",
+      "type": "STRING",
+      "description": "The kind's key: a run's kind.",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      }
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "description": "The label.",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "description": "What a run computes.",
+      "required": true,
+      "validation": {
+        "maxLength": 500
+      }
+    },
+    {
+      "name": "owner",
+      "type": "STRING",
+      "description": "core, or module:<id>.",
+      "required": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
+      }
+    },
+    {
+      "name": "engine",
+      "type": "JSON",
+      "description": "{type:'wasm',capability} or {type:'action',tool} (R2).",
+      "required": true
+    },
+    {
+      "name": "subjectCollection",
+      "type": "STRING",
+      "description": "The collection a run's subjects are records of.",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      }
+    },
+    {
+      "name": "params",
+      "type": "JSON",
+      "description": "JSON Schema of a run's params.",
+      "required": true
+    },
+    {
+      "name": "asOfRequired",
+      "type": "BOOLEAN",
+      "description": "Whether a run needs asOf.",
+      "default": true
+    },
+    {
+      "name": "inputs",
+      "type": "JSON",
+      "description": "Input assembly: [{name, collection, filter, limit?, fields?}] (R9).",
+      "required": true
+    },
+    {
+      "name": "pins",
+      "type": "STRING",
+      "description": "The snapshot-specs item captured at planning (R11).",
+      "validation": {
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "outputs",
+      "type": "JSON",
+      "description": "Output collections: [{key, collection, runField, subjectField, lineField?, events?, trace?}] (R10).",
+      "required": true
+    },
+    {
+      "name": "permission",
+      "type": "STRING",
+      "description": "The permission that starts a run of this kind (R22).",
+      "required": true,
+      "default": "RUN_CALCULATIONS",
+      "validation": {
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "timeoutSeconds",
+      "type": "INTEGER",
+      "description": "A chunk's deadline for this kind; empty takes calc.chunk-timeout-seconds."
+    },
+    {
+      "name": "since",
+      "type": "STRING",
+      "description": "The package version that added the kind.",
+      "validation": {
+        "maxLength": 50
+      }
+    }
+  ]
+}

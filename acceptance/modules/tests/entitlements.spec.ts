@@ -88,6 +88,7 @@ import { callPort, installPorts, outcomeOf, principalFor } from '../support/port
 import { dropScratch, scratchCollection, type Scratch } from '../support/principals';
 import { forSlice, sliceBuilt } from '../support/slices';
 import { expect, test } from '../support/test';
+import { wire } from '../../support/wire';
 
 const BUILT = ['p4/01', 'p4/02', 'p4/03', 'p4/04', 'p4/05', 'p4/13'];
 
@@ -695,7 +696,7 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
       expect((output.values as Record<string, unknown>)[key]).toBe(4);
       expect(JSON.stringify(output.passes)).toContain(String(pass.attributes.code));
       // An id that is no member answers like a member with nothing (spec C18).
-      const unknown = outcomeOf(await callPort(request, principal, { port: ENTITLEMENTS_PORT, op: 'resolve', input: { user: '00000000-0000-7000-8000-000000000000' } }));
+      const unknown = outcomeOf(await callPort(request, principal, { port: ENTITLEMENTS_PORT, op: 'resolve', input: { user: wire('usr', '00000000-0000-7000-8000-000000000000') } }));
       expect(unknown.outcome).toBe('output');
       expect(unknown.output).toMatchObject({ source: 'default', planCode: theDefault().attributes.code, values: defaultValues });
     } finally {

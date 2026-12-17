@@ -96,8 +96,12 @@ async fn own_install(tx: &mut TenantTx<'_>, caller: &Caller) -> Result<Install, 
 
 /// Check 2: the task `raw`, when it is `install`'s. Another install's, another tenant's and an
 /// unknown id are the same `404`.
-async fn own_task(tx: &mut TenantTx<'_>, install: &Install, raw: &str) -> Result<Task, ApiError> {
-    let id = Uuid::try_parse(raw).map_err(|_| versions::not_found(raw))?;
+async fn own_task(state: &ModulesState, tx: &mut TenantTx<'_>, install: &Install, raw: &str) -> Result<Task, ApiError> {
+    let id = state
+        .records
+        .stored_id(TASKS, raw)
+        .or_else(|| Uuid::try_parse(raw).ok())
+        .ok_or_else(|| versions::not_found(raw))?;
     module_tasks::get(tx, id, false)
         .await?
         .filter(|task| task.tenant_module_id == install.id)
@@ -143,7 +147,7 @@ async fn get_route(
             )
             .await?;
         let install = own_install(&mut tx, &caller).await?;
-        let task = own_task(&mut tx, &install, &id).await?;
+        let task = own_task(&state, &mut tx, &install, &id).await?;
         tx.commit().await?;
         Ok::<_, ApiError>(task)
     };
@@ -341,7 +345,7 @@ async fn complete_route(
         )
         .await?;
     let install = own_install(&mut tx, &caller).await?;
-    let task = own_task(&mut tx, &install, &id).await?;
+    let task = own_task(&state, &mut tx, &install, &id).await?;
     let outcome = parse_completion(&bytes, &id, max_response_bytes(&state.settings().platform()))?;
     let contract = module_tasks::contract(&mut tx, &tool_key(&install.module_id, &task.action)).await?;
     fits(contract.as_ref(), &outcome)?;
@@ -389,7 +393,7 @@ async fn heartbeat_route(
         .await?;
     let install = own_install(&mut tx, &caller).await?;
     let raw = related(&bytes, HEARTBEATS, "task", TASKS)?;
-    let task = own_task(&mut tx, &install, &raw).await?;
+    let task = own_task(&state, &mut tx, &install, &raw).await?;
     let task = match module_tasks::heartbeat(&mut tx, task.id).await? {
         Settled::Done(task) | Settled::Same(task) => task,
         Settled::Final(status) => return Err(task_final(&status)),

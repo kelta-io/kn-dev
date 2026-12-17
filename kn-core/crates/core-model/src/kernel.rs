@@ -162,6 +162,7 @@ fn field(name: &str, type_key: &str) -> FieldSpec {
 fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: Vec<FieldSpec>) -> CollectionSpec {
     CollectionSpec {
         tree_scope: None,
+        range_keys: Vec::new(),
         tree_reads: None,
         name: name.to_owned(),
         display_name: display_name.to_owned(),
@@ -171,6 +172,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         module_write: None,
         writable_by: None,
         native_write: None,
+        analytics_exposable: false,
         field_grants: true,
         tenancy: Tenancy::Tenant,
         kind,
@@ -189,6 +191,8 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         flow_access: FlowAccess::None,
         agent: None,
         icon: None,
+        deprecated: false,
+        id_prefix: None,
         fields,
     }
 }
@@ -218,6 +222,7 @@ const DISPLAY_NAME: &str = "Label shown in the UI instead of the raw name.";
 /// (spec p1/06 C2: the platform tenant API writes it) and its slug never changes (C5).
 fn tenants() -> CollectionSpec {
     CollectionSpec {
+        id_prefix: Some("tnt".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(
             true,
@@ -272,6 +277,7 @@ fn tenants() -> CollectionSpec {
 /// `users` (table `platform_user`; kind data, Q6). Kept fields: C31.
 fn users() -> CollectionSpec {
     CollectionSpec {
+        id_prefix: Some("usr".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(
             true,
@@ -381,6 +387,7 @@ fn users() -> CollectionSpec {
 /// them; Phase 2 adds the editor.
 fn profiles() -> CollectionSpec {
     CollectionSpec {
+        id_prefix: Some("prf".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(true, AgentWrite::Plan, None, Some("Profiles and permissions (security area): an agent drafts plans a person approves.")),
         // Spec p2/04 lifts Phase 1's `readOnly` (spec p1/06 C25): built-in profiles are guarded
@@ -445,6 +452,14 @@ fn profiles() -> CollectionSpec {
                     .describe(
                         "The profiles a binding below the tenant's root holding this profile may grant: names, sorted on write. A grant passes only when the granted profile is listed, its system permissions are within this profile's and its own list within this one.",
                     ),
+                // Kn-dev spec p10/19 R11: what marks a write by this profile's holders as a touch.
+                field("touchMode", "STRING")
+                    .max(20)
+                    .one_of(&["none", "writes", "reads-and-writes"])
+                    .default_value(json!("none"))
+                    .describe(
+                        "Whether the audit log records a touch for what this profile's holders do: none, their record writes, or their record reads and writes (one entry per window per record).",
+                    ),
             ],
         )
     }
@@ -453,10 +468,12 @@ fn profiles() -> CollectionSpec {
 /// `collections` (table `collection`).
 fn collections_collection() -> CollectionSpec {
     CollectionSpec {
+        id_prefix: Some("col".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(true, AgentWrite::Direct, None, Some("Through the config tools, as the delegated setup grant allows (spec p5/15).")),
         // Kn-dev spec p4/03 C7: a module package defines user collections as the admin.
         module_write: Some(ModuleWrite::User),
+        immutable_fields: vec!["idPrefix".into()],
         display_field: Some("name".into()),
         write_permission: names(&CUSTOMIZE),
         ..collection(
@@ -470,12 +487,27 @@ fn collections_collection() -> CollectionSpec {
                     .unique()
                     .max(100)
                     .describe("API name of the collection; it forms the path /api/<name>."),
+                // Kn-dev spec p10/09 R7-R9.
+                field("idPrefix", "STRING")
+                    .required()
+                    .unique()
+                    .max(3)
+                    .pattern("^[a-z]{3}$")
+                    .describe(
+                        "The prefix of the collection's wire ids (`<prefix>_<22 characters>`): three lowercase \
+                         letters, unique in the tenant over every collection, set at creation, never changed.",
+                    ),
                 field("displayName", "STRING").max(100).describe(DISPLAY_NAME),
                 field("description", "STRING").max(500).describe(DESCRIPTION),
                 // Kn-dev spec p8/14 R10.
                 field("icon", "STRING").max(50).icon().describe(
                     "The collection's icon, a name of the icon set: drawn beside its records' header, reference \
                      chips, related lists and menu links without an icon of their own.",
+                ),
+                // Kn-dev spec p10/15 R27, R28.
+                field("deprecated", "BOOLEAN").default_value(json!(false)).describe(
+                    "Whether the collection is deprecated: its operations are marked deprecated in the tenant's \
+                     OpenAPI document and the definition serves the flag. Nothing else changes.",
                 ),
                 // Kn-dev spec p9/03 R13, R14: where the collection's rows sit in the org tree.
                 field("treeScope", "STRING")
@@ -527,6 +559,26 @@ fn collections_collection() -> CollectionSpec {
                     .describe(
                         "Composite unique keys: a list of {\"fields\": [names]} whose values together must be unique.",
                     ),
+                // Kn-dev spec p2/48.
+                field("rangeKeys", "JSON")
+                    .default_value(json!([]))
+                    .schema(crate::protocol::RANGE_KEYS_SCHEMA_ID)
+                    .describe(
+                        "Range keys: a list of {\"key\": [names], \"from\": name, \"to\": name} whose records may not \
+                         cover overlapping dates.",
+                    ),
+                // Kn-dev spec p10/04 R1.
+                field("ledger", "JSON")
+                    .schema(crate::protocol::LEDGER_SCHEMA_ID)
+                    .describe(
+                        "Ledger: {\"account\", \"amount\", \"effectiveDate\", \"dimensions\"} names the fields of an \
+                         append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger.",
+                    ),
+                // Kn-dev spec p10/08 R13.
+                field("erasureDeleteAllowed", "BOOLEAN").default_value(json!(true)).describe(
+                    "Whether an erasure may delete the collection's records; false anonymizes them instead. A ledger \
+                     is always false.",
+                ),
                 field("ownerField", "STRING").max(100).access().describe(
                     "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
                      not owned.",
@@ -573,6 +625,7 @@ fn collections_collection() -> CollectionSpec {
 /// p1/07 Q6).
 fn fields() -> CollectionSpec {
     CollectionSpec {
+        id_prefix: Some("fld".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(
             true,
@@ -669,6 +722,14 @@ fn fields() -> CollectionSpec {
                          record a reference points to. Stored on create and whenever a write supplies a source.",
                     )
                 },
+                // Kn-dev spec p10/03 R2: a MONEY field's currency rule and bounds.
+                FieldSpec {
+                    schema: Some(crate::protocol::MONEY_FIELD_SCHEMA_ID.into()),
+                    ..field("money", "JSON").describe(
+                        "A MONEY field's currency (fixed to one code, or variable over an allowed list) and, for a \
+                         fixed currency, its bounds in minor units.",
+                    )
+                },
                 // Kn-dev spec p8/14 R17: how the field's value shows.
                 FieldSpec {
                     schema: Some(crate::protocol::FIELD_DISPLAY_SCHEMA_ID.into()),
@@ -717,6 +778,11 @@ fn fields() -> CollectionSpec {
                 field("trackHistory", "BOOLEAN")
                     .default_value(json!(false))
                     .describe("Whether value changes are recorded in field history."),
+                // Kn-dev spec p10/15 R27, R28.
+                field("deprecated", "BOOLEAN").default_value(json!(false)).describe(
+                    "Whether the field is deprecated: its property is marked deprecated in the tenant's OpenAPI \
+                     document and the definition serves the flag. The API is unchanged.",
+                ),
                 field("systemMaintained", "BOOLEAN")
                     .default_value(json!(false))
                     .describe(
@@ -744,6 +810,14 @@ fn fields() -> CollectionSpec {
                     .describe(
                         "pii, sensitive or secret. A secret is encrypted and never served; it is fixed at creation.",
                     ),
+                // Kn-dev spec p10/08 R1, R4: read when an erasure runs, so they change after creation.
+                field("erasureAction", "STRING").one_of(&["clear", "replace", "keep"]).describe(
+                    "What an erasure does to the value: clear, replace or keep. Blank: clear for a classified field, keep \
+                     for any other.",
+                ),
+                field("erasureReplacement", "STRING").max(200).describe(
+                    "The value replace writes; {id} is the record id. Only with erasureAction replace.",
+                ),
             ],
         )
     }
@@ -754,6 +828,7 @@ fn fields() -> CollectionSpec {
 fn field_types() -> CollectionSpec {
     let storage_types: Vec<&str> = StorageType::ALL.iter().map(|t| t.as_str()).collect();
     CollectionSpec {
+        id_prefix: Some("fty".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(true, AgentWrite::Direct, None, Some("Tenant CUSTOM_ field types, through the config tools (spec p5/15).")),
         description: Some(
@@ -821,6 +896,9 @@ fn field_types() -> CollectionSpec {
                 field("search", "STRING")
                     .one_of(&["none", "fulltext", "exact"])
                     .describe("Search behavior."),
+                field("behavior", "STRING")
+                    .one_of(&["none", "defined-values"])
+                    .describe("The one behavior code recognises in a type; none when absent."),
                 field("active", "BOOLEAN").default_value(json!(true)).describe(ACTIVE),
             ],
         )

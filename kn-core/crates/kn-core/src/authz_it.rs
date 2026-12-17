@@ -76,7 +76,7 @@ fn record(value: Value) -> Record {
 }
 
 fn id_of(record: &Record) -> Uuid {
-    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(record["id"].as_str().unwrap()).unwrap()
 }
 
 async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &'static str) -> T {
@@ -367,6 +367,8 @@ impl Harness {
         user: Option<Uuid>,
         body: Option<Value>,
     ) -> reqwest::Response {
+        let path = &crate::testing::wire_path(self.registry.prefixes(), path);
+        let body = body.map(|b| crate::testing::wire_body(self.registry.prefixes(), &b));
         let assertion = self.running.assertion(tenant.uuid(), user, method.as_str(), path);
         let mut request = self
             .http
@@ -541,11 +543,12 @@ impl Harness {
 async fn read(response: reqwest::Response) -> (StatusCode, Value) {
     let status = response.status();
     let bytes = response.bytes().await.unwrap();
-    let body = if bytes.is_empty() {
+    let mut body = if bytes.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&bytes).unwrap_or(Value::Null)
     };
+    crate::testing::unwire_value(&mut body);
     (status, body)
 }
 
@@ -963,9 +966,9 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     assert_eq!(attributes["status"], json!("ACTIVE"), "status is not on the allow-list");
     assert_eq!(attributes["parentTenantId"], Value::Null);
     let c = T {
-        id: TenantId::from_uuid(Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()).unwrap(),
+        id: TenantId::from_uuid(crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()).unwrap(),
         slug: "tenant-c",
-        admin: Uuid::parse_str(body["meta"]["adminUserId"].as_str().unwrap()).unwrap(),
+        admin: crate::testing::parse_any(body["meta"]["adminUserId"].as_str().unwrap()).unwrap(),
     };
     // Runtime first-admin trigger/receipt is source-finalized only after package/profile effects.
     let work = &body["meta"]["adminIdentityWork"];
@@ -1108,7 +1111,7 @@ async fn platform_admins_are_granted_and_revoked(pool: PgPoolOptions, connect: P
     let mut admin = h.tdb.admin().await;
     let (revoked_at, revoked_by): (Option<i64>, Option<Uuid>) =
         sqlx::query_as("SELECT extract(epoch FROM revoked_at)::bigint, revoked_by FROM platform_admin WHERE id = $1")
-            .bind(Uuid::parse_str(&first).unwrap())
+            .bind(crate::testing::parse_any(&first).unwrap())
             .fetch_one(&mut admin)
             .await
             .unwrap();
@@ -1194,6 +1197,7 @@ async fn permission_stage_by_actor(pool: PgPoolOptions, connect: PgConnectOption
         tenant_id: h.b.id,
         user_id: member,
         via: None,
+        credential: Default::default(),
     };
     let taken = json!({"email": "admin@tenant-b.example.com", "firstName": "Copy"});
     let refused = h.write_user(&h.b, &as_member, None, taken).await.unwrap_err();
@@ -1212,6 +1216,7 @@ async fn permission_stage_by_actor(pool: PgPoolOptions, connect: PgConnectOption
         tenant_id: h.b.id,
         user_id: h.b.admin,
         via: None,
+        credential: Default::default(),
     };
     let created = h
         .write_user(&h.b, &as_admin, None, json!({"email": "new@tenant-b.example.com"}))
@@ -1241,6 +1246,7 @@ async fn grant_holder_is_managed_by_platform_admins(pool: PgPoolOptions, connect
         tenant_id: h.b.id,
         user_id: manager,
         via: None,
+        credential: Default::default(),
     };
     for body in [
         json!({"email": "moved@tenant-b.example.com"}),
@@ -1267,6 +1273,7 @@ async fn grant_holder_is_managed_by_platform_admins(pool: PgPoolOptions, connect
         tenant_id: h.b.id,
         user_id: h.b.admin,
         via: None,
+        credential: Default::default(),
     };
     h.write_user(&h.b, &as_holder, Some(h.b.admin), json!({"username": "holder"}))
         .await
@@ -1455,7 +1462,7 @@ async fn nested_setting_write_stamps_null_and_logs(pool: PgPoolOptions, connect:
         "key": "query.page-size.default", "scope": "tenant", "value": 77}}});
     let (status, body) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(create)).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let id = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
 
     let mut admin = h.tdb.admin().await;
     let stamps: (Uuid, Option<Uuid>, Option<Uuid>) =
@@ -1690,7 +1697,7 @@ fn definitions_path(tenant: &T, name: Option<&str>) -> String {
 
 fn definition(name: &str, fields: Value) -> Value {
     json!({"data": {"type": "collection-definitions", "attributes": {
-        "name": name, "displayName": "Projects", "displayField": "title", "fields": fields}}})
+        "idPrefix": crate::testing::test_prefix(name), "name": name, "displayName": "Projects", "displayField": "title", "fields": fields}}})
 }
 
 fn names(resources: &Value) -> Vec<String> {
@@ -2637,6 +2644,7 @@ async fn every_write_path_checks_the_permission(pool: PgPoolOptions, connect: Pg
         tenant_id: h.b.id,
         user_id: member,
         via: None,
+        credential: Default::default(),
     };
     let scope = h.scope(&h.b).await;
     let collections = h.registry.get(core_model::kernel::COLLECTIONS).unwrap();
@@ -2652,7 +2660,7 @@ async fn every_write_path_checks_the_permission(pool: PgPoolOptions, connect: Pg
                 &mut Tx::Tenant(&mut tx),
                 &request,
                 collections,
-                record(json!({"name": "widgets", "displayName": "Widgets"})),
+                record(json!({"name": "widgets", "displayName": "Widgets", "idPrefix": "wdg"})),
             )
             .await;
         tx.rollback().await.unwrap();
@@ -2768,7 +2776,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
     // Kn-dev spec p6/12 C34: GENERATE_DOCUMENTS and DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH;
     // p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE;
     // p9/12: OFFBOARD_ORG_NODES.
-    assert_eq!(entries.len(), 30);
+    assert_eq!(entries.len(), 49);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2793,8 +2801,8 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS;
         // p8/02 R52: one row of SEND_PUSH; p9/01 C9: System Administrator's MANAGE_ORG_TREE;
         // p9/10 R4: System Administrator's MANAGE_DOMAINS; p9/11 R25: its VIEW_NODE_USAGE;
-        // p9/12 R22: its OFFBOARD_ORG_NODES.
-        48
+        // p9/12 R22: its OFFBOARD_ORG_NODES; the p10 slices' grants (spec p10/03 to p10/19).
+        61
     );
 }
 
@@ -2901,7 +2909,7 @@ async fn profiles_are_tenant_data(pool: PgPoolOptions, connect: PgConnectOptions
     let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
     let mut db = h.tdb.admin().await;
     sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
-        .bind(Uuid::parse_str(&profile).unwrap())
+        .bind(crate::testing::parse_any(&profile).unwrap())
         .bind(member)
         .execute(&mut db)
         .await
@@ -3007,7 +3015,7 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let member = h.user(&h.b, "reader@tenant-b.example.com", "Standard User").await;
     let mut db = h.tdb.admin().await;
     sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
-        .bind(Uuid::parse_str(&profile).unwrap())
+        .bind(crate::testing::parse_any(&profile).unwrap())
         .bind(member)
         .execute(&mut db)
         .await
@@ -3017,8 +3025,8 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
     assert_eq!(
         system.len(),
-        30,
-        "29 grantable entries (kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE; p9/12: OFFBOARD_ORG_NODES) and MANAGE_TENANTS: {system:?}"
+        49,
+        "48 grantable entries (spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; the p10 permissions besides; kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE; p9/12: OFFBOARD_ORG_NODES) and MANAGE_TENANTS: {system:?}"
     );
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));
     assert_eq!(system["MANAGE_USERS"], json!(false));
@@ -3037,7 +3045,9 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
             // `trigger-types` key is named by `flows`, which need MANAGE_WORKFLOWS.
             // Kn-dev spec p3/11 B15: `approval-processes` name fields and collections by key and
             // are read by approvals admins and definers, which this reader is not.
-            "collections": {"name": "READ_ONLY", "ownerField": "READ_ONLY"},
+            // Kn-dev spec p10/04 R1: the `ledger` attribute's check reads `seal-rules`, which need
+            // CUSTOMIZE_APPLICATION.
+            "collections": {"ledger": "READ_ONLY", "name": "READ_ONLY", "ownerField": "READ_ONLY"},
             "components": {"key": "READ_ONLY"},
             // Spec p3/05: the `credentials` reference check reads the catalog's key.
             "credential-types": {"key": "READ_ONLY"},
@@ -3305,10 +3315,16 @@ mod apply_prereqs;
 mod approvals;
 mod auth_methods;
 mod bulk_jobs;
+mod calculations;
 mod cascades;
 mod connected_apps;
+mod connector_audit;
+mod connectors;
+mod lifecycles;
+mod llm;
 pub(crate) mod operation_plans;
 mod request_evidence;
+mod touch;
 
 mod event_triggers;
 mod field_security;
@@ -3328,6 +3344,7 @@ pub(crate) mod config_export;
 mod config_git;
 mod config_items;
 mod config_plan;
+mod data_snapshots;
 mod definition_reads;
 mod delegated;
 mod document_config;

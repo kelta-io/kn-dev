@@ -1,8 +1,19 @@
 # P10.20 — Calendars and cutoffs: working days, holidays, periods and cutoff times as effective-dated data
 
-> **Status:** ⚪ Draft (2026-12-15). Not a security slice by path: it touches none of
-> `.github/security-paths.yaml` (checked at `origin/main` `2112f4cbd`). It does let a time rule decide when a
-> record seals (§2 R27), so a calendar write is admin-grade (R4).
+> **Status:** 🟡 Part 1 built (2026-12-16; R1–R24, R28–R30), on the branch `feature/p10-all`. Part 2 (R25–R27, the
+> formula functions) is built (2026-12-16; 5 functions in the Rust engine, the shared vectors, the validation rule and seal condition hosts; the wasm and `@kn/formula` copies come from CI's rebuild; not built: the client rules evaluator's skip of a rule using one, `calendar-formulas.spec.ts`, the seeded views' create and edit forms). A security slice: it touches `core-jobs`
+> (already a security path) and adds `core-calendars`, `core-api/src/calendars.rs` and `kn-core/src/calendar_tools.rs`
+> to `.github/security-paths.yaml`, so Craig reviews it. A calendar write is admin-grade (R4).
+>
+> **Built differently from the draft:** `treeScope: tenant` is realized as `root-write` (a node reads, only the root
+> writes, R4/R30); a packaged system collection may declare `rangeKeys` (an amendment to p2/48 R2: `SystemRangeKey`,
+> and the `User`-origin guard in `core_query::constraint::range_key` is gone); the quota `quota.period-schedules-per-calendar`
+> is `quota.schedules-per-calendar` (the duration-key check refuses the word `period`); a bad `workDays` answers
+> `maxValue`/`uniqueItems`; a cutoff rule's unknown `schedule` is `400 reference`; the `calendar` setting has no `x-kn-ref`
+> (calendars are not a config type); the flow tools default `at` to the instant the attempt started (the ToolCall has no
+> step start time), and read through the step's transaction at the run's node, without a separate `flowAccess` gate;
+> the test map names the tests as built (`core_calendars::eval::tests`, `records_it::calendars`).
+>
 > **Repos:** kn-protocol, kn-core (`core-jobs`, `core-flow-runs`, `core-formula`, `core-metadata`, `core-settings`,
 > a new crate `core-calendars`), kn-sdk-web (`@kn/formula`, part 2), kn-shell (seeded views), kn-dev
 > (acceptance, inventory) · **Extractor session:** the session that adds this file ·
@@ -120,7 +131,7 @@ There is nothing to keep from the reference. The rules are new.
 
 | # | Rule |
 |---|---|
-| R28 | **Settings and quotas** (core's package, rule 1; namespace `calendar`, joining spec p2/43's `calendar.week-start`, which stays and is untouched): `calendar.default` (R2), `calendar.max-depth` (1–10, default 5, platform), `calendar.max-range-days` (31–36 600, default 3660, platform and tenant, at-most-inherited), `calendar.max-shift-days` (7–366, default 31), `calendar.max-list` (1–10 000, default 366), `calendar.max-batch` (1–1000, default 200: dates per `POST` that lists), the count quotas `quota.calendars` (default 200), `quota.calendar-rules-per-calendar` (500), `quota.calendar-days-per-calendar` (5000), `quota.period-schedules-per-calendar` (50) and `quota.cutoff-rules-per-calendar` (100). |
+| R28 | **Settings and quotas** (core's package, rule 1; namespace `calendar`, joining spec p2/43's `calendar.week-start`, which stays and is untouched): `calendar.default` (R2), `calendar.max-depth` (1–10, default 5, platform), `calendar.max-range-days` (31–36 600, default 3660, platform and tenant, at-most-inherited), `calendar.max-shift-days` (7–366, default 31), `calendar.max-list` (1–10 000, default 366), `calendar.max-batch` (1–1000, default 200: dates per `POST` that lists), the count quotas `quota.calendars` (default 200), `quota.calendar-rules-per-calendar` (500), `quota.calendar-days-per-calendar` (5000), `quota.schedules-per-calendar` (50) and `quota.cutoff-rules-per-calendar` (100). |
 | R29 | **Audit.** A change to the five collections is a record change with history and an event as any (p2/30). A change to `scheduled-jobs.calendar` or `onNonWorkingDay` is a config change as any; no new audit category. |
 | R30 | **Tenant isolation.** Calendar data is the tenant's: another tenant's calendars are invisible and unreferenceable (`400 reference`), and evaluation never reads across tenants. Node scope: `tenant`-scoped data is readable at every node and written at the root only (R4). |
 
@@ -182,14 +193,14 @@ For Craig. Each has my recommendation.
 | R4 | `calendars.spec.ts › a member cannot write a calendar; a non-root binding cannot; bulk rows are checked per row` | black-box |
 | R5 | `calendars.spec.ts › overlapping rules of one calendar are 409 RANGE_OVERLAP; workDays must not be empty` | black-box |
 | R6 | `calendars.spec.ts › one day per date; holiday and working exceptions` | black-box |
-| R7 | `core_calendars::resolve::tests::child_exception_beats_parent`, `…::rule_chain_picks_first_covering`, `…::undefined_date_is_not_a_guess`; `calendars.spec.ts › a date outside every rule is 422 CALENDAR_NOT_DEFINED` | kn-core unit; black-box |
-| R8 | `core_calendars::periods::tests::vectors` (weekly, fortnight, monthly, quarterly, `[1,16]`, a month-end anchor, a leap year); `calendars.spec.ts › an anchor the pattern cannot generate is refused` | kn-core unit; black-box |
-| R9, R14 | `core_calendars::cutoff::tests::offset_roll_and_time`, `…::anchor_rules`; `calendars.spec.ts › a cutoff three working days before the period end` | kn-core unit; black-box |
-| R10 | `core_calendars::ops::tests::add_between_roll_vectors` (shared file `kn-protocol/schemas/calendars/vectors.json`) | kn-core unit |
-| R11 | `calendars.spec.ts › a range past calendar.max-range-days is 400; an all-holiday calendar is CALENDAR_NO_WORKING_DAY`; `core_calendars::ops::tests::loads_each_window_once` | black-box; kn-core unit |
+| R7 | `core_calendars::eval::tests::child_exception_beats_parent`, `…::rule_chain_picks_first_covering`, `…::undefined_date_is_not_a_guess`; `calendars.spec.ts › a date outside every rule is 422 CALENDAR_NOT_DEFINED` | kn-core unit; black-box |
+| R8 | `core_calendars::periods::tests::vectors` and `core_calendars::eval::tests::run_vectors` (weekly, fortnight, monthly, quarterly, `[1,16]`, a month-end anchor, a leap year); `calendars.spec.ts › an anchor the pattern cannot generate is refused` | kn-core unit; black-box |
+| R9, R14 | `core_calendars::eval::tests::add_between_roll_vectors`, `…::anchor_rules`; `calendars.spec.ts › a cutoff three working days before the period end` | kn-core unit; black-box |
+| R10 | `core_calendars::eval::tests::add_between_roll_vectors` (shared file `kn-protocol/schemas/calendars/vectors.json`) | kn-core unit |
+| R11 | `calendars.spec.ts › a range past calendar.max-range-days is 400; an all-holiday calendar is CALENDAR_NO_WORKING_DAY`; `core_calendars::eval::tests::loads_each_window_once` | black-box; kn-core unit |
 | R12, R13 | `core_calendars::tz::tests::gap_and_overlap` (America/New_York, Europe/Amsterdam), `…::instant_to_date_in_the_calendars_zone`; `calendars.spec.ts › an instant without an offset is 400` | kn-core unit; black-box |
 | R15 | `calendars.spec.ts › a flow's cutoff uses the step's start; an explicit at is honoured` | black-box |
-| R16 | `calendars.spec.ts › a holiday written now is seen by the next evaluation`; `core_calendars::tests::no_cache_outlives_a_request` | black-box; kn-core unit |
+| R16 | `calendars.spec.ts › a holiday written now is seen by the next evaluation`; `core_calendars::eval::tests::no_cache_outlives_a_request` | black-box; kn-core unit |
 | R17 | `calendars.spec.ts › unknown calendar, schedule and rule are 400 reference` | black-box |
 | R18 | `calendars.spec.ts › the evaluation resource answers each operation and is not stored`; route-table snapshot | black-box; kn-core unit |
 | R19, R20 | `calendars.spec.ts › a flow waits for a cutoff: calendar.cutoff feeds a wait's timestampPath; a past cutoff continues at once; an edit after the wait started does not move it` | black-box |
@@ -216,7 +227,7 @@ through the generic record routes, and `POST /api/calendar-evaluations`, `x-kn-c
 `MANAGE_CALENDARS`; for part 2 the formula builtin list, `shared-parity.vectors.json`, the wasm wrapper and
 `@kn/formula`. kn-core: a migration for the five tables (tenant-scoped, `org_node_reach` for `treeScope: tenant`,
 p9/03 R11), `core.calendar.rescan` as a queue kind, `core-calendars`. Seeded views `core.calendars` (a
-`kn.setup-tabs` view: calendars with their rules, days, schedules and cutoffs; a day list takes a bulk upload)
+`kn.setup-tabs` view: calendars with their rules, days and schedules (`kn.setup-tabs` holds at most 4), the route `core.calendar-cutoffs` for the cutoffs; a day list takes a bulk upload)
 under setup category `automation` (README design call 8: no kn-shell code).
 
 ## 8. Docs to update

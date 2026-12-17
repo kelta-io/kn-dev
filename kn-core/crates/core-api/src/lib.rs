@@ -4,12 +4,14 @@
 //! runs the access stage (core-authz implements it); and the shell's manifest document
 //! ([`ui_manifest`], spec p2/09a), which core-authz serves.
 
+pub mod atomic;
 pub mod body;
 pub mod error;
 pub mod etag;
 pub mod extension;
 pub mod field_gate;
 pub mod jsonapi;
+pub mod openapi;
 pub mod record_meta;
 pub mod record_scope;
 pub mod records;
@@ -27,4 +29,6 @@ pub use records::{
 
 pub mod formulas;
 
+pub mod calendars;
+pub mod decisions;
 pub mod formula_checks;

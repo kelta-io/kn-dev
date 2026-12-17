@@ -146,18 +146,19 @@ fn fields_of(params: &QueryParams) -> Option<BTreeSet<String>> {
 fn user_filter(params: &QueryParams, caller: Uuid) -> Result<Uuid, ErrorObject> {
     match params.pairs().iter().find(|(k, _)| k == "filter[user]") {
         None => Ok(caller),
-        Some((_, value)) => {
-            Uuid::parse_str(value).map_err(|_| parameter_error("filter[user] is a user id", "filter[user]"))
-        }
+        Some((_, value)) => crate::wire::stored(crate::wire::USER, value)
+            .ok_or_else(|| parameter_error("filter[user] is a user id", "filter[user]")),
     }
 }
 
-/// The first-party client of a row, if it is one.
-fn listed_client(state: &Identity, row: &DeviceSession) -> Option<crate::clients::Client> {
+/// The first-party client of a row, if it is one: a platform client, or an active connected app
+/// of the tenant with `firstParty` (kn-dev spec p10/15 R1).
+fn listed_client(state: &Identity, tenant: Uuid, row: &DeviceSession) -> Option<crate::clients::Client> {
     state
         .settings
         .platform()
         .client(&row.client_id)
+        .or_else(|| state.connected_apps.client(tenant, &row.client_id))
         .filter(|c| c.first_party)
 }
 
@@ -169,7 +170,7 @@ fn resource(
     fields: Option<&BTreeSet<String>>,
 ) -> Resource {
     let wanted = |name: &str| fields.is_none_or(|f| f.contains(name));
-    let mut resource = Resource::new(TYPE, row.id.to_string());
+    let mut resource = Resource::new(TYPE, crate::wire::wire(crate::wire::DEVICE_SESSION, row.id));
     let attributes: [(&str, Value); 7] = [
         ("clientId", Value::String(row.client_id.clone())),
         ("clientName", Value::String(client_name.to_owned())),
@@ -243,7 +244,7 @@ pub async fn list(
         let built: Result<Vec<Value>, _> = rows
             .iter()
             .filter_map(|row| {
-                let client = listed_client(&state, row)?;
+                let client = listed_client(&state, ctx.id(), row)?;
                 Some(resource(&ctx, row, &client.name, current == Some(row.id), fields.as_ref()).build())
             })
             .collect();
@@ -265,7 +266,7 @@ async fn visible(
     caller: &Caller,
     id: &str,
 ) -> Result<(DeviceSession, crate::clients::Client, Option<Uuid>), ErrorObject> {
-    let id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let id = crate::wire::stored(crate::wire::DEVICE_SESSION, id).ok_or_else(not_found)?;
     let scope = ctx.scope().ok_or_else(unavailable)?;
     let mut tx = state
         .db
@@ -276,7 +277,7 @@ async fn visible(
     let current = current_grant(&mut tx, caller).await?;
     tx.commit().await.map_err(storage)?;
     let row = row.ok_or_else(not_found)?;
-    let client = listed_client(state, &row).ok_or_else(not_found)?;
+    let client = listed_client(state, ctx.id(), &row).ok_or_else(not_found)?;
     if row.user_id != caller.user {
         admit(state, ctx, row.user_id).await?;
     }
@@ -417,7 +418,7 @@ fn parse_sign_out(body: &str) -> Result<(Uuid, bool), ErrorObject> {
     let user = attributes
         .get("userId")
         .and_then(Value::as_str)
-        .and_then(|text| Uuid::parse_str(text).ok())
+        .and_then(|text| crate::wire::stored(crate::wire::USER, text))
         .ok_or_else(|| invalid("userId", "userId is a user id"))?;
     let include_current = match attributes.get("includeCurrent") {
         None => false,
@@ -516,10 +517,12 @@ async fn everywhere(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Res
         by_admin,
         "signed out everywhere"
     );
-    Ok(Resource::new(SIGN_OUT_TYPE, Uuid::now_v7().to_string())
-        .attribute("userId", Value::String(user.to_string()))
-        .attribute("grantsRevoked", json!(revoked))
-        .attribute("sessionsEnded", json!(sessions)))
+    Ok(
+        Resource::new(SIGN_OUT_TYPE, crate::wire::wire(crate::wire::SIGN_OUT, Uuid::now_v7()))
+            .attribute("userId", Value::String(user.to_string()))
+            .attribute("grantsRevoked", json!(revoked))
+            .attribute("sessionsEnded", json!(sessions)),
+    )
 }
 
 #[cfg(test)]
@@ -550,14 +553,16 @@ mod tests {
     #[test]
     fn sign_out_body() {
         let user = Uuid::now_v7();
+        let id = crate::wire::wire(crate::wire::USER, user);
         let body = |attrs: Value| json!({"data": {"type": SIGN_OUT_TYPE, "attributes": attrs}}).to_string();
-        assert_eq!(parse_sign_out(&body(json!({"userId": user}))).unwrap(), (user, false));
+        assert_eq!(parse_sign_out(&body(json!({"userId": id}))).unwrap(), (user, false));
         assert_eq!(
-            parse_sign_out(&body(json!({"userId": user, "includeCurrent": true}))).unwrap(),
+            parse_sign_out(&body(json!({"userId": id, "includeCurrent": true}))).unwrap(),
             (user, true)
         );
         assert!(parse_sign_out(&body(json!({"userId": "x"}))).is_err());
-        assert!(parse_sign_out(&body(json!({"userId": user, "includeCurrent": "yes"}))).is_err());
-        assert!(parse_sign_out(&body(json!({"userId": user, "other": 1}))).is_err());
+        assert!(parse_sign_out(&body(json!({"userId": user}))).is_err());
+        assert!(parse_sign_out(&body(json!({"userId": id, "includeCurrent": "yes"}))).is_err());
+        assert!(parse_sign_out(&body(json!({"userId": id, "other": 1}))).is_err());
     }
 }

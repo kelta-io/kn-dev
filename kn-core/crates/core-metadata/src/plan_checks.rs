@@ -110,6 +110,18 @@ pub const CLASSIFIED: &[Classified] = &[
          deactivating a rollup's source reads the rollups that use it and runs at apply only",
     ),
     plan(FIELDS, "auto-number", "auto_number::problem on the planned row"),
+    plan(
+        FIELDS,
+        "money",
+        "money::attribute_problems on the planned row; the check that a named currency is a row of the tenant reads \
+         `currencies` and runs at apply only",
+    ),
+    apply_only(
+        FIELDS,
+        "lifecycle-options",
+        "kn-dev spec p10/01 R2: removing a picklist option that an active lifecycle on the field names as a \
+         state reads the stored lifecycles of the tenant at apply; a plan holds no stored rows",
+    ),
     apply_only(
         FIELDS,
         "derive",
@@ -129,6 +141,18 @@ pub const CLASSIFIED: &[Classified] = &[
         "config_plan::icon_problems (kn-dev spec p8/14 R4)",
     ),
     plan(FIELDS, "reference-guard", "the plan's own graph (spec p2/31: G1–G5)"),
+    apply_only(
+        FIELDS,
+        "lookup-refs",
+        "kn-dev spec p10/05 R12: a rename of a field a lookup names reads the tenant's stored definitions; \
+         a plan judges the same by the by-key edges of a host call in its own graph \
+         (`core_config::plan::tests::lookup_refs_are_graph_edges`)",
+    ),
+    apply_only(
+        FIELDS,
+        "analytics-field-guard",
+        "it reads the published analytics declarations: deactivating or retyping a field a published column names is refused when the apply runs (kn-dev spec p10/17 R29)",
+    ),
     apply_only(
         UI_VIEWS,
         "flow-launch-author",
@@ -319,15 +343,22 @@ impl<'a> EndState<'a> {
                 display_name: None,
                 display_field: None,
                 unique_constraints: Vec::new(),
+                range_keys: Vec::new(),
+                ledger: None,
+                erasure_delete_allowed: true,
                 field_types: Vec::new(),
+                currencies: None,
                 owner_field: None,
                 owner_scope: None,
                 owner_scope_reads: None,
                 rules: Vec::new(),
+                seals: Vec::new(),
+                lifecycles: Vec::new(),
                 extensions: Vec::new(),
                 track_history: false,
                 flow_access: core_model::FlowAccess::Write,
                 icon: None,
+                id_prefix: None,
                 tree: core_model::Tree::default(),
             },
         };
@@ -407,6 +438,9 @@ pub struct FieldInputs<'a> {
     pub limits: Limits,
     /// The writer is an API caller (a config apply's user is).
     pub api: bool,
+    /// The reference data the tenant's formulas may read (kn-dev spec p10/05 R8): a plan judges a
+    /// formula over a table as the save does.
+    pub host: Option<&'a crate::lookups::HostData>,
 }
 
 /// The save checks a plan runs for the `fields` item `key` it writes (R9, R10): `content` its
@@ -490,6 +524,7 @@ pub fn field_problems(
         limits: inputs.limits,
         before,
         after: &after,
+        host: inputs.host,
     }));
     // `conditions`.
     let package = end.stored(FIELDS, key).is_some_and(|item| item.provenance != "tenant");
@@ -523,6 +558,8 @@ pub fn field_problems(
     }
     // `auto-number`.
     errors.extend(crate::auto_number::problem(before, &after));
+    // `money`.
+    errors.extend(crate::money::attribute_problems(before, &after));
     // `value-display`.
     errors.extend(crate::value_display::problems(&crate::value_display::Judged {
         user: Some(&user),

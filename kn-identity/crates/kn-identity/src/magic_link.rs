@@ -1045,13 +1045,14 @@ impl Redemption<'_> {
             // kn-dev spec p5/05 C1: the second factor follows a magic link too. A `magic-link` row
             // serves only the rule `never`, so only an enrolled user has a step; this landing has no
             // page for it yet, so it fails closed: nothing is redeemed or started (spec §10).
-            let done = match crate::mfa::decide(&mut tx, &lock, method, profile, None).await? {
-                crate::mfa::Decision::Done(done) => done,
-                crate::mfa::Decision::Step(_) => {
-                    tx.rollback().await?;
-                    return Ok(Redeemed::MfaRequired);
-                }
-            };
+            let done =
+                match crate::mfa::decide(&mut tx, &lock, method, profile, crate::mfa::rule::Idp::default()).await? {
+                    crate::mfa::Decision::Done(done) => done,
+                    crate::mfa::Decision::Step(_) => {
+                        tx.rollback().await?;
+                        return Ok(Redeemed::MfaRequired);
+                    }
+                };
             // Step 4: another browser confirms the account first (login CSRF, C8).
             let confirmed = !self.confirm.is_empty()
                 && columns.confirm_hash.as_ref().map(|h| *h.expose()) == Some(sha256(self.confirm.as_bytes()))

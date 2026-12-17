@@ -22,6 +22,7 @@
 //!   redirect URI the admin registers at the provider; null when core has no issuer base.
 
 pub mod discovery;
+pub mod impersonation;
 pub mod job;
 pub mod provision;
 
@@ -221,6 +222,7 @@ where
     routes
         .post_api(PATH, &kn_jsonapi::Policy::NONE, rediscover)
         .post(provision::PATH, provision::route)
+        .post(impersonation::PATH, impersonation::route)
 }
 
 /// `POST /{slug}/api/oidc-provider-discoveries`.
@@ -240,6 +242,10 @@ async fn rediscover(
 
 /// The relationship id of an `oidc-provider-discoveries` document's `provider`, checked.
 pub fn parse(bytes: &[u8]) -> Result<Uuid, ApiError> {
+    parse_with_prefixes(bytes, &core_model::Prefixes::default())
+}
+
+fn parse_with_prefixes(bytes: &[u8], prefixes: &core_model::Prefixes) -> Result<Uuid, ApiError> {
     let malformed = |pointer: &str| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -276,7 +282,12 @@ pub fn parse(bytes: &[u8]) -> Result<Uuid, ApiError> {
     linkage
         .get("id")
         .and_then(Value::as_str)
-        .and_then(|id| Uuid::try_parse(id).ok())
+        .and_then(|id| {
+            prefixes
+                .stored(OIDC_PROVIDERS, id)
+                .ok()
+                .or_else(|| Uuid::try_parse(id).ok())
+        })
         .ok_or_else(|| malformed("/data/relationships/provider/data/id"))
 }
 
@@ -334,7 +345,7 @@ async fn request(
     if gate.subject(&identity).is_none() {
         return Err(ApiError::no_credential());
     }
-    let provider = parse(bytes)?;
+    let provider = parse_with_prefixes(bytes, records.engine().pipeline().registry().prefixes())?;
     let scope = gate.scope(&identity);
     let mut tx = records
         .db()
@@ -355,7 +366,7 @@ async fn request(
     let ip = gate.client_ip(&identity);
     let client = (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent));
     let read = gate.access(&caller, &mut tx, &collection, Operation::Read).await?;
-    let id = provider.to_string();
+    let id = records.wire_id(OIDC_PROVIDERS, provider);
     engine.get(&mut tx, &collection, &id, &read).await?;
     let stored = core_api::records::admit_update(
         gate,
@@ -423,6 +434,15 @@ impl RedirectUri {
     }
 }
 
+/// The back-channel logout URI of provider `name` (kn-dev spec p10/14 R18):
+/// `<issuer base>/<slug>/federation/backchannel-logout/<name>`.
+pub fn backchannel_logout_uri(issuer_base: &str, slug: &str, name: &str) -> String {
+    format!(
+        "{}/{slug}/federation/backchannel-logout/{name}",
+        issuer_base.trim_end_matches('/')
+    )
+}
+
 /// The redirect URI of provider `name` of the tenant slugged `slug` under `issuer_base`.
 pub fn redirect_uri(issuer_base: &str, slug: &str, name: &str) -> String {
     format!(
@@ -444,7 +464,15 @@ impl core_api::extension::RecordExtension for RedirectUri {
         Box::pin(async move {
             let mut computed: core_api::extension::Computed = ids
                 .iter()
-                .map(|id| (*id, Map::from_iter([("redirectUri".to_owned(), Value::Null)])))
+                .map(|id| {
+                    (
+                        *id,
+                        Map::from_iter([
+                            ("redirectUri".to_owned(), Value::Null),
+                            ("backchannelLogoutUri".to_owned(), Value::Null),
+                        ]),
+                    )
+                })
                 .collect();
             let slug = self.tenants.get(tx.tenant()).map(|tenant| tenant.slug.clone());
             let (Some(base), Some(slug)) = (self.issuer_base.as_deref(), slug) else {
@@ -460,6 +488,10 @@ impl core_api::extension::RecordExtension for RedirectUri {
             for (id, name) in rows {
                 if let Some(attributes) = computed.get_mut(&id) {
                     attributes.insert("redirectUri".to_owned(), json!(redirect_uri(base, &slug, &name)));
+                    attributes.insert(
+                        "backchannelLogoutUri".to_owned(),
+                        json!(backchannel_logout_uri(base, &slug, &name)),
+                    );
                 }
             }
             Ok(computed)

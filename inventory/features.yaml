@@ -161,7 +161,6 @@
     - "field-type:ARRAY"
     - "field-type:PICKLIST"
     - "field-type:MULTI_PICKLIST"
-    - "field-type:CURRENCY"
     - "field-type:PERCENT"
     - "field-type:AUTO_NUMBER"
     - "field-type:PHONE"
@@ -390,6 +389,26 @@
     Phase 2 plan (specs/p2/README.md → Cut or merged): composite unique constraints are an attribute of the collection, carried in its config file; no separate endpoints (slice p2/05).
     Spec p2/05 → Unique constraints contract: `collections.uniqueConstraints` (`[{"fields": [...]}]`, one-field items kept: 22 of today's 35), `uc_<t>_<hash>` indexes built by DDL in the definition's transaction, `409 UNIQUE_VIOLATION` per field with `meta.fields` as today.
     Slice p2/05 built 2026-11-02 (kn-core v0.20.0 #40, kn-sdk-rust v0.12.0's `CreateUniqueKey` / `DropUniqueKey`): `collections.uniqueConstraints` checked, applied in the write's DDL session and versioned (`core_metadata::unique_constraints`), refused field deletes while an item names the field, `uc_` indexes reconciled (missing created, orphans reported), `409 UNIQUE_VIOLATION` naming each field of the key. kn-core `collections::it::p2_05::unique_constraints_*` and `records_it::unique_key_violation_maps_to_its_item`.
+
+
+- id: core.metadata.range-keys
+  name: "Range keys"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "no endpoints of their own: a range key is an attribute of the collection, enforced by a Postgres exclusion constraint and carried in its config file (slice p2/48)"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns: []
+  docs:
+    - "kn-dev:specs/p2/48-range-keys.md"
+  tests:
+    - "kn-dev:acceptance/api/tests/range-keys.spec.ts"
+    - "kn-dev:acceptance/automation/tests/bulk-jobs.spec.ts"
+    - "kn-dev:acceptance/config/tests/range-keys.spec.ts"
+  notes: |
+    complete: slice p2/48 (security: tenant DDL; §5 decided as recommended: closed DATE and half-open DATETIME ranges, a required `from`, no plan-time data check, at most 8 key fields, an empty `key` allowed)
+    Spec specs/p2/48-range-keys.md. `collections.rangeKeys` (`range-keys.v1`), `rk_<t>_<hash>` exclusion constraints built in the write's DDL session (kn-db `DdlOp::CreateRangeKey` / `DropRangeKey`, `btree_gist` in the init script and migration 0240), reconcile, `DbError::ExclusionViolation` to `409 RANGE_OVERLAP`, `400 rangeInverted`, setting `metadata.range-keys.max-per-collection`. Black-box cases: `forSlice('p2/48')`.
 
 - id: core.metadata.history
   name: "Metadata history, diff and revert (metadata contract item 5)"
@@ -927,20 +946,29 @@
 - id: core.query.atomic-operations
   name: "Atomic operations (all-or-nothing batch)"
   area: core.query
-  decision: later
+  decision: change
   decisionSource: reviewed
-  why: "19 requests in 30 days; not part of the CRUD contract"
-  target: { repo: kn-core, phase: null }
+  why: "Kelta Next (2026-12-15): all-or-nothing writes as JSON:API 1.1 Atomic Operations with local ids, dryRun and an idempotency key (slice p10/02)"
+  target: { repo: kn-core, phase: 10 }
   status: complete
   owns:
     - "endpoint:worker:POST /api/operations"
     - "route:gateway:operations"
-  docs: []
+  docs:
+    - "kn-dev:specs/p10/02-atomic-writes.md"
   tests:
+    - "kn-core:core_api::atomic::tests::runs_in_order_and_never_reorders"
+    - "kn-core:core_api::atomic::tests::skips_dependants_of_a_failed_add"
+    - "kn-core:core_api::atomic::tests::error_cap_truncates"
+    - "kn-core:records_it::atomic::a_group_commits_in_order_with_lids"
+    - "kn-core:records_it::atomic::a_failed_operation_rolls_everything_back"
+    - "kn-core:records_it::atomic::a_group_check_runs_once_and_can_refuse"
+    - "kn-core:records_it::atomic::atomic_request_events_share_a_correlation_id"
     - "kn-acc:api/tests/endpoints/config-operations.spec.ts › Endpoint index: atomic operations › POST /api/operations"
+    - "kn-dev:acceptance/api/tests/atomic-operations.spec.ts"
   notes: |
     Per-collection Cerbos check, stamps createdBy/updatedBy, no geo stamping; max 100 ops (TOO_MANY_OPERATIONS). Reached by `kelta records bulk` and MCP `bulk_apply`, neither of which has a test.
-    planned: api/ — atomic operations commit all or nothing
+    spec: specs/p10/02-atomic-writes.md. `POST /api/operations` with `ext="https://jsonapi.org/ext/atomic"`, `lid`, per-operation savepoints, every error at once, `dryRun`, group checks; `kn-module`, `@kn/sdk` helpers and the `record.transaction` flow tool. Not compatible with the reference: each operation is the single write as the caller, and the limits are settings.
 
 - id: core.query.changes-feed
   name: "Change feed (`_changes` cursor + tombstones)"
@@ -958,6 +986,7 @@
     - "kn-acc:api/tests/endpoints/data-records.spec.ts › Endpoint index: generic collection routes › GET /api/{collection}/_changes"
   notes: |
     Feeds the offline replica (shell.offline-sync). INVALID_SINCE on a bad cursor.
+    p10/17 R16: every hard delete of a user collection writes a `record_tombstone` row in its transaction; the analytics views read it as `_deleted`.
     planned: api/ — `_changes` cursor returns writes and tombstones in order
 
 - id: core.query.aggregate
@@ -7243,6 +7272,7 @@
   docs: []
   tests:
     - "kn-dev:acceptance/automation/tests/api-operations.spec.ts"
+    - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
   notes: |
     `api_call_idempotency` backs JdbcIdempotencyStore for CALL_API; API operations become `flow-tools` entries in Kelta Next.
     spec: specs/p6/10-api-operations.md (apis, egress-hosts, the api-operation tool; no replay cache, C9).
@@ -8781,11 +8811,19 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): a record can stop changing once its stored state matches a tenant's condition, with allowed fields, an audited override permission and a 409 RECORD_SEALED; validation rules had no stored-state access (slice p2/47)"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "system-collection:seal-rules"
+    - "table:seal_rule"
   docs:
     - "kn-dev:specs/p2/47-seal-rules.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/api/tests/seal-rules.spec.ts"
+    - "kn-core:core_metadata::pipeline::tests::seal_check_order"
+    - "kn-core:core_metadata::seal::tests::unreadable_field_is_judged_stored"
+    - "kn-core:core_metadata::seal::tests::evaluation_error_fails_closed"
+    - "kn-core:records_it::seal::platform_infrastructure_is_exempt"
+    - "kn-core:core_metadata::admission::tests::held_permissions_are_a_fact"
   notes: ""
 
 - id: core.formula.prior-value
@@ -8795,25 +8833,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): a rule reads the stored value beside the new one (slice p2/47)"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p2/47-seal-rules.md"
-  tests: []
-  notes: ""
-
-- id: core.metadata.range-keys
-  name: "Range keys"
-  area: core.metadata
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): records of one key may not cover overlapping date ranges, enforced by a Postgres exclusion constraint (slice p2/48)"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p2/48-range-keys.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/api/tests/validation-rules.spec.ts"
+    - "kn-core:core_formula::tests::prior_value_only_in_rules"
+    - "kn-core:core_metadata::rules::tests::rule_sees_the_before_image"
+    - "kn-core:core_metadata::rules::tests::platform_actor_skips_prior_value_rules"
+    - "kn-sdk-web:clientRules.test.ts › a prior-value rule is skipped"
   notes: ""
 
 - id: core.metadata.lifecycles
@@ -8823,12 +8852,23 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/01"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: done
+  owns:
+    - "system-collection:lifecycles"
+    - "table:lifecycle"
   docs:
     - "kn-dev:specs/p10/01-lifecycles.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/lifecycles.spec.ts"
+    - "kn-core:records_it::lifecycles::a_bad_graph_is_refused"
+    - "kn-core:records_it::lifecycles::a_transition_is_the_one_writer_of_the_stage"
+    - "kn-core:wiring::tests::lifecycle_registry_mutates_only_in_config_changed"
+    - "kn-core:authz_it::lifecycles::a_lifecycle_keeps_what_records_use"
+    - "kn-core:authz_it::lifecycles::an_approval_moves_a_record_by_a_transition"
+    - "kn-core:authz_it::lifecycles::a_failed_outcome_keeps_the_request_pending"
+    - "kn-core:records_it::retention::transition_records_are_kept_until_a_window_is_set"
+    - "kn-core:core_metadata::lifecycles::tests::check_order"
+  notes: "built: R1-R13, R22-R23, R27, R31-R32 (the config type, the whole-graph save, stage 4b, the audit, in-use refs, approvals outcomeTransitions, retention). the kn-shell setup page is planned."
 
 - id: core.api.record-transitions
   name: "Lifecycles (record-transitions)"
@@ -8837,12 +8877,20 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/01"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: done
+  owns:
+    - "system-collection:record-transitions"
+    - "table:record_transition"
   docs:
     - "kn-dev:specs/p10/01-lifecycles.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/record-transitions.spec.ts"
+    - "kn-core:records_it::lifecycles::guards_and_statements_are_checked"
+    - "kn-core:records_it::lifecycles::the_stage_history_is_append_only"
+    - "kn-core:authz_it::lifecycles::meta_transitions_is_per_caller_and_per_state"
+    - "kn-core:authz_it::lifecycles::the_trail_is_read_as_the_record_is"
+    - "kn-sdk-web:blocks/src/transitions.test.ts"
+  notes: "built: R14-R20, R25-R28 (meta.transitions, the read scope, retention) and the @kn/blocks model. the kn-shell record-page action is planned."
 
 - id: core.flows.record-transition
   name: "Lifecycles (record-transition)"
@@ -8851,12 +8899,13 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/01"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/01-lifecycles.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/automation/tests/record-transition-tool.spec.ts"
+  notes: "built: R21."
 
 - id: core.api.idempotency-key
   name: "Atomic multi-record writes (idempotency-key)"
@@ -8865,11 +8914,18 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/02"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "table:idempotency_key"
   docs:
     - "kn-dev:specs/p10/02-atomic-writes.md"
-  tests: []
+  tests:
+    - "kn-core:records_it::atomic::the_key_row_commits_with_the_writes"
+    - "kn-core:records_it::atomic::an_oversize_answer_replays_compact"
+    - "kn-core:records_it::retention::idempotency_keys_go_after_their_window_in_hours"
+    - "kn-core:core_api::atomic::tests::the_digest_is_canonical"
+    - "kn-sdk-rust:kn_module::client::tests::transaction_helper_sets_the_key_from_the_call_id"
+    - "kn-dev:acceptance/api/tests/atomic-operations.spec.ts"
   notes: ""
 
 - id: core.flows.record-transaction
@@ -8879,11 +8935,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/02"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/02-atomic-writes.md"
-  tests: []
+  tests:
+    - "kn-core:authz_it::record_tools::a_transaction_step_is_all_or_nothing"
+    - "kn-core:record_tools::tests::details_hold_every_error"
+    - "kn-dev:acceptance/automation/tests/record-transaction.spec.ts"
   notes: ""
 
 - id: core.metadata.money-type
@@ -8893,12 +8952,20 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/03"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: in-progress
+  owns:
+    - "field-type:MONEY"
+    - "field-type:RATE"
   docs:
     - "kn-dev:specs/p10/03-money.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/money.spec.ts"
+    - "kn-core:records_it::money::history_carries_the_money_object"
+    - "kn-core:core_query::aggregate::tests::a_money_measure_is_a_money_object"
+    - "kn-core:authz_it::record_tools::money_convert_answers_the_evidence"
+    - "kn-core:records_it::rollups::money_rollup_is_exact_and_overflow_is_422"
+    - "kn-core:records_it::protection::an_encrypted_money_field_reads_back_as_its_plain_twin"
+  notes: "Built: storage type, two columns, wire object, exponent validation, the money attribute, currencies and fx-rates collections with the per-tenant overlay, MANAGE_FX_RATES, catalog, kn-db char(3), display and edit controls, query names and the currency-closed rule (R25, R27). Also built: the money-shaped _aggregate result, money.convert, live formula-field rates, history and the CSV/XLSX text cell. Also built: ROLLUP_SUMMARY_MONEY (R26) and an encrypted MONEY field sealed as one envelope (R38). Not built: see the spec status line (quotas, export, the manifest currencies member)."
 
 - id: core.formula.money
   name: "MONEY (money)"
@@ -8907,12 +8974,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/03"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: in-progress
   owns: []
   docs:
     - "kn-dev:specs/p10/03-money.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:core_formula::money::tests::rounding_modes_table"
+    - "kn-core:core_formula::test_vectors::all_vectors_pass_natively"
+    - "kn-core:core_formula::money::tests::convert_amount_returns_the_evidence"
+    - "kn-core:records_it::money::a_formula_field_converts_with_the_live_rates"
+  notes: "Built: R15-R24 in the one engine (native and wasm) with 69 shared vectors. Committed wasm pending from CI. Live formula-field rates are wired (core-api Projection::warm)."
 
 - id: core.metadata.ledger
   name: "Ledger (ledger)"
@@ -8921,11 +8992,17 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/04"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/04-ledger.md"
-  tests: []
+  tests:
+    - "kn-core:records_it::ledger::a_ledger_posts_replays_reverses_and_never_edits"
+    - "kn-core:records_it::ledger::raw_sql_update_delete_truncate_are_refused_for_every_role"
+    - "kn-core:authz_it::record_tools::ledger_tools_post_and_reverse_in_a_step"
+    - "kn-core:core_query::aggregate::tests::a_money_measure_is_a_money_object"
+    - "kn-dev:acceptance/api/tests/ledger.spec.ts"
+    - "kn-dev:acceptance/automation/tests/ledger-tools.spec.ts"
   notes: ""
 
 - id: core.formula.number-series
@@ -8935,11 +9012,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/04"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/04-ledger.md"
-  tests: []
+  tests:
+    - "kn-core:records_it::number_series::no_gap_no_duplicate_under_rollback_and_60_concurrent_issues"
+    - "kn-core:records_it::number_series::two_series_in_sorted_order_do_not_deadlock"
+    - "kn-core:records_it::number_series::a_number_is_assigned_when_the_record_is_issued"
+    - "kn-dev:acceptance/api/tests/number-series.spec.ts"
   notes: ""
 
 - id: core.formula.lookup
@@ -8949,12 +9030,25 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/05"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: done
   owns: []
   docs:
     - "kn-dev:specs/p10/05-lookups-and-decision-tables.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/lookups.spec.ts"
+    - "kn-core:records_it::lookups::a_formula_field_reads_the_row_valid_on_the_date"
+    - "kn-core:records_it::lookups::lookup_uses_the_range_index"
+    - "kn-core:records_it::lookups::a_field_a_formula_names_is_in_use"
+    - "kn-core:records_it::lookups::the_lookup_flow_tool_reads_what_the_formula_reads"
+    - "kn-core:records_it::lookups::a_rename_or_a_range_key_change_a_lookup_depends_on_is_in_use"
+    - "kn-core:authz_it::menus::a_lookup_over_an_unreadable_table_is_not_saved"
+    - "kn-core:core_config::plan::tests::lookup_refs_are_graph_edges"
+    - "kn-core:core_metadata::formulas::reference_tests::a_lookup_and_a_decision_are_graph_edges"
+    - "kn-core:core_formula::host::tests::lookup_arity_and_literals"
+    - "kn-core:core_formula::host::tests::lookup_results_and_null_matching"
+    - "kn-core:core_formula::host::tests::host_capabilities_gate_functions"
+    - "kn-core:core_formula::test_vectors::all_vectors_pass_natively"
+  notes: "Built: the engine side, the server catalog and SQL host, DECIDE on server surfaces, lookup.evaluate. Built: LOOKUP_NOT_READABLE at save (R11, core-authz lookup_reads), the field-rename and range-key-change guards and the plan graph edges (R12; collection and field names are immutable, so a rename is refused anyway). Not built: MONEY result fields."
 
 - id: core.config.decision-tables
   name: "Lookups over dated reference data, and decision tables (decision-tables)"
@@ -8963,12 +9057,24 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/05"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: done
+  owns:
+    - "system-collection:decision-tables"
+    - "table:decision_table"
+    - "route:core:POST /api/decision-table-evaluations"
   docs:
     - "kn-dev:specs/p10/05-lookups-and-decision-tables.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/decision-tables.spec.ts"
+    - "kn-core:core_decisions::tests::first_unique_collect_and_nomatch"
+    - "kn-core:core_decisions::tests::embedded_tests_run"
+    - "kn-core:core_decisions::tests::step_budget_is_shared"
+    - "kn-core:records_it::decisions::a_failing_test_refuses_the_save"
+    - "kn-core:records_it::decisions::a_bad_definition_is_refused_at_its_pointer"
+    - "kn-core:records_it::decisions::the_tool_and_the_route_evaluate_one_table"
+    - "kn-core:authz_it::plan_checks::a_plan_runs_a_decision_tables_tests"
+    - "kn:config_export::config_test::tests::test_decision_tables_command_exit_code"
+  notes: "Built: R17-R23, R30-R35 (the config type, the pure evaluator, tests on save and on a plan, the evaluation route, the decision.evaluate flow tool, kn config test decision-tables). The DECIDE formula function runs on every server surface (R24-R29); wasm and TS refuse it with DECIDE_UNAVAILABLE (server-only, Q7)."
 
 - id: core.calculations.runs
   name: "Calculation runs (runs)"
@@ -8977,12 +9083,17 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/06"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/06-calculation-runs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:authz_it::calculations::a_run_calculates_every_subject_and_closes"
+    - "kn-core:authz_it::calculations::sampled_self_check_fails_a_nondeterministic_action"
+    - "kn-dev:acceptance/automation/tests/calculation-runs.spec.ts"
+    - "kn-core:authz_it::calculations::an_output_collection_refuses_every_writer_but_a_run"
+    - "kn-core:authz_it::module_installs::wasm::a_wasm_calculator_of_an_installed_module_computes_a_run"
+  notes: "Partly built (2026-12-16): run engine, routes, VERIFY, purge, retention, quota, flow tools without the wait, wasm and pure-action engines, R4, R5, QUEUE_TIMEOUT. Not built: R8 tenant stages, the flow tool wait, the known gaps; see spec section 9."
 
 - id: core.calculations.kinds
   name: "Calculation runs (kinds)"
@@ -8991,12 +9102,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/06"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/06-calculation-runs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:calculations::kinds::tests::a_kind_with_its_unique_key_passes"
+    - "kn-core:calculations::kinds::tests::an_output_without_the_unique_key_is_refused"
+    - "kn-core:core_modules::manifest::tests::annex_d_fixtures"
+  notes: "Kinds are checked on write (R4); calculators and pure actions are checked in the manifest (R2, R3); see spec section 9."
 
 - id: core.calculations.replay
   name: "Calculation runs (replay)"
@@ -9005,12 +9119,13 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/06"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/06-calculation-runs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:authz_it::calculations::a_verify_run_matches_a_closed_run_and_flags_a_changed_result"
+  notes: "VERIFY runs (R30) are built; snapshotFrom is not."
 
 - id: core.metadata.snapshot-specs
   name: "Data snapshots (snapshot-specs)"
@@ -9061,12 +9176,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/08"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/erasure.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/erasure.rs"
+  notes: "Built (2026-12-16): spec p10/08 Status and section 9."
 
 - id: core.erasure.subject-request
   name: "Erasure, retention and legal hold (subject-request)"
@@ -9075,12 +9192,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/08"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/erasure.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/erasure.rs"
+  notes: "Built (2026-12-16): spec p10/08 Status and section 9."
 
 - id: core.retention.policies
   name: "Erasure, retention and legal hold (policies)"
@@ -9089,12 +9208,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/08"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/retention-policies.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/erasure.rs"
+  notes: "Built (2026-12-16): spec p10/08 Status and section 9."
 
 - id: core.legal-hold
   name: "Erasure, retention and legal hold (legal-hold)"
@@ -9103,12 +9224,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/08"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/08-erasure-retention-legal-hold.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/legal-holds.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/erasure.rs"
+  notes: "Built (2026-12-16): spec p10/08 Status and section 9."
 
 - id: core.api.wire-ids
   name: "Wire ids (wire-ids)"
@@ -9117,12 +9240,12 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/09"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/09-wire-ids.md"
   tests: []
-  notes: ""
+  notes: "Built (partly): kn-wire-id, the idPrefix attribute and table, wire ids on records, relationships, path, body linkage and query values of the core record API, INVALID_ID; search hits, aggregate groups, history and diff values, bulk results, tenants, platform-admin grants, audit verifications and exports, realtime frames, flow run state and record tools, module deliveries and record access, kn-mcp tool schemas, kn-files, kn-identity JSON:API resources, kn-notify input, the acceptance wire helper and lint, the CLI and blocks. Not built: see the spec status line."
 
 - id: core.protocol.id-register
   name: "Wire ids (id-register)"
@@ -9131,12 +9254,12 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/09"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/09-wire-ids.md"
   tests: []
-  notes: ""
+  notes: "Built: ids.yaml (also the resources of tenants, grants, attachments, claim links, sessions), ids.vectors.json, wire-id.v1.schema.json, scripts/lint-ids.py (internal contracts out of scope, a smaller baseline, --tests in CI), agent-tools.json regenerated. Not built: classifying the 1 075 remaining format: uuid (package.v1, event-types detailsSchema, event schemas)."
 
 - id: core.authz.reach-relations
   name: "Relationship-based reach (reach-relations)"
@@ -9145,11 +9268,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/10"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "system-collection:reach-relations"
+    - "table:reach_relation"
   docs:
     - "kn-dev:specs/p10/10-relationship-reach.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/reach-relations.spec.ts"
+    - "kn-dev:acceptance/automation/tests/reach-approvers.spec.ts"
   notes: ""
 
 - id: core.authz.assignment-nodes
@@ -9159,81 +9286,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/10"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "system-collection:org-assignment-nodes"
+    - "table:org_assignment_node"
   docs:
     - "kn-dev:specs/p10/10-relationship-reach.md"
-  tests: []
-  notes: ""
-
-- id: core.metadata.defined-fields
-  name: "Schema-driven dynamic fields (defined-fields)"
-  area: core.metadata
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/11"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/11-dynamic-fields.md"
-  tests: []
-  notes: ""
-
-- id: core.ui.defined-values-control
-  name: "Schema-driven dynamic fields (defined-values-control)"
-  area: core.ui
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/11"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/11-dynamic-fields.md"
-  tests: []
-  notes: ""
-
-- id: core.flows.llm-step
-  name: "The LLM step (llm-step)"
-  area: core.flows
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/12"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/12-llm-step.md"
-  tests: []
-  notes: ""
-
-- id: core.flows.llm-models
-  name: "The LLM step (llm-models)"
-  area: core.flows
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/12"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/12-llm-step.md"
-  tests: []
-  notes: ""
-
-- id: core.flows.llm-prompts
-  name: "The LLM step (llm-prompts)"
-  area: core.flows
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/12"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/12-llm-step.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/org-tree/tests/assignment-nodes.spec.ts"
   notes: ""
 
 - id: notify.channels
@@ -9243,12 +9303,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/13"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/13-notification-channels.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/notify-channels.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/notify-providers.spec.ts"
+    - "kn-dev:kn-notify/crates/kn-notify/src/notifications/tests.rs"
+  notes: "built 2026-12-16 (slice p10/13, kn-notify 3.0.0): see the spec's status line for what remains (acceptance runs against the stand-in stack)."
 
 - id: notify.preferences
   name: "Notification channels (preferences)"
@@ -9257,12 +9320,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/13"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/13-notification-channels.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/notify-preferences.spec.ts"
+    - "kn-dev:kn-notify/crates/kn-notify/src/notifications/plan.rs"
+  notes: "built 2026-12-16 (slice p10/13, kn-notify 3.0.0): see the spec's status line for what remains (acceptance runs against the stand-in stack)."
 
 - id: notify.deliveries
   name: "Notification channels (deliveries)"
@@ -9271,12 +9336,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/13"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/13-notification-channels.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/notify-channels.spec.ts"
+    - "kn-dev:kn-notify/crates/kn-notify/src/notifications/deliveries.rs"
+  notes: "built 2026-12-16 (slice p10/13, kn-notify 3.0.0): see the spec's status line for what remains (acceptance runs against the stand-in stack)."
 
 - id: identity.upstream-broker
   name: "Federated sign-in through one upstream OIDC broker (upstream-broker)"
@@ -9285,12 +9352,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/14"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/14-upstream-oidc-broker.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-acc:auth/tests/upstream-broker.spec.ts › *"
+    - "kn-identity:federation::backchannel::tests"
+    - "kn-protocol:scripts/examples.test.mjs › directory-deprovision"
+  notes: "Built: activatePending (R1-R4), placement (R5-R12), acr (R13-R17), session cap (R28-R30), G6 example flow (R31). Broker-down rules R59-R65 are unit-tested (jwks, refresh, federation::tests, audit::tests). Core DB cases `federated_users::activate_*` are written but could not run in the author's environment (the oidc discovery job never ran; the existing `oidc_discovery::*` ITs fail the same way): run them in CI. Remains: kn-core `authz_it::oidc_providers` placement/backchannel IT names (covered meanwhile by core-metadata unit tests), `activate_runs_under_the_user_lock`."
 
 - id: identity.backchannel-logout
   name: "Federated sign-in through one upstream OIDC broker (backchannel-logout)"
@@ -9299,12 +9369,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/14"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/14-upstream-oidc-broker.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-acc:auth/tests/backchannel-logout.spec.ts › *"
+    - "kn-identity:federation::backchannel::tests"
+    - "kn-identity:it::federation::backchannel::*"
+  notes: "Built: POST /{slug}/federation/backchannel-logout/{provider}, idp-logout revoke reason, settings, audit event (R18-R27). DB cases `it::federation::backchannel::*` pass (sid, sub, every check, audit holds no token)."
 
 - id: identity.impersonation
   name: "Federated sign-in through one upstream OIDC broker (impersonation)"
@@ -9313,12 +9386,17 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/14"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/14-upstream-oidc-broker.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-identity:it::impersonation::*"
+    - "kn-shell:src/chrome/ImpersonationBanner.test.tsx"
+    - "kn-shell:src/chrome/StartImpersonationDialog.test.tsx"
+    - "kn-shell:src/auth/impersonation.test.ts"
+    - "kn-acc:auth/tests/impersonation.spec.ts › *"
+  notes: "Built: kn-edge admission, core Amr::Impersonation, read-only write refusal, impersonation-checks, kn-identity mint, list and end routes, sweep, audit events, banner (R38-R51, R53-R58), R52 notice mail (Purpose 15, template user.impersonation_notice, migration 0080, event impersonation.notice-failed), the shell Start dialog and token swap, the cascade sweep case. Not covered by a DB case: R54's anonymize path (ended_reason unit-tested)."
 
 - id: api.app-profile
   name: "Headless customer apps (app-profile)"
@@ -9327,12 +9405,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:kn-core/crates/core-identity-data/src/connected_apps/tests.rs › first_party_validation"
+    - "kn-dev:kn-identity/crates/kn-identity/src/preflight.rs › public_app_origins_get_cors_without_credentials"
+    - "kn-dev:kn-notify/crates/kn-notify/src/push/api.rs › a_workspaces_own_app_ids_extend_the_registration_check"
+    - "kn-dev:acceptance/app-profile (typechecked, not yet run on a stack)"
+  notes: "Built: connected-apps customer-app members (R1-R7), CORS for public code-flow apps (R8), the profile doc (R31), R30 (b) the tenant setting notify.push.app-ids read by the registration check, the R32 reference client with the DPoP, native-scheme and push cases. R9 API_ORIGIN_NOT_ALLOWED warning (app_origin_warnings). Not run: the app-profile suite on a stack; a send to a tenant's own app id needs a platform credential bound to it."
 
 - id: api.tenant-openapi
   name: "Headless customer apps (tenant-openapi)"
@@ -9341,12 +9423,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:kn-core/crates/core-api/src/openapi.rs › tests"
+    - "kn-dev:kn-protocol/scripts/deprecations.test.mjs"
+  notes: "Built: GET /api/openapi.json generator and handler (R19-R23, R25), app-surface generation. kn-sdk-types --from-openapi (R24: reads the document as a file, the CLI cases in sdk codegen sources.test.ts; not run against a stack)."
 
 - id: api.deprecation
   name: "Headless customer apps (deprecation)"
@@ -9355,12 +9439,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:kn-protocol/scripts/deprecations.test.mjs"
+    - "kn-dev:kn-sdk-rust/crates/kn-service/src/deprecation.rs › tests"
+    - "kn-dev:kn-sdk-rust/crates/kn-service/src/router.rs › a_deprecated_fixture_operation_answers_its_headers_on_the_listener_router"
+    - "kn-core:authz_it::definition_reads::deprecated_is_served_and_drawn_into_the_document"
+  notes: "Built: policy, x-kn-sunset lint, generated deprecations.json (R26, R27, R29). Built (R28): kn-service deprecation layer (Deprecation/Sunset/Link, kn_api_deprecated_calls_total, span field), edge span field. Built (R28): the deprecated attribute on collection and field definitions (migration 0416, served, drawn into the OpenAPI document) and the deprecated fixture operation on the listener router."
 
 - id: realtime.app-tokens
   name: "Headless customer apps (app-tokens)"
@@ -9369,12 +9457,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:kn-core/crates/kn-core/src/app_registry.rs › admits_only_an_active_realtime_app"
+    - "kn-dev:kn-edge/crates/kn-edge-core/src/assertion.rs › app_ws_carries_capp"
+    - "kn-dev:kn-sdk-rust/crates/kn-service/src/assertion.rs › app_with_ws_route_admits_cexp_and_cjti"
+  notes: "R12-R15: edge signs capp on every app route and rk ws, core admits an app token only for an active realtime app (AppRegistry on ConfigChanged)."
 
 - id: edge.app-rate-limits
   name: "Headless customer apps (app-rate-limits)"
@@ -9383,68 +9474,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
-  tests: []
-  notes: ""
-
-- id: connectors.framework
-  name: "Vendor connectors (framework)"
-  area: connectors
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/16"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/16-vendor-connectors.md"
-  tests: []
-  notes: ""
-
-- id: connectors.inbound
-  name: "Vendor connectors (inbound)"
-  area: connectors
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/16"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/16-vendor-connectors.md"
-  tests: []
-  notes: ""
-
-- id: connectors.oauth2-credential
-  name: "Vendor connectors (oauth2-credential)"
-  area: connectors
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/16"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/16-vendor-connectors.md"
-  tests: []
-  notes: ""
-
-- id: connectors.request-log
-  name: "Vendor connectors (request-log)"
-  area: connectors
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/16"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/16-vendor-connectors.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:kn-core/crates/kn-core/src/admission/it.rs › app_key_shares_the_one_admission_call"
+    - "kn-dev:kn-core/crates/kn-core/src/admission/it.rs › app_key_alone_on_an_unlimited_tenant"
+    - "kn-dev:kn-core/crates/kn-core/src/admission/it.rs › app_budget_is_off_while_the_setting_is_null"
+    - "kn-dev:kn-edge/crates/kn-edge-core/src/errors.rs › an_app_denial_names_its_budget"
+  notes: "Built (R16-R18): setting edge.rate-limit.app-per-minute is the switch; the app key rides the one postauth call; meta.budget app on the 429. The black-box case (acceptance/app-profile) is written, not run."
 
 - id: analytics.extraction-schemas
   name: "Analytics extraction (extraction-schemas)"
@@ -9453,12 +9492,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/17"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/17-analytics-extraction.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/analytics.rs"
+  notes: |
+    built: slice p10/17 (spec specs/p10/17-analytics-extraction.md §9): the apply hook, guards, lifecycle and audit. Remaining: the cursor-index job, the seeded pages, the acceptance/analytics suite.
+
 
 - id: analytics.extraction-role
   name: "Analytics extraction (extraction-role)"
@@ -9467,12 +9510,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/17"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/17-analytics-extraction.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
+    - "kn-dev:kn-core/crates/kn-core/src/records_it/analytics.rs"
+  notes: |
+    built: slice p10/17: the role contract, the grants route and its expiry. Remaining: the catalog self-check job.
+
 
 - id: analytics.extraction-health
   name: "Analytics extraction (extraction-health)"
@@ -9495,11 +9542,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/18"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: green
   owns: []
   docs:
     - "kn-dev:specs/p10/18-envelope-encryption-kms.md"
-  tests: []
+  tests:
+    - "kn-core:crates/kn-core/src/protection/it.rs"
+    - "kn-dev:acceptance/platform/tests/data-keys.spec.ts"
+    - "kn-dev:acceptance/api/tests/field-protection.spec.ts"
   notes: ""
 
 - id: core.protection.data-key-rotation
@@ -9509,11 +9559,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/18"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: green
   owns: []
   docs:
     - "kn-dev:specs/p10/18-envelope-encryption-kms.md"
-  tests: []
+  tests:
+    - "kn-core:crates/kn-core/src/protection/it.rs"
+    - "kn-dev:acceptance/platform/tests/data-keys.spec.ts"
+    - "kn-dev:acceptance/api/tests/field-protection.spec.ts"
   notes: ""
 
 - id: core.protection.tenant-key-revoke
@@ -9523,81 +9576,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/18"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: green
   owns: []
   docs:
     - "kn-dev:specs/p10/18-envelope-encryption-kms.md"
-  tests: []
-  notes: ""
-
-- id: core.audit.tamper-evidence
-  name: "The audit store and the touch SDK (tamper-evidence)"
-  area: core.audit
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/19"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
-  notes: ""
-
-- id: core.audit.actor-kinds
-  name: "The audit store and the touch SDK (actor-kinds)"
-  area: core.audit
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/19"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
-  notes: ""
-
-- id: core.audit.touch
-  name: "The audit store and the touch SDK (touch)"
-  area: core.audit
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/19"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
-  notes: ""
-
-- id: core.audit.record-api
-  name: "The audit store and the touch SDK (record-api)"
-  area: core.audit
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/19"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
-  notes: ""
-
-- id: core.audit.verifiable-export
-  name: "The audit store and the touch SDK (verifiable-export)"
-  area: core.audit
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/19"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
-  tests: []
+  tests:
+    - "kn-core:crates/kn-core/src/protection/it.rs"
+    - "kn-dev:acceptance/platform/tests/data-keys.spec.ts"
+    - "kn-dev:acceptance/api/tests/field-protection.spec.ts"
   notes: ""
 
 - id: core.calendars.data
@@ -9607,12 +9593,55 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/20"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "system-collection:calendars"
+    - "system-collection:calendar-rules"
+    - "system-collection:calendar-days"
+    - "system-collection:period-schedules"
+    - "system-collection:cutoff-rules"
+    - "table:calendar"
+    - "table:calendar_rule"
+    - "table:calendar_day"
+    - "table:period_schedule"
+    - "table:cutoff_rule"
   docs:
     - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:records_it::calendars::calendar_rules_answer_at_the_field"
+    - "kn-core:records_it::calendars::concurrent_parent_writes_cannot_close_a_loop"
+    - "kn-core:records_it::calendars::overlapping_rules_answer_409"
+    - "kn-core:records_it::calendars::a_calendar_in_use_is_not_deleted"
+    - "kn-core:records_it::calendars::migration_range_key_names_are_the_computed_ones"
+    - "kn-core:core_settings::seed::tests::calendar_settings_and_quotas"
+    - "kn-dev:acceptance/automation/tests/calendars.spec.ts"
+  notes: |
+    Slice p10/20 part 1 built 2026-12-16: five tenant system collections (`treeScope` is `root-write`, a node reads and only the root writes), the range keys of p2/48 on a packaged collection, hooks in `core-calendars`, `MANAGE_CALENDARS`, settings and quotas, migration `0260_calendars.sql`.
+
+
+- id: core.formula.calendar
+  name: "Calendars and cutoffs (formula functions)"
+  area: core.calendars
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/20 part 2"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "formula-function:ISWORKINGDAY"
+    - "formula-function:ADDWORKINGDAYS"
+    - "formula-function:ROLLDATE"
+    - "formula-function:WORKINGDAYSBETWEEN"
+    - "formula-function:CUTOFFREACHED"
+  docs:
+    - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
+  tests:
+    - "kn-core:core_formula::host::tests::calendar_functions_only_in_rules"
+    - "kn-core:core_formula::host::tests::calendar_functions_ask_the_host"
+    - "kn-core:records_it::calendars::a_validation_rule_reads_the_calendar"
+    - "kn-core:records_it::calendars::a_seal_rule_on_the_calendar_fails_closed"
+  notes: |
+    Built 2026-12-16: the five functions in the Rust engine behind `Capabilities.calendar` (validation rules and seal conditions only, `CALENDAR_UNAVAILABLE` elsewhere), the shared `calendar.*` vectors, the reader in core-calendars. The wasm and `@kn/formula` copies are rebuilt by CI. Not built: the client rules evaluator's skip of a rule that uses one, `calendar-formulas.spec.ts`.
 
 - id: core.calendars.evaluate
   name: "Calendars and cutoffs (evaluate)"
@@ -9621,12 +9650,27 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/20"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "endpoint:worker:POST /api/calendar-evaluations"
   docs:
     - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:core_calendars::eval::tests::add_between_roll_vectors"
+    - "kn-core:core_calendars::eval::tests::child_exception_beats_parent"
+    - "kn-core:core_calendars::eval::tests::rule_chain_picks_first_covering"
+    - "kn-core:core_calendars::eval::tests::undefined_date_is_not_a_guess"
+    - "kn-core:core_calendars::eval::tests::bounds"
+    - "kn-core:core_calendars::eval::tests::loads_each_window_once"
+    - "kn-core:core_calendars::eval::tests::no_cache_outlives_a_request"
+    - "kn-core:core_calendars::eval::tests::anchor_rules"
+    - "kn-core:core_calendars::periods::tests::vectors"
+    - "kn-core:core_calendars::tz::tests::gap_and_overlap"
+    - "kn-core:authz_it::record_tools::calendar_tools_answer_in_a_step"
+    - "kn-dev:acceptance/automation/tests/calendars.spec.ts"
+  notes: |
+    Slice p10/20 part 1: `POST /api/calendar-evaluations`, the six `calendar.*` flow tools, shared vectors `kn-protocol/schemas/calendars/vectors.json`.
+
 
 - id: core.calendars.schedules
   name: "Calendars and cutoffs (schedules)"
@@ -9635,12 +9679,23 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/20"
   target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
+  status: complete
+  owns:
+    - "queue-kind:core.calendar.rescan"
   docs:
     - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-core:core_calendars::slots::tests::saturday_skips_or_moves_with_the_same_local_time"
+    - "kn-core:records_it::calendars::a_job_skips_moves_or_fails_on_a_non_working_day"
+    - "kn-core:records_it::calendars::shifted_slots_run_once_across_replicas"
+    - "kn-core:records_it::calendars::two_slots_on_one_date_are_one_run"
+    - "kn-core:records_it::calendars::rescan_is_enqueued_in_the_write_and_deduped"
+    - "kn-core:records_it::calendars::stale_next_run_at_is_corrected_at_due_time"
+    - "kn-core:records_it::calendars::a_job_names_a_calendar_it_needs"
+    - "kn-dev:acceptance/automation/tests/calendars.spec.ts"
+  notes: |
+    Slice p10/20 part 1: `scheduled-jobs.calendar` and `onNonWorkingDay` (`run`, `skip`, `next`, `previous`), `NON_WORKING_DAY` skips, `CALENDAR_NOT_DEFINED` failures and the `core.calendar.rescan` queue kind.
+
 
 - id: core.formula.calendar
   name: "Calendars and cutoffs (calendar)"
@@ -9650,8 +9705,477 @@
   why: "Kelta Next only (2026-12-15): slice p10/20"
   target: { repo: kn-core, phase: 10 }
   status: planned
-  owns: []
+  owns:
+
   docs:
     - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
-  tests: []
-  notes: ""
+  tests:
+
+  notes: |
+    Part 2 of spec p10/20 (R25-R27, the formula functions) is not built: it is its own PR (spec p10/20 section 5, question 4).
+
+- id: core.metadata.snapshot-specs
+  name: "Data snapshots (specs)"
+  area: core.snapshots
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/07"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "system-collection:snapshot-specs"
+    - "table:snapshot_spec"
+    - "config-type:snapshot-specs"
+  docs:
+    - "kn-dev:specs/p10/07-data-snapshots.md"
+  tests:
+    - "kn-core:core_metadata::snapshots::spec::tests"
+    - "kn-core:authz_it::data_snapshots::a_spec_is_checked_and_audited"
+    - "kn-core:wiring::tests::snapshot_spec_registry_mutates_only_in_config_changed"
+    - "kn-dev:acceptance/api/tests/data-snapshots.spec.ts"
+  notes: |
+    Slice p10/07 built 2026-12-16 (security slice): the `snapshot-specs` config type, its save rules in `core-metadata` `snapshots::hooks` (the validator, `snapshot-spec.changed` audit, the delete guard), `MANAGE_SNAPSHOTS`, the `snapshots.*` settings, migration `0291_data_snapshots.sql`.
+
+- id: core.api.data-snapshots
+  name: "Data snapshots (capture and read)"
+  area: core.snapshots
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/07"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "system-collection:data-snapshots"
+    - "table:data_snapshot"
+    - "table:data_snapshot_item"
+    - "endpoint:worker:POST /api/data-snapshots"
+    - "endpoint:worker:GET /api/data-snapshots"
+    - "endpoint:worker:GET /api/data-snapshots/{id}"
+    - "endpoint:worker:GET /api/data-snapshots/{id}/items"
+    - "endpoint:worker:POST /api/data-snapshots/{id}/_verify"
+    - "endpoint:worker:GET /api/data-snapshots/{id}/_diff"
+    - "endpoint:worker:PATCH /api/data-snapshots/{id}"
+    - "endpoint:worker:DELETE /api/data-snapshots/{id}"
+  docs:
+    - "kn-dev:specs/p10/07-data-snapshots.md"
+  tests:
+    - "kn-core:core_metadata::snapshots::digest::tests"
+    - "kn-core:core_metadata::snapshots::diff::tests"
+    - "kn-core:authz_it::data_snapshots::capture_reads_verifies_and_compares"
+    - "kn-core:authz_it::data_snapshots::capture_refusals"
+    - "kn-core:authz_it::data_snapshots::a_snapshot_never_changes"
+    - "kn-core:authz_it::data_snapshots::visibility_and_tampering"
+    - "kn-core:authz_it::data_snapshots::a_capture_is_audited_without_values"
+    - "kn-core:authz_it::data_snapshots::content_is_withheld_when_a_record_is_gone"
+    - "kn-core:authz_it::data_snapshots::retention_is_bounded_and_respects_a_hold"
+    - "kn-core:authz_it::data_snapshots::a_redacted_item_keeps_its_key_and_digest"
+    - "kn-dev:acceptance/api/tests/data-snapshots.spec.ts"
+  notes: |
+    Slice p10/07 built 2026-12-16: capture at snapshot isolation as the caller, read-time visibility (R16, R17), `_verify`, `_diff`, retention job `core.snapshots.retention` with the lookup hold. Not built: the documents `snapshot` relationship (R25) and the kn-sdk-web `readSnapshot` helper and kn-shell page.
+
+- id: core.flows.snapshot-capture
+  name: "Data snapshots (flow tools)"
+  area: core.snapshots
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/07"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "flow-tool:snapshot.capture"
+    - "flow-tool:snapshot.read"
+  docs:
+    - "kn-dev:specs/p10/07-data-snapshots.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/snapshot-capture.spec.ts"
+  notes: |
+    Slice p10/07 R22, R23: `kn-core/src/snapshot_tools.rs`, over the same prepare and write steps as the route; `snapshot.read` reads under R16 and R17 as the run's identity. Built, with no kn-core DB test of its own yet.
+
+- id: core.audit.tamper-evidence
+  name: "Tamper-evident audit store"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "leaf hash per row, signed Merkle blocks per retention class, append-only by privilege, whole-block retention with an anchor, online verification and a verifiable export (slice p10/19 R22-R40)"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "table:audit_block"
+    - "table:audit_chain_anchor"
+    - "table:audit_signing_key"
+    - "job-type:core.audit.seal"
+    - "job-type:core.audit.rotate-signing-key"
+    - "job-type:core.audit.retention"
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests:
+    - "kn-core:audit_chain::it::leaf_is_stored_with_the_row_and_a_clean_chain_verifies"
+    - "kn-core:audit_chain::it::each_tamper_fails_with_its_own_kind"
+    - "kn-core:audit_chain::it::signing_key_rotation_keeps_old_public_keys"
+    - "kn-core:audit_chain::it::update_and_delete_fail_with_42501_and_column_privileges_are_exact"
+    - "kn-core:audit::retention_it::retention_deletes_whole_blocks_and_writes_an_anchor"
+    - "kn-db:tests::migrate::mirror_does_not_widen_audit_privileges"
+    - "kn-dev:acceptance/api/tests/audit-chain.spec.ts"
+    - "kn-dev:acceptance/api/tests/platform-audit-chain.spec.ts"
+  notes: |
+    Built: the migration (columns, blocks, anchors, signing keys, the SECURITY DEFINER retention and redaction functions), the writer's leaf, the sealer, the key ring and rotation, whole-block retention, the online verifier, `kn audit verify|redact`, the verification and export resources and the signing-keys route (tenant scope and the platform admin routes `/api/admin/audit-*`, R40), `sampleRows`, and the `kn_audit_*` metrics. The `ERASURE` write source and `erasureDeleteAllowed` are p10/08's, built there.
+- id: core.audit.actor-kinds
+  name: "Audit actor kinds"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "every audit event carries a closed actor.kind and a module install's via.module and via.kind (slice p10/19 R1-R5)"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "audit-field:actor.kind"
+    - "audit-field:actor.via.module"
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests:
+    - "kn-audit:event::tests::every_amr_value_has_a_kind"
+    - "core-metadata:audit::tests::via_carries_module_and_kind"
+    - "kn-dev:acceptance/api/tests/audit-events.spec.ts"
+  notes: |
+    Built: the contract, the producers, the writer's storage, the `audit-events` attributes (`actorKind`, `actorViaModule`, `actorViaKind`, `retentionClass`, `blockNo`, `redacted`) and the filters the generic collection read gives them.
+
+- id: core.audit.touch
+  name: "Touch events"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "profile- and place-driven touch events for record writes, reads and flow steps (slice p10/19 R10-R14)"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "audit-event:touch.*"
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests:
+    - "kn-core:authz_it::touch::a_marked_profile_writes_touch_events_with_names_never_values"
+    - "kn-core:authz_it::touch::a_touch_rolls_back_with_its_write"
+    - "kn-dev:acceptance/api/tests/audit-touch.spec.ts"
+    - "kn-core:authz_it::touch::a_record_get_coalesces_to_one_touch_per_window"
+  notes: |
+    Built: `profiles.touchMode`, `core_metadata::touch::Touch` (an every-collection effect hook and delete guard in the write's own transaction; the ancestor-actor setting), `touch.flow-step` for an approval decision and the process step's `touch` option, and `touch.record-read` with its `audit_touch_window` coalescing (first event at window open, closed event with `repeats`, swept by the seal job).
+- id: core.audit.record-api
+  name: "Audit recording and reading surface"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "one way to record (kn_audit, the kn-core.audit port, POST /api/audit-records, the audit.record flow tool) and read (audit-events filters, a record's trail) (slice p10/19 R15-R21)"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "endpoint:worker:POST /api/audit-records"
+    - "flow-tool:audit.record"
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests:
+    - "kn-audit:event::tests::a_custom_type_builds_with_its_own_name"
+    - "kn-audit:event::tests::target_record_and_flow_run"
+    - "kn-core:audit_chain::record::tests::a_recording_has_no_actor_or_tenant_member"
+    - "kn-core:audit_chain::record::tests::the_details_schema_is_a_subset"
+    - "kn-core:audit_chain::it::a_custom_type_is_stored_by_its_tenant_row_and_chains_by_its_class"
+    - "kn-dev:acceptance/api/tests/audit-touch.spec.ts"
+    - "kn-core:authz_it::touch::a_records_trail_needs_read_of_the_record"
+    - "kn-module:audit::tests::record_port_uses_the_call_actor"
+  notes: |
+    Built: `Target::record`, `POST /api/audit-records`, `/api/audit-custom-types` (the tenant table `audit_custom_type`, resolved by `(tenant, name)`), the `audit.record` flow tool, the `kn-core.audit` port (`record`, `define`; module-owned types by `owner_module`) with `kn_module::audit`, and a record's trail's record-read check (404).
+- id: core.audit.verifiable-export
+  name: "Verifiable audit export"
+  area: core.audit
+  decision: change
+  decisionSource: reviewed
+  why: "POST /api/audit-exports bundles and the offline `kn audit verify` (slice p10/19 R36, R37)"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "command:kn audit verify"
+    - "command:kn audit redact"
+  docs:
+    - "kn-dev:specs/p10/19-audit-store-and-touch.md"
+  tests:
+    - "kn-core:audit_chain::cli::tests::audit_verify_command_exit_codes"
+    - "kn-audit:verify::tests::verifies_an_export_with_no_database"
+    - "kn-core:audit_chain::it::export_parts_are_digested_and_verify_offline"
+    - "kn-core:audit_chain::it::export_is_bounded_and_the_range_expands_to_blocks"
+    - "kn-core:scans::audit_export_parts_are_read_only_by_their_routes"
+    - "kn-dev:acceptance/api/tests/audit-chain.spec.ts"
+  notes: |
+    The offline verifier, the command, the export builder, `POST /api/audit-exports` with its part fetch and erasure, and the online verification are built for the tenant chain and, through `/api/admin/audit-*`, for the platform chain (R40).
+- id: connectors.framework
+  name: "Vendor connectors: api- or module-backed operations with enablement, limits, retry, records and a test double"
+  area: external-data
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "system-collection:connectors"
+    - "table:connector"
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
+    - "kn-dev:acceptance/modules/tests/connector-modules.spec.ts"
+  notes: |
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; flow tools, the awaiting task, Api.Managed, triggerable request events and the connector audit events; the self-test button (the record action `core.connectors.test`), the user-cancel of an awaiting run; the rest is listed in the spec's Build status.
+    deferred: a stack run of the acceptance cases and a browser case for the self-test dialog (spec p10/16 → Build status)
+
+- id: connectors.inbound
+  name: "Signed inbound vendor messages matched to requests by external reference"
+  area: external-data
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "route:public:POST /{slug}/connector-events/{connector}"
+    - "table:connector_event"
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/connectors-inbound.spec.ts"
+  notes: |
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; flow tools, the awaiting task, Api.Managed, triggerable request events and the connector audit events; the self-test button (the record action `core.connectors.test`), the user-cancel of an awaiting run; the rest is listed in the spec's Build status.
+    deferred: a stack run of the acceptance cases and a browser case for the self-test dialog (spec p10/16 → Build status)
+
+- id: connectors.oauth2-credential
+  name: "OAuth 2.0 client-credentials credential with a sealed, single-flight token; api-key in a path segment"
+  area: external-data
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "credential-type:oauth2-client-credentials"
+    - "table:connector_token"
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
+    - "kn-dev:acceptance/automation/tests/credentials.spec.ts"
+  notes: |
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; flow tools, the awaiting task, Api.Managed, triggerable request events and the connector audit events; the self-test button (the record action `core.connectors.test`), the user-cancel of an awaiting run; the rest is listed in the spec's Build status.
+    deferred: a stack run of the acceptance cases and a browser case for the self-test dialog (spec p10/16 → Build status)
+
+- id: connectors.request-log
+  name: "The connector request log: status, idempotency, allowlisted exchange"
+  area: external-data
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/16"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "system-collection:connector-requests"
+    - "table:connector_request"
+  docs:
+    - "kn-dev:specs/p10/16-vendor-connectors.md"
+  tests:
+    - "kn-dev:acceptance/automation/tests/connectors.spec.ts"
+  notes: |
+    spec: specs/p10/16-vendor-connectors.md. Built: the contracts (kn-protocol OpenAPI, schemas, event types), the vault types and capabilities, core-connectors (the call function and its rules), the request store, the inbound decision, the api-backed and module senders, the OAuth 2.0 token mint, the signed receiver, the attempt, poll, expiry and retention jobs and the call doors; flow tools, the awaiting task, Api.Managed, triggerable request events and the connector audit events; the self-test button (the record action `core.connectors.test`), the user-cancel of an awaiting run; the rest is listed in the spec's Build status.
+    deferred: a stack run of the acceptance cases and a browser case for the self-test dialog (spec p10/16 → Build status)
+
+- id: core.metadata.defined-fields
+  name: "Schema-driven dynamic fields (DEFINED_VALUES, definition sets)"
+  area: core.metadata
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-16): slice p10/11"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "system-collection:field-definition-sets"
+    - "system-collection:field-definitions"
+    - "table:field_definition_set"
+    - "table:field_definition"
+    - "system-collection:defined-value-revalidation-results"
+    - "table:defined_value_revalidation_result"
+  docs:
+    - "kn-dev:specs/p10/11-dynamic-fields.md"
+  tests:
+    - "kn-core:defined::tests::defined_item_uses_the_column_validator"
+    - "kn-core:defined::tests::merge_back_unreadable_keys"
+    - "kn-core:defined::tests::resolution_order"
+    - "kn-core:defined_sets::tests::published_sets_are_sealed_except_end_and_retire"
+    - "kn-core:records_it::defined_fields::resolve_pin_and_validate"
+    - "kn-core:records_it::defined_fields::update_keeps_the_pin_and_a_new_country_repins"
+    - "kn-core:records_it::defined_fields::no_set_is_refused"
+    - "kn-core:records_it::defined_fields::publish_route_and_resolution_route"
+    - "kn-core:records_it::defined_fields::filter_and_sort_on_a_declared_key"
+    - "kn-core:records_it::defined_fields::revalidation_moves_passes_and_lists_failures"
+    - "kn-core:records_it::defined_fields::on_publish_revalidates_the_records"
+    - "kn-core:core_storage::reconcile::tests::a_filter_key_added_to_an_existing_field_creates_its_index"
+    - "kn-core:core_metadata::history::tests::change_source_revalidation_is_allowed"
+    - "kn-sdk-rust:kn_jsonapi::negotiate::tests::select_is_a_family_one_parameter_per_key"
+    - "kn-cli:src/commands/config/seed.test.ts"
+    - "kn-sdk-rust:kn_db::ddl::tests::expression_index_names_and_golden_sql"
+    - "kn-dev:acceptance/automation/tests/defined-fields.spec.ts"
+  notes: |
+    Built: the pure rules, the `DEFINED_VALUES` type and `behavior`, migration 0330, the two collections
+    with the seal, the item types and publish; the write stage and the per-key gates (R11-R26); reads
+    omitting unreadable keys (R25, R32); the `_publish` and `_defined-fields` routes (R6, R35); the six
+    audit events (R29); search text (R33); filter and sort on declared keys and the kn-db expression-index
+    op (R34); pin dependants and the field delete guard (R16, R41); the `defined-fields.*` settings; the
+    kn-protocol schemas and `openapi/core/defined-fields.yaml`; a simplified bounded re-validation run and
+    `onPublish` (R39, R40), now with the stored failures (`defined-value-revalidation-results`, migration
+    0390) and the `REVALIDATION` history source; `kelta config seed pull` (R8, the export half). Not built:
+    the seed install of published sets (R38), the queued job form of the re-validation and its per-record
+    node transaction, the control's form-field mode (row core.ui.defined-values-control).
+    See specs/p10/11 Implementation outcomes.
+
+- id: core.ui.defined-values-control
+  name: "The kn.defined-values control"
+  area: core.ui
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-16): slice p10/11 R36"
+  target: { repo: kn-ui-core, phase: 10 }
+  status: partial
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/11-dynamic-fields.md"
+  tests:
+    - "kn-ui-core:models::defined_values::tests::render_tree_per_type_group_order"
+    - "kn-ui-core:models::defined_values::tests::conditions_hide_drop_and_require"
+    - "kn-ui-core:models::defined_values::tests::rules_are_checked_per_type"
+    - "kn-sdk-web:packages/blocks/src/defined/DefinedValues.test.tsx"
+  notes: |
+    Built: the control in its state mode (kn-ui-core model and client rules, `@kn/blocks` descriptor and
+    component, the view app). Not built: the form-field mode inside `kn.record-form` and the read-only record
+    page display. See specs/p10/11 Implementation outcomes.
+
+- id: analytics.extraction-schemas
+  name: "Declared, classified, versioned analytics schemas"
+  area: analytics
+  decision: change
+  decisionSource: reviewed
+  why: "A tenant declares which columns a replication tool may read; secret, encrypted and server-only fields can never be named (slice p10/17 R1-R11)"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "config-type:analytics-schemas"
+    - "table:analytics_schema"
+    - "table:analytics_schema_applied"
+    - "table:analytics_schema_change"
+    - "table:analytics_key"
+  docs:
+    - "kn-dev:specs/p10/17-analytics-extraction.md"
+    - "kn-dev:kn-core/docs/runbooks/analytics.md"
+  tests:
+    - "core-analytics:plan::tests::refusals_have_no_setting"
+    - "core-analytics:plan::tests::classified_columns_are_gated"
+    - "core-analytics:types::tests::mapping_is_closed"
+    - "core-analytics:contract::tests::append_only"
+    - "core-analytics:hash::tests::pads_make_hmac_sha256"
+    - "kn-db:analytics::tests::schema_name_is_computed_and_bounded"
+    - "kn-core:records_it::analytics::tombstone_is_written_in_the_delete_transaction"
+    - "kn-core:records_it::analytics::large_table_index_is_built_by_the_job_and_declaration_is_applying"
+    - "kn-core:records_it::analytics::apply_names_only_its_tenant"
+    - "kn-core:records_it::analytics::maintain_dry_runs_the_prune_until_armed"
+    - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
+  notes: |
+    Built: the collection, permissions, settings, the planner, the renderer, the apply hook (R32), the lifecycle and index jobs (R20, R30), R42, and the seeded list, new and edit pages. Not built: R43's column table, what-changed list and grants page (needs a bespoke component).
+
+- id: analytics.extraction-role
+  name: "Read-only extraction role and grants"
+  area: analytics
+  decision: change
+  decisionSource: reviewed
+  why: "The one database role a replication login holds, checked by kn migrate (slice p10/17 R21-R25)"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns:
+    - "role:kn_analytics_reader"
+    - "table:analytics_grant"
+    - "endpoint:worker:GET /api/admin/analytics-grants"
+    - "endpoint:worker:POST /api/admin/analytics-grants"
+    - "endpoint:worker:PATCH /api/admin/analytics-grants/{id}"
+    - "endpoint:worker:DELETE /api/admin/analytics-grants/{id}"
+  docs:
+    - "kn-dev:specs/p10/17-analytics-extraction.md"
+    - "kn-dev:kn-core/docs/runbooks/analytics.md"
+  tests:
+    - "kn-db:tests::analytics::analytics_role_must_have_the_exact_flags"
+    - "kn-db:tests::analytics::member_login_must_not_bypass_rls"
+    - "kn-db:tests::analytics::published_views_are_read_only_and_tenant_scoped"
+  notes: |
+    Built: the role contract, its provisioning in the init script and CI, the check and the contract, the grants route and its expiry (core.analytics.maintain). Not built: a DB or HTTP test of the grants route, and the external-tenant UNMANAGED test.
+
+- id: analytics.extraction-health
+  name: "Extraction health, drift and freshness"
+  area: analytics
+  decision: change
+  decisionSource: reviewed
+  why: "Replica lag, freshness and drift without tenant labels (slice p10/17 R34-R37)"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "metric:kn_analytics_replica_lag_seconds"
+    - "metric:kn_analytics_freshness_seconds"
+    - "metric:kn_analytics_drift"
+  docs:
+    - "kn-dev:specs/p10/17-analytics-extraction.md"
+  tests:
+    - "core-analytics:metrics::tests::no_tenant_view_or_column_label"
+    - "kn-core:records_it::analytics::health_publishes_lag_freshness_and_drift"
+    - "kn-core:records_it::analytics::catalog_self_check_fails_on_a_planted_cross_tenant_view"
+  notes: |
+    Built: the health job (drift detect and repair, freshness, replica lag, catalog self-check), reconcile, the metrics. Deferred: the kn-observability dashboard row (its views are tenant-scoped; these metrics are platform-wide, spec p10/17 §9).
+
+- id: core.flows.llm-step
+  name: "LLM step (llm.complete)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-16): slice p10/12"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/12-llm-step.md"
+  tests:
+    - "kn-core:core_llm::template::tests::grammar_vectors"
+    - "kn-core:core_metadata::llm::tests::a_published_version_is_immutable"
+    - "kn-core:authz_it::llm::a_call_answers_and_is_recorded"
+  notes: "Partly built (2026-12-17): tool, call rows, validation, cost, quota reservation, record and replay, audit events, retention, DB tests; not built: review gate, deferral, agent parity, stand-in; see spec section 9."
+
+- id: core.flows.llm-models
+  name: "LLM step (models)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-16): slice p10/12"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/12-llm-step.md"
+  tests:
+    - "kn-core:core_llm::template::tests::grammar_vectors"
+    - "kn-core:core_metadata::llm::tests::a_published_version_is_immutable"
+    - "kn-core:authz_it::llm::a_call_answers_and_is_recorded"
+  notes: "Built: llm-models save rules, credential binding, PAT consent, in-use guards, audit, seeded pages; see spec section 9."
+
+- id: core.flows.llm-prompts
+  name: "LLM step (prompts)"
+  area: core.flows
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-16): slice p10/12"
+  target: { repo: kn-core, phase: 10 }
+  status: partial
+  owns: []
+  docs:
+    - "kn-dev:specs/p10/12-llm-step.md"
+  tests:
+    - "kn-core:core_llm::template::tests::grammar_vectors"
+    - "kn-core:core_metadata::llm::tests::a_published_version_is_immutable"
+    - "kn-core:authz_it::llm::a_call_answers_and_is_recorded"
+  notes: "Built: immutable numbered versions and publish checks; not built: flow-save check of a literal reference and promptTooLarge; see spec section 9."

@@ -48,6 +48,7 @@
     "other": "{field} needs at least {count} characters"
   },
   "blocks.check.minimum": "{field} must be at least {value}",
+  "blocks.check.moneyScale": "{field} takes at most {digits} digits after the point",
   "blocks.check.number": "{field} must be a number",
   "blocks.check.pattern": "{field} does not have the expected format",
   "blocks.check.required": "{field} is required",

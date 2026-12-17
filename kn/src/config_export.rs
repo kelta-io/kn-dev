@@ -9,6 +9,7 @@
 
 mod bundle;
 mod client;
+mod config_test;
 mod plan;
 mod publish;
 mod pull;
@@ -24,6 +25,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
 pub use bundle::{BundleCommand, PackArgs};
+pub use config_test::TestCommand;
 pub use plan::{ApplyArgs, ApproveArgs, ModeArg, PlanArgs};
 pub use pull::PullArgs;
 
@@ -44,6 +46,12 @@ pub enum ConfigCommand {
     Approve(ApproveArgs),
     /// Make a git checkout's tree equal the tenant's export (spec p2/37).
     Pull(PullArgs),
+    /// Run the embedded tests of the tree's decision tables, locally (kn-dev spec p10/05 R35).
+    Test {
+        /// The subcommand.
+        #[command(subcommand)]
+        command: TestCommand,
+    },
     /// Bundles (spec p2/36).
     Bundle {
         /// The subcommand.
@@ -154,6 +162,7 @@ impl ConfigCommand {
             Self::Apply(args) => plan::run_apply(&args),
             Self::Approve(args) => plan::run_approve(&args),
             Self::Pull(args) => pull::run(&args),
+            Self::Test { command } => command.run(),
             Self::Bundle { command } => command.run(),
         }
     }

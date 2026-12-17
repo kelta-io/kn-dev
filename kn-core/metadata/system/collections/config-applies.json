@@ -3,6 +3,7 @@
   "displayName": "Config applies",
   "description": "The tenant's configuration applies (spec p2/31 R39). Written by the apply coordinator, never updated.",
   "table": "config_apply",
+  "idPrefix": "cap",
   "readOnly": true,
   "kind": "log",
   "readPermission": [

@@ -297,6 +297,10 @@ fn collection_row(collection: &Collection) -> Record {
     row.insert("flowAccess".into(), json!(spec.flow_access.as_str()));
     // Kn-dev spec p8/14 R10.
     row.insert("icon".into(), json!(spec.icon));
+    // Kn-dev spec p10/09 R9: a system collection's prefix is fixed in its package.
+    row.insert("idPrefix".into(), json!(spec.id_prefix));
+    // Kn-dev spec p10/15 R28.
+    row.insert("deprecated".into(), json!(spec.deprecated));
     row
 }
 
@@ -360,6 +364,7 @@ fn field_row(collection_id: Uuid, order: usize, field: &Field, ids: &BTreeMap<St
     row.insert("immutable".into(), json!(spec.immutable));
     row.insert("trackHistory".into(), json!(false));
     row.insert("systemMaintained".into(), json!(spec.system_maintained));
+    row.insert("deprecated".into(), json!(spec.deprecated));
     // Kn-dev spec p9/01 C11: a system collection's hierarchical self lookup (`org-nodes.parent`)
     // is served as one, with spec p2/42's tree operators.
     row.insert("hierarchical".into(), json!(spec.hierarchical));

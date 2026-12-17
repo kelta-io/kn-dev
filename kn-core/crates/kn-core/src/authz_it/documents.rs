@@ -35,7 +35,7 @@ async fn invoice(h: &Harness) -> String {
 }
 
 /// An active template `key` of `invoices`.
-async fn template(h: &Harness, key: &str, active: bool) {
+pub(super) async fn template(h: &Harness, key: &str, active: bool) {
     let body = json!({"key": key, "label": "Invoice", "collection": "invoices", "active": active,
         "body": [{"type": "paragraph", "content": [{"type": "field", "path": "number"}]}]});
     let (status, body) = h.post(&h.b, h.b.admin, TEMPLATES, body).await;
@@ -927,7 +927,7 @@ async fn north_member(h: &Harness) -> (Uuid, kn_service::assertion::Binding, Uui
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let binding = kn_service::assertion::Binding {
         node: north,
-        assignment: Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap(),
+        assignment: crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap(),
     };
     (member, binding, north, south)
 }

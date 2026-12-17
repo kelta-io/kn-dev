@@ -1,8 +1,31 @@
 # P10.03 — MONEY: an amount in a currency, exact, validated and never silently rounded
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice by path: it changes `core-query` (`grammar.rs`,
-> `sql.rs`, `eval.rs`), `core-metadata` (`store.rs`, `pipeline.rs`, `derive.rs`), `core-documents`
-> and `kn-sdk-rust/crates/kn-db/src/ddl.rs` (`.github/security-paths.yaml`). Craig reviews the spec.
+> **Status:** 🟡 Partly built (2026-12-16). Built: R1, R2 (the `money` attribute: `fields.money` column, kernel field,
+> `money-field.v1` schema, `moneyBound`, `moneyKey`, the immutable mode and fixed code, a named currency must exist),
+> R3 (two columns, no DB check constraint: the pipeline is the only writer), R4-R8 (the unique, range-key and
+> unique-constraint refusals as `moneyKey`), R10-R11 (the `currencies` collection, migration `0260_money.sql`, the
+> seeded ISO rows in `crates/core-catalogs/data/iso-4217.json`, `CURRENCY_RETAINED` on delete), R13 (`fx-rates`, the
+> `fxPair` and `fxRate` checks, the exclusion constraint, `MANAGE_FX_RATES`), R14 (`RATE`), the settings
+> `money.fx.default-source` and `query.aggregate.money-rounding`, C6 (a packaged definition declares `rangeKeys`:
+> `CollectionSpec.range_keys`, p2/48 R2 relaxed for packages), `StorageType::Money`, `ColumnType::Char3`, `MONEY`
+> and `RATE` replacing `CURRENCY`, rounding modes (pure), display and edit controls, CLI text form, document
+> values, the record-form conformance fixtures, the per-tenant currency overlay (R10, R12: the tenant's
+> `currencies` rows overlaid on the packaged ISO table, carried by `UserCollection`/`Field`, reloaded by the
+> `currencies` `ConfigChanged`), R15 (`core_formula::resolve_rate`: direct pair, else inverse, never a third
+> currency), R16-R24 in `core-formula`, `core-formula-wasm` and `@kn/formula` (`ValueType::Money`, the operators,
+> `MONEY()`, `AMOUNT()`, `MINORUNITS()`, `CURRENCYOF()`, `MULTIPLY()`, `DIVIDE()`, `CONVERT()`, `FXRATE()`, 69 shared
+> parity vectors), the derive freeze of rates (R20), R25 and R27 (`<f>.amount`, `<f>.currency` through
+> `core_query::grammar::query_field`, the currency-closed rule with `meta.code moneyCurrencyOpen`, filters in minor
+> units, a money sort by currency then amount), R30's in-memory filter (`eval.rs`), R31 (history tests), the
+> `record.query` flow tool taking the member names, and the restored C12 test. **Also built (2026-12-16):** R28's answer shape (`_aggregate` returns a money object per currency group, `query.aggregate.money-rounding` rounds an average once; `core_query::aggregate::tests::a_money_measure_is_a_money_object`), R22's flow tool `money.convert` (`kn-core` `money_tools.rs`, `core_formula::convert_amount`, errors `Money.RateNotFound`, `Money.SourceRequired`, `Money.Invalid`; `authz_it::record_tools::money_convert_answers_the_evidence`), live formula-field evaluation of `CONVERT` and `FXRATE` with the tenant's rates and `money.fx.default-source` (`core-api/src/formulas.rs`, `Projection::warm`; `records_it::money::a_formula_field_converts_with_the_live_rates`), R31 (`records_it::money::history_carries_the_money_object`), R37's import side (a CSV or XLSX cell goes through `StorageType::from_text`: `12.50 USD`, a fixed field also `12.50`; a bad cell is left as text and fails its row at R6), and the metrics rule of R28 (a metric's `field` names a whole field, never `<f>.amount`, so a `MONEY` field is refused as a measure at save at `measure/field`, `core_authz::metrics::tests::a_money_measure_is_refused_at_save`; a currency-closed money total is the `_aggregate`). `blocks.check.moneyScale` is in `@kn/blocks`' `view-runtime/messages.json` (the shell's `ui-messages` seed holds no `blocks.*` keys). **Built (2026-12-16, later):** R26 (`ROLLUP_SUMMARY_MONEY`: `SUM`, `MIN`, `MAX` in exact minor units over a fixed-currency field, `moneyVariable` for a variable one, the rollup fixed to the same code, `422 ROLLUP_OVERFLOW` past `bigint`; deviation: no children is null, not zero, since a zero needs the exponent; `records_it::rollups::money_rollup_is_exact_and_overflow_is_422`). **Also built (R38, later):** an encrypted `MONEY` field (`StorageTag::Money`, tag 10: the wire object `{amount, currency}` is one envelope's plaintext, sealed in the main column, the currency column holds no plaintext; deviation from "each column sealed": one envelope under one field key, so the pair rewraps together by construction; no filter, sort or aggregate as for every sealed field; `core_protection::codec::tests::a_money_value_is_one_sealed_object`, `records_it::protection::an_encrypted_money_field_reads_back_as_its_plain_twin`). **Not built:** R29 (a quota `where` may not name a MONEY field; there is no sum meter in this codebase), R37's export side (there is no record export route yet), the MONEY control member of the render-model schema, the manifest's `currencies` member (`useCurrencies` in `@kn/blocks` reads the `currencies` collection through the record routes instead), the acceptance `money.spec.ts` cases of R26 and R38, and the committed wasm (pending from CI: the "Formula WASM" job fails until it is rebuilt). Deviations: `MONEY_CURRENCIES_UNAVAILABLE` is raised at evaluation, not compile
+> time (the compile API has no environment); only `MONEY()` and `CONVERT` need the table (the other functions use
+> the value's own exponent); a formula treats an inactive currency as known (R6's refusal stays on the write path);
+> the overlay rides on the collection definition, not on a global registry (rule 3 holds: it changes only inside
+> the `ConfigChanged` reload). Deviation: the attribute schema is `money-field.v1` (`money.v1` is the value schema, R4).
+> Original status: ⚪ Draft (2026-12-15). Security slice by path: it changes `core-query` (`grammar.rs`,
+> `sql.rs`, `eval.rs`), `core-metadata` (`store.rs`, `pipeline.rs`, `derive.rs`, `money.rs`, `currencies.rs`),
+> `core-documents`, migration `0260_money.sql` and `kn-sdk-rust/crates/kn-db/src/ddl.rs`
+> (`.github/security-paths.yaml`). Craig reviews the spec.
 > **Repos:** kn-protocol, kn-core (`core-catalogs`, `core-model`, `core-storage`, `core-metadata`,
 > `core-query`, `core-formula`, `core-formula-wasm`, `core-views`, `core-documents`,
 > `documents-render`, `core-flows`), kn-sdk-rust (`kn-db`), kn-sdk-web (`@kn/formula`, `@kn/blocks`,

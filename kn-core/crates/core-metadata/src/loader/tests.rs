@@ -1373,7 +1373,13 @@ async fn a_dropped_credential_type_is_orphaned_not_deleted(pool: PgPoolOptions, 
             ("credential-types".into(), "api-key".into(), "ORPHANED"),
             ("credential-types".into(), "basic-auth".into(), "ORPHANED"),
             ("credential-types".into(), "bearer-token".into(), "ORPHANED"),
+            ("credential-types".into(), "connector-webhook-secret".into(), "ORPHANED"),
             ("credential-types".into(), "github-token".into(), "ORPHANED"),
+            (
+                "credential-types".into(),
+                "oauth2-client-credentials".into(),
+                "ORPHANED"
+            ),
             ("credential-types".into(), "webhook-secret".into(), "ORPHANED"),
         ]
     );

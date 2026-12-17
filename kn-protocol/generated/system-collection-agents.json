@@ -15,6 +15,20 @@
     },
     {
       "agent": {
+        "detail": "A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "analytics-schemas",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_ANALYTICS"
+      ],
+      "source": "collections/analytics-schemas.json"
+    },
+    {
+      "agent": {
         "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
         "read": true,
         "write": "plan"
@@ -80,7 +94,8 @@
       "name": "audit-events",
       "readOnly": true,
       "readPermission": [
-        "MANAGE_USERS"
+        "MANAGE_USERS",
+        "VIEW_AUDIT"
       ],
       "source": "collections/audit-events.json"
     },
@@ -128,6 +143,86 @@
         "BULK_RECORD_JOBS"
       ],
       "source": "collections/bulk-jobs.json"
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "calculation-kinds",
+      "readOnly": true,
+      "readPermission": null,
+      "source": "collections/calculation-kinds.json"
+    },
+    {
+      "agent": {
+        "detail": "A run starts through POST /api/calculation-runs and the flow tool calculation.run; the engine writes its progress (kn-dev spec p10/06 R6).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "calculation-runs",
+      "readOnly": true,
+      "readPermission": [
+        "RUN_CALCULATIONS"
+      ],
+      "source": "collections/calculation-runs.json"
+    },
+    {
+      "agent": {
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "calendar-days",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/calendar-days.json"
+    },
+    {
+      "agent": {
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "calendar-rules",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/calendar-rules.json"
+    },
+    {
+      "agent": {
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "calendars",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/calendars.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "channel-providers",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_CONNECTORS",
+        "VIEW_NOTIFICATION_LOG"
+      ],
+      "source": "collections/channel-providers.json"
     },
     {
       "agent": {
@@ -200,6 +295,55 @@
     },
     {
       "agent": {
+        "detail": "The receiver records it (kn-dev spec p10/16 R22).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "connector-events",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_CONNECTOR_LOG",
+        "MANAGE_CONNECTORS"
+      ],
+      "source": "collections/connector-events.json"
+    },
+    {
+      "agent": {
+        "detail": "The call function records it (kn-dev spec p10/16 R10); a call goes through a flow tool or the connector-calls route.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "connector-requests",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_CONNECTOR_LOG",
+        "MANAGE_CONNECTORS"
+      ],
+      "source": "collections/connector-requests.json"
+    },
+    {
+      "agent": {
+        "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "connectors",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_CONNECTORS",
+        "VIEW_CONNECTOR_LOG",
+        "MANAGE_WORKFLOWS"
+      ],
+      "source": "collections/connectors.json"
+    },
+    {
+      "agent": {
         "detail": "The credential test route records it; the test itself is a tool write.",
         "read": true,
         "reason": "platform",
@@ -242,6 +386,73 @@
         "MANAGE_CREDENTIALS"
       ],
       "source": "collections/credentials.json"
+    },
+    {
+      "agent": {
+        "detail": "A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "currencies",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/currencies.json"
+    },
+    {
+      "agent": {
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "cutoff-rules",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/cutoff-rules.json"
+    },
+    {
+      "agent": {
+        "detail": "The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "data-snapshots",
+      "readOnly": true,
+      "readPermission": null,
+      "source": "collections/data-snapshots.json"
+    },
+    {
+      "agent": {
+        "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "decision-tables",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "source": "collections/decision-tables.json"
+    },
+    {
+      "agent": {
+        "detail": "A re-validation run records the records it could not move.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "defined-value-revalidation-results",
+      "readOnly": true,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/defined-value-revalidation-results.json"
     },
     {
       "agent": {
@@ -302,6 +513,80 @@
     },
     {
       "agent": {
+        "detail": "A catalog of reasons: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "erasure-reasons",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/erasure-reasons.json"
+    },
+    {
+      "agent": {
+        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "erasure-request-items",
+      "readOnly": true,
+      "readPermission": [
+        "ERASE_PERSONAL_DATA",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/erasure-request-items.json"
+    },
+    {
+      "agent": {
+        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27, p8/04 R4).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "erasure-requests",
+      "readOnly": false,
+      "readPermission": [
+        "ERASE_PERSONAL_DATA",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/erasure-requests.json"
+    },
+    {
+      "agent": {
+        "detail": "A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves (kn-dev spec p10/08 R24).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "erasure-rules",
+      "readOnly": false,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "source": "collections/erasure-rules.json"
+    },
+    {
+      "agent": {
+        "detail": "An erasure is a person's act (kn-dev spec p10/08 R27).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "erasure-tombstones",
+      "readOnly": true,
+      "readPermission": [
+        "ERASE_PERSONAL_DATA",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/erasure-tombstones.json"
+    },
+    {
+      "agent": {
         "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
         "read": true,
         "reason": "platform",
@@ -312,6 +597,40 @@
       "readOnly": true,
       "readPermission": null,
       "source": "collections/event-types.json"
+    },
+    {
+      "agent": {
+        "detail": "A published set changes what records accept: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "field-definition-sets",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION",
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA"
+      ],
+      "source": "collections/field-definition-sets.json"
+    },
+    {
+      "agent": {
+        "detail": "Items are sealed with their set: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "field-definitions",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION",
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA"
+      ],
+      "source": "collections/field-definitions.json"
     },
     {
       "agent": {
@@ -410,6 +729,18 @@
     },
     {
       "agent": {
+        "detail": "A rate moves money: an agent drafts plans a person approves.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "fx-rates",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/fx-rates.json"
+    },
+    {
+      "agent": {
         "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
         "read": true,
         "write": "direct"
@@ -452,6 +783,37 @@
     },
     {
       "agent": {
+        "detail": "A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "data",
+      "name": "legal-holds",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_LEGAL_HOLDS",
+        "VIEW_SETUP"
+      ],
+      "source": "collections/legal-holds.json"
+    },
+    {
+      "agent": {
+        "detail": "A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "lifecycles",
+      "readOnly": false,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ],
+      "source": "collections/lifecycles.json"
+    },
+    {
+      "agent": {
         "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
         "read": true,
         "write": "direct"
@@ -461,6 +823,80 @@
       "readOnly": false,
       "readPermission": null,
       "source": "collections/list-views.json"
+    },
+    {
+      "agent": {
+        "detail": "The engine writes it (kn-dev spec p10/12 R34).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "llm-calls",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "source": "collections/llm-calls.json"
+    },
+    {
+      "agent": {
+        "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "llm-models",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_LLM_MODELS",
+        "MANAGE_CREDENTIALS"
+      ],
+      "source": "collections/llm-models.json"
+    },
+    {
+      "agent": {
+        "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "llm-prompts",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_WORKFLOWS"
+      ],
+      "source": "collections/llm-prompts.json"
+    },
+    {
+      "agent": {
+        "detail": "A catalog the core package seeds; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "llm-protocols",
+      "readOnly": true,
+      "readPermission": null,
+      "source": "collections/llm-protocols.json"
+    },
+    {
+      "agent": {
+        "detail": "The engine and an admin import write it (kn-dev spec p10/12 R34).",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "llm-recordings",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "source": "collections/llm-recordings.json"
     },
     {
       "agent": {
@@ -548,6 +984,76 @@
     },
     {
       "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
+      "name": "notification-categories",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP",
+        "VIEW_NOTIFICATION_LOG"
+      ],
+      "source": "collections/notification-categories.json"
+    },
+    {
+      "agent": {
+        "detail": "A catalog kn-notify's package seeds; no tenant caller writes it.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "config",
+      "name": "notification-channels",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP",
+        "VIEW_NOTIFICATION_LOG"
+      ],
+      "source": "collections/notification-channels.json"
+    },
+    {
+      "agent": {
+        "detail": "A person's own contact number: only the person reads or writes it.",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "data",
+      "name": "notification-destinations",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/notification-destinations.json"
+    },
+    {
+      "agent": {
+        "detail": "A person's own preferences: the person writes them.",
+        "read": true,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "data",
+      "name": "notification-preferences",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/notification-preferences.json"
+    },
+    {
+      "agent": {
+        "detail": "kn-notify writes the inbox; a person marks their own rows read.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "notifications",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/notifications.json"
+    },
+    {
+      "agent": {
         "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
         "read": true,
         "write": "plan"
@@ -561,6 +1067,22 @@
         "MANAGE_CREDENTIALS"
       ],
       "source": "collections/oidc-providers.json"
+    },
+    {
+      "agent": {
+        "detail": "An extra node widens what an assignment reaches: written only through a plan a person approves, as assignments are.",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "org-assignment-nodes",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA",
+        "MANAGE_USERS"
+      ],
+      "source": "collections/org-assignment-nodes.json"
     },
     {
       "agent": {
@@ -716,6 +1238,18 @@
     },
     {
       "agent": {
+        "detail": "Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "data",
+      "name": "period-schedules",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/period-schedules.json"
+    },
+    {
+      "agent": {
         "detail": "A catalog the core package and the module host seed; no tenant caller writes it.",
         "read": true,
         "reason": "platform",
@@ -789,6 +1323,51 @@
     },
     {
       "agent": {
+        "detail": "A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "reach-relations",
+      "readOnly": false,
+      "readPermission": [
+        "MANAGE_APPROVALS",
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ],
+      "source": "collections/reach-relations.json"
+    },
+    {
+      "agent": {
+        "detail": "The transition engine records each move; `POST /api/record-transitions` fires one.",
+        "read": true,
+        "reason": "platform",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "record-transitions",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_ALL_DATA"
+      ],
+      "source": "collections/record-transitions.json"
+    },
+    {
+      "agent": {
+        "detail": "A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "retention-policies",
+      "readOnly": false,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "source": "collections/retention-policies.json"
+    },
+    {
+      "agent": {
         "detail": "Read-only to the records API: written through the sandbox routes, as plans a person approves (security area).",
         "read": true,
         "write": "plan"
@@ -817,6 +1396,21 @@
     },
     {
       "agent": {
+        "detail": "A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "seal-rules",
+      "readOnly": false,
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ],
+      "source": "collections/seal-rules.json"
+    },
+    {
+      "agent": {
         "detail": "A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A).",
         "read": true,
         "write": "plan"
@@ -828,6 +1422,18 @@
         "VIEW_SETUP"
       ],
       "source": "collections/setting-values.json"
+    },
+    {
+      "agent": {
+        "detail": "A spec decides what a capture pins; an agent drafts plans a person approves (kn-dev spec p10/07 R7).",
+        "read": true,
+        "write": "plan"
+      },
+      "kind": "config",
+      "name": "snapshot-specs",
+      "readOnly": false,
+      "readPermission": null,
+      "source": "collections/snapshot-specs.json"
     },
     {
       "agent": {

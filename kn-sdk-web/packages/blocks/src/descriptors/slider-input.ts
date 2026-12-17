@@ -10,7 +10,7 @@ export const sliderInputDescriptor: ComponentDescriptor = {
     'A slider that writes a number in a range to an integer view state entry, or to a number field inside a record form. Values snap to the step.',
   category: 'data',
   icon: 'sliders-horizontal',
-  version: '1.1.0',
+  version: '1.2.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web'],
@@ -20,7 +20,7 @@ export const sliderInputDescriptor: ComponentDescriptor = {
     required: ['label', 'min', 'max'],
     additionalProperties: false,
     properties: {
-      ...valueInputProps('integer', 'INTEGER, LONG, DOUBLE, PERCENT or CURRENCY'),
+      ...valueInputProps('integer', 'INTEGER, LONG, DOUBLE, PERCENT or MONEY'),
       min: { type: 'number', title: 'Minimum', 'x-kn-order': 6 },
       max: { type: 'number', title: 'Maximum', 'x-kn-order': 7 },
       step: {

@@ -64,7 +64,7 @@ fn format_kind_fits_the_type() {
     let kinds = |key: &str, returns: Option<&str>| format_kinds(catalog.get(key).unwrap(), returns);
     assert_eq!(kinds("INTEGER", None), ["integer", "number", "unit"]);
     assert!(kinds("DOUBLE", None).contains(&"bytes"));
-    assert_eq!(kinds("CURRENCY", None), ["currency", "number"]);
+    assert_eq!(kinds("MONEY", None), ["currency", "number"]);
     assert_eq!(kinds("PERCENT", None), ["percent", "number"]);
     assert_eq!(kinds("DATE", None), ["date"]);
     assert_eq!(kinds("DATETIME", None), ["datetime", "date"]);

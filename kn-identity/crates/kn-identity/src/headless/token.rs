@@ -382,7 +382,7 @@ async fn redeem(
         // the rule is the picked profile's; kn-dev spec p9/09 R27: and the picked node's.
         let live = found.as_ref().map_or(&[][..], |found| found.assignments.as_slice());
         let target = crate::assignments::target_of(live, &chosen);
-        let done = match crate::mfa::decide(&mut tx, &lock, method, target, None).await? {
+        let done = match crate::mfa::decide(&mut tx, &lock, method, target, crate::mfa::rule::Idp::default()).await? {
             crate::mfa::Decision::Done(done) => done,
             crate::mfa::Decision::Step(_) => {
                 tx.rollback().await.map_err(|_| TokenError::Unavailable)?;
@@ -408,7 +408,7 @@ async fn redeem(
         .bound(chosen.pick, Some(chosen.profile_id), Some(chosen.profile_name.clone()));
         let issued_at = sql::now(&mut tx).await.map_err(|_| TokenError::Unavailable)?;
         let refresh_token = if client.refresh_tokens {
-            let (expires_at, family_expires_at) = refresh::lifetimes(values, issued_at, None);
+            let (expires_at, family_expires_at) = refresh::lifetimes_for(values, client, issued_at, None);
             Some((refresh::new_token(), expires_at, family_expires_at))
         } else {
             None

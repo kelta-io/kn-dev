@@ -226,6 +226,14 @@ preflight_route!(
     user_sign_outs => CLAIM_LINKS
 );
 preflight_route!(
+    /// `OPTIONS /{slug}/impersonations` (kn-dev spec p10/14 R39, R42): the list and the request.
+    impersonations => Preflight {
+        methods: "GET, POST",
+        credentials: false,
+        portal: false,
+    }
+);
+preflight_route!(
     /// `OPTIONS /{slug}/device-approvals` (kn-dev spec p8/03 R17).
     device_approvals => CLAIM_LINKS
 );
@@ -499,12 +507,55 @@ mod tests {
         // Another route keeps the platform's list only.
         let other = preflight(&h, &served, tenant, "/acme/claim-links", Some(PORTAL), true).await;
         assert!(other.headers().get("access-control-allow-origin").is_none());
-        app.sign_in_links = false;
+        app.active = false;
         h.app(app).await;
         for path in paths {
             let answer = preflight(&h, &served, tenant, path, Some(PORTAL), true).await;
             assert!(answer.headers().get("access-control-allow-origin").is_none(), "{path}");
         }
+        served.stop().await;
+    }
+
+    /// Kn-dev spec p10/15 R8: the origin of an active public code-flow app's web redirect URI gets
+    /// CORS on token, revoke and userinfo, never with credentials; another origin, a confidential
+    /// app's origin and an inactive app's get none.
+    #[tokio::test]
+    async fn public_app_origins_get_cors_without_credentials() {
+        const WEB: &str = "https://customer-app.example.test";
+        const CONFIDENTIAL: &str = "https://server.example.test";
+        let h = harness_with(lazy_db(), vec![(CORS_ORIGINS, json!([LISTED]))], false).await;
+        let tenant = h.tenant("acme").await;
+        let mut app =
+            crate::connected_apps::registry::tests::app(tenant, crate::connected_apps::registry::tests::CLIENT);
+        app.client_type = crate::clients::ClientType::Public;
+        app.grant_types = vec!["authorization_code".into(), "refresh_token".into()];
+        app.redirect_uris = vec![format!("{WEB}/cb"), "com.example.app:/cb".into()];
+        app.principal_id = None;
+        h.app(app.clone()).await;
+        let mut server = crate::connected_apps::registry::tests::app(tenant, "kca_0123456789abcdefghjkmnpqrt");
+        server.name = "server".into();
+        server.grant_types = vec!["authorization_code".into()];
+        server.redirect_uris = vec![format!("{CONFIDENTIAL}/cb")];
+        server.principal_id = None;
+        h.app(server).await;
+        let served = Served::start(h.state.clone()).await;
+        for path in ["/acme/oauth2/token", "/acme/oauth2/revoke", "/acme/userinfo"] {
+            let answer = preflight(&h, &served, tenant, path, Some(WEB), true).await;
+            assert_eq!(answer.status(), 204, "{path}");
+            assert_eq!(header(&answer, "access-control-allow-origin"), Some(WEB), "{path}");
+            assert_eq!(header(&answer, "access-control-allow-credentials"), None, "{path}");
+            let other = preflight(&h, &served, tenant, path, Some("https://elsewhere.example.test"), true).await;
+            assert!(other.headers().get("access-control-allow-origin").is_none(), "{path}");
+            let confidential = preflight(&h, &served, tenant, path, Some(CONFIDENTIAL), true).await;
+            assert!(
+                confidential.headers().get("access-control-allow-origin").is_none(),
+                "{path}"
+            );
+        }
+        app.active = false;
+        h.app(app).await;
+        let gone = preflight(&h, &served, tenant, "/acme/oauth2/token", Some(WEB), true).await;
+        assert!(gone.headers().get("access-control-allow-origin").is_none());
         served.stop().await;
     }
 

@@ -1,5 +1,5 @@
 ---
-source: crates/core-metadata/src/checks.rs
+source: kn-core/crates/core-metadata/src/checks.rs
 expression: "package_problems(&registry).join(\"\\n\")"
 ---
 collection gadgets: field size: the default 99 fails its own validation: Value must be <= 10.0

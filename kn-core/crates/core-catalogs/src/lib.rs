@@ -7,10 +7,13 @@ pub mod document_schema;
 pub mod event_types;
 pub mod field_types;
 pub mod json_schema;
+pub mod money;
 pub mod storage;
 
 pub use codec::Codec;
-pub use field_types::{Companion, FieldTypeCatalog, FieldTypeEntry, Relationship, SearchMode, ValidationRules};
+pub use field_types::{
+    Behavior, Companion, FieldTypeCatalog, FieldTypeEntry, Relationship, SearchMode, ValidationRules,
+};
 pub use storage::{StorageConfig, StorageType};
 
 /// Shared query operator matrix and wire operand forms.

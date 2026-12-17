@@ -39,7 +39,7 @@ import {
 } from './operationPlan.ts';
 import { planRefresh, refreshExtras } from './sandbox.ts';
 import { call, callList, callOne, type Resource } from './shared/request.ts';
-import { segment, UUID } from './shared/segments.ts';
+import { segment, WIRE_ID } from './shared/segments.ts';
 
 export const OPERATION_PLANS = '/api/operation-plans';
 export const PLAN_HEADER = 'Kn-Operation-Plan';
@@ -60,8 +60,8 @@ interface PlanAttributes {
 }
 
 function planId(raw: string): string {
-  if (!UUID.test(raw)) throw new CliError('INVALID_ARGUMENTS', `'${raw}' is not an operation plan id`);
-  return raw.toLowerCase();
+  if (!WIRE_ID.test(raw)) throw new CliError('INVALID_ARGUMENTS', `'${raw}' is not an operation plan id`);
+  return raw;
 }
 
 /** The session connection, else `PLAN_NEEDS_SESSION` before any request. */

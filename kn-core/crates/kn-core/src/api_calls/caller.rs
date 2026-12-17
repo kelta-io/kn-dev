@@ -140,7 +140,7 @@ async fn read_api(tx: &mut TenantTx<'_>, name: &str) -> Result<Option<Api>, sqlx
     }))
 }
 
-async fn approved(tx: &mut TenantTx<'_>, host: &str, port: u16) -> Result<bool, sqlx::Error> {
+pub(crate) async fn approved(tx: &mut TenantTx<'_>, host: &str, port: u16) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM egress_host WHERE tenant_id = $1 AND host = $2 AND port = $3)")
         .bind(tx.tenant().as_uuid())
         .bind(host)
@@ -232,7 +232,7 @@ fn credential_unavailable(cause: &str) -> FlowError {
 }
 
 /// The `kn-egress` failure of a call as its error (C7, C11). A limit is the engine's deadline.
-fn egress_failed(error: EgressError) -> FlowError {
+pub(crate) fn egress_failed(error: EgressError) -> FlowError {
     match error {
         EgressError::Blocked(_) => failed(Failure::reason(ApiError::DestinationBlocked, Reason::Blocked)),
         EgressError::Unreachable | EgressError::Protocol => {
@@ -271,8 +271,9 @@ pub(crate) fn policy(platform: &View) -> Option<Policy> {
     Policy::new(&ports, &hosts, &cidrs).ok()
 }
 
-/// A prepared call: what the step's transaction read.
-struct Prepared {
+/// A prepared call: what the step's transaction read. `pub(crate)` for the connector sender
+/// (kn-dev spec p10/16 R3): one request builder for a flow's `api.*` call and a connector call.
+pub(crate) struct Prepared {
     db: Db,
     settings: Settings,
     egress: Arc<Egress>,
@@ -284,15 +285,30 @@ struct Prepared {
     host: String,
     names: CredentialNames,
     timeout_seconds: u64,
+    /// A connector call's own idempotency key (spec p10/16 R12), sent as `Idempotency-Key`.
+    pub(crate) key_override: Option<String>,
+    /// An OAuth 2.0 access token minted for this call (spec p10/16 R6), sent as a bearer token in
+    /// place of opening the API's credential.
+    pub(crate) bearer: Option<Secret<String>>,
 }
 
-impl ApiTool for Caller {
-    fn prepare<'t, 'db>(
-        &'t self,
-        tx: &'t mut TenantTx<'db>,
-        entry: &'t ApiEntry,
-    ) -> BoxFuture<'t, Result<Box<dyn ApiCall>, FlowError>> {
-        async move {
+impl Prepared {
+    /// The name of the credential the `apis` item names.
+    pub(crate) fn credential_name(&self) -> Option<&str> {
+        self.api.credential.as_deref()
+    }
+
+    /// The API's stored base URL (the credential's binding).
+    pub(crate) fn base_url(&self) -> &str {
+        &self.api.base_url
+    }
+}
+
+impl Caller {
+    /// [`ApiTool::prepare`], with the concrete type: what the connector sender uses.
+    pub(crate) async fn prepare_entry(&self, tx: &mut TenantTx<'_>, entry: &ApiEntry) -> Result<Prepared, FlowError> {
+        let tx = &mut *tx;
+        {
             let api = read_api(tx, &entry.api).await.map_err(internal)?.ok_or_else(|| {
                 FlowError::new(errors::TASK_FAILED, format!("the API {} no longer exists", entry.api))
             })?;
@@ -348,7 +364,7 @@ impl ApiTool for Caller {
                     core_metadata::apis::DEFAULT_MAX_TIMEOUT,
                 ),
             );
-            let prepared: Box<dyn ApiCall> = Box::new(Prepared {
+            Ok(Prepared {
                 db: self.db.clone(),
                 settings: self.settings.clone(),
                 egress: self.egress.clone(),
@@ -360,7 +376,38 @@ impl ApiTool for Caller {
                 host,
                 names,
                 timeout_seconds,
-            });
+                key_override: None,
+                bearer: None,
+            })
+        }
+    }
+}
+
+impl ApiTool for Caller {
+    fn prepare<'t, 'db>(
+        &'t self,
+        tx: &'t mut TenantTx<'db>,
+        entry: &'t ApiEntry,
+    ) -> BoxFuture<'t, Result<Box<dyn ApiCall>, FlowError>> {
+        async move {
+            // Kn-dev spec p10/16 R28: an `apis` item a connector uses is the connector's; its
+            // `api.*` tools refuse, so one controlled path (the connector's) reaches the vendor.
+            let managed: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM connector WHERE tenant_id = $1 AND kind = 'api' AND api = $2)",
+            )
+            .bind(tx.tenant().as_uuid())
+            .bind(&entry.api)
+            .fetch_one(tx.conn())
+            .await
+            .map_err(|_| FlowError::new("States.TaskFailed", "the connector registry could not be read"))?;
+            if managed {
+                return Err(FlowError::new(
+                    "Api.Managed",
+                    "the API belongs to a connector; call the connector's tool",
+                )
+                .definite());
+            }
+            let prepared: Box<dyn ApiCall> = Box::new(self.prepare_entry(tx, entry).await?);
             Ok(prepared)
         }
         .boxed()
@@ -413,7 +460,7 @@ impl Prepared {
         })
     }
 
-    fn sends_key(&self) -> bool {
+    pub(crate) fn sends_key(&self) -> bool {
         let method = self.operation.get("method").and_then(Value::as_str).unwrap_or("GET");
         let key = self
             .operation
@@ -434,7 +481,7 @@ impl Prepared {
         Ok(taken)
     }
 
-    async fn run(self: Box<Self>, call: ToolCall<'_>) -> Result<ApiAnswer, FlowError> {
+    pub(crate) async fn run(mut self: Box<Self>, call: ToolCall<'_>) -> Result<ApiAnswer, FlowError> {
         let platform = self.settings.platform();
         let view = self
             .settings
@@ -469,13 +516,23 @@ impl Prepared {
                 .body(body);
         }
         if self.sends_key() {
-            let key = super::idempotency_key(call.call_id, self.entry.key_attempt);
-            let value = HeaderValue::from_str(&key.to_string()).map_err(|_| invalid(Invalid("idempotency key")))?;
+            let key = match &self.key_override {
+                Some(key) => key.clone(),
+                None => super::idempotency_key(call.call_id, self.entry.key_attempt).to_string(),
+            };
+            let value = HeaderValue::from_str(&key).map_err(|_| invalid(Invalid("idempotency key")))?;
             request = request.header(HeaderName::from_static("idempotency-key"), value);
         }
         // C6: the credential, opened for this call only.
         let mut injected = Injected::default();
-        if let Some(name) = &self.api.credential {
+        if let Some(token) = self.bearer.take() {
+            // An OAuth 2.0 token the connector minted (spec p10/16 R6).
+            injected = Injected::bearer(&token);
+            let value = Secret::new(format!("Bearer {}", token.expose()));
+            request = request
+                .secret_header(http::header::AUTHORIZATION, &value)
+                .map_err(egress_failed)?;
+        } else if let Some(name) = &self.api.credential {
             match self
                 .reader
                 .open(call.tenant, name, &self.api.base_url)
@@ -510,10 +567,21 @@ impl Prepared {
             .await
             .map_err(egress_failed)?;
         tracing::Span::current().record("http.response.status_code", i64::from(answer.status.as_u16()));
+        let retry_after = retry_after_of(&answer);
         interpret(&self.operation, answer, &injected)
             .map(ApiAnswer::Output)
-            .map_err(failed)
+            .map_err(|failure| {
+                let mut error = failed(failure);
+                error.retry_after = retry_after;
+                error
+            })
     }
+}
+
+/// The vendor's `Retry-After` in seconds (spec p10/16 R33): an integer; an HTTP date is not read.
+fn retry_after_of(answer: &kn_egress::Response) -> Option<Duration> {
+    let value = answer.headers.get(http::header::RETRY_AFTER)?.to_str().ok()?;
+    value.trim().parse::<u64>().ok().map(Duration::from_secs)
 }
 
 fn material_is_api_key(material: &Material) -> bool {
@@ -522,7 +590,7 @@ fn material_is_api_key(material: &Material) -> bool {
 
 /// Adds `material` to `request` (C6): secret headers and query pairs only; the values it added,
 /// in every form, for the redaction.
-fn inject(request: Request, material: Material) -> Result<(Request, Injected), EgressError> {
+pub(crate) fn inject(request: Request, material: Material) -> Result<(Request, Injected), EgressError> {
     let authorization = http::header::AUTHORIZATION;
     match material {
         Material::ApiKey {

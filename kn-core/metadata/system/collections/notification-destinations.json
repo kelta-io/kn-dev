@@ -1,0 +1,86 @@
+{
+  "name": "notification-destinations",
+  "displayName": "Notification destinations",
+  "description": "A user's address on a channel that is not their account mail (kn-dev spec p10/13 R14): a phone number, verified by a code before anything is sent to it. A user reads and writes only their own rows.",
+  "table": "notification_destination",
+  "idPrefix": "nde",
+  "kind": "data",
+  "fieldGrants": false,
+  "displayField": "channel",
+  "immutableFields": [
+    "user"
+  ],
+  "owner": {
+    "field": "user",
+    "scope": "ALL"
+  },
+  "personalField": "user",
+  "treeScope": "root-write",
+  "naturalKey": [
+    "user",
+    "channel",
+    "address"
+  ],
+  "naturalKeySeparator": "|",
+  "nativeWrite": {
+    "module": "kn-notify",
+    "fields": [
+      "verifiedAt"
+    ]
+  },
+  "agent": {
+    "read": false,
+    "write": "never",
+    "reason": "refused",
+    "detail": "A person's own contact number: only the person reads or writes it."
+  },
+  "fields": [
+    {
+      "name": "user",
+      "type": "LOOKUP",
+      "column": "user_id",
+      "required": true,
+      "reference": {
+        "collection": "users",
+        "onDelete": "cascade"
+      },
+      "description": "The owner."
+    },
+    {
+      "name": "channel",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "sms"
+      ],
+      "validation": {
+        "maxLength": 31
+      },
+      "description": "sms in this slice (R14)."
+    },
+    {
+      "name": "address",
+      "type": "STRING",
+      "required": true,
+      "classification": "pii",
+      "validation": {
+        "maxLength": 16,
+        "pattern": "^\\+[1-9][0-9]{6,14}$"
+      },
+      "description": "For sms an E.164 number."
+    },
+    {
+      "name": "verifiedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "Set when the code was confirmed (R16)."
+    },
+    {
+      "name": "primary",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "At most one primary per user and channel."
+    }
+  ]
+}

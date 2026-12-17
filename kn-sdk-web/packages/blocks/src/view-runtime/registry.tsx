@@ -33,6 +33,7 @@ import { ChartNode } from '../chart/Chart.tsx';
 import { DashboardNode, DashboardTileNode } from '../dashboard/Dashboard.tsx';
 import { DataTableNode } from '../data-table/DataTable.tsx';
 import { DateRangeInputNode } from '../date-range/DateRangeInput.tsx';
+import { DefinedValuesNode } from '../defined/DefinedValues.tsx';
 import { FavoriteToggleNode } from '../FavoriteToggle.tsx';
 import { HtmlDocumentNode } from '../html-document/HtmlDocument.tsx';
 import { ImageNode } from '../image/Image.tsx';
@@ -259,6 +260,7 @@ const IMPLEMENTATIONS: Readonly<
   // The value inputs (kn-dev spec p2/45 §B, §F): a state entry or a form field, the core's model.
   'kn.toggle-input': { Component: ToggleInputNode as never },
   'kn.slider-input': { Component: SliderInputNode as never },
+  'kn.defined-values': { Component: DefinedValuesNode as never },
   'kn.tag-input': { Component: TagInputNode as never },
   'kn.scan-input': { Component: ScanInputNode as never },
   // The composites (kn-dev spec p2/45 R32–R44): they place their children; the core decides what shows.

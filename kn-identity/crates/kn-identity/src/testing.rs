@@ -91,6 +91,10 @@ pub(crate) struct StubCore {
     provisioning: Mutex<Option<ProvisionAnswer>>,
     /// Every provisioning request, as `(tenant, body)`.
     provision_requests: Mutex<Vec<(Uuid, serde_json::Value)>>,
+    /// What the impersonation-checks route answers (kn-dev spec p10/14 R40); none: unavailable.
+    impersonation: Mutex<Option<ImpersonationAnswer>>,
+    /// Every impersonation check, as `(tenant, body)`.
+    impersonation_requests: Mutex<Vec<(Uuid, serde_json::Value)>>,
     /// Core's portal-signup routes (kn-dev spec p5/11).
     pub(crate) signup: Mutex<SignupStub>,
     /// Core's resource routes per tenant (kn-dev spec p8/07 C11).
@@ -298,6 +302,16 @@ pub(crate) type ProvisionAnswer = Arc<
         + Sync,
 >;
 
+/// The stub's impersonation-checks route: the tenant and the request, to core's answer.
+pub(crate) type ImpersonationAnswer = Arc<
+    dyn Fn(
+            Uuid,
+            &crate::core_client::impersonation::Check,
+        ) -> Result<crate::core_client::impersonation::Allowed, crate::core_client::impersonation::CheckError>
+        + Send
+        + Sync,
+>;
+
 /// A provisioned user of the stub's answers, `status` its status (`INTERNAL`, no profile unless
 /// `profile` names one).
 pub(crate) fn provisioned_user(
@@ -390,6 +404,16 @@ impl StubCore {
     /// Changes what the federated-users route answers (kn-dev spec p5/07).
     pub(crate) fn answer_provisioning(&self, answer: ProvisionAnswer) {
         *self.provisioning.lock().unwrap() = Some(answer);
+    }
+
+    /// Changes what the impersonation-checks route answers (kn-dev spec p10/14 R40).
+    pub(crate) fn answer_impersonation(&self, answer: ImpersonationAnswer) {
+        *self.impersonation.lock().unwrap() = Some(answer);
+    }
+
+    /// Every impersonation check, as `(tenant, body)`.
+    pub(crate) fn impersonation_requests(&self) -> Vec<(Uuid, serde_json::Value)> {
+        self.impersonation_requests.lock().unwrap().clone()
     }
 
     /// Every provisioning request, as `(tenant, body)`.
@@ -1193,6 +1217,27 @@ impl StubCore {
 }
 
 impl CoreApi for StubCore {
+    fn impersonation_check<'a>(
+        &'a self,
+        tenant: Uuid,
+        request: &'a crate::core_client::impersonation::Check,
+    ) -> BoxFuture<'a, Result<crate::core_client::impersonation::Allowed, crate::core_client::impersonation::CheckError>>
+    {
+        use crate::core_client::impersonation::CheckError;
+        Box::pin(async move {
+            self.impersonation_requests
+                .lock()
+                .unwrap()
+                .push((tenant, serde_json::to_value(request).unwrap()));
+            if self.check().is_err() {
+                return Err(CheckError::Unavailable("stub failing".to_owned()));
+            }
+            let answer = self.impersonation.lock().unwrap().clone();
+            let answer = answer.ok_or_else(|| CheckError::Unavailable("no answer".to_owned()))?;
+            answer(tenant, request)
+        })
+    }
+
     fn provision_federated_user<'a>(
         &'a self,
         tenant: Uuid,

@@ -60,9 +60,27 @@ pub struct Principal {
     /// Whether the request is a read (kn-dev spec p8/06 R4): a `GET` or `HEAD`, or a `POST` on
     /// core-authz's `delegated::COMPUTE_ONLY` list. Set by core-authz's admission only.
     pub read_intent: bool,
+    /// How the credential was verified (the assertion's `amr`: `oidc`, `pat`, `app`, `service` or
+    /// `delegated`; kn-dev spec p10/19 R1): set by core-authz's admission only, so the audit actor's
+    /// kind follows the verified credential. `None` for work no credential drives.
+    pub credential: Option<&'static str>,
     /// The assignment the request is bound to (kn-dev spec p9/02 R26), whose profile
     /// `profile_id` names; `None` for an unbound read or a user without the named assignment.
     pub assignment: Option<crate::assignments::Assignment>,
+    /// The staff user an impersonation token acts through (kn-dev spec p10/14 R41, R48): set by
+    /// core-authz's admission only, from a verified `act` and `ro` of an `amr` `impersonation`
+    /// assertion; `None` on every other request. The principal is the target's own.
+    pub staff: Option<Staff>,
+}
+
+/// The staff side of an impersonation (kn-dev spec p10/14 R48): who acts, and whether the
+/// token may only read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Staff {
+    /// The staff user: the assertion's `act`.
+    pub actor: Uuid,
+    /// The assertion's `ro`.
+    pub read_only: bool,
 }
 
 /// The second side of a delegated request (kn-dev spec p5/01 C6, C11): the install's service
@@ -194,6 +212,8 @@ mod tests {
             delegation: None,
             read_only_system: BTreeSet::new(),
             read_intent: false,
+            staff: None,
+            credential: None,
             assignment: None,
         }
     }

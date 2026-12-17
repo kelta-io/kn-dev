@@ -159,7 +159,7 @@ async fn flow_write_reads_as_its_run_identity(pool: PgPoolOptions, connect: PgCo
             collection: "order-lines",
             operation: ToolOperation::Create(Bytes::from(
                 json!({"data": {"type": "order-lines", "attributes": {"name": name, "quantity": 2},
-                    "relationships": {"product": {"data": {"type": "products", "id": product}}}}})
+                    "relationships": {"product": {"data": {"type": "products", "id": h.wire("products", &product)}}}}})
                 .to_string(),
             )),
             run: Uuid::now_v7(),

@@ -31,6 +31,7 @@ pub const FLOW_RUNS: &str = "flow-runs";
 pub const PAIR: RecordPair = RecordPair {
     collection: "collection",
     record: "record",
+    whole: false,
 };
 
 /// The fields a reader of the record reads of its runs.

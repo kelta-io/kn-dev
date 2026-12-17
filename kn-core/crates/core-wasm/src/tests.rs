@@ -15,6 +15,7 @@ use crate::check::{ALLOWED_IMPORTS, Declared, WORLDS};
 use crate::linker::LINKED;
 use crate::*;
 
+mod calculators;
 mod limits;
 mod sandbox;
 mod wasi;

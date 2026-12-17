@@ -3,6 +3,7 @@
   "displayName": "APIs",
   "description": "The outside HTTP APIs this tenant's flows call (kn-dev spec p6/10 C1): a base URL on an approved host, an optional credential bound to that base URL, and the operations. Each operation is a derived flow-tools row api.<name>.<operation> of kind api-operation, written by core with the item (C3).",
   "table": "api",
+  "idPrefix": "api",
   "fieldGrants": false,
   "naturalKey": [
     "name"

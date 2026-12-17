@@ -3,6 +3,7 @@
   "displayName": "Approved hosts",
   "description": "The outside hosts this tenant's flows may call (kn-dev spec p6/10 C2): one DNS name and port each. An apis item's baseUrl must be on one. Approval never opens a private address: kn-egress still refuses every resolved address in net.egress.denied-cidrs. Adding a host or changing its host or port on a PAT needs PAT consent (C15).",
   "table": "egress_host",
+  "idPrefix": "eho",
   "fieldGrants": false,
   "naturalKey": [
     "host"

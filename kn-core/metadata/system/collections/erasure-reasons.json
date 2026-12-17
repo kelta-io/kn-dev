@@ -1,0 +1,51 @@
+{
+  "name": "erasure-reasons",
+  "displayName": "Erasure reasons",
+  "description": "Why a subject's data is erased (kn-dev spec p10/08 R21): the catalog an erasure request's reasonKey names. Core seeds four; a tenant adds its own and deactivates, never deletes, one.",
+  "table": "erasure_reason",
+  "idPrefix": "ere",
+  "moduleWrite": "user",
+  "naturalKey": [
+    "key"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "key"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "plan",
+    "detail": "A catalog of reasons: an agent drafts plans a person approves."
+  },
+  "fields": [
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "pattern": "^[a-z][a-z0-9-]{0,99}$",
+        "maxLength": 100
+      },
+      "description": "The natural key. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "What a person reads."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "An inactive reason is not offered."
+    }
+  ]
+}

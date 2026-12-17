@@ -47,6 +47,8 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/device-sessions",
     "/{slug}/device-sessions/{id}",
     "/{slug}/user-sign-outs",
+    "/{slug}/impersonations",
+    "/{slug}/impersonations/{id}",
     "/{slug}/device-approvals",
     "/{slug}/sign-in-links",
     "/{slug}/portal-signups",
@@ -242,6 +244,11 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("POST", "/{slug}/federation/discover", Credential::NoBearer),
     ("GET", "/{slug}/federation/callback/{provider}", Credential::NoBearer),
     ("POST", "/{slug}/federation/confirm", Credential::NoBearer),
+    (
+        "POST",
+        "/{slug}/federation/backchannel-logout/{provider}",
+        Credential::NoBearer,
+    ),
     ("GET", "/{slug}/federated-identities", Credential::UserAssertion),
     ("OPTIONS", "/{slug}/federated-identities", Credential::NoBearer),
     ("DELETE", "/{slug}/federated-identities/{id}", Credential::UserAssertion),
@@ -273,6 +280,11 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("OPTIONS", "/{slug}/device-sessions/{id}", Credential::NoBearer),
     ("POST", "/{slug}/user-sign-outs", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/user-sign-outs", Credential::NoBearer),
+    ("POST", "/{slug}/impersonations", Credential::OidcAssertion),
+    ("GET", "/{slug}/impersonations", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/impersonations", Credential::NoBearer),
+    ("DELETE", "/{slug}/impersonations/{id}", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/impersonations/{id}", Credential::NoBearer),
     ("POST", "/{slug}/device-approvals", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/device-approvals", Credential::NoBearer),
 ];
@@ -408,6 +420,10 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .post("/{slug}/federation/discover", federation::discover::discover)
         .get("/{slug}/federation/callback/{provider}", federation::flow::callback)
         .post("/{slug}/federation/confirm", federation::flow::confirm)
+        .post(
+            "/{slug}/federation/backchannel-logout/{provider}",
+            federation::backchannel::logout,
+        )
         .get_api("/{slug}/federated-identities", &IDENTITIES_QUERY, federation::api::list)
         .options("/{slug}/federated-identities", preflight::federated_identities)
         .delete_api("/{slug}/federated-identities/{id}", &NO_QUERY, federation::api::delete)
@@ -456,6 +472,20 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
             crate::device_sessions::sign_out_everywhere,
         )
         .options("/{slug}/user-sign-outs", preflight::user_sign_outs)
+        // kn-dev spec p10/14 R39 to R44.
+        .post_api("/{slug}/impersonations", &NO_QUERY, crate::impersonation::api::create)
+        .get_api(
+            "/{slug}/impersonations",
+            &IDENTITIES_QUERY,
+            crate::impersonation::api::list,
+        )
+        .options("/{slug}/impersonations", preflight::impersonations)
+        .delete_api(
+            "/{slug}/impersonations/{id}",
+            &NO_QUERY,
+            crate::impersonation::api::delete,
+        )
+        .options("/{slug}/impersonations/{id}", preflight::connected_app_item)
         .post_api("/{slug}/device-approvals", &NO_QUERY, oidc::device::approvals)
         .options("/{slug}/device-approvals", preflight::device_approvals)
         .method_not_allowed_fallback(method_not_allowed)
@@ -553,7 +583,10 @@ mod tests {
         for path in super::JSON_API_PATHS {
             assert!(
                 table.iter().any(|e| e.method
-                    == (if *path == "/{slug}/federated-identities/{id}" || *path == "/{slug}/mfa-factors/{id}" {
+                    == (if *path == "/{slug}/federated-identities/{id}"
+                        || *path == "/{slug}/mfa-factors/{id}"
+                        || *path == "/{slug}/impersonations/{id}"
+                    {
                         "DELETE"
                     } else if *path == "/{slug}/user-delivery-work/{operationId}"
                         || path.starts_with("/{slug}/connected-app-grants")

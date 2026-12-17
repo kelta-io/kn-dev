@@ -13,12 +13,14 @@
 //!
 //! A secret crosses this crate only as a [`kn_config::Secret`], which has no `Serialize`.
 
+pub mod api_key;
 pub mod capabilities;
 pub mod headers;
+pub mod oauth2;
 pub mod seal;
 pub mod types;
 
-pub use seal::{BindingDigest, Sealed, Slot, claimed_kid, open, seal};
+pub use seal::{BindingDigest, Sealed, Slot, claimed_dek, open, open_cached, seal, seal_cached};
 pub use types::{CredentialType, CredentialTypes, Scope, SecretError};
 
 /// A credential's secret in the clear: a JSON object of strings that cannot be serialized or

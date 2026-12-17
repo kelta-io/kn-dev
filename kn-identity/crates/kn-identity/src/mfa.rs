@@ -67,6 +67,7 @@ pub struct SecondFactorDone {
     second_factor: Option<SecondFactor>,
     recovery_codes_left: Option<u32>,
     method: Option<crate::session::MethodId>,
+    idp_acr_matched: bool,
 }
 
 impl SecondFactorDone {
@@ -76,6 +77,7 @@ impl SecondFactorDone {
             second_factor,
             recovery_codes_left: left,
             method: None,
+            idp_acr_matched: false,
         }
     }
 
@@ -92,6 +94,7 @@ impl SecondFactorDone {
             second_factor,
             recovery_codes_left: None,
             method,
+            idp_acr_matched: false,
         }
     }
 
@@ -104,6 +107,11 @@ impl SecondFactorDone {
     /// under the lock (C6).
     pub(crate) fn set_method(&mut self, method: crate::session::MethodId) {
         self.method = Some(method);
+    }
+
+    /// (kn-dev spec p10/14 R17) Whether the provider's `acr` equalled an `acceptAcr` value.
+    pub fn idp_acr_matched(&self) -> bool {
+        self.idp_acr_matched
     }
 
     /// The session's `amr`.
@@ -142,16 +150,17 @@ pub async fn decide(
     lock: &UserLock,
     method: &SignInMethod,
     target: rule::Target<'_>,
-    idp_amr: Option<&[String]>,
+    idp: rule::Idp<'_>,
 ) -> Result<Decision, sqlx::Error> {
     lock.check(tx)?;
     let factor = store::factor_of(tx, lock.user()).await?;
-    Ok(match rule::decide(method, target, factor.is_some(), idp_amr) {
+    Ok(match rule::decide(method, target, factor.is_some(), idp) {
         rule::Step::Challenge => Decision::Step(factor.map(|f| f.id)),
         rule::Step::Enrol => Decision::Step(None),
-        rule::Step::Nothing { idp } => {
-            let factor = (!idp.is_empty()).then_some(SecondFactor::Idp);
+        rule::Step::Nothing { idp, acr_matched } => {
+            let factor = (!idp.is_empty() || acr_matched).then_some(SecondFactor::Idp);
             let mut done = SecondFactorDone::new(&method.kind, factor, &idp, None);
+            done.idp_acr_matched = acr_matched;
             done.set_method(crate::session::MethodId::of(method));
             Decision::Done(done)
         }

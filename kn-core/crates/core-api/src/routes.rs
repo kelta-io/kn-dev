@@ -60,9 +60,16 @@ pub fn collisions<T: Clone>(
 }
 
 /// `GET /api/{collection}`: the list grammar (spec p1/08) and `include` (spec p2/03).
-pub const LIST: Policy = Policy::new().include().fields().sort().page().cursor().filter();
+pub const LIST: Policy = Policy::new()
+    .include()
+    .fields()
+    .sort()
+    .page()
+    .cursor()
+    .filter()
+    .params(&["withTransitions", "runningBalance"]);
 /// `GET /api/{collection}/{id}`: sparse fieldsets and `include` (spec p2/03).
-pub const GET: Policy = Policy::new().include().fields();
+pub const GET: Policy = Policy::new().include().fields().params(&["withTransitions"]);
 /// `GET /api/{collection}/_aggregate` (spec p2/03): the list's filters and the aggregate's own
 /// parameters; no `include`, `sort`, `page` or `fields`.
 pub const AGGREGATE: Policy = Policy::new().filter().params(&core_query::aggregate::ALL_PARAMETERS);
@@ -87,6 +94,42 @@ where
 {
     routes
         .post_api("/{slug}/api/formula-checks", &NONE, records::formula_check::<G>)
+        // Kn-dev spec p10/01 R14: the transition engine's one route.
+        .post_api("/{slug}/api/record-transitions", &NONE, records::record_transition::<G>)
+        .get_api(
+            "/{slug}/api/record-transitions",
+            &LIST,
+            records::record_transitions_list::<G>,
+        )
+        // Kn-dev spec p10/20 R18: a calendar evaluation, a creation resource that is not stored.
+        .post_api(
+            "/{slug}/api/calendar-evaluations",
+            &NONE,
+            crate::calendars::evaluate::<G>,
+        )
+        // Kn-dev spec p10/05 R31: a dry run of a decision table, a creation resource that is not stored.
+        .post_api(
+            "/{slug}/api/decision-table-evaluations",
+            &NONE,
+            crate::decisions::evaluate::<G>,
+        )
+        // Kn-dev spec p10/02 R1: the Atomic Operations extension, on this route only.
+        .post_api(
+            crate::atomic::PATH,
+            &crate::atomic::POLICY,
+            crate::atomic::operations::<G>,
+        )
+        // Kn-dev spec p10/04 R10, R16: a ledger's postings and reversals.
+        .post_api(
+            crate::atomic::ledger::POSTINGS,
+            &NONE,
+            crate::atomic::ledger::postings::<G>,
+        )
+        .post_api(
+            crate::atomic::ledger::REVERSALS,
+            &NONE,
+            crate::atomic::ledger::reversals::<G>,
+        )
         .get_api("/{slug}/api/{collection}", &LIST, records::list::<G>)
         .post_api("/{slug}/api/{collection}", &NONE, records::create::<G>)
         .get_api(

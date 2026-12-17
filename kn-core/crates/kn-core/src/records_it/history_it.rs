@@ -43,7 +43,7 @@ async fn stored_rows(h: &Harness, record: &str) -> Vec<(i32, String, Value, Valu
         "SELECT version_number, change_source, changed_fields, snapshot FROM data_record_version \
          WHERE record_id = $1 ORDER BY version_number",
     )
-    .bind(Uuid::parse_str(record).unwrap())
+    .bind(crate::testing::parse_any(record).unwrap())
     .fetch_all(&mut admin)
     .await
     .unwrap()
@@ -94,7 +94,7 @@ async fn sealed(h: &Harness) -> Uuid {
             {"name": "name", "type": "STRING", "required": true},
             {"name": "size", "type": "INTEGER"},
             {"name": "note", "type": "STRING", "encrypted": true},
-            {"name": "price", "type": "CURRENCY", "encrypted": true},
+            {"name": "price", "type": "RATE", "encrypted": true},
             {"name": "token", "type": "STRING", "classification": "secret"},
         ]),
     )
@@ -105,7 +105,7 @@ async fn sealed(h: &Harness) -> Uuid {
 async fn stored_text(h: &Harness, record: &str) -> Vec<String> {
     let mut admin = h.tdb.admin().await;
     sqlx::query_scalar("SELECT snapshot::text || changed_fields::text FROM data_record_version WHERE record_id = $1")
-        .bind(Uuid::parse_str(record).unwrap())
+        .bind(crate::testing::parse_any(record).unwrap())
         .fetch_all(&mut admin)
         .await
         .unwrap()
@@ -135,7 +135,7 @@ async fn encrypted_value_is_never_stored(pool: PgPoolOptions, connect: PgConnect
         .create(
             "gadgets",
             json!({"name": "one", "note": SENTINEL, "token": SENTINEL,
-                   "price": "12.50", "price_currency_code": "EUR"}),
+                   "price": "12.50"}),
         )
         .await;
     let record = id(&created);
@@ -160,7 +160,7 @@ async fn encrypted_value_is_never_stored(pool: PgPoolOptions, connect: PgConnect
 
 /// C8: an encrypted field is listed when the write supplied it, compared with nothing, and has no
 /// value; an update that omits it does not list it. A tenant secret is never listed, so an update
-/// of a secret alone writes no version. The currency's companion follows its parent.
+/// of a secret alone writes no version.
 #[sqlx::test(migrations = false)]
 async fn an_encrypted_field_is_listed_only_when_supplied(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -169,7 +169,7 @@ async fn an_encrypted_field_is_listed_only_when_supplied(pool: PgPoolOptions, co
         .create(
             "gadgets",
             json!({"name": "one", "note": SENTINEL, "token": SENTINEL,
-                   "price": "12.50", "price_currency_code": "EUR"}),
+                   "price": "12.50"}),
         )
         .await;
     let record = id(&created);
@@ -179,7 +179,7 @@ async fn an_encrypted_field_is_listed_only_when_supplied(pool: PgPoolOptions, co
         assert!(changed.contains(&name.to_owned()), "{name}: {changed:?}");
     }
     assert!(!changed.contains(&"token".to_owned()), "{changed:?}");
-    for name in ["note", "price", "price_currency_code", "token"] {
+    for name in ["note", "price", "token"] {
         assert!(snapshot.get(name).is_none(), "{name}: {snapshot}");
     }
     assert_eq!(snapshot["name"], "one");
@@ -674,7 +674,7 @@ async fn version_id_is_not_time_ordered(pool: PgPoolOptions, connect: PgConnectO
     tracked(&h, fields()).await;
     let record = id(&h.create("gadgets", json!({"name": "a"})).await);
     let (_, body) = h.call(Method::GET, &format!("gadgets/{record}/_history"), None).await;
-    let version = Uuid::parse_str(body["data"][0]["id"].as_str().unwrap()).unwrap();
+    let version = crate::testing::parse_any(body["data"][0]["id"].as_str().unwrap()).unwrap();
     assert_eq!(version.get_version_num(), 4);
     h.stop().await;
 }
@@ -859,8 +859,9 @@ async fn a_write_racing_a_collection_delete_leaves_no_version(pool: PgPoolOption
     h.stop().await;
 }
 
-/// Design → Protected fields: a field delete takes its key and its companions' from every
-/// version, tracked or not, and a new field reusing the name matches nothing.
+/// Design → Protected fields: a field delete takes its key from every version, tracked or not, and
+/// a new field reusing the name matches nothing. A money field is one key: its currency is a member
+/// of the value (kn-dev spec p10/03 R31).
 #[sqlx::test(migrations = false)]
 async fn a_field_delete_removes_its_keys_and_companions(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -868,7 +869,7 @@ async fn a_field_delete_removes_its_keys_and_companions(pool: PgPoolOptions, con
         &h,
         json!([
             {"name": "name", "type": "STRING", "required": true},
-            {"name": "price", "type": "CURRENCY"},
+            {"name": "price", "type": "MONEY"},
             {"name": "note", "type": "STRING"},
         ]),
     )
@@ -876,21 +877,22 @@ async fn a_field_delete_removes_its_keys_and_companions(pool: PgPoolOptions, con
     let record = id(&h
         .create(
             "gadgets",
-            json!({"name": "a", "price": 5, "price_currency_code": "USD", "note": "keep"}),
+            json!({"name": "a", "price": {"amount": "5.00", "currency": "USD"}, "note": "keep"}),
         )
         .await);
     h.call(
         Method::PATCH,
         &format!("gadgets/{record}"),
-        Some(document(json!({"price_currency_code": "EUR"}))),
+        Some(document(json!({"price": {"amount": "5.00", "currency": "EUR"}}))),
     )
     .await;
     let (_, body) = h.call(Method::GET, &format!("gadgets/{record}/_history"), None).await;
+    // A change of currency alone is a change of the value (R31): one key, one object.
+    assert_eq!(body["data"][0]["attributes"]["changedFields"], json!(["price"]));
     assert_eq!(
-        body["data"][0]["attributes"]["changedFields"],
-        json!(["price_currency_code"])
+        body["data"][0]["attributes"]["snapshot"]["price"],
+        json!({"amount": "5.00", "currency": "EUR"})
     );
-    assert_eq!(body["data"][0]["attributes"]["snapshot"]["price_currency_code"], "EUR");
 
     let price = field_id(&h, collection, "price").await;
     h.system_update(COLLECTIONS, collection, json!({"trackHistory": false}), true)
@@ -1044,7 +1046,7 @@ async fn versions_read_in_the_checks_transaction(pool: PgPoolOptions, connect: P
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let id = Uuid::try_parse(&g).unwrap();
+    let id = crate::testing::parse_any(&g).unwrap();
     let scope = ReadScope::testing_all().with_reach(Reach::Nodes(vec![t.a, t.a1].into()));
     let page = Page {
         number: 1,
@@ -1067,16 +1069,40 @@ async fn versions_read_in_the_checks_transaction(pool: PgPoolOptions, connect: P
     let doc = linked(json!({}), &[("orgNode", "org-nodes", Some(b.as_str()))]);
     let (status, body) = h.call(Method::PATCH, &format!("gadgets/{g}"), Some(doc)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let versions = h.engine.history(&mut tx, &gadgets, &g, &page, &scope).await.unwrap();
+    let versions = h
+        .engine
+        .history(
+            &mut tx,
+            &gadgets,
+            &gadgets.prefixes.wire(gadgets.name(), &g),
+            &page,
+            &scope,
+        )
+        .await
+        .unwrap();
     assert_eq!(versions.versions.len(), 2, "the move's version is not in the snapshot");
-    assert!(h.engine.version(&mut tx, &gadgets, &g, 2, &scope).await.is_ok());
+    assert!(
+        h.engine
+            .version(&mut tx, &gadgets, &gadgets.prefixes.wire(gadgets.name(), &g), 2, &scope)
+            .await
+            .is_ok()
+    );
     tx.rollback().await.unwrap();
     let mut tx =
         h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::node(t.a))
             .await
             .unwrap();
     assert!(
-        h.engine.history(&mut tx, &gadgets, &g, &page, &scope).await.is_err(),
+        h.engine
+            .history(
+                &mut tx,
+                &gadgets,
+                &gadgets.prefixes.wire(gadgets.name(), &g),
+                &page,
+                &scope
+            )
+            .await
+            .is_err(),
         "the next transaction sees the move"
     );
     tx.rollback().await.unwrap();

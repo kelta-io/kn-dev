@@ -111,6 +111,7 @@ fn expected(result: FormulaReturnType) -> ValueType {
         FormulaReturnType::Text => ValueType::Text,
         FormulaReturnType::Number => ValueType::Number,
         FormulaReturnType::Boolean => ValueType::Boolean,
+        FormulaReturnType::Money => ValueType::Money,
     }
 }
 fn return_mismatch() -> Diagnostic {
@@ -182,9 +183,12 @@ pub async fn serve<G: Gate>(
     let evidence = gate.authorization(&identity, &caller);
     engine.verify_setup_snapshot(&mut tx, evidence.as_deref()).await?;
     let input = parse(bytes)?;
-    let id = Uuid::try_parse(&input.relationships.collection_id.data.id)
-        .map_err(|_| malformed("/data/relationships/collectionId/data/id"))?;
     let registry = engine.pipeline().registry();
+    // Kn-dev spec p10/09 R22: the linkage ids are wire ids of `collections` and `fields`.
+    let id = registry
+        .prefixes()
+        .stored("collections", &input.relationships.collection_id.data.id)
+        .map_err(|problem| crate::body::invalid_id("/data/relationships/collectionId/data/id", &problem))?;
     let collections = registry
         .get("collections")
         .ok_or_else(|| ApiError::internal(&"collections metadata unavailable"))?;
@@ -199,7 +203,10 @@ pub async fn serve<G: Gate>(
     let mut collection = resolved.collection.clone();
     let mut immutable = false;
     if let Some(field) = input.relationships.field_id {
-        let field_id = Uuid::try_parse(&field.data.id).map_err(|_| malformed("/data/relationships/fieldId/data/id"))?;
+        let field_id = registry
+            .prefixes()
+            .stored("fields", &field.data.id)
+            .map_err(|problem| crate::body::invalid_id("/data/relationships/fieldId/data/id", &problem))?;
         let fields = registry
             .get("fields")
             .ok_or_else(|| ApiError::internal(&"fields metadata unavailable"))?;
@@ -238,7 +245,12 @@ pub async fn serve<G: Gate>(
     let options = FormulaOptions::from_view(&view)?;
     let environment = Environment::new(&jiff::Timestamp::now().to_string(), &options.time_zone)
         .map_err(|_| ApiError::internal(&"formula environment unavailable"))?;
-    let formula = FormulaEngine::default();
+    // Kn-dev spec p10/05 R8: a formula field's check compiles as its save does, over the tenant's
+    // lookup tables and decision tables.
+    let formula = core_metadata::lookups::HostData::of(&resolved.collection)
+        .map_or_else(FormulaEngine::default, |host| {
+            FormulaEngine::with_capabilities(host.capabilities())
+        });
     // Kn-dev spec p8/16 R1, R2: each lookup is an input typed as its target field.
     let mut inputs = Vec::new();
     let mut lookup_problems = Vec::new();

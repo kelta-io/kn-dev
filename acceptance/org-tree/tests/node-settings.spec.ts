@@ -48,6 +48,7 @@ import {
   THEME,
 } from '../support/branding';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 test.describe('P9.08 node settings', forSlice('p9/08'), () => {
   test.beforeAll(async ({ request }) => {
@@ -165,7 +166,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
       expectStatus(atRoot, 200);
       const rootChain = (atRoot.body.data as { attributes: { chain: Array<{ scope: string }> } }).attributes.chain;
       expect(rootChain.some((entry) => entry.scope === ORG_NODE_SCOPE), 'the root has no node entry').toBe(false);
-      const unknown = await previewAt(request, admin, BRAND_NAME, '00000000-0000-7000-8000-000000000000');
+      const unknown = await previewAt(request, admin, BRAND_NAME, wire('org', '00000000-0000-7000-8000-000000000000'));
       expectError(unknown, 400, 'INVALID_QUERY');
     } finally {
       await dropValues(request, values);
@@ -190,7 +191,7 @@ test.describe('P9.08 node settings', forSlice('p9/08'), () => {
       expectError(await postNodeValue(request, admin, BRAND_NAME, null, 'x'), 400, 'INVALID_PAYLOAD', '/data/relationships/orgNodeId');
       expectError(await postNodeValue(request, admin, BRAND_NAME, reseller, 'x', 'tenant'), 400, 'INVALID_PAYLOAD', '/data/relationships/orgNodeId');
       expectError(
-        await postNodeValue(request, admin, BRAND_NAME, '00000000-0000-7000-8000-000000000000', 'x'),
+        await postNodeValue(request, admin, BRAND_NAME, wire('org', '00000000-0000-7000-8000-000000000000'), 'x'),
         400,
         'enum',
         '/data/relationships/orgNodeId',

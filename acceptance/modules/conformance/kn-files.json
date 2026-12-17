@@ -50,6 +50,13 @@
     "event.unknown-subscription": "skipped",
     "port.answer-shape": "passed",
     "port.idempotent": "passed",
+    "connector.envelope-validated": "skipped",
+    "connector.idempotent-replay": "skipped",
+    "connector.key-conflict": "skipped",
+    "connector.error-names": "skipped",
+    "connector.timeout-inside": "skipped",
+    "connector.no-canary": "skipped",
+    "connector.inbound-fields": "skipped",
     "health.ok": "passed",
     "route.raw-body": "skipped",
     "route.ui-claim": "passed",
@@ -84,6 +91,13 @@
     "token.only-to-the-api": "a native module's calls carry no token",
     "lifecycle.uninstalled-forgets": "a native module gets no lifecycle notice",
     "route.principal-token": "the version has no route that declares principal",
-    "route.principal-token-binding": "the version has no route that declares principal"
+    "route.principal-token-binding": "the version has no route that declares principal",
+    "connector.envelope-validated": "the version provides no connector",
+    "connector.idempotent-replay": "the version provides no connector",
+    "connector.key-conflict": "the version provides no connector",
+    "connector.error-names": "the version provides no connector",
+    "connector.timeout-inside": "the version provides no connector",
+    "connector.no-canary": "the version provides no connector",
+    "connector.inbound-fields": "the version provides no connector"
   }
 }

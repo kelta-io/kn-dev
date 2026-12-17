@@ -1,0 +1,19 @@
+[package]
+name = "core-decisions"
+license = "Apache-2.0"
+description = "Decision tables (kn-dev spec p10/05): rows of conditions to outputs with a hit policy, evaluated by formulas with no clock, no read and no randomness, and tested from the config tree. Pure: no database."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+core-catalogs.workspace = true
+core-formula.workspace = true
+jiff = { version = "=0.2.38", default-features = false, features = ["std"] }
+rust_decimal.workspace = true
+serde_json.workspace = true

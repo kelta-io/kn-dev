@@ -10,20 +10,20 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-324 operations, 74 system collections.
+392 operations, 116 system collections.
 
 | Agent path | Operations |
 |---|---|
-| tool read | 94 |
-| never (refused) | 46 |
-| never (platform) | 41 |
-| tool plan | 34 |
-| never (caller-credential) | 24 |
-| tool write | 20 |
+| tool read | 101 |
+| never (refused) | 84 |
+| never (platform) | 54 |
+| tool plan | 35 |
+| never (caller-credential) | 30 |
+| tool write | 21 |
 | config read | 18 |
 | never (secret) | 10 |
 | never (transport) | 10 |
-| never (module-principal) | 7 |
+| never (module-principal) | 9 |
 | records read | 7 |
 | config plan | 4 |
 | never (public) | 4 |
@@ -39,6 +39,16 @@ tool serves it.
 | GET | `/api/agent-record-pages/{collection}` | getAgentRecordPage | tool read |  |  |
 | GET | `/api/agent-views` | listAgentViews | tool read |  |  |
 | GET | `/api/agent-views/{name}` | getAgentView | tool read |  |  |
+
+### core/analytics-grants
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/analytics-grants` | listAnalyticsGrants | never (platform) |  |  |
+| POST | `/api/admin/analytics-grants` | createAnalyticsGrant | never (platform) |  |  |
+| GET | `/api/admin/analytics-grants/{id}` | getAnalyticsGrant | never (platform) |  |  |
+| PATCH | `/api/admin/analytics-grants/{id}` | updateAnalyticsGrant | never (platform) |  |  |
+| DELETE | `/api/admin/analytics-grants/{id}` | deleteAnalyticsGrant | never (platform) |  |  |
 
 ### core/approvals
 
@@ -59,6 +69,32 @@ tool serves it.
 | GET | `/api/admin/audit-events` | listPlatformAuditEvents | never (platform) |  |  |
 | GET | `/api/admin/audit-events/{id}` | getPlatformAuditEvent | never (platform) |  |  |
 
+### core/audit-chain
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/audit-exports` | adminListAuditExports | never (platform) |  |  |
+| POST | `/api/admin/audit-exports` | adminStartAuditExport | never (platform) |  |  |
+| GET | `/api/admin/audit-exports/{id}` | adminGetAuditExport | never (platform) |  |  |
+| DELETE | `/api/admin/audit-exports/{id}` | adminEraseAuditExport | never (platform) |  |  |
+| GET | `/api/admin/audit-signing-keys` | adminListAuditSigningKeys | never (platform) |  |  |
+| GET | `/api/admin/audit-verifications` | adminListAuditVerifications | never (platform) |  |  |
+| POST | `/api/admin/audit-verifications` | adminStartAuditVerification | never (platform) |  |  |
+| GET | `/api/admin/audit-verifications/{id}` | adminGetAuditVerification | never (platform) |  |  |
+| GET | `/api/audit-custom-types` | listAuditCustomTypes | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
+| POST | `/api/audit-custom-types` | createAuditCustomType | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
+| GET | `/api/audit-custom-types/{id}` | getAuditCustomType | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
+| DELETE | `/api/audit-custom-types/{id}` | deleteAuditCustomType | never (refused) |  | Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18). |
+| GET | `/api/audit-exports` | listAuditExports | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| POST | `/api/audit-exports` | startAuditExport | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| GET | `/api/audit-exports/{id}` | getAuditExport | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| DELETE | `/api/audit-exports/{id}` | eraseAuditExport | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| POST | `/api/audit-records` | createAuditRecord | tool write |  |  |
+| GET | `/api/audit-signing-keys` | listAuditSigningKeys | tool read |  |  |
+| GET | `/api/audit-verifications` | listAuditVerifications | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| POST | `/api/audit-verifications` | startAuditVerification | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+| GET | `/api/audit-verifications/{id}` | getAuditVerification | never (refused) |  | Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21). |
+
 ### core/bulk-jobs
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
@@ -66,6 +102,24 @@ tool serves it.
 | GET | `/api/bulk-jobs` | listBulkJobs | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 | POST | `/api/bulk-jobs` | createBulkJob | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
 | GET | `/api/bulk-jobs/{id}/results` | listBulkJobResults | never (refused) |  | Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable. |
+
+### core/calculation-runs
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/calculation-runs` | listCalculationRuns | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| POST | `/api/calculation-runs` | createCalculationRun | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| GET | `/api/calculation-runs/{id}` | getCalculationRun | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| PATCH | `/api/calculation-runs/{id}` | patchCalculationRun | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| DELETE | `/api/calculation-runs/{id}` | deleteCalculationRun | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| POST | `/api/calculation-runs/{id}/subject-retries` | retryCalculationSubjects | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+| GET | `/api/calculation-runs/{id}/subjects` | listCalculationSubjects | never (refused) |  | Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent. |
+
+### core/calendars
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/calendar-evaluations` | createCalendarEvaluation | tool read | checks | Evaluates a calendar operation; stores nothing. |
 
 ### core/collections
 
@@ -121,6 +175,14 @@ tool serves it.
 | POST | `/api/admin/config/plans` | planConfigTree | config read |  | Computes the plan and its digest; stores nothing. |
 | GET | `/api/admin/config/state` | getConfigState | config read | config |  |
 
+### core/connector-calls
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/connector-calls` | createConnectorCall | never (module-principal) |  |  |
+| POST | `/api/connector-inbound` | createConnectorInbound | never (module-principal) |  |  |
+| POST | `/api/connector-tests` | createConnectorTest | never (refused) |  |  |
+
 ### core/credentials
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
@@ -135,6 +197,43 @@ tool serves it.
 | GET | `/api/credentials/{id}` | getCredential | tool read | admin |  |
 | PATCH | `/api/credentials/{id}` | updateCredential | never (secret) |  | The body holds the secret. |
 | DELETE | `/api/credentials/{id}` | deleteCredential | tool plan | admin |  |
+
+### core/data-keys
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/admin/data-key-actions` | listDataKeyActions | never (refused) |  |  |
+| POST | `/api/admin/data-key-actions` | createDataKeyAction | never (refused) |  |  |
+| GET | `/api/admin/data-key-actions/{id}` | getDataKeyAction | never (refused) |  |  |
+| GET | `/api/admin/data-keys` | listDataKeys | never (refused) |  |  |
+| GET | `/api/admin/data-keys/{id}` | getDataKey | never (refused) |  |  |
+
+### core/data-snapshots
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/data-snapshots` | listDataSnapshots | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| POST | `/api/data-snapshots` | captureDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| GET | `/api/data-snapshots/{id}` | getDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| PATCH | `/api/data-snapshots/{id}` | patchDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| DELETE | `/api/data-snapshots/{id}` | deleteDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| GET | `/api/data-snapshots/{id}/_diff` | diffDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| GET | `/api/data-snapshots/{id}/_verify` | verifyDataSnapshot | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+| GET | `/api/data-snapshots/{id}/items` | listDataSnapshotItems | never (refused) |  | Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated. |
+
+### core/decisions
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/decision-table-evaluations` | createDecisionTableEvaluation | tool read | checks | Evaluates a decision table on sample inputs; stores nothing. |
+
+### core/defined-fields
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/defined-value-revalidations` | createDefinedValueRevalidation | never (refused) |  | Kn-dev spec p10/11 R39: it rewrites many records' pins, so a person starts it. |
+| POST | `/api/field-definition-sets/{id}/_publish` | publishFieldDefinitionSet | never (refused) |  | Kn-dev spec p10/11 R6: a published set changes what every record of a field is judged by, so a person publishes it. |
+| GET | `/api/{collection}/_defined-fields/{field}` | resolveDefinedFields | tool read |  |  |
 
 ### core/documents
 
@@ -378,6 +477,13 @@ tool serves it.
 |---|---|---|---|---|---|
 | POST | `/api/port-calls` | createPortCall | never (module-principal) |  |  |
 
+### core/record-transitions
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/record-transitions` | listRecordTransitions | never (refused) |  | Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation. |
+| POST | `/api/record-transitions` | createRecordTransition | never (refused) |  | Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation. |
+
 ### core/records
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
@@ -386,6 +492,8 @@ tool serves it.
 | POST | `/api/{collection}` | createRecord | records write |  |  |
 | GET | `/api/{collection}/_aggregate` | aggregateRecords | records read | records |  |
 | GET | `/api/{collection}/_history` | listCollectionVersions | records read | records |  |
+| POST | `/api/{collection}/_postings` | postLedgerEntries | never (refused) |  | Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path. |
+| POST | `/api/{collection}/_reversals` | reverseLedgerGroup | never (refused) |  | Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path. |
 | GET | `/api/{collection}/{id}` | getRecord | records read |  |  |
 | PATCH | `/api/{collection}/{id}` | patchRecord | records write |  |  |
 | DELETE | `/api/{collection}/{id}` | deleteRecord | records write |  |  |
@@ -583,6 +691,14 @@ tool serves it.
 | POST | `/{slug}/portal-signups` | requestPortalSignup | never (public) |  |  |
 | POST | `/{slug}/sign-in-links` | requestSignInLink | never (public) |  |  |
 
+### identity/impersonations
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/{slug}/impersonations` | listImpersonations | never (caller-credential) |  |  |
+| POST | `/{slug}/impersonations` | openImpersonation | never (caller-credential) |  |  |
+| DELETE | `/{slug}/impersonations/{id}` | endImpersonation | never (caller-credential) |  |  |
+
 ### identity/mfa-factors
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
@@ -628,6 +744,13 @@ tool serves it.
 |---|---|---|---|---|---|
 | GET | `/.well-known/oauth-protected-resource/{tenantSlug}/modules/{rest}` | getProtectedResourceMetadata | never (public) |  | RFC 9728 discovery an MCP client reads before it signs in; no agent needs it. |
 
+### notify/deliveries
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/notify/deliveries` | listDeliveries | tool read | admin |  |
+| GET | `/api/notify/deliveries/{id}` | getDelivery | tool read | admin |  |
+
 ### notify/email-messages
 
 | Method | Path | Operation | Agent path | Toolset | Detail |
@@ -635,6 +758,21 @@ tool serves it.
 | GET | `/api/notify/email-messages` | listEmailMessages | tool read | admin |  |
 | POST | `/api/notify/email-messages` | sendEmailMessage | tool plan | admin |  |
 | GET | `/api/notify/email-messages/{id}` | getEmailMessage | tool read | admin |  |
+
+### notify/inbox
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| GET | `/api/notify/channel-usage` | listChannelUsage | tool read | admin |  |
+| POST | `/api/notify/destination-verifications` | startDestinationVerification | never (caller-credential) |  | A person's own contact number: only the person writes it. |
+| PATCH | `/api/notify/destination-verifications/{id}` | confirmDestinationVerification | never (caller-credential) |  | A person's own contact number: only the person writes it. |
+| POST | `/api/notify/inbox-reads` | markInboxRead | never (caller-credential) |  | The caller's own inbox. |
+
+### notify/notifications
+
+| Method | Path | Operation | Agent path | Toolset | Detail |
+|---|---|---|---|---|---|
+| POST | `/api/notify/notifications` | sendNotification | tool plan |  |  |
 
 ### notify/push
 
@@ -653,6 +791,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | Collection | Kind | Read | Write | Reason | Detail |
 |---|---|---|---|---|---|
 | activity-sources (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
+| analytics-schemas | config | yes | plan |  | A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26). |
 | apis | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | approval-assignments | log | yes | direct |  | An approver's decision, as the caller (the assignee). |
 | approval-processes | config | yes | direct |  | Automation configuration, like flows; written as the caller with MANAGE_APPROVALS. |
@@ -661,19 +800,40 @@ User collections are not listed: an agent reads and writes them directly, as the
 | auth-methods | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | bulk-job-results (read-only) | log | yes | never | platform | The bulk job records each row's result. |
 | bulk-jobs | log | yes | never | refused | A bulk job's caller is a person, never a delegation: BULK_RECORD_JOBS is not delegation-grantable (kn-dev spec p6/09 C4), so no delegated create or cancel could pass. |
+| calculation-kinds (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
+| calculation-runs (read-only) | log | yes | never | platform | A run starts through POST /api/calculation-runs and the flow tool calculation.run; the engine writes its progress (kn-dev spec p10/06 R6). |
+| calendar-days | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
+| calendar-rules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
+| calendars | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
+| channel-providers | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | collections | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | components (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | config-applies (read-only) | log | yes | never | platform | The config apply records it; applies are plans a person approves. |
 | config-git-pushes (read-only) | log | yes | never | platform | The push route records it; a push is a plan a person approves. |
 | connected-apps | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
+| connector-events (read-only) | log | yes | never | platform | The receiver records it (kn-dev spec p10/16 R22). |
+| connector-requests (read-only) | log | yes | never | platform | The call function records it (kn-dev spec p10/16 R10); a call goes through a flow tool or the connector-calls route. |
+| connectors | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | credential-tests (read-only) | log | yes | never | platform | The credential test route records it; the test itself is a tool write. |
 | credential-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | credentials | config | yes | never | secret | Readable, since the secret is never served (rule 5); a write carries the secret. |
+| currencies | config | yes | plan |  | A currency decides what every stored amount means: an agent drafts plans a person approves (spec p10/03 R10). |
+| cutoff-rules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
+| data-snapshots (read-only) | log | yes | never | platform | The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8). |
+| decision-tables | config | yes | plan |  | A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17). |
+| defined-value-revalidation-results (read-only) | log | yes | never | platform | A re-validation run records the records it could not move. |
 | document-assets | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | document-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | egress-hosts | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | email-suppressions | data | yes | direct |  | Admins write it as the caller; kn-notify writes it through the native module-record routes. |
+| erasure-reasons | config | yes | plan |  | A catalog of reasons: an agent drafts plans a person approves. |
+| erasure-request-items (read-only) | log | no | never | refused | An erasure is a person's act (kn-dev spec p10/08 R27). |
+| erasure-requests | log | no | never | refused | An erasure is a person's act (kn-dev spec p10/08 R27, p8/04 R4). |
+| erasure-rules | config | yes | plan |  | A rule widens or narrows what an erasure destroys: an agent drafts plans a person approves (kn-dev spec p10/08 R24). |
+| erasure-tombstones (read-only) | log | no | never | refused | An erasure is a person's act (kn-dev spec p10/08 R27). |
 | event-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
+| field-definition-sets | data | yes | plan |  | A published set changes what records accept: an agent drafts plans a person approves. |
+| field-definitions | data | yes | plan |  | Items are sealed with their set: an agent drafts plans a person approves. |
 | field-types | config | yes | direct |  | Tenant CUSTOM_ field types, through the config tools (spec p5/15). |
 | fields | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | flow-run-steps | log | yes | never | platform | The flow engine records each step; no caller writes it. |
@@ -681,17 +841,31 @@ User collections are not listed: an agent reads and writes them directly, as the
 | flow-signals | log | yes | direct |  | Send a signal to a waiting run, as the caller. |
 | flow-tools | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | flows | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| fx-rates | data | yes | plan |  | A rate moves money: an agent drafts plans a person approves. |
 | global-picklists | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | job-runs | log | yes | never | platform | The job engine records each run; run now goes through scheduled-jobs. |
 | job-types (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
+| legal-holds | data | no | never | refused | A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35). |
+| lifecycles | config | yes | plan |  | A lifecycle decides who may move a record between states: an agent drafts plans a person approves (spec p10/01 R32). |
 | list-views | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| llm-calls (read-only) | log | yes | never | platform | The engine writes it (kn-dev spec p10/12 R34). |
+| llm-models | config | yes | plan |  | Config type: the config tools' rules apply (kn-dev spec p10/12 R34). |
+| llm-prompts | config | yes | plan |  | Config type: the config tools' rules apply (kn-dev spec p10/12 R34). |
+| llm-protocols (read-only) | config | yes | never | platform | A catalog the core package seeds; no tenant caller writes it. |
+| llm-recordings | config | yes | never | platform | The engine and an admin import write it (kn-dev spec p10/12 R34). |
 | member-quotas | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | message-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | metrics | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | module-tasks (read-only) | log | yes | never | module-principal | The module host writes it for a module's task calls. |
 | node-entitlements | data | yes | never | module-principal | writableBy: modules; only a module install's principal writes it. |
 | node-quotas | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| notification-categories | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| notification-channels (read-only) | config | yes | never | platform | A catalog kn-notify's package seeds; no tenant caller writes it. |
+| notification-destinations | data | no | never | refused | A person's own contact number: only the person reads or writes it. |
+| notification-preferences | data | yes | never | refused | A person's own preferences: the person writes them. |
+| notifications | log | yes | never | platform | kn-notify writes the inbox; a person marks their own rows read. |
 | oidc-providers | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
+| org-assignment-nodes | data | yes | plan |  | An extra node widens what an assignment reaches: written only through a plan a person approves, as assignments are. |
 | org-assignments | data | yes | plan |  | An assignment gives a user a profile at a node, as users.profileId does at the root: written only through a plan a person approves, as users is. |
 | org-node-domain-checks (read-only) | log | yes | never | platform | The check route records it; the check itself is a tool write. |
 | org-node-domains | data | yes | plan |  | A proven domain routes a host to the tenant (spec p9/10 R4), and MANAGE_DOMAINS is not delegation-grantable: a domain is written only through a plan a person approves. |
@@ -702,14 +876,20 @@ User collections are not listed: an agent reads and writes them directly, as the
 | org-node-tombstones (read-only) | log | no | never | refused | What is left of a purged node; written by the purge only, read by a person (kn-dev spec p9/12 R55). |
 | org-node-types | config | yes | plan |  | MANAGE_ORG_TREE is not delegation-grantable, so a type is written only through a plan a person approves (spec p9/01 C10). |
 | org-nodes | data | yes | plan |  | A move changes who sees what (spec p9/03), and MANAGE_ORG_TREE is not delegation-grantable: nodes are written only through a plan a person approves (spec p9/01 C10). |
+| period-schedules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
 | permissions (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
 | profile-field-permissions | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | profile-object-permissions | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | profile-system-permissions | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | profiles | config | yes | plan |  | Profiles and permissions (security area): an agent drafts plans a person approves. |
+| reach-relations | config | yes | plan |  | A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1). |
+| record-transitions (read-only) | log | yes | never | platform | The transition engine records each move; `POST /api/record-transitions` fires one. |
+| retention-policies | config | yes | plan |  | A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10). |
 | sandboxes (read-only) | log | yes | plan |  | Read-only to the records API: written through the sandbox routes, as plans a person approves (security area). |
 | scheduled-jobs | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| seal-rules | config | yes | plan |  | A seal rule decides who may change which records: an agent drafts plans a person approves (spec p2/47 R15). |
 | setting-values | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
+| snapshot-specs | config | yes | plan |  | A spec decides what a capture pins; an agent drafts plans a person approves (kn-dev spec p10/07 R7). |
 | tenant-module-applies (read-only) | log | yes | never | platform | The module apply records it; applies are plans a person approves. |
 | tenant-module-dead-letters (read-only) | log | yes | plan |  | Read-only to the records API: replayed and discarded through their own routes, as plans a person approves (security area). |
 | tenant-modules (read-only) | log | yes | plan |  | Read-only to the records API: written through tenant-module-plans and tenant-module-applies, which a person approves (security area). |

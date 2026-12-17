@@ -98,13 +98,14 @@ async fn rotate(
         rotated_by: None,
         min_interval_seconds: 60,
     };
-    let field_keys = crate::testing::test_field_keys();
+    let field_keys = crate::testing::test_field_keys_on(&h.db);
+    crate::testing::warm_platform(&field_keys).await;
     crate::module_signing::rotate(&h.db, &h.emitter, &field_keys, &request, None, None).await
 }
 
 /// A replica's rings on the harness's database, loaded, not following any broadcast.
 async fn loaded(h: &Harness) -> Rings {
-    let rings = Rings::new(h.db.clone(), crate::testing::test_field_keys());
+    let rings = Rings::new(h.db.clone(), crate::testing::test_field_keys_on(&h.db));
     rings.load().await.unwrap();
     rings
 }
@@ -523,7 +524,8 @@ async fn the_schedule_rotates_only_an_old_current(pool: PgPoolOptions, connect: 
     let h = Harness::new(pool, connect).await;
     let settings = crate::settings::over(&h.db, &TenantRegistry::new(h.db.clone()));
     settings.load().await.unwrap();
-    let field_keys = crate::testing::test_field_keys();
+    let field_keys = crate::testing::test_field_keys_on(&h.db);
+    crate::testing::warm_platform(&field_keys).await;
     let metrics = Metrics::global();
     let look = |purpose| crate::module_signing::scheduled(&h.db, &h.emitter, &field_keys, &settings, &metrics, purpose);
     assert!(!look(Purpose::ModuleCall).await.unwrap(), "a fresh current stays");
@@ -675,7 +677,7 @@ async fn only_current_stays_in_memory(pool: PgPoolOptions, connect: PgConnectOpt
     );
 
     sqlx::query(SPOIL).bind("next").execute(&mut admin).await.unwrap();
-    let fresh = Rings::new(h.db.clone(), crate::testing::test_field_keys());
+    let fresh = Rings::new(h.db.clone(), crate::testing::test_field_keys_on(&h.db));
     match fresh.load().await {
         Err(LoadError::Refused { purpose, kid, .. }) => {
             assert_eq!(
@@ -689,7 +691,8 @@ async fn only_current_stays_in_memory(pool: PgPoolOptions, connect: PgConnectOpt
 
 /// The private key material of every stored key, in the encodings a leak would show.
 async fn private_canaries(h: &Harness) -> Vec<String> {
-    let field_keys = crate::testing::test_field_keys();
+    let field_keys = crate::testing::test_field_keys_on(&h.db);
+    crate::testing::warm_platform(&field_keys).await;
     let mut tx = h.db.begin_platform("test: canaries").await.unwrap();
     let rows = keys::all(&mut tx).await.unwrap();
     tx.commit().await.unwrap();
@@ -775,7 +778,7 @@ async fn a_key_whose_public_half_differs_is_refused(pool: PgPoolOptions, connect
         .await
         .unwrap();
 
-    let fresh = Rings::new(h.db.clone(), crate::testing::test_field_keys());
+    let fresh = Rings::new(h.db.clone(), crate::testing::test_field_keys_on(&h.db));
     match fresh.load().await {
         Err(LoadError::Refused {
             id: refused, purpose, ..
@@ -801,7 +804,7 @@ async fn a_key_whose_public_half_differs_is_refused(pool: PgPoolOptions, connect
 #[sqlx::test(migrations = false)]
 async fn every_replica_signs_with_current_after_the_broadcast(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let replica = Rings::new(h.db.clone(), crate::testing::test_field_keys());
+    let replica = Rings::new(h.db.clone(), crate::testing::test_field_keys_on(&h.db));
     let cancel = tokio_util::sync::CancellationToken::new();
     let subscription = replica
         .follow(core_events::ConfigDispatcher::new())
@@ -920,7 +923,7 @@ async fn the_startup_task_fills_rings_idempotently_under_the_lock(pool: PgPoolOp
         .await
         .unwrap();
     let replicas: Vec<Rings> = (0..3)
-        .map(|_| Rings::new(h.db.clone(), crate::testing::test_field_keys()))
+        .map(|_| Rings::new(h.db.clone(), crate::testing::test_field_keys_on(&h.db)))
         .collect();
     let loads = futures::future::join_all(replicas.iter().map(Rings::load)).await;
     assert!(loads.iter().all(Result::is_ok), "{loads:?}");
@@ -957,7 +960,8 @@ async fn migrate_writes_no_key(pool: PgPoolOptions, connect: PgConnectOptions) {
 #[sqlx::test(migrations = false)]
 async fn the_fill_step_restores_a_ring(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let field_keys = crate::testing::test_field_keys();
+    let field_keys = crate::testing::test_field_keys_on(&h.db);
+    crate::testing::warm_platform(&field_keys).await;
     let mut admin = h.tdb.admin().await;
     sqlx::query("DELETE FROM module_signing_key WHERE purpose = 'principal-grant'")
         .execute(&mut admin)

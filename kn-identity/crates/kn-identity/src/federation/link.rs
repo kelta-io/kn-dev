@@ -326,6 +326,10 @@ pub async fn resolve(
         // Kn-dev spec p5/07 C8, D4: the sign-in that links by verified email is a sign-in through
         // the provider, so it reapplies like a linked one (only `confirm-password`'s first link
         // does not).
+        // Kn-dev spec p10/14 R2: a `PENDING_ACTIVATION` user the verified email matches is
+        // activated first, when the provider says so; every refusal stays `pending-activation`
+        // otherwise.
+        let activated = activate_pending(state, ctx, provider, claimed, found.user_id).await?;
         let principal = check_user(state, ctx, found.user_id).await?;
         let user = LoginMatch {
             profile_id: principal.profile_id,
@@ -334,6 +338,11 @@ pub async fn resolve(
             ..found
         };
         let (user, provisioned) = reapply_and_offer(state, ctx, method, provider, claimed, user).await?;
+        let provisioned = if activated {
+            Some(provision::ACTIVATED)
+        } else {
+            provisioned
+        };
         return Ok(Resolved::Link { user, provisioned });
     }
     let (principal, assignments) = admit_user(state, ctx, method, found.user_id).await?;
@@ -345,6 +354,52 @@ pub async fn resolve(
         ..found
     };
     Ok(Resolved::Confirm { user })
+}
+
+/// The activation of a `PENDING_ACTIVATION` user (kn-dev spec p10/14 R2 to R4), when the provider
+/// has `activatePending`: core's `activate` call, one write under the user's row, never a
+/// reapply. `true` when it activated; `false` when the provider does not activate or the user is
+/// not pending (the user check then judges it as before). A platform-admin grant holder is never
+/// activated here (R4): the user check refuses it as a grant holder.
+async fn activate_pending(
+    state: &Identity,
+    ctx: &TenantCtx,
+    provider: &OidcProvider,
+    claimed: &Claimed<'_>,
+    user: Uuid,
+) -> Result<bool, Refused> {
+    let Some(provisioning) = provider.provisioning.as_ref().filter(|_| provider.activate_pending) else {
+        return Ok(false);
+    };
+    let principal = match state
+        .core
+        .principal_at(ctx.id(), user, crate::core_client::At::Root)
+        .await
+    {
+        Ok(p) if p.tenant_id == ctx.id() && p.user_id == user => p,
+        Ok(_) | Err(CoreError::NotFound) => return Ok(false),
+        Err(CoreError::Unavailable(_)) => return Err(Stop::Unavailable.into()),
+    };
+    if principal.status != provision::PENDING {
+        return Ok(false);
+    }
+    if principal.platform_admin {
+        return Err(Stop::Refused(reasons::GRANT_HOLDER, Some(user)).into());
+    }
+    let answer = provision::call(
+        state,
+        ctx,
+        provisioning,
+        &claimed.identified(),
+        Mode::Activate,
+        None,
+        Some(user),
+    )
+    .await?;
+    if answer.user.user_id != user {
+        return Err(Stop::Unavailable.into());
+    }
+    Ok(true)
 }
 
 /// A linked identity: the user check, then [`reapply_and_offer`].

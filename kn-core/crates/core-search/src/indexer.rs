@@ -44,6 +44,9 @@ pub struct Column {
     pub column: String,
     /// How it is read and indexed.
     pub shape: Shape,
+    /// A `DEFINED_VALUES` column: its text is its pinned set's searchable keys' (R33), found per
+    /// record by [`defined_text`].
+    pub defined: bool,
 }
 
 /// The indexable columns of `collection`, its types resolved in `base` and its own entries.
@@ -58,6 +61,9 @@ pub fn columns(collection: &UserCollection, base: &FieldTypeCatalog) -> Vec<Colu
                 mode,
                 codec: catalog.get(&field.type_key).and_then(|entry| entry.codec),
             },
+            defined: catalog
+                .get(&field.type_key)
+                .is_some_and(|entry| entry.is_defined_values()),
         })
         .collect()
 }
@@ -138,6 +144,41 @@ pub async fn read_values(
             Ok((id, values, updated))
         })
         .collect()
+}
+
+/// Replaces each `DEFINED_VALUES` value of `values` (`{set, values}`) with the text of its pinned
+/// set's searchable keys (kn-dev spec p10/11 R33), so [`rows_of`] indexes it as any text. The set
+/// is the record's own pin, so a retired or newer set changes nothing about it; a value with no
+/// pin, an unreadable set or no searchable key is not indexed. The index is built as the
+/// platform: each hit is filtered by the caller's read before it is served (R25).
+pub async fn defined_text(
+    tx: &mut TenantTx<'_>,
+    columns: &[Column],
+    values: &mut [Option<Value>],
+    items: &mut std::collections::HashMap<Uuid, Vec<core_metadata::defined::Item>>,
+) -> Result<(), DbError> {
+    for (column, value) in columns.iter().zip(values.iter_mut()) {
+        if !column.defined {
+            continue;
+        }
+        let Some(stored) = value.take() else { continue };
+        let Some((Some(set), values)) = core_metadata::defined::split(&stored) else {
+            continue;
+        };
+        let Ok(set) = Uuid::parse_str(set) else { continue };
+        let loaded = match items.remove(&set) {
+            Some(loaded) => loaded,
+            None => core_metadata::defined_write::load_items(&mut core_metadata::store::Tx::Tenant(tx), set)
+                .await
+                .map_err(|e| DbError::Database(sqlx::Error::Protocol(e.to_string())))?,
+        };
+        let text = core_metadata::defined::search_text(&loaded, values);
+        items.insert(set, loaded);
+        if !text.is_empty() {
+            *value = Some(Value::String(text));
+        }
+    }
+    Ok(())
 }
 
 /// A PostgreSQL `timestamptz` as text (`2026-11-07 10:00:00.123+00`).
@@ -274,10 +315,11 @@ impl Indexer {
         let columns = columns(collection, &self.catalog);
         let found = read_values(tx, &collection.name, &columns, Rows::Ids(&[record])).await?;
         // Step 4.
-        let Some((_, values, _)) = found.into_iter().next() else {
+        let Some((_, mut values, _)) = found.into_iter().next() else {
             self.backend.remove_record(tx, collection.id, record).await?;
             return Ok(Outcome::Removed);
         };
+        defined_text(tx, &columns, &mut values, &mut std::collections::HashMap::new()).await?;
         let (rows, truncated) = rows_of(&columns, &values, text_config, max_bytes);
         if truncated > 0 {
             self.metrics.truncated.add(truncated, &[]);

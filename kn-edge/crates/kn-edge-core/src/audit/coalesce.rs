@@ -381,7 +381,7 @@ mod tests {
         assert_eq!(
             body["payload"],
             json!({
-                "actor": {"type": "user", "userId": user, "tenantId": null, "login": null},
+                "actor": {"type": "user", "kind": "person", "userId": user, "tenantId": null, "login": null},
                 "user": user,
                 "target": {"type": "route", "id": "core.api.admin", "name": null},
                 "client": {"ip": "203.0.113.7", "userAgent": "curl/8.9.1"},

@@ -425,6 +425,31 @@ components:
                   type: string
                   pattern: ^[A-Za-z0-9_.:-]{1,200}$
                   description: Unique per generator and tenant (C16); never served.
+            relationships:
+              type: object
+              additionalProperties: false
+              properties:
+                snapshot:
+                  type: object
+                  additionalProperties: false
+                  required:
+                  - data
+                  description: A data snapshot the generator may read the content of (kn-dev spec p10/07 R25); `404` or `403 SNAPSHOT_CONTENT_WITHHELD` otherwise. The document stores it and its digest.
+                  properties:
+                    data:
+                      type:
+                      - object
+                      - 'null'
+                      required:
+                      - type
+                      - id
+                      properties:
+                        type:
+                          const: data-snapshots
+                        id:
+                          type: string
+                          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                          x-kn-id-prefix: from-type
     document:
       type: object
       required:
@@ -436,7 +461,8 @@ components:
           const: documents
         id:
           type: string
-          format: uuid
+          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: from-type
         attributes:
           type: object
           additionalProperties: false
@@ -518,7 +544,8 @@ components:
                   const: user
                 id:
                   type: string
-                  format: uuid
+                  pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                  x-kn-id-prefix: from-type
                 actorVia:
                   type: object
                   description: The delegated caller that acted for the user (kn-dev spec p5/01).
@@ -531,9 +558,15 @@ components:
               - string
               - 'null'
               description: The flow run's id when `generatedVia` is `flow`.
+            snapshotDigest:
+              type: string
+              description: The digest of the snapshot the document names (kn-dev spec p10/07 R25); with the `snapshot` relationship.
             createdAt:
               type: string
               format: date-time
+        relationships:
+          type: object
+          description: '`snapshot`, when the document names one (kn-dev spec p10/07 R25).'
         links:
           type: object
     documentDocument:
@@ -672,7 +705,8 @@ components:
           const: document-previews
         id:
           type: string
-          format: uuid
+          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: from-type
           description: A fresh UUIDv7 per answer; nothing is stored under it.
         attributes:
           type: object

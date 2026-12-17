@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
 use crate::Limits;
+use crate::ast::{Ast, Node, NodeId};
 use crate::builtins::{Builtin, RegexCache};
 use crate::context::{FieldValues, ReadBudget};
 use crate::env::{Env, parse_date_text, time_zone};
@@ -37,10 +38,11 @@ pub struct Diagnostic {
 impl Diagnostic {
     fn from_error(error: FormulaError, runtime: bool) -> Self {
         let code = match error.kind {
+            _ if error.code.is_some() => error.code.unwrap_or_default().to_string(),
             ErrorKind::NotBoolean => "TYPE".to_string(),
             _ => error.kind.as_str().to_ascii_uppercase(),
         };
-        let message = if runtime {
+        let message = if runtime && error.code.is_none() {
             match error.kind {
                 ErrorKind::DivisionByZero => "Division by zero",
                 ErrorKind::DependencyError => "A formula dependency failed",
@@ -48,6 +50,12 @@ impl Diagnostic {
                 ErrorKind::InvalidRegex => "Invalid regular expression",
                 ErrorKind::InvalidDate => "Invalid date value",
                 ErrorKind::Limit => "Formula resource limit exceeded",
+                ErrorKind::MoneyCurrencyMismatch => "Amounts are in different currencies",
+                ErrorKind::MoneyScale => "Amount has more digits than the currency allows",
+                ErrorKind::MoneyCurrency => "Unknown currency",
+                ErrorKind::MoneyCurrenciesUnavailable => "No currency table was supplied",
+                ErrorKind::FxRateNotFound => "No exchange rate is valid for that day",
+                ErrorKind::FxSourceRequired => "No exchange-rate source was named",
                 _ => "Formula value has an incompatible type",
             }
             .to_string()
@@ -70,6 +78,22 @@ pub struct Environment {
     pub now: String,
     /// UTC, a fixed offset, or an IANA name from the bundled database.
     pub tz: String,
+    /// The currency exponents (code to ISO 4217 exponent) the host reads: an input like the clock
+    /// (kn-dev spec p10/03 R21). `MONEY()` and `CONVERT()` need it; a host that passes none gets
+    /// `MONEY_CURRENCIES_UNAVAILABLE` there, and a money field read takes its exponent from the
+    /// amount's own digits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currencies: Option<std::collections::BTreeMap<String, u8>>,
+    /// The `fx-rates` rows `CONVERT` and `FXRATE` resolve against (R15).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rates: Vec<crate::money::RateRow>,
+    /// The setting `money.fx.default-source` (R15); the source when a call names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_source: Option<String>,
+    /// The host that answers `LOOKUP` and `DECIDE` (kn-dev spec p10/05 C1); never serialized, and
+    /// absent on every client surface.
+    #[serde(skip)]
+    pub host: Option<Arc<dyn crate::host::FormulaHost>>,
 }
 
 impl Environment {
@@ -91,6 +115,10 @@ impl Environment {
         Ok(Self {
             now: format_timestamp(timestamp),
             tz: tz.to_string(),
+            currencies: None,
+            rates: Vec::new(),
+            default_source: None,
+            host: None,
         })
     }
 
@@ -101,7 +129,13 @@ impl Environment {
                 false,
             )
         })?;
-        Env::from_millis(now.as_millisecond(), &self.tz).map_err(|error| Diagnostic::from_error(error, false))
+        let mut env =
+            Env::from_millis(now.as_millisecond(), &self.tz).map_err(|error| Diagnostic::from_error(error, false))?;
+        env.currencies = self.currencies.clone().map(Arc::new);
+        env.rates = Arc::from(self.rates.clone());
+        env.default_source = self.default_source.as_deref().map(Arc::from);
+        env.host = self.host.clone();
+        Ok(env)
     }
 }
 
@@ -112,12 +146,123 @@ impl Resolver for Builtins {
     }
 }
 
+/// The rule-only resolver: [`Builtins`] plus the comparison `ISCHANGED` compiles to.
+struct RuleBuiltins;
+impl Resolver for RuleBuiltins {
+    fn resolve(&self, upper_name: &str) -> Option<FnRef> {
+        Builtin::lookup_rule(upper_name).map(FnRef::Builtin)
+    }
+}
+
+/// The prefix of the private field name a rule's `PRIORVALUE(x)` reads (kn-dev spec p2/47 R16):
+/// `__prior__x`. A host that evaluates a rule compiled with [`Engine::compile_rule`] supplies the
+/// stored values under these names ([`CompiledFormula::prior_refs`]), or evaluates through
+/// [`Engine::evaluate_rule`].
+pub const PRIOR_PREFIX: &str = "__prior__";
+
+fn prior_unavailable() -> FormulaError {
+    FormulaError::new(
+        ErrorKind::PriorValueUnavailable,
+        "PRIORVALUE and ISCHANGED are valid only in a validation rule",
+    )
+}
+
+/// Whether `name` is one of the two prior-value functions, as written.
+fn is_prior_function(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    upper == "PRIORVALUE" || upper == "ISCHANGED"
+}
+
+/// Outside a rule: a call of a prior-value function anywhere in the expression is refused.
+fn refuse_prior(ast: &Ast) -> crate::error::Result<()> {
+    for node in &ast.nodes {
+        if let Node::Call(name, _) = node
+            && is_prior_function(name)
+        {
+            return Err(prior_unavailable());
+        }
+    }
+    Ok(())
+}
+
+/// In a rule: `PRIORVALUE(x)` becomes a read of the private name `__prior__x`, and `ISCHANGED(x)`
+/// the comparison of `x` with it. The argument is a literal field name. Returns the new tree, the
+/// fields read as prior values and the schema extended with them (the stored value has the
+/// field's type and may be null).
+fn rewrite_prior(
+    ast: &Ast,
+    schema: Option<&Arc<FieldSchema>>,
+) -> crate::error::Result<(Ast, Vec<String>, Option<Arc<FieldSchema>>)> {
+    let mut nodes: Vec<Node> = Vec::with_capacity(ast.nodes.len());
+    let mut map: Vec<NodeId> = Vec::with_capacity(ast.nodes.len());
+    let mut priors: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for node in &ast.nodes {
+        let rewritten = match node {
+            Node::Literal(value) => Node::Literal(value.clone()),
+            Node::Field(name) => Node::Field(name.clone()),
+            Node::Binary(op, left, right) => Node::Binary(*op, map[*left as usize], map[*right as usize]),
+            Node::Unary(op, operand) => Node::Unary(*op, map[*operand as usize]),
+            Node::Call(name, args) if is_prior_function(name) => {
+                let upper = name.to_ascii_uppercase();
+                let [argument] = args.as_slice() else {
+                    return Err(FormulaError::new(
+                        ErrorKind::Arity,
+                        format!("{upper} takes one field name"),
+                    ));
+                };
+                let Node::Field(field) = &ast.nodes[*argument as usize] else {
+                    return Err(FormulaError::type_err(format!("{upper} takes a literal field name")));
+                };
+                if schema.is_some_and(|schema| !schema.contains_key(field.as_ref())) {
+                    return Err(FormulaError::new(
+                        ErrorKind::UnknownField,
+                        format!("Unknown field: {field}"),
+                    ));
+                }
+                priors.insert(field.to_string());
+                nodes.push(Node::Field(Arc::from(format!("{PRIOR_PREFIX}{field}"))));
+                let prior = (nodes.len() - 1) as NodeId;
+                if upper == "PRIORVALUE" {
+                    map.push(prior);
+                    continue;
+                }
+                Node::Call(
+                    Arc::from(Builtin::IsChanged.name()),
+                    vec![map[*argument as usize], prior],
+                )
+            }
+            Node::Call(name, args) => Node::Call(name.clone(), args.iter().map(|a| map[*a as usize]).collect()),
+        };
+        nodes.push(rewritten);
+        map.push((nodes.len() - 1) as NodeId);
+    }
+    let root = map[ast.root as usize];
+    let extended = schema.map(|schema| {
+        let mut extended = (**schema).clone();
+        for field in &priors {
+            if let Some(kind) = schema.get(field) {
+                extended.insert(
+                    format!("{PRIOR_PREFIX}{field}"),
+                    crate::FieldType {
+                        value_type: kind.value_type,
+                        nullable: true,
+                    },
+                );
+            }
+        }
+        Arc::new(extended)
+    });
+    Ok((Ast { nodes, root }, priors.into_iter().collect(), extended))
+}
+
 /// Process-local compiled handle. Its syntax tree and instructions are private.
 #[derive(Clone)]
 pub struct CompiledFormula {
     program: Arc<Program>,
     schema: Option<Arc<FieldSchema>>,
     refs: Arc<[String]>,
+    /// The fields a rule reads as prior values (`PRIORVALUE`, `ISCHANGED`); empty outside a rule.
+    priors: Arc<[String]>,
     inferred: Inferred,
 }
 
@@ -131,6 +276,12 @@ impl CompiledFormula {
     /// Unique references in first-appearance order, including all supplied arguments.
     pub fn field_refs(&self) -> &[String] {
         &self.refs
+    }
+    /// The fields this rule formula reads through `PRIORVALUE` or `ISCHANGED`: the host supplies
+    /// each one's stored value under [`PRIOR_PREFIX`] and the name (kn-dev spec p2/47 R16). Empty
+    /// for every formula compiled outside a rule.
+    pub fn prior_refs(&self) -> &[String] {
+        &self.priors
     }
     /// Statically inferred logical result type.
     pub fn inferred_type(&self) -> ValueType {
@@ -176,9 +327,20 @@ impl EvaluationBudget {
 #[derive(Default)]
 pub struct Engine {
     regexes: RegexCache,
+    capabilities: crate::host::Capabilities,
 }
 
 impl Engine {
+    /// An engine whose compiled expressions may call the host functions `capabilities` names
+    /// (kn-dev spec p10/05 C1). [`Engine::default`] has none: it is the pure engine every client
+    /// surface uses.
+    pub fn with_capabilities(capabilities: crate::host::Capabilities) -> Self {
+        Self {
+            regexes: RegexCache::default(),
+            capabilities,
+        }
+    }
+
     /// Compile against optional active field definitions using explicit effective limits.
     pub fn compile(
         &self,
@@ -203,6 +365,38 @@ impl Engine {
         schema: Option<Arc<FieldSchema>>,
         limits: Limits,
     ) -> Result<CompiledFormula, Diagnostic> {
+        self.compile_in(expression, schema, limits, false)
+    }
+
+    /// [`Engine::compile`] for a validation rule's `errorConditionFormula` (kn-dev spec p2/47
+    /// R16): `PRIORVALUE(field)` and `ISCHANGED(field)` compile here and nowhere else. Evaluate the
+    /// handle with [`Engine::evaluate_rule`], or supply [`CompiledFormula::prior_refs`]'s values.
+    pub fn compile_rule(
+        &self,
+        expression: &str,
+        schema: Option<&FieldSchema>,
+        limits: Limits,
+    ) -> Result<CompiledFormula, Diagnostic> {
+        self.compile_in(expression, schema.cloned().map(Arc::new), limits, true)
+    }
+
+    /// [`Engine::compile_shared`] for a rule: see [`Engine::compile_rule`].
+    pub fn compile_rule_shared(
+        &self,
+        expression: &str,
+        schema: Option<Arc<FieldSchema>>,
+        limits: Limits,
+    ) -> Result<CompiledFormula, Diagnostic> {
+        self.compile_in(expression, schema, limits, true)
+    }
+
+    fn compile_in(
+        &self,
+        expression: &str,
+        schema: Option<Arc<FieldSchema>>,
+        limits: Limits,
+        rule: bool,
+    ) -> Result<CompiledFormula, Diagnostic> {
         let compile = || {
             let limits = limits.validate()?;
             if expression.len() > limits.max_expression_bytes as usize {
@@ -220,13 +414,27 @@ impl Engine {
                 }
             }
             let ast = crate::parser::parse_with_limit(expression, limits.max_nesting)?;
-            let inferred = analyze(&ast, schema.as_deref())?;
-            let refs = ast.field_refs().into();
-            let program = Arc::new(Program::compile(&ast, &Builtins)?);
+            // The references of the expression as written: naming a field in a prior-value
+            // function counts as a read of it (kn-dev spec p2/47 R17).
+            let refs: Arc<[String]> = ast.field_refs().into();
+            let (ast, priors, schema) = if rule {
+                rewrite_prior(&ast, schema.as_ref())?
+            } else {
+                refuse_prior(&ast)?;
+                (ast, Vec::new(), schema)
+            };
+            let ast = crate::host::prepare(&ast, &self.capabilities)?;
+            let inferred = analyze(&ast, schema.as_deref(), rule)?;
+            let program = if rule {
+                Arc::new(Program::compile(&ast, &RuleBuiltins)?)
+            } else {
+                Arc::new(Program::compile(&ast, &Builtins)?)
+            };
             Ok(CompiledFormula {
                 program,
                 schema,
                 refs,
+                priors: priors.into(),
                 inferred,
             })
         };
@@ -265,6 +473,19 @@ impl Engine {
         parse().map_err(|error| Diagnostic::from_error(error, false))
     }
 
+    /// The lookup and decision-table calls of `expression` that name their table by a text
+    /// literal (kn-dev spec p10/05 R12): the edges a table, a field or a key has from formulas.
+    pub fn extract_host_refs(&self, expression: &str, limits: Limits) -> Result<Vec<crate::host::HostRef>, Diagnostic> {
+        let parse = || {
+            let limits = limits.validate()?;
+            if expression.len() > limits.max_expression_bytes as usize {
+                return Err(crate::limits::exceeded());
+            }
+            crate::parser::parse_with_limit(expression, limits.max_nesting).map(|ast| crate::host::host_refs(&ast))
+        };
+        parse().map_err(|error| Diagnostic::from_error(error, false))
+    }
+
     /// Evaluate records under one supplied environment, with one budget per record.
     pub fn evaluate_many(
         &self,
@@ -288,6 +509,24 @@ impl Engine {
         limits: Limits,
     ) -> Result<Json, Diagnostic> {
         self.evaluate_context(compiled, values, environment, limits)
+    }
+
+    /// Evaluate a rule compiled with [`Engine::compile_rule`]: `values` is the record as the write
+    /// would leave it and `prior` the stored record, `None` on a create (kn-dev spec p2/47 R16).
+    pub fn evaluate_rule(
+        &self,
+        compiled: &CompiledFormula,
+        values: &Map<String, Json>,
+        prior: Option<&Map<String, Json>>,
+        environment: &Environment,
+        limits: Limits,
+    ) -> Result<Json, Diagnostic> {
+        let mut merged = values.clone();
+        for field in compiled.prior_refs() {
+            let stored = prior.and_then(|prior| prior.get(field)).cloned().unwrap_or(Json::Null);
+            merged.insert(format!("{PRIOR_PREFIX}{field}"), stored);
+        }
+        self.evaluate_context(compiled, &merged, environment, limits)
     }
 
     /// Evaluate against an immutable lazy record reader with the same typed/budget rules.
@@ -314,6 +553,7 @@ impl Engine {
         let fields = TypedFields {
             schema: compiled.schema.as_deref(),
             values,
+            currencies: env.currencies.as_deref(),
         };
         compiled
             .program
@@ -361,6 +601,7 @@ impl Engine {
         let fields = TypedFields {
             schema: compiled.schema.as_deref(),
             values,
+            currencies: env.currencies.as_deref(),
         };
         compiled
             .program
@@ -372,6 +613,7 @@ impl Engine {
 struct TypedFields<'a> {
     schema: Option<&'a FieldSchema>,
     values: &'a dyn FieldValues,
+    currencies: Option<&'a std::collections::BTreeMap<String, u8>>,
 }
 impl Fields for TypedFields<'_> {
     fn get_bounded(&self, name: &str, budget: &mut crate::limits::Budget) -> crate::error::Result<Value> {
@@ -430,6 +672,20 @@ impl Fields for TypedFields<'_> {
                 .map(Value::DateTime)
                 .ok_or_else(invalid),
             ValueType::Json => Ok(Value::Json(Arc::new(value.clone()))),
+            ValueType::Money => {
+                let object = value.as_object().ok_or_else(invalid)?;
+                let amount = object.get("amount").and_then(Json::as_str).ok_or_else(invalid)?;
+                let currency = object.get("currency").and_then(Json::as_str).ok_or_else(invalid)?;
+                crate::money::Money::from_wire(amount, currency, self.currencies)
+                    .map(Value::Money)
+                    .map_err(|error| {
+                        if error.kind == ErrorKind::Type {
+                            invalid()
+                        } else {
+                            error
+                        }
+                    })
+            }
             _ => Err(invalid()),
         }
     }

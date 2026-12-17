@@ -97,10 +97,17 @@ fn sealed_column(collection: &Collection, column: &str) -> bool {
 /// The row as JSON text keyed by column: `CAST(jsonb_build_object('id', "t"."id", …) || … AS text)`,
 /// with the keys bound. A `decimal` column goes in as its text (spec p2/05 D9).
 fn row_json(collection: &Collection) -> Expr {
-    let calls: Vec<Expr> = served_columns(collection)
+    // Spec p10/03 R3: a money field's currency column is read with its amount column.
+    let mut columns: Vec<String> = served_columns(collection).into_iter().map(str::to_owned).collect();
+    for field in &collection.fields {
+        if field.storage() == core_catalogs::StorageType::Money && !field.entry.computed && !field.spec.server_only {
+            columns.push(core_metadata::store::currency_column(field));
+        }
+    }
+    let calls: Vec<Expr> = columns
         .chunks(PAIRS_PER_CALL)
         .map(|chunk| {
-            let args = chunk.iter().flat_map(|c| {
+            let args = chunk.iter().map(String::as_str).flat_map(|c| {
                 let column = if core_metadata::store::decimal_column(collection, c) {
                     Func::cast_as(column_of(c), Alias::new("text")).into()
                 } else if sealed_column(collection, c) {
@@ -111,7 +118,7 @@ fn row_json(collection: &Collection) -> Expr {
                 } else {
                     column_of(c)
                 };
-                [Expr::val(*c), column]
+                [Expr::val(c), column]
             });
             Func::cust(Alias::new("jsonb_build_object")).args(args).into()
         })
@@ -145,9 +152,34 @@ fn text_of(typed: &Typed) -> &str {
     }
 }
 
+/// The expression a field's value is read from: its column, or, for a declared key of a
+/// `DEFINED_VALUES` field, the key's expression, written as its expression index writes it (kn-dev
+/// spec p10/11 R34). The key and the column come from the definition, never from the request text.
+fn field_expr(field: &QueryField) -> Expr {
+    match &field.defined {
+        None => column_of(&field.column),
+        Some(defined) => {
+            let part = kn_db::ExpressionPart::Key {
+                key: defined.key.clone(),
+                cast: defined.cast,
+            };
+            let column = format!("\"{T}\".\"{}\"", field.column.replace('"', ""));
+            match part.expression(&column) {
+                // The one raw-SQL site: `text` is kn-db's rendering of a key it validated against
+                // `^[a-z][A-Za-z0-9_]{0,63}$` and of the field's column, so it holds no request text.
+                // It must be the index's own text: a bound key would not match the index.
+                #[allow(clippy::disallowed_methods)]
+                Ok(text) => Expr::cust(text),
+                // A key outside its pattern matches nothing: the config check refuses it on save.
+                Err(_) => Expr::val(false),
+            }
+        }
+    }
+}
+
 /// The column as the operators see it: a `JSON` column as its JSON text (R14).
 fn operand(field: &QueryField) -> Expr {
-    let column = column_of(&field.column);
+    let column = field_expr(field);
     if field.storage == core_catalogs::StorageType::Json {
         Func::cast_as(column, Alias::new("text")).into()
     } else {
@@ -161,10 +193,15 @@ fn reach_condition(reach: &crate::grammar::Reach) -> Expr {
     match reach {
         crate::grammar::Reach::Nodes(ids) => column_of(kn_db::ORG_NODE_COLUMN).eq(PgFunc::any(Expr::val(ids.to_vec()))),
         // `kn_db::policy::reach_expression`'s text, built here from names (C19a).
-        crate::grammar::Reach::Subtree { tenant, node, up } => {
+        crate::grammar::Reach::Subtree {
+            tenant,
+            node,
+            up,
+            assignment,
+        } => {
             let down =
                 column_of(kn_db::ORG_NODE_COLUMN).in_subquery(closure(*tenant, *node, "ancestor_id", "descendant_id"));
-            if *up {
+            let own = if *up {
                 down.or(column_of(kn_db::ORG_NODE_COLUMN).in_subquery(closure(
                     *tenant,
                     *node,
@@ -173,6 +210,12 @@ fn reach_condition(reach: &crate::grammar::Reach) -> Expr {
                 )))
             } else {
                 down
+            };
+            match assignment {
+                // Kn-dev spec p10/10 R15: `kn_db::policy::extras_expression`'s text, with the
+                // tenant and the assignment as values.
+                Some(assignment) => own.or(kn_db::NodePredicate::extras_for(*tenant, *assignment, None, false)),
+                None => own,
             }
         }
     }
@@ -241,8 +284,8 @@ fn condition(condition: &Condition) -> Expr {
                 _ => Expr::val(false),
             }
         }
-        Condition::IsNull { field, null: true } => column_of(&field.column).is_null(),
-        Condition::IsNull { field, null: false } => column_of(&field.column).is_not_null(),
+        Condition::IsNull { field, null: true } => field_expr(field).is_null(),
+        Condition::IsNull { field, null: false } => field_expr(field).is_not_null(),
         Condition::In { field, values } => operand(field).is_in(values.iter().map(value)),
         Condition::Compare { field, op, value: v } => {
             let column = operand(field);
@@ -372,7 +415,7 @@ fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]
             if let Some(related) = &key.related {
                 select.order_by_expr_with_nulls(related_sort(related), direction, NullOrdering::Last);
             } else {
-                select.order_by_expr(column_of(&key.field.column), direction);
+                select.order_by_expr(field_expr(&key.field), direction);
             }
         }
     }
@@ -383,6 +426,21 @@ fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]
 
 fn filtered(source: &Source, query: &ListQuery) -> SelectStatement {
     filtered_by(source, &query.filters)
+}
+
+/// The `WHERE` text of `filters` ANDed over the alias `t`, values inlined and escaped by sea-query
+/// (kn-dev spec p10/17 R11): a published view's definition cannot bind a parameter, and no part of
+/// the text comes from a caller but through the grammar's typed conditions.
+pub fn filter_text(filters: &[Condition]) -> String {
+    let mut select = Query::select();
+    select.expr(Expr::val(1)).from(Alias::new(T));
+    for term in filters {
+        select.and_where(condition(term));
+    }
+    let text = select.to_string(PostgresQueryBuilder);
+    text.split_once(" WHERE ")
+        .map(|(_, clause)| clause.to_owned())
+        .unwrap_or_default()
 }
 
 /// The table with its tenant predicate and `filters` (ANDed), selecting nothing yet.

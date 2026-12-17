@@ -1190,7 +1190,10 @@
         "kn-identity::it::logout::confirm_ends_only_the_cookie_session",
         "kn-identity::session::tests::touch_never_recreates_a_purged_session",
         "kn-identity::it::revoke::revoking_an_access_token_ends_its_grant",
-        "kn-identity::it::revoke::markers_cover_every_live_access_token"
+        "kn-identity::it::revoke::markers_cover_every_live_access_token",
+        "kn-identity::it::federation::backchannel::a_valid_logout_token_with_sid_ends_only_that_session",
+        "kn-identity::it::federation::backchannel::sub_only_ends_every_session_of_the_link",
+        "kn-identity::federation::tests::sign_out_does_not_call_the_provider"
       ],
       "note": "Ending a session purges its KV entry and revokes the grants issued in it, in one transaction under the user lock (09b C5). Access tokens are self-contained: a revoked grant's tokens are refused at userinfo, and each live one gets a KN_REVOCATIONS marker that kn-edge's revocation view refuses (09b C10, slice p1/10)."
     },
@@ -1571,9 +1574,10 @@
       "id": "V10.5.1",
       "tests": [
         "kn-identity::it::federation::id_token_checks",
-        "kn-identity::it::federation::a_code_from_another_start_fails_pkce_or_nonce"
+        "kn-identity::it::federation::a_code_from_another_start_fails_pkce_or_nonce",
+        "kn-identity::it::federation::backchannel::each_check_fails_with_the_same_400"
       ],
-      "note": "The nonce is compared in constant time; iat is bounded by identity.federation.max-id-token-age-seconds."
+      "note": "The nonce is compared in constant time; iat is bounded by identity.federation.max-id-token-age-seconds. A back-channel logout token is checked as strictly (signature, iss, aud, iat, events, no nonce, one-use jti; kn-dev spec p10/14 R20) and every refusal answers the same 400."
     },
     {
       "id": "V10.5.2",
@@ -1972,7 +1976,10 @@
       "tests": [
         "kn-identity::it::full_flow_and_no_secret_reaches_tracing",
         "kn-identity::it::every_mint_redeem_and_revoke_logs_one_security_line",
-        "kn-identity-admin::bootstrap::tests::link_never_reaches_stdout_or_stderr"
+        "kn-identity-admin::bootstrap::tests::link_never_reaches_stdout_or_stderr",
+        "kn-identity::audit::tests::acr_value_is_never_logged",
+        "kn-identity::it::federation::backchannel::the_audit_entries_hold_no_token_sub_sid_or_jti",
+        "kn-identity::it::impersonation::impersonation_entries_hold_no_token"
       ],
       "note": "No value of secrets.md reaches tracing at any level."
     },

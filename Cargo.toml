@@ -45,8 +45,14 @@ clap = {version = "4.6", default-features = false}
 core-api = {path = "kn-core/crates/core-api"}
 core-approvals = {path = "kn-core/crates/core-approvals"}
 core-authz = {path = "kn-core/crates/core-authz"}
+core-calculations = {path = "kn-core/crates/core-calculations"}
+core-llm = {path = "kn-core/crates/core-llm"}
+core-connectors = {path = "kn-core/crates/core-connectors"}
+core-analytics = {path = "kn-core/crates/core-analytics"}
+core-calendars = {path = "kn-core/crates/core-calendars"}
 core-catalogs = {path = "kn-core/crates/core-catalogs"}
 core-config = {path = "kn-core/crates/core-config"}
+core-decisions = {path = "kn-core/crates/core-decisions"}
 core-config-git = {path = "kn-core/crates/core-config-git"}
 core-config-tree = {path = "kn-core/crates/core-config-tree"}
 core-documents = {path = "kn-core/crates/core-documents"}
@@ -113,6 +119,7 @@ kn-service = {path = "kn-sdk-rust/crates/kn-service"}
 kn-settings = {path = "kn-sdk-rust/crates/kn-settings"}
 kn-sns = {path = "kn-sdk-rust/crates/kn-sns"}
 kn-telemetry = {path = "kn-sdk-rust/crates/kn-telemetry"}
+kn-wire-id = {path = "kn-sdk-rust/crates/kn-wire-id"}
 kn-template = {path = "kn-sdk-rust/crates/kn-template"}
 lettre = {version = "=0.11.26", default-features = false}
 mimalloc = {version = "0.1", default-features = false, features = ["v2"]}

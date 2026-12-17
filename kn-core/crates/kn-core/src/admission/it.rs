@@ -73,8 +73,8 @@ impl Fixture {
             // A provisioned tenant's definition row of `setting-values`: a tenant `clear` writes
             // the value's `record_version` against it.
             sqlx::query(
-                "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at) \
-                 VALUES ($1, $2, 'setting-values', true, true, 1, now())",
+                "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at, id_prefix) \
+                 VALUES ($1, $2, 'setting-values', true, true, 1, now(), 'sva')",
             )
             .bind(Uuid::now_v7())
             .bind(id.as_uuid())
@@ -265,6 +265,30 @@ impl Fixture {
     async fn admit(&self, body: &Admission) -> Result<Decision, Refusal> {
         ledger::admit(&self.db, &self.tenants, body).await
     }
+
+    async fn admit_apps(&self, apps: &dyn ledger::AppBudgets, body: &Admission) -> Result<Decision, Refusal> {
+        ledger::admit_with(&self.db, &self.tenants, apps, body).await
+    }
+}
+
+/// A registry of one app's own budget (kn-dev spec p10/15 R17).
+struct OneApp(&'static str, Option<u32>);
+
+impl ledger::AppBudgets for OneApp {
+    fn rate_limit_per_minute(&self, _tenant: Uuid, client_id: &str) -> Option<u32> {
+        (client_id == self.0).then_some(self.1).flatten()
+    }
+}
+
+/// [`postauth`] of an `app` token's client id.
+fn postauth_app(context: &Context, sequence: u64, tenant: Uuid, user: Uuid, app: &str, revision: &str) -> Admission {
+    match postauth(context, sequence, tenant, user, revision) {
+        Admission::Postauth(mut body) => {
+            body.app_id = Some(app.to_owned());
+            Admission::Postauth(body)
+        }
+        other => other,
+    }
 }
 
 fn tenant_revision(tenant: Uuid, per_day: Value, share: Value) -> String {
@@ -290,6 +314,7 @@ fn postauth(context: &Context, sequence: u64, tenant: Uuid, user: Uuid, revision
         tenant_id: tenant,
         user_id: user,
         org_node_id: None,
+        app_id: None,
     })
 }
 
@@ -2344,4 +2369,108 @@ async fn maximum_rate_and_full_cardinality(pool: PgPoolOptions, connect: PgConne
         "  receipts retained under the watermark: {receipts} in {receipt_bytes} B; at the head cap 2^25: {} GiB of heads",
         (ip_bytes / ip_heads.max(1)) * (1 << 25) / (1 << 30)
     );
+}
+
+/// Kn-dev spec p10/15 R16-R18: the app key joins the tenant's in the one call. The app's own 6 a
+/// minute (a burst of one) is spent by one call; the second is denied on `app` and debits nothing;
+/// another app takes the setting's default and is not held by the first's key.
+#[sqlx::test(migrations = false)]
+async fn app_key_shares_the_one_admission_call(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(86_400))
+        .await;
+    f.tenant_value(f.tenant, "edge.rate-limit.app-per-minute", &json!(600))
+        .await;
+    let revision = tenant_revision(f.tenant, json!(86_400), Value::Null);
+    let context = f.context().await;
+    let apps = OneApp("kca_slow", Some(6));
+    let user = Uuid::now_v7();
+    let first = f
+        .admit_apps(&apps, &postauth_app(&context, 1, f.tenant, user, "kca_slow", &revision))
+        .await
+        .unwrap();
+    assert_eq!(first.decision, Verdict::Allow);
+    assert_eq!(f.head_kinds().await, ["app", "tenant"], "one call wrote both heads");
+    let tenant_tat = "SELECT tat_ns FROM rate_tenant_head WHERE key_kind = 'tenant'";
+    let before = f.scalar_i64(tenant_tat).await;
+    let denied = f
+        .admit_apps(&apps, &postauth_app(&context, 2, f.tenant, user, "kca_slow", &revision))
+        .await
+        .unwrap();
+    assert_eq!(
+        (denied.decision, denied.limiting_key),
+        (Verdict::Deny, LimitingKey::App)
+    );
+    assert_eq!(f.scalar_i64(tenant_tat).await, before, "R18: a denial debits no key");
+    // R17: the setting's 600 a minute is the default of an app with no budget of its own.
+    for sequence in 3..6 {
+        let other = f
+            .admit_apps(
+                &apps,
+                &postauth_app(&context, sequence, f.tenant, user, "kca_other", &revision),
+            )
+            .await
+            .unwrap();
+        assert_eq!(other.decision, Verdict::Allow, "{sequence}");
+    }
+    // A token that is not an app's takes no app key.
+    let member = f
+        .admit_apps(&apps, &postauth(&context, 6, f.tenant, user, &revision))
+        .await
+        .unwrap();
+    assert_eq!(member.decision, Verdict::Allow);
+}
+
+/// Kn-dev spec p10/15 R16, R17: with the setting `null` no app key is formed, whatever an app's own
+/// number; with a tenant budget that unlimited one still admits.
+#[sqlx::test(migrations = false)]
+async fn app_budget_is_off_while_the_setting_is_null(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(86_400))
+        .await;
+    let revision = tenant_revision(f.tenant, json!(86_400), Value::Null);
+    let context = f.context().await;
+    let apps = OneApp("kca_slow", Some(6));
+    for sequence in 1..4 {
+        let decision = f
+            .admit_apps(
+                &apps,
+                &postauth_app(&context, sequence, f.tenant, Uuid::now_v7(), "kca_slow", &revision),
+            )
+            .await
+            .unwrap();
+        assert_eq!(decision.decision, Verdict::Allow, "{sequence}");
+    }
+    assert_eq!(f.head_kinds().await, ["tenant"]);
+}
+
+/// Kn-dev spec p10/15 R17: a tenant with no daily budget but an app default admits the app's key
+/// alone; unlimited on both is stale, as before.
+#[sqlx::test(migrations = false)]
+async fn app_key_alone_on_an_unlimited_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let revision = tenant_revision(f.tenant, Value::Null, Value::Null);
+    let context = f.context().await;
+    is_unavailable(
+        f.admit(&postauth_app(&context, 1, f.tenant, Uuid::now_v7(), "kca_a", &revision))
+            .await,
+        Unavailable::Stale,
+    );
+    f.tenant_value(f.tenant, "edge.rate-limit.app-per-minute", &json!(6))
+        .await;
+    let user = Uuid::now_v7();
+    let first = f
+        .admit(&postauth_app(&context, 2, f.tenant, user, "kca_a", &revision))
+        .await
+        .unwrap();
+    assert_eq!(first.decision, Verdict::Allow);
+    let second = f
+        .admit(&postauth_app(&context, 3, f.tenant, user, "kca_a", &revision))
+        .await
+        .unwrap();
+    assert_eq!(
+        (second.decision, second.limiting_key),
+        (Verdict::Deny, LimitingKey::App)
+    );
+    assert_eq!(f.head_kinds().await, ["app"]);
 }

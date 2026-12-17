@@ -1,5 +1,21 @@
 export type * from '@kn/protocol';
 export {
+  ATOMIC_EXT,
+  ATOMIC_MEDIA_TYPE,
+  type AtomicError,
+  type AtomicOperation,
+  type AtomicWrite,
+  add as atomicAdd,
+  atomicErrors,
+  atomicRequest,
+  atomicResults,
+  type Lid,
+  type Linkage,
+  remove as atomicRemove,
+  type Target as AtomicTarget,
+  update as atomicUpdate,
+} from './atomic.ts';
+export {
   BUNDLE_MAX_FILES,
   BUNDLE_MAX_UNPACKED_BYTES,
   BundleError,
@@ -15,6 +31,15 @@ export {
 } from './bundle.ts';
 export * from './generated/core.ts';
 export * from './http/index.ts';
+export {
+  decodeWireId,
+  encodeWireId,
+  isWireId,
+  type WireId,
+  WireIdError,
+  type WireIdReason,
+  wireIdPrefix,
+} from './ids.ts';
 export {
   etagOf,
   fieldValue,
@@ -32,6 +57,17 @@ export {
   related,
   resourceBody,
 } from './jsonapi.ts';
+export {
+  LEDGER_POSTINGS,
+  LEDGER_REVERSALS,
+  type LedgerEntryWrite,
+  type LedgerGroupResource,
+  type LedgerPostingDocument,
+  type LedgerReversalDocument,
+  ledgerPosting,
+  ledgerReversal,
+  type ResourcedEntry,
+} from './ledger.ts';
 export { fetchAllByKey, fetchAllPages, MAX_PAGES } from './pages.ts';
 export {
   type CollectionField,
@@ -75,6 +111,14 @@ export {
   search,
   startSearchReindex,
 } from './search.ts';
+export {
+  readSnapshot,
+  type SnapshotCapture,
+  type SnapshotItem,
+  type SnapshotItemKind,
+  snapshotItems,
+  snapshotRequest,
+} from './snapshots.ts';
 export type {
   AnyResource,
   CollectionDocument,

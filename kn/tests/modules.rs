@@ -161,6 +161,15 @@ impl Stack {
         let db = self.db();
         let field_keys =
             kn_core::config::field_keys_from(self.config.bootstrap().encryption_key.expose(), None).unwrap();
+        // The signing keys are sealed under the platform's vault envelope: this ring needs the
+        // service's own `local` key directory over the same database to open them (spec p10/18).
+        kn_core::protection::keys::attach(
+            &field_keys,
+            db.clone(),
+            None,
+            kn_core::protection::keys::ProviderConfig::from(|_| None).unwrap(),
+        )
+        .unwrap();
         let rings = core_modules::signing::Rings::new(db.clone(), Arc::new(field_keys));
         rings.load().await.unwrap();
         let settings = kn_core::settings::over(&db, &TenantRegistry::new(db.clone()));

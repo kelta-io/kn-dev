@@ -36,6 +36,32 @@ pub enum Amr {
     /// A user's token issued to a connected app by the code flow (kn-dev spec p5/08 C17): a
     /// person acts through an app. Every rule that refuses or limits [`Amr::Pat`] binds it too.
     App,
+    /// A staff impersonation token (kn-dev spec p10/14 R41): a staff user acting as the caller,
+    /// read and write. Every rule that refuses or limits [`Amr::Pat`] binds it too.
+    Impersonation,
+    /// A `read-only` staff impersonation (kn-dev spec p10/14 R46): the write pipeline refuses
+    /// every write of it, whatever the route. Never an assertion value: [`Amr::Impersonation`]
+    /// with `ro`.
+    ImpersonationReadOnly,
+}
+
+impl Amr {
+    /// The assertion's `amr` claim values (kn-protocol `kn-assertion.v1`): the audit actor's kind is
+    /// a function of one of them (kn-dev spec p10/19 R1).
+    pub const NAMES: [&'static str; 6] = ["oidc", "pat", "service", "delegated", "app", "impersonation"];
+
+    /// The method of an `amr` claim value; `None` for one the schema does not list.
+    pub fn of_name(name: &str) -> Option<Self> {
+        match name {
+            "oidc" => Some(Self::Oidc),
+            "pat" => Some(Self::Pat),
+            "service" => Some(Self::Service),
+            "delegated" => Some(Self::Delegated),
+            "app" => Some(Self::App),
+            "impersonation" => Some(Self::Impersonation),
+            _ => None,
+        }
+    }
 }
 
 /// Immutable evidence bound by the verified HTTP caller to its request's pipeline clone.
@@ -100,6 +126,8 @@ enum Purpose {
     OrgInvitations,
     OrgNodeProvision,
     OrgNodePurge,
+    Erasure,
+    LlmCalls,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -179,6 +207,39 @@ const PORTAL_SIGNUP_FIELDS: &[(&str, &str)] = &[("users", "emailVerifiedAt"), ("
 
 /// The sandbox routes' and jobs' maintained fields of `sandboxes` (kn-dev spec p6/03 → The
 /// `sandboxes` collection): everything but `name`, `description` and `copyConfig`.
+/// What `LLM_CALLS` maintains (kn-dev spec p10/12 R17): every field of a call row.
+const LLM_CALL_FIELDS: &[(&str, &str)] = &[
+    ("llm-calls", "status"),
+    ("llm-calls", "attempt"),
+    ("llm-calls", "promptName"),
+    ("llm-calls", "promptVersion"),
+    ("llm-calls", "model"),
+    ("llm-calls", "providerModel"),
+    ("llm-calls", "protocol"),
+    ("llm-calls", "requestHash"),
+    ("llm-calls", "responseHash"),
+    ("llm-calls", "inputTokens"),
+    ("llm-calls", "outputTokens"),
+    ("llm-calls", "usageEstimated"),
+    ("llm-calls", "cost"),
+    ("llm-calls", "currency"),
+    ("llm-calls", "latencyMs"),
+    ("llm-calls", "finishReason"),
+    ("llm-calls", "errorName"),
+    ("llm-calls", "errorCode"),
+    ("llm-calls", "providerRequestId"),
+    ("llm-calls", "replayed"),
+    ("llm-calls", "queuedAt"),
+    ("llm-calls", "finishedAt"),
+    ("llm-calls", "input"),
+    ("llm-calls", "output"),
+    ("llm-calls", "step"),
+    ("llm-calls", "run"),
+    ("llm-calls", "flow"),
+    ("llm-calls", "actor"),
+    ("llm-calls", "review"),
+];
+
 /// What `BULK_JOBS` maintains (kn-dev spec p6/09 C9, C11, C14): a job's progress.
 const BULK_JOB_FIELDS: &[(&str, &str)] = &[
     ("bulk-jobs", "errorCode"),
@@ -216,6 +277,9 @@ pub const OIDC_DISCOVERY_FIELDS: &[(&str, &str)] = &[
     ("oidc-providers", "tokenEndpointAuthMethod"),
     ("oidc-providers", "idTokenSigningAlgs"),
     ("oidc-providers", "issParameterSupported"),
+    // Kn-dev spec p10/14: the back-channel logout support the document announces.
+    ("oidc-providers", "backchannelLogoutSupported"),
+    ("oidc-providers", "backchannelLogoutSessionSupported"),
 ];
 
 /// A package's maintained fields: the definition fields and `profiles.isSystem`.
@@ -295,6 +359,11 @@ impl PlatformWriter {
     /// timestamps, once per batch, in the batch's `TenantTx`. Only kn-core's `bulk_jobs` holds it;
     /// it writes `bulk-jobs` rows only, never a row the job's file names (those are the owner's).
     pub const BULK_JOBS: Self = Self(Purpose::BulkJobs);
+    /// The LLM step's call rows and recordings (kn-dev spec p10/12 R17, R31): the `llm-calls` row
+    /// written `STARTED` before a provider is called and settled with the step, and a recording in
+    /// `record` mode. Only kn-core's `llm` module holds it; it writes those two collections only
+    /// (the pipeline's `llm_calls_scope`).
+    pub const LLM_CALLS: Self = Self(Purpose::LlmCalls);
     /// A node invitation's user and assignment (kn-dev spec p9/07 R20; core-authz's
     /// `org_invitations`): an invited email's new `users` row (`email`, the given names, locale,
     /// timezone, `userType`, status `PENDING_ACTIVATION`) and the invitation's `org-assignments`
@@ -311,6 +380,10 @@ impl PlatformWriter {
     /// R49; kn-core's `org_lifecycle::purge`): `users` updates only, setting `status`
     /// `ANONYMIZED` and nulling the personal fields. Every other stage of the `users` pipeline runs.
     pub const ORG_NODE_PURGE: Self = Self(Purpose::OrgNodePurge);
+    /// The erase operation's own writes (kn-dev spec p10/08 R11; kn-core's erasure and retention
+    /// jobs): the anonymizing update, the delete and their tombstone of one user-collection record,
+    /// through `Pipeline::erase`, which is the only code that takes it.
+    pub const ERASURE: Self = Self(Purpose::Erasure);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -341,6 +414,8 @@ impl PlatformWriter {
             Purpose::OrgInvitations => "org-invitations",
             Purpose::OrgNodeProvision => "org-node-provision",
             Purpose::OrgNodePurge => "org-node-purge",
+            Purpose::Erasure => "erasure",
+            Purpose::LlmCalls => "llm-calls",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -372,6 +447,8 @@ impl PlatformWriter {
             Purpose::OrgInvitations => &Actor::Platform(Self::ORG_INVITATIONS),
             Purpose::OrgNodeProvision => &Actor::Platform(Self::ORG_NODE_PROVISION),
             Purpose::OrgNodePurge => &Actor::Platform(Self::ORG_NODE_PURGE),
+            Purpose::Erasure => &Actor::Platform(Self::ERASURE),
+            Purpose::LlmCalls => &Actor::Platform(Self::LLM_CALLS),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -400,6 +477,7 @@ impl PlatformWriter {
             Self::SANDBOX_LIFECYCLE,
             Self::API_TOOLS,
             Self::BULK_JOBS,
+            Self::LLM_CALLS,
             Self::ORG_INVITATIONS,
             Self::ORG_NODE_PROVISION,
             Self::ORG_NODE_PURGE,
@@ -435,7 +513,9 @@ impl PlatformWriter {
             | Purpose::BulkJobs
             | Purpose::OrgInvitations
             | Purpose::OrgNodeProvision
-            | Purpose::OrgNodePurge => false,
+            | Purpose::OrgNodePurge
+            | Purpose::Erasure
+            | Purpose::LlmCalls => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -467,7 +547,9 @@ impl PlatformWriter {
             | Purpose::ApiTools
             | Purpose::BulkJobs
             | Purpose::OrgNodeProvision
-            | Purpose::OrgNodePurge => false,
+            | Purpose::OrgNodePurge
+            | Purpose::Erasure
+            | Purpose::LlmCalls => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -501,7 +583,8 @@ impl PlatformWriter {
             // A node value has no system-maintained field.
             Purpose::OrgNodeProvision => &[],
             // It writes only fields an admin writes too.
-            Purpose::OrgNodePurge => &[],
+            Purpose::OrgNodePurge | Purpose::Erasure => &[],
+            Purpose::LlmCalls => LLM_CALL_FIELDS,
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]
@@ -525,6 +608,10 @@ pub enum Actor {
         /// started, C21), never from a body. The write stays the user's: `createdBy`, `updatedBy`
         /// and a default owner are `user_id`; history and the record event name both.
         via: Option<Uuid>,
+        /// How the credential was verified (kn-dev spec p10/19 R1): the audit event's
+        /// `actor.kind` is a function of it and `via`. Set from the verified assertion's `amr`
+        /// where the caller is a request; `None` for work no credential drives (read as a person).
+        credential: Option<Amr>,
     },
     /// An anonymous visitor of a tenant with guest grants (spec p2/25): an API caller, judged by
     /// the same hooks as a user, who stamps nothing and owns nothing.
@@ -558,6 +645,18 @@ impl Actor {
             Actor::User { tenant_id, user_id, .. } if *tenant_id == tenant => Some(*user_id),
             _ => None,
         }
+    }
+
+    /// Whether this actor is a `read-only` staff impersonation (kn-dev spec p10/14 R46): the
+    /// write pipeline refuses every write of it.
+    pub fn is_read_only_impersonation(&self) -> bool {
+        matches!(
+            self,
+            Actor::User {
+                credential: Some(Amr::ImpersonationReadOnly),
+                ..
+            }
+        )
     }
 
     /// The service principal stamped into `changed_via` and set as the envelope's `via` (kn-dev
@@ -609,6 +708,18 @@ impl Actor {
 mod tests {
     use super::*;
 
+    /// Kn-dev spec p10/12 R17: the writer is named `llm-calls` and maintains every system field
+    /// of the collection (a column the collection adds must be listed).
+    #[test]
+    fn llm_writer_is_scan_pinned() {
+        let writer = PlatformWriter::LLM_CALLS;
+        assert_eq!(writer.label(), "llm-calls");
+        assert!(writer.maintains("llm-calls", "status"));
+        assert!(!writer.maintains("llm-calls", "nothing"));
+        assert!(!writer.maintains("users", "status"));
+        assert!(!writer.runs_bindings() && !writer.runs_quota());
+    }
+
     #[test]
     fn only_a_user_of_the_tenant_is_stamped() {
         let tenant = TenantId::generate();
@@ -618,6 +729,7 @@ mod tests {
             tenant_id: tenant,
             user_id,
             via: None,
+            credential: Default::default(),
         };
         assert_eq!(user.stamp(tenant), Some(user_id));
         assert_eq!(
@@ -652,6 +764,7 @@ mod tests {
             tenant_id: tenant,
             user_id,
             via: Some(principal),
+            credential: Default::default(),
         };
         assert_eq!(delegated.stamp(tenant), Some(user_id), "the write is the caller's");
         assert_eq!(delegated.stamp_via(tenant), Some(principal));
@@ -661,6 +774,7 @@ mod tests {
             tenant_id: tenant,
             user_id,
             via: None,
+            credential: Default::default(),
         };
         assert_eq!(own.stamp_via(tenant), None);
         assert_eq!(Actor::MIGRATE.stamp_via(tenant), None);

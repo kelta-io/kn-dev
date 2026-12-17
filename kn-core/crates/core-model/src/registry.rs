@@ -15,6 +15,7 @@ use kn_config::Live;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::Prefixes;
 use crate::kernel::{self, FIELD_TYPES};
 use crate::package::{Package, RecordFile};
 use crate::platform::PlatformResource;
@@ -156,9 +157,21 @@ pub struct Field {
     /// stage 6c stores the field's value from. `None` on a system collection, a companion and a
     /// field without one.
     pub derive: Option<crate::spec::DeriveSpec>,
+    /// The currencies of the tenant this field was resolved for (kn-dev spec p10/03 R12): a
+    /// `MONEY` field reads its exponents here, so a currency the tenant added is valid and a
+    /// tenant's exponent is its own. `None` on a system collection and a companion: the pod's
+    /// packaged table.
+    pub currencies: Option<std::sync::Arc<core_catalogs::money::CurrencyTable>>,
 }
 
 impl Field {
+    /// The currency table this field's values are read against (spec p10/03 R12).
+    pub fn currency_table(&self) -> std::sync::Arc<core_catalogs::money::CurrencyTable> {
+        self.currencies
+            .clone()
+            .unwrap_or_else(core_catalogs::money::CurrencyTable::current)
+    }
+
     /// The field name.
     pub fn name(&self) -> &str {
         &self.spec.name
@@ -172,6 +185,8 @@ impl Field {
                 Some(crate::spec::FormulaReturnType::Text) => StorageType::Text,
                 Some(crate::spec::FormulaReturnType::Number) => StorageType::Decimal,
                 Some(crate::spec::FormulaReturnType::Boolean) => StorageType::Boolean,
+                // A computed value has no column; a money result is served as its wire object.
+                Some(crate::spec::FormulaReturnType::Money) => StorageType::Json,
                 None => StorageType::Json,
             })
     }
@@ -185,10 +200,45 @@ impl Field {
     /// codec's (kn-dev spec ops/ui-portability R27: rich text's HTML is imported, its document made
     /// canonical). `null` stays `null`.
     pub fn coerce(&self, value: Value) -> Value {
+        if self.storage() == StorageType::Money {
+            return self.coerce_money(value);
+        }
         let value = self.storage().coerce(&self.config(), value);
         match self.entry.codec {
             Some(codec) if !value.is_null() => codec.coerce(value),
             _ => value,
+        }
+    }
+
+    /// A money object in its canonical form (spec p10/03 R4, R5): a fixed field's missing currency
+    /// taken from its code, the amount printed with exactly the currency's exponent. A value that
+    /// is not a valid money object, or whose amount is not exact, stays as sent, and the checks
+    /// refuse it: nothing is rounded here.
+    fn coerce_money(&self, value: Value) -> Value {
+        use core_catalogs::money::{Money, parse_amount, to_wire};
+        let Some((amount, currency)) = core_catalogs::money::wire_members(&value) else {
+            return value;
+        };
+        let fixed = match self.spec.money.as_ref().map(|m| &m.currency) {
+            Some(crate::spec::MoneyCurrency::Fixed { code }) => Some(code.as_str()),
+            _ => None,
+        };
+        let Some(code) = currency.or(fixed) else {
+            return value;
+        };
+        let table = self.currency_table();
+        let Some(exponent) = table.exponent(code) else {
+            return value;
+        };
+        match parse_amount(amount, exponent) {
+            Ok(minor) => to_wire(
+                &Money {
+                    minor,
+                    currency: code.to_owned(),
+                },
+                exponent,
+            ),
+            Err(_) => value,
         }
     }
 
@@ -258,7 +308,9 @@ impl Field {
     /// Whether the field has a unique index: its `uniqueConstraint`, or its entry's `unique`
     /// (spec p2/05 → Storage contract additions).
     pub fn has_unique_index(&self) -> bool {
-        self.companion_of.is_none() && (self.spec.unique || self.entry.is_unique())
+        self.companion_of.is_none()
+            && (self.spec.unique
+                || (self.entry.is_unique() && !self.spec.auto_number.as_ref().is_some_and(|spec| spec.scope.is_some())))
     }
 }
 
@@ -292,6 +344,13 @@ pub struct Collection {
     pub origin: Origin,
     /// A user collection's `uniqueConstraints` (spec p2/05): each a composite unique index.
     pub unique_keys: Vec<UniqueKey>,
+    /// A user collection's `rangeKeys` (kn-dev spec p2/48): each an exclusion constraint.
+    pub range_keys: Vec<RangeKey>,
+    /// A user collection's `ledger` attribute (kn-dev spec p10/04 R1): append-only entries in balanced groups.
+    pub ledger: Option<crate::Ledger>,
+    /// Whether an erasure may delete this collection's records (kn-dev spec p10/08 R13): `false`
+    /// anonymizes them instead. Forced `false` on a ledger (R44).
+    pub erasure_delete_allowed: bool,
     /// Its tree settings (kn-dev spec p9/03 R13, R14): a system collection's are
     /// [`crate::Tree::ROOT`], a user collection's its `treeScope` and `treeReads`.
     pub tree: crate::Tree,
@@ -306,6 +365,11 @@ pub struct Collection {
     pub rollups: Vec<ChildRollup>,
     /// A user collection's active validation rules, in name order (spec p2/26).
     pub rules: Vec<ValidationRule>,
+    /// A user collection's active seal rules, in name order (kn-dev spec p2/47).
+    pub seals: Vec<SealRule>,
+    /// A user collection's active lifecycles, in name order (kn-dev spec p10/01): each binds one
+    /// picklist field to a graph of states and transitions.
+    pub lifecycles: Vec<Lifecycle>,
     /// A user collection's module bindings, in run order (kn-dev spec p4/11): the wasm hooks and
     /// validators of the tenant's enabled installs. Empty on a system collection, which never
     /// binds.
@@ -315,6 +379,41 @@ pub struct Collection {
     pub definition_stamp: Option<(Uuid, i32)>,
     /// A user collection's definition rows (spec p2/30 → Seams); `None` on a system collection.
     pub identity: Option<CollectionIdentity>,
+    /// The reference data a formula of this collection may read (kn-dev spec p10/05 R2, R26): the
+    /// tenant's lookup tables and decision tables as the registry held them when it resolved the
+    /// collection. Opaque here; `core-metadata` fills and reads it.
+    pub host_data: HostSlot,
+    /// The wire id prefixes of the collections this one was resolved beside (kn-dev spec p10/09
+    /// R10, R14, R15): every system collection's, and a tenant's own once the query engine attaches
+    /// them. A reference's target prefix and a path or body id's check read it.
+    pub prefixes: std::sync::Arc<crate::Prefixes>,
+}
+
+/// An opaque, shared payload a [`Collection`] carries for a crate above `core-model` (kn-dev spec
+/// p10/05): `core-model` knows no formula types.
+#[derive(Clone, Default)]
+pub struct HostSlot(pub Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>);
+
+impl std::fmt::Debug for HostSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "HostSlot(set)"
+        } else {
+            "HostSlot(none)"
+        })
+    }
+}
+
+impl HostSlot {
+    /// The payload as `T`, when it is one.
+    pub fn get<T: Send + Sync + 'static>(&self) -> Option<&T> {
+        self.0.as_deref().and_then(|any| any.downcast_ref::<T>())
+    }
+
+    /// A slot holding `value`.
+    pub fn of<T: Send + Sync + 'static>(value: T) -> Self {
+        Self(Some(std::sync::Arc::new(value)))
+    }
 }
 
 /// The writes a validation rule runs on (spec p2/26).
@@ -400,6 +499,149 @@ pub struct ValidationRule {
     pub enforce_on_client: bool,
 }
 
+/// The writes a seal rule refuses while its condition holds (kn-dev spec p2/47 R1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SealOperations {
+    /// Updates are refused.
+    pub update: bool,
+    /// Deletes are refused.
+    pub delete: bool,
+}
+
+impl SealOperations {
+    /// Both writes; the default.
+    pub const BOTH: Self = Self {
+        update: true,
+        delete: true,
+    };
+
+    /// The stored `operations` array; an empty or unreadable list is both (a stored rule was
+    /// checked on save to name at least one).
+    pub fn parse(values: &[String]) -> Self {
+        let update = values.iter().any(|v| v == "update");
+        let delete = values.iter().any(|v| v == "delete");
+        if update || delete {
+            Self { update, delete }
+        } else {
+            Self::BOTH
+        }
+    }
+}
+
+/// One active `seal-rules` row, as a write runs it (kn-dev spec p2/47 R1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealRule {
+    /// `name`, unique in the collection.
+    pub name: String,
+    /// `condition`: true while the stored record is sealed.
+    pub condition: String,
+    /// `operations`.
+    pub operations: SealOperations,
+    /// `allowedFields`: the fields that may still change while sealed.
+    pub allowed_fields: Vec<String>,
+    /// `overrideBy`: the permission that passes the seal.
+    pub override_by: Option<String>,
+    /// `errorMessage`, served as written.
+    pub message: String,
+    /// `allowErasure` (kn-dev spec p10/08 R43): an erasure's anonymizing write passes this seal
+    /// for the fields it clears.
+    pub allow_erasure: bool,
+}
+
+/// Whether a transition asks for a statement or a date (kn-dev spec p10/01 R7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Need {
+    /// Not asked for; a request that sends it is refused.
+    #[default]
+    None,
+    /// Accepted.
+    Optional,
+    /// Must be sent.
+    Required,
+}
+
+impl Need {
+    /// `none`, `optional` or `required`; anything else is `none`.
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "optional" => Self::Optional,
+            "required" => Self::Required,
+            _ => Self::None,
+        }
+    }
+
+    /// The stored word.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Optional => "optional",
+            Self::Required => "required",
+        }
+    }
+}
+
+/// One state of a lifecycle (kn-dev spec p10/01 R3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LifecycleState {
+    /// An option of the bound picklist.
+    pub name: String,
+    /// No transition leaves it.
+    pub is_final: bool,
+}
+
+/// One named transition of a lifecycle (kn-dev spec p10/01 R4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Transition {
+    /// Unique in the lifecycle.
+    pub name: String,
+    /// The label a client shows.
+    pub display_name: String,
+    /// The states it leaves.
+    pub from: Vec<String>,
+    /// The state it enters.
+    pub to: String,
+    /// A boolean formula over the record after the transition's own changes.
+    pub guard: Option<String>,
+    /// Served as written when the guard is false.
+    pub guard_message: Option<String>,
+    /// The permission the caller must hold.
+    pub permission: Option<String>,
+    /// Whether the request carries a reason.
+    pub reason: Need,
+    /// Whether the request carries an effective date.
+    pub effective_date: Need,
+    /// The fields the request may set in the same write.
+    pub inputs: Vec<String>,
+    /// Fixed field changes applied on every firing, in order.
+    pub set: Vec<(String, serde_json::Value)>,
+    /// Only an approval outcome fires it.
+    pub approval_only: bool,
+}
+
+/// One active `lifecycles` row, as a write runs it (kn-dev spec p10/01 R1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lifecycle {
+    /// `name`, unique in the tenant.
+    pub name: String,
+    /// The bound picklist field.
+    pub field: String,
+    /// The state a create without one takes.
+    pub initial_state: String,
+    /// The states a record may be created in.
+    pub create_states: Vec<String>,
+    /// The states.
+    pub states: Vec<LifecycleState>,
+    /// The transitions.
+    pub transitions: Vec<Transition>,
+}
+
+impl Lifecycle {
+    /// The transition named `name`.
+    pub fn transition(&self, name: &str) -> Option<&Transition> {
+        self.transitions.iter().find(|t| t.name == name)
+    }
+}
+
 /// The rows a user collection's definition came from: record history reads no control table on
 /// a record's write, so the registry carries these (spec p2/30 → Seams, S2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -466,6 +708,47 @@ pub struct UniqueKey {
     pub columns: Vec<String>,
     /// Where it holds (kn-dev spec p9/03 R31).
     pub scope: crate::UniqueScope,
+}
+
+/// The type of a range key's `from` and `to`, and so its bounds (kn-dev spec p2/48 R5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RangeKind {
+    /// `DATE`: closed at both ends.
+    Date,
+    /// `DATETIME`: half-open.
+    DateTime,
+}
+
+/// One item of a user collection's `rangeKeys` (kn-dev spec p2/48), resolved against its fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RangeKey {
+    /// The key's field names, in index column order.
+    pub key: Vec<String>,
+    /// Their columns, in the same order.
+    pub key_columns: Vec<String>,
+    /// The field that starts the period, and its column.
+    pub from: String,
+    /// `from`'s column.
+    pub from_column: String,
+    /// The field that ends the period.
+    pub to: String,
+    /// `to`'s column.
+    pub to_column: String,
+    /// The fields' type.
+    pub kind: RangeKind,
+    /// Where it holds.
+    pub scope: crate::UniqueScope,
+}
+
+impl RangeKey {
+    /// Every field of the item: the key first, then `from`, then `to`.
+    pub fn fields(&self) -> Vec<&str> {
+        self.key
+            .iter()
+            .map(String::as_str)
+            .chain([self.from.as_str(), self.to.as_str()])
+            .collect()
+    }
 }
 
 impl Collection {
@@ -584,6 +867,8 @@ pub struct SystemCollectionRegistry {
     /// The setup-grade permission names of the aggregate package (core's and the distribution
     /// modules'), sorted: [`Self::setup_grade`].
     setup_grade: Vec<String>,
+    /// Every system collection's wire id prefix (kn-dev spec p10/09 R10).
+    prefixes: std::sync::Arc<Prefixes>,
     backtrack_limit: Live<usize>,
 }
 
@@ -733,6 +1018,7 @@ impl SystemCollectionRegistry {
             }
             let spec = CollectionSpec {
                 tree_scope: None,
+                range_keys: Vec::new(),
                 tree_reads: None,
                 name: resource.name.clone(),
                 display_name: resource.name.clone(),
@@ -742,6 +1028,7 @@ impl SystemCollectionRegistry {
                 module_write: None,
                 writable_by: None,
                 native_write: None,
+                analytics_exposable: false,
                 field_grants: false,
                 tenancy: Tenancy::Tenant,
                 kind: Kind::Config,
@@ -773,6 +1060,8 @@ impl SystemCollectionRegistry {
                 flow_access: crate::FlowAccess::None,
                 agent: None,
                 icon: None,
+                deprecated: false,
+                id_prefix: None,
                 fields: resource.fields.clone(),
             };
             let collection = resolve(
@@ -791,6 +1080,18 @@ impl SystemCollectionRegistry {
         let derived: Vec<Vec<ToMany>> = collections.iter().map(|c| to_many_of(c.name(), &collections)).collect();
         for (collection, to_many) in collections.iter_mut().zip(derived) {
             collection.to_many = to_many;
+        }
+
+        // Kn-dev spec p10/09 R10: the system collections' prefixes, carried by each.
+        // The register's resources (record versions, tokens, …) join them (R11).
+        let prefixes = std::sync::Arc::new(Prefixes::of(
+            collections
+                .iter()
+                .filter_map(|c| Some((c.name(), c.spec.id_prefix.as_deref()?)))
+                .chain(crate::prefixes::REGISTER.iter().copied()),
+        ));
+        for collection in &mut collections {
+            collection.prefixes = prefixes.clone();
         }
 
         let index: BTreeMap<String, usize> = collections
@@ -852,6 +1153,7 @@ impl SystemCollectionRegistry {
                 content_packages: vec![package.clone()],
                 setup_grade: setup_grade_permissions(&package).into_iter().collect(),
                 package,
+                prefixes,
                 backtrack_limit,
             })
         } else {
@@ -888,10 +1190,23 @@ impl SystemCollectionRegistry {
             &mut problems,
         );
         if problems.is_empty() {
+            let mut collection = collection;
+            // A user collection's own prefix joins the system ones until the engine attaches the
+            // tenant's whole table.
+            let mut table = (*self.prefixes).clone();
+            if let Some(prefix) = spec.id_prefix.as_deref() {
+                table.insert(&spec.name, prefix);
+            }
+            collection.prefixes = std::sync::Arc::new(table);
             Ok(collection)
         } else {
             Err(problems)
         }
+    }
+
+    /// The system collections' wire id prefixes (kn-dev spec p10/09 R10).
+    pub fn prefixes(&self) -> &std::sync::Arc<Prefixes> {
+        &self.prefixes
     }
 
     /// The collection named `name`.
@@ -1156,7 +1471,7 @@ fn resolve(
     // Kn-dev spec p9/03 R16: every record of a user collection serves `orgNode`. A packaged
     // `node` collection declares its own (kn-dev spec p9/06 R9, p9/07 R14; check below).
     let org_node: Vec<FieldSpec> = if origin == Origin::User {
-        vec![crate::tree::org_node_field()]
+        vec![crate::tree::org_node_field(), crate::tree::erased_at_field()]
     } else {
         Vec::new()
     };
@@ -1364,6 +1679,7 @@ fn resolve(
                         masking: None,
                         search: None,
                         active: None,
+                        behavior: None,
                     },
                     required: false,
                     rules: ValidationRules::default(),
@@ -1376,6 +1692,7 @@ fn resolve(
                     companion_of: Some(fname.clone()),
                     applicable_when: None,
                     derive: None,
+                    currencies: None,
                 }
             })
             .collect();
@@ -1394,12 +1711,18 @@ fn resolve(
             companion_of: None,
             applicable_when: None,
             derive: None,
+            currencies: catalog.currencies(),
             entry: entry.clone(),
             spec: field.clone(),
         });
         fields.extend(companions);
     }
 
+    let fields_by_name: BTreeMap<String, (String, StorageType)> = fields
+        .iter()
+        .filter(|f| f.companion_of.is_none())
+        .filter_map(|f| Some((f.name().to_owned(), (f.column.clone(), f.entry.storage_type?))))
+        .collect();
     let collection = Collection {
         id: None,
         authorization_version: None,
@@ -1407,6 +1730,9 @@ fn resolve(
         fields,
         origin,
         unique_keys: Vec::new(),
+        range_keys: package_range_keys(spec, &fields_by_name),
+        ledger: None,
+        erasure_delete_allowed: true,
         // A user collection's settings replace it when it is resolved from its row.
         tree: if origin == Origin::User {
             crate::Tree::default()
@@ -1422,8 +1748,12 @@ fn resolve(
         to_many: Vec::new(),
         rollups: Vec::new(),
         rules: Vec::new(),
+        seals: Vec::new(),
+        lifecycles: Vec::new(),
         extensions: Vec::new(),
         definition_stamp: None,
+        host_data: HostSlot::default(),
+        prefixes: std::sync::Arc::default(),
         identity: None,
     };
     // Check 6.
@@ -1871,3 +2201,32 @@ pub fn record_key(collection: &Collection, record: &Map<String, Value>) -> Optio
 
 #[cfg(test)]
 mod tests;
+
+/// A packaged collection's range keys, resolved against its fields (kn-dev spec p10/03 C6); an
+/// item naming an unknown field is left out and the package check reports it.
+fn package_range_keys(spec: &CollectionSpec, fields: &BTreeMap<String, (String, StorageType)>) -> Vec<RangeKey> {
+    spec.range_keys
+        .iter()
+        .filter_map(|item| {
+            let column = |name: &str| fields.get(name).map(|(column, _)| column.clone());
+            let kind = match fields.get(&item.from)?.1 {
+                StorageType::Datetime => RangeKind::DateTime,
+                _ => RangeKind::Date,
+            };
+            Some(RangeKey {
+                key: item.key.clone(),
+                key_columns: item.key.iter().map(|n| column(n)).collect::<Option<_>>()?,
+                from: item.from.clone(),
+                from_column: column(&item.from)?,
+                to: item.to.clone(),
+                to_column: column(&item.to)?,
+                kind,
+                scope: if item.scope == "node" {
+                    crate::UniqueScope::Node
+                } else {
+                    crate::UniqueScope::Tenant
+                },
+            })
+        })
+        .collect()
+}

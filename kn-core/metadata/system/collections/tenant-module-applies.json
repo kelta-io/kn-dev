@@ -3,6 +3,7 @@
   "displayName": "Module applies",
   "description": "The consent record of every committed module install, upgrade and uninstall (kn-dev spec p4/03 C3). Written by the apply route only, never updated or purged.",
   "table": "tenant_module_apply",
+  "idPrefix": "tma",
   "readOnly": true,
   "kind": "log",
   "readPermission": [

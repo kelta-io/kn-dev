@@ -1,6 +1,6 @@
 # P10.10 — Relationship-based reach: a user's scope over records through a relation
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: it changes who may read and approve which
+> **Status:** 🟡 Built, awaiting review (2026-12-16; outcomes in Implementation outcomes below). Security slice: it changes who may read and approve which
 > records, the row-level-security policy of every tree-scoped table, and a `TenantTx` read path
 > (`kn-sdk-rust/crates/kn-db/src/{policy,tx}.rs`, `kn-core/crates/core-authz/`, `core-org-tree/`,
 > `core-query/src/scope.rs`: `.github/security-paths.yaml`). Craig reviews the spec; the reviewer
@@ -209,3 +209,50 @@ holding the `Manager` profile; create, update (the `to` date becomes `expiresAt`
 `source: reporting-lines`. A reporting-line approver on the leave-request process:
 `{reach: "reporting-line", subject: "employee"}`. Everything above the flow is in this spec; the
 flow and the collection are the tenant's.
+
+## Implementation outcomes
+
+Resolved "to confirm" items and deviations found while building (kn-core on `feature/reach`):
+
+- **R8, no SQL lowering.** `core-formula` has none: `activeWhen` is evaluated in the application
+  by `rules::evaluate_conditions` over at most `reach.resolve.max-rows` rows read with
+  `store::find_by_limit`; one more row is `409 REACH_TOO_WIDE`. A condition that does not evaluate
+  counts the row out.
+- **Relation collection scope (deviation).** Approvals hold no root-labelled read, and a node-scoped
+  relation would resolve differently per binding. A relation's collection must be `treeScope:
+  tenant`: any other is `400 reachRelationScope` at `/data/attributes/collection`; a system
+  collection is `400 systemCollection`. The claimed existing root label for core-approvals does not
+  exist in `scans::ROOT_BINDINGS`; none was added.
+- **`reachIndexRequired` dropped.** Every `LOOKUP` field is indexed (fields.rs C17), so it cannot
+  fire; the error code is not defined.
+- **Hook home.** The relation validator lives in `core-approvals/src/reach.rs` (not
+  `core_config`), its tests are `core_approvals::reach::tests::*`. `NodePredicate::probe_on` is a kn-db
+  facility: the extras branch is covered by `kn_db::tests::reach::extras_widen_read_only_and_check_write`
+  and the `core_query` render test of `Reach::Subtree { assignment }`.
+- **Approval covering.** `core_org_tree::hop::covering_with_extras` is used by `reach` approver
+  entries only; `runAs` keeps `hop::covering`.
+- **Policies.** Every `treeScope: node` table gets `org_node_reach` (extras in USING and CHECK) and
+  new `org_node_reach_update` / `org_node_reach_delete` (migration 0302 for the packaged tables,
+  `ReplaceTreePolicies` for user tables). `org_assignment_node` has its own set with no extras
+  branch (no recursion). `org_assignment` is not widened: assignments are read in the bound
+  subtree only.
+- **Node admin.** System collections below the root are refused (p9/03 R36), so
+  `org-assignment-nodes` is written by root-bound callers only; no node-admin surface was added.
+- **Write reach.** `placement` counts live `write` extras (kn-db `TenantTx::writes_node_by_extra`); a record
+  reached only through a `read` extra is `403 ORG_NODE_READ_ONLY`.
+- **Acceptance.** The approvals cases are in `acceptance/automation/tests/` (there is no
+  `acceptance/approvals` suite): `reach-relations.spec.ts`, `reach-approvers.spec.ts`;
+  `acceptance/org-tree/tests/assignment-nodes.spec.ts`. Cases that sign a person in through extras
+  are covered below HTTP by kn-db tests; they are not written as HTTP cases.
+- **DB tests.** `kn-core` `org_tree_it::reach::{reach_is_own_subtree_plus_live_extras,
+  extras_above_array_max_use_the_subquery, reach_with_extras_uses_the_closure_index (EXPLAIN with
+  sequential scans off, not spike-00 volumes), approval_covering_counts_extras_and_run_as_does_not,
+  extra_row_writes_emit_security_events}` (the spec's `core_org_tree::it::` names live there).
+  They found a real bug: the three `org-assignment-node.*` audit events were missing from
+  `kn-audit`'s `catalog.rs` and `details.rs`, so every row write failed `not an audit entry`; fixed.
+- **Realtime (R16, deviation).** A socket is bound to a node, not an assignment, and the per-event
+  check (`reach_pairs`) reads the node's closure only: extras never widen a socket's reach. That
+  under-delivers and fails closed; widening it needs the socket's assignment in the target. Not
+  built; no re-evaluation test.
+- **Not built in this PR.** `idPrefix` of the new collection (needs p10/09) and the D5 flow-recipe
+  test (the recipe uses only existing record tools; acceptance `reach-relations.spec.ts` covers it black-box).

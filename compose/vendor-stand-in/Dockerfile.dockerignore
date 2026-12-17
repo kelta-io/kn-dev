@@ -1,0 +1,4 @@
+# The build context of compose/vendor-stand-in/Dockerfile is the repo root (spec ops/monorepo D10): admit this directory only.
+*
+!compose/vendor-stand-in/server.mjs
+!compose/vendor-stand-in/certs/*.pem

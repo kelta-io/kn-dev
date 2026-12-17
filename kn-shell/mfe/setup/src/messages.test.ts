@@ -16,6 +16,7 @@ import {
 import { STATE_TYPES } from './blocks/flows/document.ts';
 import { STEP_LOGGING } from './blocks/flows/model.ts';
 import { SANDBOX_CODES, codeSegment as sandboxCodeSegment } from './blocks/sandboxes/sandboxes.ts';
+import { PARTS } from './core/connectorTest.tsx';
 import { codeSegment, TEST_CODES } from './core/credentials.ts';
 import { ACCEPT_AMR, REQUIRED } from './core/mfaRule.tsx';
 import { SETUP_MESSAGES } from './i18n.ts';
@@ -51,6 +52,8 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'core.wizard.template.': ['custom'],
   'core.quotas.': ['quota', 'used', 'limit', 'status', 'source', 'actions'],
   'core.quotas.state.': ['unlimited', 'unknown', 'within', 'at', 'over'],
+  'core.connectorTest.part.': PARTS,
+  'core.connectorTest.value.': ['passed', 'not-applicable', 'skipped'],
   'core.credentialTest.code.': TEST_CODES.map(codeSegment),
   'core.configGit.code.': PUSH_CODES.map(pushCodeSegment),
   'core.flows.type.': STATE_TYPES,

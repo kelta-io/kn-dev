@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { cli } from '../../testing/seed.ts';
 import { world } from '../../testing/world.ts';
 
-const ID = '0f9c2f50-0000-4000-8000-000000000001';
+const ID = 'usr_0TSGDS8uxt4S960m2jATon';
 
 function outPath(): string {
   return path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-claim-')), 'link');

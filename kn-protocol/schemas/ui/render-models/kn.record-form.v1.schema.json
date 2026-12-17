@@ -156,6 +156,31 @@
         "hierarchical": {
           "type": "boolean",
           "description": "A hierarchical self lookup (spec p2/42 R24): the renderer offers a tree picker over the target collection instead of the search."
+        },
+        "money": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "A `money` control's currency picker (kn-dev spec p10/03 R33): `fixed` when the field takes one code (shown, not editable), else the active served currencies narrowed by `money.currency.allowed`. `amount` is the typed amount's text, `null` until typed. The renderer sends `change {field, value: {amount, currency}}`.",
+          "required": ["fixed", "editable", "currencies"],
+          "properties": {
+            "fixed": {"type": "boolean"},
+            "editable": {"type": "boolean"},
+            "amount": {"type": ["string", "null"]},
+            "currencies": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["code"],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {"type": "string", "pattern": "^[A-Z]{3}$"},
+                  "symbol": {"type": ["string", "null"]},
+                  "name": {"type": ["string", "null"]},
+                  "exponent": {"type": ["integer", "null"], "minimum": 0, "maximum": 8}
+                }
+              }
+            }
+          }
         }
       },
       "description": "One editable field's control: `value` is the core's control value (text for most renderers, a boolean for `checkbox`, an id for `reference`, a list for `multi_picklist`, parts for `currency` and `geolocation`); the renderer sends `change {field, value}`. `options` for a picklist (in server order, a selected inactive one disabled), `free` when it is unrestricted. `writeOnly`, `keepsBlank` (with `placeholder`), `decimal`, `hierarchical` and `readOnly` are present only when true."

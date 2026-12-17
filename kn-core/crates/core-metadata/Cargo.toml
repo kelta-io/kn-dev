@@ -18,7 +18,11 @@ testing = []
 [dependencies]
 base64.workspace = true
 kn-audit.workspace = true
+opentelemetry.workspace = true
 core-catalogs.workspace = true
+core-llm.workspace = true
+core-connectors.workspace = true
+core-decisions.workspace = true
 core-flows.workspace = true
 core-events.workspace = true
 core-formula.workspace = true
@@ -35,16 +39,22 @@ jiff.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
 kn-jsonapi.workspace = true
+kn-wire-id.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true
+kn-service.workspace = true
 kn-settings.workspace = true
 kn-template.workspace = true
+sea-query.workspace = true
+sea-query.features = ["backend-postgres", "with-uuid"]
+sea-query-sqlx.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 sha2.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
@@ -54,4 +64,5 @@ uuid.features = ["v5", "v7"]
 insta.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "macros", "rt", "time"] }

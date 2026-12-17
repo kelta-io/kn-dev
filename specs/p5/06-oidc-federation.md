@@ -688,3 +688,5 @@ What the build decided where this spec was open or did not match the code (2026-
 | `link-not-allowed` | Refused after the user lookup, so the entry names the matched user; no match is `no-account`. | C17: the user when one was identified. |
 | Not seeded yet | The edit view's "Discover again" action. | Follow-up: the generated editor's blocks need an action that posts `oidc-provider-discoveries`. |
 
+
+> **Later:** p10/14 adds back-channel logout (`POST I/federation/backchannel-logout/<provider>`, reason `idp-logout`), the `sid` of a federated session, `acr` and the broker-down rules R59–R65; runbook in kn-identity `.claude/docs/federation.md`.

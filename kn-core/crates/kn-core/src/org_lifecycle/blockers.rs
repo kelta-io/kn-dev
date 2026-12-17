@@ -48,9 +48,10 @@ struct Target {
 pub async fn find(
     tx: &mut TenantTx<'_>,
     registry: &SystemCollectionRegistry,
+    settings: &kn_settings::Settings,
     node: Uuid,
 ) -> Result<Vec<Value>, BoxError> {
-    find_in(tx, registry, node, None).await
+    find_in(tx, registry, Some(settings), node, None).await
 }
 
 /// R43's defect guard: the references from outside S to the rows `ids` of collection `target`
@@ -62,12 +63,13 @@ pub async fn into(
     target: &str,
     ids: &[Uuid],
 ) -> Result<Vec<Value>, BoxError> {
-    find_in(tx, registry, node, Some((target, ids))).await
+    find_in(tx, registry, None, node, Some((target, ids))).await
 }
 
 async fn find_in(
     tx: &mut TenantTx<'_>,
     registry: &SystemCollectionRegistry,
+    settings: Option<&kn_settings::Settings>,
     node: Uuid,
     only: Option<(&str, &[Uuid])>,
 ) -> Result<Vec<Value>, BoxError> {
@@ -196,5 +198,67 @@ async fn find_in(
             }
         }
     }
+    // Kn-dev spec p10/08 R45: an active legal hold that matches a record at a node of S.
+    if let Some(settings) = settings {
+        for name in holds(tx, settings, &collections, node).await? {
+            if found.len() < MAX {
+                found.push(json!({"kind": "legalHold", "name": name}));
+            }
+        }
+    }
     Ok(found)
+}
+
+/// R45: the names of the active holds that hold a record at a node of S (no reason). A collection
+/// hold counts when its collection has a record in S (its condition is not evaluated: the purge
+/// stays blocked until the hold is released, which is the safe side); a subject hold counts when its
+/// subject, or a record below it, sits in S.
+async fn holds(
+    tx: &mut TenantTx<'_>,
+    settings: &kn_settings::Settings,
+    collections: &[Collection],
+    node: Uuid,
+) -> Result<Vec<String>, BoxError> {
+    use core_metadata::erasure::{HoldScope, active_holds, held_set};
+    use core_metadata::store::Tx;
+    let mut wrapped = Tx::Tenant(tx);
+    let active = active_holds(&mut wrapped).await?;
+    if active.is_empty() {
+        return Ok(Vec::new());
+    }
+    let set = held_set(&mut wrapped, settings).await?;
+    let Tx::Tenant(tx) = wrapped else { return Ok(Vec::new()) };
+    let tenant = tx.tenant().as_uuid();
+    let mut names: Vec<String> = Vec::new();
+    // The held records in S, by collection: the first hold naming the record's subject or collection.
+    for collection in collections.iter().filter(|c| c.tree.scope == TreeScope::Node) {
+        let table = tx.user_table(collection.table())?.quoted();
+        let collection_held = set.collections.iter().any(|c| c == collection.name());
+        let mut qb =
+            sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT count(*) FROM {table} r WHERE r.tenant_id = "));
+        qb.push_bind(tenant).push(format!(
+            " AND EXISTS (SELECT 1 FROM org_node_closure c WHERE c.tenant_id = r.tenant_id \
+             AND c.descendant_id = r.{} AND c.ancestor_id = ",
+            kn_db::ORG_NODE_COLUMN
+        ));
+        qb.push_bind(node).push(") AND (").push_bind(collection_held);
+        qb.push(" OR r.id = ANY(").push_bind(set.records.clone()).push("))");
+        let n: i64 = qb.build_query_scalar().fetch_one(tx.conn()).await?;
+        if n == 0 {
+            continue;
+        }
+        for hold in &active {
+            let matches = match &hold.scope {
+                HoldScope::Collection { collection: held, .. } => held == collection.name(),
+                // A subject hold counts for a record of S it holds; which hold is not tracked per
+                // record, so every subject hold whose subject is a record of S, or any subject hold
+                // when a descendant of its subject is in S, names itself.
+                HoldScope::Subject { .. } => true,
+            };
+            if matches && !names.contains(&hold.name) {
+                names.push(hold.name.clone());
+            }
+        }
+    }
+    Ok(names)
 }

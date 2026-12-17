@@ -254,3 +254,67 @@ async fn the_definition_tag_follows_every_input(pool: PgPoolOptions, connect: Pg
     .await;
     changed(last, "the formula time zone").await;
 }
+
+/// Kn-dev spec p10/15 R27, R28: `deprecated` on a collection and on a field is written by the
+/// definition, served by the definition read (absent is `false`), and drawn into the tenant's
+/// OpenAPI document (the collection's operations, the field's property); the API is unchanged.
+#[sqlx::test(migrations = false)]
+async fn deprecated_is_served_and_drawn_into_the_document(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.a.admin;
+    let body = json!({"data": {"type": "collection-definitions", "attributes": {
+        "idPrefix": crate::testing::test_prefix("legacy_orders"), "name": "legacy_orders", "displayName": "Legacy orders", "displayField": "title", "deprecated": true,
+        "fields": [{"name": "title", "type": "STRING"},
+            {"name": "note", "type": "STRING", "deprecated": true}]}}});
+    let (status, created) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.a, None),
+            &h.a,
+            Some(admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let (status, current) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.a, None),
+            &h.a,
+            Some(admin),
+            Some(definition(
+                "current_orders",
+                json!([{"name": "title", "type": "STRING"}]),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{current}");
+
+    let (status, legacy) = h.get(&definitions_path(&h.a, Some("legacy_orders")), &h.a, admin).await;
+    assert_eq!(status, StatusCode::OK, "{legacy}");
+    assert_eq!(legacy["data"]["attributes"]["deprecated"], json!(true), "{legacy}");
+    let flags: Vec<(String, bool)> = legacy["data"]["attributes"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["name"].as_str().unwrap().to_owned(),
+                f["deprecated"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert!(flags.contains(&("note".to_owned(), true)), "{flags:?}");
+    assert!(flags.contains(&("title".to_owned(), false)), "{flags:?}");
+    let (_, current) = h
+        .get(&definitions_path(&h.a, Some("current_orders")), &h.a, admin)
+        .await;
+    assert_eq!(current["data"]["attributes"]["deprecated"], json!(false), "{current}");
+
+    let (status, document) = h.get(&format!("/{}/api/openapi.json", h.a.slug), &h.a, admin).await;
+    assert_eq!(status, StatusCode::OK, "{document}");
+    let get_one = &document["paths"]["/api/legacy_orders/{id}"]["get"];
+    assert_eq!(get_one["deprecated"], json!(true), "{get_one}");
+    let current_get = &document["paths"]["/api/current_orders/{id}"]["get"];
+    assert!(current_get.get("deprecated").is_none(), "{current_get}");
+}

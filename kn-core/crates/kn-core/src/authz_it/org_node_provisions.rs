@@ -24,7 +24,7 @@ impl Harness {
     async fn template_of(&self, attributes: Value) -> Uuid {
         let (status, body) = self.post(&self.b, self.b.admin, "org-node-templates", attributes).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()
+        crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()
     }
 
     /// `b`'s node-scoped collection `tasks`, whose `title` is required.
@@ -87,7 +87,7 @@ async fn node_admin_writes_a_value_it_cannot_write_itself(pool: PgPoolOptions, c
         json!({"seedCount": 0, "settingCount": 1}),
         "{body}"
     );
-    let node = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let node = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     assert_eq!(
         body["data"]["relationships"]["orgNode"]["data"]["id"],
         json!(node.to_string())
@@ -204,7 +204,7 @@ async fn admin_needs_manage_users(pool: PgPoolOptions, connect: PgConnectOptions
     let body = provision(invites, h.b.uuid(), json!({"name": "Invited", "admin": admin}));
     let (status, answer) = h.provision_as_admin(body).await;
     assert_eq!(status, StatusCode::CREATED, "{answer}");
-    let node = Uuid::parse_str(answer["data"]["id"].as_str().unwrap()).unwrap();
+    let node = crate::testing::parse_any(answer["data"]["id"].as_str().unwrap()).unwrap();
     assert!(
         answer["data"]["relationships"]["invitation"]["data"]["id"].is_string(),
         "{answer}"
@@ -389,7 +389,8 @@ async fn audits_provisioned(pool: PgPoolOptions, connect: PgConnectOptions) {
     );
     let (status, answer) = h.provision_as_admin(body).await;
     assert_eq!(status, StatusCode::CREATED, "{answer}");
-    let node = Uuid::parse_str(answer["data"]["id"].as_str().unwrap()).unwrap();
+    let node_id = answer["data"]["id"].as_str().unwrap();
+    let node = crate::testing::parse_any(node_id).unwrap();
     assert_eq!(answer["data"]["attributes"], json!({"seedCount": 2, "settingCount": 1}));
     let events = h.events("org-node.provisioned").await;
     assert_eq!(events.len(), 1);
@@ -398,11 +399,13 @@ async fn audits_provisioned(pool: PgPoolOptions, connect: PgConnectOptions) {
         json!({"template": "audited", "parent": h.b.uuid(), "seedCount": 2, "settingCount": 1, "invited": true})
     );
     let first = core_org_tree::templates::seed_id(node, "tasks", "first");
+    let prefixes = core_model::Prefixes::of([("tasks", crate::testing::test_prefix("tasks").as_str())]);
+    let first = prefixes.wire("tasks", &first.to_string());
     let (status, seed) = h.get(&api_path(&h.b, &format!("tasks/{first}")), &h.b, h.b.admin).await;
     assert_eq!(status, StatusCode::OK, "{seed}");
     assert_eq!(
         seed["data"]["relationships"]["orgNode"]["data"]["id"],
-        json!(node.to_string()),
+        json!(node_id),
         "{seed}"
     );
 }
@@ -439,14 +442,16 @@ async fn a_seed_reference_is_served_and_provisioned(pool: PgPoolOptions, connect
         json!({"follows": {"collection": "tasks", "key": "first"}}),
         "{saved}"
     );
-    let template = Uuid::parse_str(saved["data"]["id"].as_str().unwrap()).unwrap();
+    let template = crate::testing::parse_any(saved["data"]["id"].as_str().unwrap()).unwrap();
     let (status, answer) = h
         .provision_as_admin(provision(template, h.b.uuid(), json!({"name": "Linked"})))
         .await;
     assert_eq!(status, StatusCode::CREATED, "{answer}");
-    let node = Uuid::parse_str(answer["data"]["id"].as_str().unwrap()).unwrap();
+    let node = crate::testing::parse_any(answer["data"]["id"].as_str().unwrap()).unwrap();
     let first = core_org_tree::templates::seed_id(node, "tasks", "first");
     let second = core_org_tree::templates::seed_id(node, "tasks", "second");
+    let prefixes = core_model::Prefixes::of([("tasks", crate::testing::test_prefix("tasks").as_str())]);
+    let second = prefixes.wire("tasks", &second.to_string());
     let (status, record) = h
         .get(&api_path(&h.b, &format!("tasks/{second}")), &h.b, h.b.admin)
         .await;

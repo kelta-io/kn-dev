@@ -16,7 +16,7 @@ const WRONG: &str = "incorrect synthetic password";
 impl Stack {
     /// `POST I/account-unlocks` by `caller` for `user`.
     pub(crate) async fn unlock(&self, caller: Uuid, user: Uuid) -> Answer {
-        let body = json!({"data": {"type": super::TYPE, "attributes": {"userId": user}}}).to_string();
+        let body = json!({"data": {"type": super::TYPE, "attributes": {"userId": crate::wire::wire(crate::wire::USER, user)}}}).to_string();
         self.send(
             "POST",
             &format!("/{SLUG}/account-unlocks"),
@@ -48,9 +48,9 @@ fn assert_unlocked(answer: &Answer, user: Uuid, was_locked: bool) {
     assert_eq!(answer.headers["content-type"], "application/vnd.api+json");
     let data = &answer.json()["data"];
     assert_eq!(data["type"], "account-unlocks");
-    let id = Uuid::parse_str(data["id"].as_str().unwrap()).unwrap();
+    let id = crate::wire::stored(crate::wire::UNLOCK, data["id"].as_str().unwrap()).unwrap();
     assert_eq!(id.get_version_num(), 7);
-    assert_eq!(data["attributes"]["userId"], user.to_string());
+    assert_eq!(data["attributes"]["userId"], crate::wire::wire(crate::wire::USER, user));
     assert_eq!(data["attributes"]["wasLocked"], was_locked);
     assert!(
         data["attributes"]["unlockedAt"]

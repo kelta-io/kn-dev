@@ -1,0 +1,28 @@
+# The calculator probe: a guest of the world `kn:extension/calculation` that core-wasm's tests run
+# (kn-dev spec p10/06 R3). It is its own workspace, as `../guest`: wit-bindgen's output needs
+# `unsafe`. `build.sh` builds two components: `calculator-probe.wasm`, and
+# `calculator-clock.wasm` (feature `clock`: it reads the wall clock, which the check refuses).
+[package]
+name = "core-wasm-calculator-probe"
+license = "Apache-2.0"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+clock = []
+
+[dependencies]
+wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macros", "realloc"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
+
+[workspace]

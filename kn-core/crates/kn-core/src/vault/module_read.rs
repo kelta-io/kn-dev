@@ -405,7 +405,7 @@ async fn open(state: &VaultState, caller: &Caller, request: &Request) -> Result<
         credential_type: &row.credential_type,
         binding: digest,
     };
-    let Ok(secret) = core_vault::open(&state.keys, &slot, &envelope) else {
+    let Ok(secret) = core_vault::open(&state.keys, &slot, &envelope).await else {
         return Ok(Err(unavailable("the credential's envelope does not open")));
     };
     store::mark_used(&mut Tx::Tenant(&mut tx), row.id).await?;

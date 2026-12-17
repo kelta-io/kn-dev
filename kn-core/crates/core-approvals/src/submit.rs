@@ -30,7 +30,8 @@ use uuid::Uuid;
 use crate::pinned::{Outcome, Pinned};
 use crate::{
     APPROVAL_NOT_APPLICABLE, APPROVAL_NOT_PENDING, APPROVAL_PENDING, Approvals, PROCESSES, REQUESTS, acting_user,
-    apply_updates, assign, caller, cancel_pending, conflict, ending, id_of, now, steps, system, text, user_collection,
+    apply_transition, apply_updates, assign, caller, cancel_pending, conflict, ending, id_of, now, steps, system, text,
+    user_collection,
 };
 
 /// What a submit may send.
@@ -100,9 +101,14 @@ impl RequestHooks {
         let processes = system(context, PROCESSES)?;
         let candidates = match named {
             Some(id) => {
-                let found = match Uuid::parse_str(id) {
-                    Ok(id) => store::find(tx, processes, id, false).await?,
-                    Err(_) => None,
+                let found = match processes
+                    .prefixes
+                    .stored(PROCESSES, id)
+                    .ok()
+                    .or_else(|| Uuid::try_parse(id).ok())
+                {
+                    Some(id) => store::find(tx, processes, id, false).await?,
+                    None => None,
                 };
                 match found.filter(|p| text(p, "collection") == Some(collection.name())) {
                     Some(process) => vec![process],
@@ -133,8 +139,7 @@ impl RequestHooks {
             .filter_map(|(i, p)| text(p, "condition").filter(|c| !c.trim().is_empty()).map(|c| (i, c)))
             .collect();
         let expressions: Vec<&str> = conditions.iter().map(|(_, c)| *c).collect();
-        let answers =
-            rules::evaluate_conditions(&self.0.settings, tx.tenant(), collection, record, &expressions).await?;
+        let answers = rules::evaluate_conditions(&self.0.settings, tx, collection, record, &expressions).await?;
         let answer_of = |index: usize| {
             conditions
                 .iter()
@@ -155,9 +160,7 @@ impl RequestHooks {
         let writer = caller(&self.0, &context, tx).await?;
         let user = writer.user();
         self.0.comment_length(tx.tenant(), body, "comment").await?;
-        let Some(record_id) = id_of(body, "record") else {
-            return Err(required("record", "a submit names its record"));
-        };
+        let record_id = text(body, "record").ok_or_else(|| required("record", "a submit names its record"))?;
         let Some(name) = text(body, "collection").map(str::to_owned) else {
             return Err(required("record", "a submit names its record's collection"));
         };
@@ -166,6 +169,12 @@ impl RequestHooks {
             Some(collection) if collection.origin == core_model::Origin::User => collection,
             _ => return Err(WriteError::NotFound),
         };
+        let record_id = collection
+            .prefixes
+            .stored_or_bare(&name, record_id)
+            .ok()
+            .or_else(|| Uuid::try_parse(record_id).ok())
+            .ok_or_else(|| required("record", "a submit names its record"))?;
         let record = self
             .0
             .authority
@@ -198,6 +207,7 @@ impl RequestHooks {
             core_model::tree::ORG_NODE_FIELD.into(),
             node.map_or(Value::Null, |node| json!(node.to_string())),
         );
+        body.insert("record".into(), json!(record_id.to_string()));
         body.insert("process".into(), process.get("id").cloned().unwrap_or(Value::Null));
         body.insert("submittedBy".into(), user_id.clone());
         body.insert("submittedAt".into(), now());
@@ -381,6 +391,7 @@ impl EffectHook for RequestHooks {
             };
             let pinned = Pinned::of_request(stored)?;
             let updates = |outcome| pinned.field_updates.of(outcome);
+            let reference = |outcome| pinned.outcome_transitions.of(outcome);
             let mut pending = Vec::new();
             match previous {
                 None => {
@@ -401,6 +412,19 @@ impl EffectHook for RequestHooks {
                         )
                         .await?,
                     );
+                    pending.extend(
+                        apply_transition(
+                            &context,
+                            tx,
+                            id,
+                            Some(user),
+                            collection,
+                            record,
+                            reference(Outcome::Submit),
+                            text(stored, "comment"),
+                        )
+                        .await?,
+                    );
                     if text(stored, "status") == Some("APPROVED") {
                         pending.extend(
                             apply_updates(
@@ -412,6 +436,19 @@ impl EffectHook for RequestHooks {
                                 record,
                                 Outcome::Approve,
                                 updates(Outcome::Approve),
+                            )
+                            .await?,
+                        );
+                        pending.extend(
+                            apply_transition(
+                                &context,
+                                tx,
+                                id,
+                                Some(user),
+                                collection,
+                                record,
+                                reference(Outcome::Approve),
+                                text(stored, "comment"),
                             )
                             .await?,
                         );
@@ -430,6 +467,19 @@ impl EffectHook for RequestHooks {
                                 record,
                                 Outcome::Recall,
                                 updates(Outcome::Recall),
+                            )
+                            .await?,
+                        );
+                        pending.extend(
+                            apply_transition(
+                                &context,
+                                tx,
+                                id,
+                                Some(user),
+                                collection,
+                                record,
+                                reference(Outcome::Recall),
+                                text(stored, "completionComment"),
                             )
                             .await?,
                         );

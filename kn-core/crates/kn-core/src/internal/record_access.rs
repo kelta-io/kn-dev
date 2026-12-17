@@ -397,7 +397,7 @@ async fn ledger(
     let ids: Vec<Uuid> = request
         .records
         .iter()
-        .filter_map(|id| Uuid::parse_str(id).ok())
+        .filter_map(|id| kn_wire_id::decode(id).ok().map(|(_, uuid)| uuid))
         .collect();
     if ids.is_empty() {
         return Ok(body);
@@ -442,7 +442,7 @@ fn apply_ledger(body: &mut Value, held: &[(Uuid, Uuid, Uuid)], action: Action, f
             let Some(id) = row
                 .get("id")
                 .and_then(Value::as_str)
-                .and_then(|s| Uuid::parse_str(s).ok())
+                .and_then(|s| kn_wire_id::decode(s).ok().map(|(_, uuid)| uuid))
             else {
                 continue;
             };

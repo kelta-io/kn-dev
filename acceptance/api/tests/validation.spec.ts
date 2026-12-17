@@ -32,8 +32,9 @@ import {
   uniqueName,
   type UserCollection,
 } from '../support/records';
+import { wire } from '../../support/wire';
 
-const ZERO_ID = '00000000-0000-0000-0000-000000000000';
+const ZERO_ID = wire('rec', '00000000-0000-0000-0000-000000000000');
 
 const VALIDATION = { title: 'Validation Error' } as const;
 

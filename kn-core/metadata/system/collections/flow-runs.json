@@ -3,6 +3,7 @@
   "displayName": "Flow runs",
   "description": "One execution of one flow version (spec p3/03): launched by POST naming flow, retried by POST naming retryOf, cancelled by PATCH status CANCELLED; the engine writes the rest. Readable with MANAGE_WORKFLOWS only: its input, output and error may hold values a reader's field security hides (C15).",
   "table": "flow_run",
+  "idPrefix": "frn",
   "kind": "log",
   "immutableFields": [
     "flow",

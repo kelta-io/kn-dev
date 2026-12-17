@@ -305,7 +305,7 @@ fn without_id(method: &Value) -> Value {
     assert!(
         id.as_ref()
             .and_then(Value::as_str)
-            .is_some_and(|id| Uuid::parse_str(id).is_ok()),
+            .is_some_and(|id| crate::testing::parse_any(id).is_ok()),
         "{method}"
     );
     method

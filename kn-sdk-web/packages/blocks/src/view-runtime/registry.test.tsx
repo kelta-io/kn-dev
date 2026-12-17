@@ -23,6 +23,7 @@ describe('the view registry', () => {
         'kn.dashboard-tile',
         'kn.data-table',
         'kn.date-range-input',
+        'kn.defined-values',
         'kn.empty-state',
         'kn.favorite-toggle',
         'kn.grid',

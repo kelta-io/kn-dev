@@ -150,7 +150,7 @@ paths:
       x-kn-tree: {scope: root-only}
       summary: One entry of the apply log.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type } }
       responses:
         '200':
           description: The entry.

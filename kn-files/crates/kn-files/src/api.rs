@@ -115,7 +115,9 @@ impl Api {
             Some(Ok(size)) if (1..=MAX_PAGE).contains(&size) => size,
             Some(_) => return parameter_error("page[size]", "maximum", "page[size] is 1 to 100."),
         };
-        let after = match get("page[after]").map(|v| Uuid::parse_str(&v)) {
+        let after = match get("page[after]")
+            .map(|v| crate::wire::stored(crate::wire::ATTACHMENT, &v).ok_or(()))
+        {
             None => None,
             Some(Ok(id)) => Some(id),
             Some(Err(_)) => {
@@ -151,7 +153,10 @@ impl Api {
                         .append_pair("filter[collection]", &collection)
                         .append_pair("filter[record]", &record)
                         .append_pair("page[size]", &size.to_string())
-                        .append_pair("page[after]", &next.to_string());
+                        .append_pair(
+                            "page[after]",
+                            &crate::wire::wire(crate::wire::ATTACHMENT, next),
+                        );
                     let mut links = Map::new();
                     links.insert(
                         "next".into(),
@@ -207,7 +212,7 @@ impl Api {
         match self.files.download_link(&caller, id).await {
             Ok((_, link)) => document(
                 StatusCode::CREATED,
-                Resource::new(LINK_TYPE, link.id.to_string())
+                Resource::new(LINK_TYPE, crate::wire::wire(crate::wire::LINK, link.id))
                     .attribute("url", link.link.url.as_str())
                     .attribute("expiresAt", link.link.expires_at.to_string()),
             ),
@@ -301,7 +306,7 @@ fn id_of(call: &RouteCall) -> Option<Uuid> {
         .trim_start_matches('/')
         .split('/')
         .nth(1)
-        .and_then(|id| Uuid::parse_str(id).ok())
+        .and_then(|id| crate::wire::stored(crate::wire::ATTACHMENT, id))
 }
 
 /// The call's own path (kn-jsonapi D8: links are path-absolute).
@@ -327,8 +332,8 @@ fn timestamp(at: Timestamp) -> Value {
 /// The served attributes (→ The attachment): never the object key, the store or a link.
 pub fn attributes(row: &Attachment) -> Map<String, Value> {
     let (kind, id) = match row.created_by {
-        Creator::User(id) => ("user", id),
-        Creator::Module(id) => ("module", id),
+        Creator::User(id) => ("user", crate::wire::wire(crate::wire::USER, id)),
+        Creator::Module(id) => ("module", crate::wire::wire(crate::wire::MODULE, id)),
     };
     let mut map = Map::new();
     map.insert("collection".into(), json!(row.collection));
@@ -350,10 +355,11 @@ pub fn attributes(row: &Attachment) -> Map<String, Value> {
 
 fn resource(row: &Attachment, base: &str) -> Resource {
     let base = base.trim_end_matches('/');
-    let base = base.strip_suffix(&format!("/{}", row.id)).unwrap_or(base);
-    Resource::new(TYPE, row.id.to_string())
+    let id = crate::wire::wire(crate::wire::ATTACHMENT, row.id);
+    let base = base.strip_suffix(&format!("/{id}")).unwrap_or(base);
+    Resource::new(TYPE, id.clone())
         .attributes(attributes(row))
-        .self_link(format!("{base}/{}", row.id))
+        .self_link(format!("{base}/{id}"))
 }
 
 fn rendered(rendered: kn_jsonapi::Rendered) -> RouteAnswer {

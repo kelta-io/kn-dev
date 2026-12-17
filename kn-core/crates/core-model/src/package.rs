@@ -435,6 +435,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/org-assignments.json"),
     ),
     (
+        "collections/org-assignment-nodes.json",
+        include_str!("../../../metadata/system/collections/org-assignment-nodes.json"),
+    ),
+    (
         "collections/org-node-domains.json",
         include_str!("../../../metadata/system/collections/org-node-domains.json"),
     ),
@@ -477,6 +481,146 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     (
         "records/ui-views.json",
         include_str!("../../../metadata/system/records/ui-views.json"),
+    ),
+    (
+        "collections/currencies.json",
+        include_str!("../../../metadata/system/collections/currencies.json"),
+    ),
+    (
+        "records/currencies.json",
+        include_str!("../../../metadata/system/records/currencies.json"),
+    ),
+    (
+        "collections/fx-rates.json",
+        include_str!("../../../metadata/system/collections/fx-rates.json"),
+    ),
+    (
+        "collections/decision-tables.json",
+        include_str!("../../../metadata/system/collections/decision-tables.json"),
+    ),
+    (
+        "collections/reach-relations.json",
+        include_str!("../../../metadata/system/collections/reach-relations.json"),
+    ),
+    (
+        "collections/field-definition-sets.json",
+        include_str!("../../../metadata/system/collections/field-definition-sets.json"),
+    ),
+    (
+        "collections/field-definitions.json",
+        include_str!("../../../metadata/system/collections/field-definitions.json"),
+    ),
+    (
+        "collections/lifecycles.json",
+        include_str!("../../../metadata/system/collections/lifecycles.json"),
+    ),
+    (
+        "collections/record-transitions.json",
+        include_str!("../../../metadata/system/collections/record-transitions.json"),
+    ),
+    (
+        "collections/retention-policies.json",
+        include_str!("../../../metadata/system/collections/retention-policies.json"),
+    ),
+    (
+        "collections/erasure-rules.json",
+        include_str!("../../../metadata/system/collections/erasure-rules.json"),
+    ),
+    (
+        "collections/erasure-reasons.json",
+        include_str!("../../../metadata/system/collections/erasure-reasons.json"),
+    ),
+    (
+        "collections/legal-holds.json",
+        include_str!("../../../metadata/system/collections/legal-holds.json"),
+    ),
+    (
+        "collections/erasure-requests.json",
+        include_str!("../../../metadata/system/collections/erasure-requests.json"),
+    ),
+    (
+        "collections/erasure-request-items.json",
+        include_str!("../../../metadata/system/collections/erasure-request-items.json"),
+    ),
+    (
+        "collections/erasure-tombstones.json",
+        include_str!("../../../metadata/system/collections/erasure-tombstones.json"),
+    ),
+    (
+        "records/erasure-reasons.json",
+        include_str!("../../../metadata/system/records/erasure-reasons.json"),
+    ),
+    (
+        "collections/seal-rules.json",
+        include_str!("../../../metadata/system/collections/seal-rules.json"),
+    ),
+    (
+        "collections/analytics-schemas.json",
+        include_str!("../../../metadata/system/collections/analytics-schemas.json"),
+    ),
+    (
+        "collections/calendars.json",
+        include_str!("../../../metadata/system/collections/calendars.json"),
+    ),
+    (
+        "collections/calendar-rules.json",
+        include_str!("../../../metadata/system/collections/calendar-rules.json"),
+    ),
+    (
+        "collections/calendar-days.json",
+        include_str!("../../../metadata/system/collections/calendar-days.json"),
+    ),
+    (
+        "collections/period-schedules.json",
+        include_str!("../../../metadata/system/collections/period-schedules.json"),
+    ),
+    (
+        "collections/cutoff-rules.json",
+        include_str!("../../../metadata/system/collections/cutoff-rules.json"),
+    ),
+    (
+        "collections/snapshot-specs.json",
+        include_str!("../../../metadata/system/collections/snapshot-specs.json"),
+    ),
+    (
+        "collections/calculation-runs.json",
+        include_str!("../../../metadata/system/collections/calculation-runs.json"),
+    ),
+    (
+        "collections/defined-value-revalidation-results.json",
+        include_str!("../../../metadata/system/collections/defined-value-revalidation-results.json"),
+    ),
+    (
+        "collections/llm-models.json",
+        include_str!("../../../metadata/system/collections/llm-models.json"),
+    ),
+    (
+        "collections/llm-prompts.json",
+        include_str!("../../../metadata/system/collections/llm-prompts.json"),
+    ),
+    (
+        "collections/llm-calls.json",
+        include_str!("../../../metadata/system/collections/llm-calls.json"),
+    ),
+    (
+        "collections/llm-recordings.json",
+        include_str!("../../../metadata/system/collections/llm-recordings.json"),
+    ),
+    (
+        "collections/llm-protocols.json",
+        include_str!("../../../metadata/system/collections/llm-protocols.json"),
+    ),
+    (
+        "records/llm-protocols.json",
+        include_str!("../../../metadata/system/records/llm-protocols.json"),
+    ),
+    (
+        "collections/calculation-kinds.json",
+        include_str!("../../../metadata/system/collections/calculation-kinds.json"),
+    ),
+    (
+        "collections/data-snapshots.json",
+        include_str!("../../../metadata/system/collections/data-snapshots.json"),
     ),
     (
         "collections/validation-rules.json",
@@ -641,6 +785,44 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     (
         "collections/apis.json",
         include_str!("../../../metadata/system/collections/apis.json"),
+    ),
+    // Kn-dev spec p10/16: vendor connectors, their requests and their inbound events.
+    (
+        "collections/connectors.json",
+        include_str!("../../../metadata/system/collections/connectors.json"),
+    ),
+    (
+        "collections/connector-requests.json",
+        include_str!("../../../metadata/system/collections/connector-requests.json"),
+    ),
+    (
+        "collections/connector-events.json",
+        include_str!("../../../metadata/system/collections/connector-events.json"),
+    ),
+    // Kn-dev spec p10/13: notification channels, providers, categories, destinations, preferences and the inbox.
+    (
+        "collections/notification-channels.json",
+        include_str!("../../../metadata/system/collections/notification-channels.json"),
+    ),
+    (
+        "collections/channel-providers.json",
+        include_str!("../../../metadata/system/collections/channel-providers.json"),
+    ),
+    (
+        "collections/notification-categories.json",
+        include_str!("../../../metadata/system/collections/notification-categories.json"),
+    ),
+    (
+        "collections/notification-destinations.json",
+        include_str!("../../../metadata/system/collections/notification-destinations.json"),
+    ),
+    (
+        "collections/notification-preferences.json",
+        include_str!("../../../metadata/system/collections/notification-preferences.json"),
+    ),
+    (
+        "collections/notifications.json",
+        include_str!("../../../metadata/system/collections/notifications.json"),
     ),
     (
         "collections/bulk-jobs.json",

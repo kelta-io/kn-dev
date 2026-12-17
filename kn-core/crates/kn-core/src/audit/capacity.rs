@@ -185,7 +185,10 @@ mod tests {
                 "connected-app.grant-revoked",
                 "connected-app.grants-revoked",
                 "consent.withdrawn",
-                "federated-identity.unlinked"
+                "federated-identity.unlinked",
+                "impersonation.started",
+                "impersonation.ended",
+                "federation.backchannel-logout",
             ]
         );
     }

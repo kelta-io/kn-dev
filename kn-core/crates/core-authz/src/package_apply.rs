@@ -411,6 +411,7 @@ impl<'db> ApplySession<'db> {
             tenant_id: self.caller.tenant.id,
             user_id: self.caller.principal.user_id,
             via: None,
+            credential: Default::default(),
         };
         let pipeline = self
             .state

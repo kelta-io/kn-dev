@@ -3,6 +3,7 @@
   "displayName": "UI themes",
   "description": "A tenant's colors, logo and density per mode (spec p2/23). The caller's effective ui.theme.active names the row the manifest serves; members get a theme only through the manifest.",
   "table": "ui_theme",
+  "idPrefix": "uth",
   "fieldGrants": false,
   "naturalKey": [
     "name"

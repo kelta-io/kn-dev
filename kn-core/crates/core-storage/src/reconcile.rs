@@ -10,6 +10,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use core_catalogs::{FieldTypeCatalog, StorageType};
 use core_model::SystemCollectionRegistry;
 use kn_db::ddl::{CatalogOnDelete, CatalogTable, ConstraintKind, names, tenant_check_expression};
 use kn_db::migrate::Failures;
@@ -184,11 +185,14 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
     match op {
         DdlOp::CreateSchema => format!("schema {}", schema.as_str()),
         DdlOp::RebuildSeatMeters => "seat meters".to_owned(),
+        DdlOp::Analytics(_) => "analytics object".to_owned(),
         DdlOp::CreateTable { table }
         | DdlOp::DropTable { table }
         | DdlOp::LockTableShare { table }
         | DdlOp::AddNodeMeter { table }
         | DdlOp::DropNodeMeter { table }
+        | DdlOp::DropLedgerGuards { table }
+        | DdlOp::CreateLedgerGuards { table, .. }
         | DdlOp::RebuildNodeMeter { table, .. } => {
             format!("table {table}")
         }
@@ -212,6 +216,25 @@ fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
         DdlOp::CreateUniqueKey { table, columns, scope } | DdlOp::DropUniqueKey { table, columns, scope } => {
             format!("index {}", names::unique_key_scoped(table, columns, *scope))
         }
+        DdlOp::CreateExpressionIndex { table, column, part } | DdlOp::DropExpressionIndex { table, column, part } => {
+            format!("index {}", names::expression_index(table, column, part))
+        }
+        DdlOp::CreateRangeKey {
+            table,
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        }
+        | DdlOp::DropRangeKey {
+            table,
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        } => format!("constraint {}", names::range_key(table, key, from, to, *kind, *scope)),
         DdlOp::AddOrgNodeColumn { .. } => format!("column {}", kn_db::ORG_NODE_COLUMN),
         DdlOp::CreateNodeOrderIndex { table } => format!("index {}", names::node_order(table)),
         DdlOp::ReplaceTreePolicies { table, .. } => format!("tree policies {table}"),
@@ -432,6 +455,7 @@ pub fn diff(
         let catalog = collection.catalog(registry.catalog());
         for field in &collection.fields {
             let plans = match plan::column_plans(registry, &catalog, field) {
+                Ok(plans) if collection.ledger.is_some() => plan::restricted(plans),
                 Ok(plans) => plans,
                 Err(error) => {
                     b.failed(name, format!("column {}", field.column), error.to_string());
@@ -443,6 +467,8 @@ pub fn diff(
             }
         }
         unique_keys_diff(&mut b, collection, table);
+        range_keys_diff(&mut b, collection, &catalog, table);
+        ledger_diff(&mut b, collection, table);
     }
     let desired_names: BTreeSet<&str> = desired.iter().map(|c| c.name.as_str()).collect();
     for table in actual.tables.keys() {
@@ -521,6 +547,102 @@ fn unique_keys_diff(b: &mut Builder<'_>, collection: &UserCollection, table: Opt
     }
 }
 
+/// Kn-dev spec p2/48 R12: one `rk_` exclusion constraint per `rangeKeys` item, created when
+/// missing and rebuilt when the constraint of that name is not the item's; an `rk_` constraint of
+/// the table that no item names is reported, never dropped.
+fn range_keys_diff(
+    b: &mut Builder<'_>,
+    collection: &UserCollection,
+    catalog: &FieldTypeCatalog,
+    table: Option<&CatalogTable>,
+) {
+    let name = collection.name.as_str();
+    let mut wanted = BTreeSet::new();
+    for item in &collection.range_keys {
+        let column = |field: &str| {
+            collection
+                .fields
+                .iter()
+                .find(|u| u.name == field)
+                .map(|u| u.column.clone())
+        };
+        let kind = collection
+            .fields
+            .iter()
+            .find(|u| u.name == item.from)
+            .and_then(|u| catalog.get(&u.type_key))
+            .and_then(|e| e.storage_type)
+            .map(|storage| match storage {
+                StorageType::Datetime => kn_db::RangeKind::DateTime,
+                _ => kn_db::RangeKind::Date,
+            });
+        let key: Option<Vec<String>> = item.key.iter().map(|f| column(f)).collect();
+        let (Some(key), Some(from), Some(to), Some(kind)) = (key, column(&item.from), column(&item.to), kind) else {
+            b.failed(
+                name,
+                format!("range key ({})", item.key.join(", ")),
+                "names a field the collection does not have".into(),
+            );
+            continue;
+        };
+        let scope = plan::unique_scope(item.scope);
+        let constraint = names::range_key(name, &key, &from, &to, kind, scope);
+        let create = DdlOp::CreateRangeKey {
+            table: name.to_owned(),
+            key: key.clone(),
+            from,
+            to,
+            kind,
+            scope,
+        };
+        match table.and_then(|t| t.constraint(&constraint)) {
+            None => b.create(3, Some(name), create),
+            Some(found) => {
+                let mut columns: Vec<String> = scope.leading_columns().iter().map(|c| (*c).to_owned()).collect();
+                columns.extend(key.iter().cloned());
+                if found.kind != ConstraintKind::Exclusion || found.columns != columns {
+                    // The name hashes the whole item, so this constraint is not what the item
+                    // makes: rebuild it.
+                    b.update(
+                        3,
+                        Some(name),
+                        match &create {
+                            DdlOp::CreateRangeKey {
+                                table,
+                                key,
+                                from,
+                                to,
+                                kind,
+                                scope,
+                            } => DdlOp::DropRangeKey {
+                                table: table.clone(),
+                                key: key.clone(),
+                                from: from.clone(),
+                                to: to.clone(),
+                                kind: *kind,
+                                scope: *scope,
+                            },
+                            _ => unreachable!("a create"),
+                        },
+                    );
+                    b.update(3, Some(name), create);
+                }
+            }
+        }
+        wanted.insert(constraint);
+    }
+    for constraint in table.map(|t| t.constraints.as_slice()).unwrap_or_default() {
+        if constraint.name.starts_with("rk_") && !wanted.contains(&constraint.name) {
+            b.other(
+                Some(name),
+                format!("constraint {}", constraint.name),
+                Action::Orphaned,
+                None,
+            );
+        }
+    }
+}
+
 fn field_diff(b: &mut Builder<'_>, schema: &SchemaName, name: &str, table: Option<&CatalogTable>, plan: &ColumnPlan) {
     let column = plan.column.as_str();
     let found = table.and_then(|t| t.column(column));
@@ -560,6 +682,7 @@ fn field_diff(b: &mut Builder<'_>, schema: &SchemaName, name: &str, table: Optio
                         let (on, set_null): (CatalogOnDelete, Vec<String>) = match on_delete {
                             OnDelete::SetNull => (CatalogOnDelete::SetNull, vec![column.to_owned()]),
                             OnDelete::Cascade => (CatalogOnDelete::Cascade, Vec::new()),
+                            OnDelete::Restrict => (CatalogOnDelete::Restrict, Vec::new()),
                         };
                         let matches = con.kind == ConstraintKind::ForeignKey
                             && con.columns == ["tenant_id", column]
@@ -575,6 +698,13 @@ fn field_diff(b: &mut Builder<'_>, schema: &SchemaName, name: &str, table: Optio
                             );
                         }
                     }
+                }
+            }
+            DdlOp::CreateExpressionIndex { part, .. } => {
+                // Kn-dev spec p10/11 R34: a missing expression index is created; one that is
+                // there is the field's own (its name hashes its part).
+                if table.index(&names::expression_index(name, column, part)).is_none() {
+                    b.create(3, Some(name), op.clone());
                 }
             }
             DdlOp::CreateIndex { unique, scope, .. } => {
@@ -622,6 +752,69 @@ fn other_scope(scope: UniqueScope) -> UniqueScope {
         UniqueScope::Node => UniqueScope::Tenant,
         UniqueScope::Tenant => UniqueScope::Node,
     }
+}
+
+/// Kn-dev spec p10/04 R2, R21, C2: a ledger collection's table carries the append-only and balance
+/// triggers and the two indexes; a table of another collection that carries them is reported
+/// (a guard is never dropped by reconcile: a ledger's guards are not the platform's to remove).
+fn ledger_diff(b: &mut Builder<'_>, collection: &UserCollection, table: Option<&CatalogTable>) {
+    let name = collection.name.as_str();
+    let Some(table) = table else { return };
+    let present = |trigger: &str| table.triggers.iter().any(|t| t == trigger);
+    let Some(ledger) = &collection.ledger else {
+        for trigger in kn_db::LEDGER_TRIGGERS {
+            if present(trigger) {
+                b.other(Some(name), format!("trigger {trigger}"), Action::Orphaned, None);
+            }
+        }
+        return;
+    };
+    if kn_db::LEDGER_TRIGGERS.iter().all(|t| present(t)) {
+        return;
+    }
+    let column_of = |field: &str| collection.field(field).map(|f| f.column.clone());
+    let currency = |field: &str| column_of(field).map(|c| plan::money_currency_column(&c));
+    let dimensions = ledger
+        .key_fields()
+        .into_iter()
+        .map(column_of)
+        .collect::<Option<Vec<_>>>();
+    let (Some(mut index), Some(amount), Some(currency_column), Some(date)) = (
+        dimensions,
+        column_of(&ledger.amount),
+        currency(&ledger.amount),
+        column_of(&ledger.effective_date),
+    ) else {
+        b.failed(
+            name,
+            "ledger".into(),
+            "names a field the collection does not have".into(),
+        );
+        return;
+    };
+    let (Some(posting_key), Some(entry_group), Some(line)) = (
+        column_of(core_model::ledger::POSTING_KEY),
+        column_of(core_model::ledger::ENTRY_GROUP),
+        column_of(core_model::ledger::LINE),
+    ) else {
+        b.failed(name, "ledger".into(), "lacks its system fields".into());
+        return;
+    };
+    index.push(currency_column.clone());
+    index.push(date);
+    b.create(
+        3,
+        Some(name),
+        DdlOp::CreateLedgerGuards {
+            table: name.to_owned(),
+            amount_column: amount,
+            currency_column,
+            posting_key_column: posting_key,
+            entry_group_column: entry_group,
+            line_column: line,
+            balance_index: index,
+        },
+    );
 }
 
 /// Kn-dev spec p9/03 R15, R18, C10: a table without its tree column, node-order index or the

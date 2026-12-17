@@ -141,6 +141,8 @@ fn kernel_matches_reference() {
                     "delegatedReadOnlySystem",
                     // Kn-dev spec p9/07 R5: the node admin's ceiling.
                     "assignableProfiles",
+                    // Kn-dev spec p10/19: whether the audit log records touches.
+                    "touchMode",
                 ] {
                     let flag = profiles["fields"]
                         .as_array()
@@ -160,6 +162,20 @@ fn kernel_matches_reference() {
                 }
                 // Spec p2/05 C10: composite unique constraints are an attribute (after captureGeo).
                 let added = reference_shape(&kernel(&registry, "collections"));
+                expected["immutableFields"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("idPrefix"));
+                let prefix = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|field| field["name"] == "idPrefix")
+                    .unwrap()
+                    .clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let after_name = fields.iter().position(|field| field["name"] == "name").unwrap() + 1;
+                fields.insert(after_name, prefix);
                 let field = added["fields"]
                     .as_array()
                     .unwrap()
@@ -170,6 +186,39 @@ fn kernel_matches_reference() {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let at = fields.iter().position(|f| f["name"] == "captureGeo").unwrap() + 1;
                 fields.insert(at, field);
+                // Kn-dev spec p2/48: range keys follow the unique constraints.
+                let range = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "rangeKeys")
+                    .unwrap()
+                    .clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let at = fields.iter().position(|f| f["name"] == "uniqueConstraints").unwrap() + 1;
+                fields.insert(at, range);
+                // Kn-dev spec p10/04 R1: the ledger attribute follows the range keys.
+                let ledger = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "ledger")
+                    .unwrap()
+                    .clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let at = fields.iter().position(|f| f["name"] == "rangeKeys").unwrap() + 1;
+                fields.insert(at, ledger);
+                // Kn-dev spec p10/08 R13: `erasureDeleteAllowed` follows the ledger.
+                let erasure = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "erasureDeleteAllowed")
+                    .unwrap()
+                    .clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let at = fields.iter().position(|f| f["name"] == "ledger").unwrap() + 1;
+                fields.insert(at, erasure);
                 // Spec p2/30: `trackHistory` says what it now does.
                 let fields = added["fields"].as_array().unwrap();
                 let track = fields.iter().find(|x| x["name"] == "trackHistory").unwrap();
@@ -201,7 +250,17 @@ fn kernel_matches_reference() {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let at = fields.iter().position(|f| f["name"] == "description").unwrap() + 1;
                 fields.insert(at, icon);
-                // Kn-dev spec p9/03 R13, R14: the tree settings (after `icon`).
+                // Kn-dev spec p10/15 R27, R28: `deprecated` follows `icon`.
+                let deprecated = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "deprecated")
+                    .unwrap()
+                    .clone();
+                expected["fields"].as_array_mut().unwrap().insert(at + 1, deprecated);
+                let at = at + 1;
+                // Kn-dev spec p9/03 R13, R14: the tree settings (after `deprecated`).
                 for (offset, name) in ["treeScope", "treeReads"].into_iter().enumerate() {
                     let tree = added["fields"]
                         .as_array()
@@ -226,6 +285,21 @@ fn kernel_matches_reference() {
                         .unwrap();
                     fields.push(field.clone());
                 }
+                // Kn-dev spec p10/08 R1, R4: the erasure attributes follow `classification`.
+                for (offset, name) in [(1, "erasureAction"), (2, "erasureReplacement")] {
+                    let added_field = added["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|field| field["name"] == name)
+                        .unwrap()
+                        .clone();
+                    let at = fields
+                        .iter()
+                        .position(|field| field["name"] == "classification")
+                        .unwrap();
+                    fields.insert(at + offset, added_field);
+                }
                 // Spec p2/15 adds the field-owned picklist source next to the other constraints.
                 let picklist = added["fields"]
                     .as_array()
@@ -248,7 +322,13 @@ fn kernel_matches_reference() {
                 // Spec p2/27 adds the closed rollup and auto-number attributes after it, and drops
                 // the sequence name; kn-dev spec p8/16 puts `derive` between them, and kn-dev spec
                 // p8/14 `display` after it.
-                for (offset, name) in [(2, "rollup"), (3, "derive"), (4, "display"), (5, "autoNumber")] {
+                for (offset, name) in [
+                    (2, "rollup"),
+                    (3, "derive"),
+                    (4, "money"),
+                    (5, "display"),
+                    (6, "autoNumber"),
+                ] {
                     let field = added["fields"]
                         .as_array()
                         .unwrap()
@@ -280,6 +360,16 @@ fn kernel_matches_reference() {
                     .clone();
                 let at = fields.iter().position(|f| f["name"] == "required").unwrap() + 1;
                 fields.insert(at, applicable);
+                // Kn-dev spec p10/15 R27, R28: `deprecated` follows `trackHistory`.
+                let deprecated = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "deprecated")
+                    .unwrap()
+                    .clone();
+                let at = fields.iter().position(|f| f["name"] == "trackHistory").unwrap() + 1;
+                fields.insert(at, deprecated);
                 // Kn-dev spec p2/42 C4: `hierarchical` follows `referenceCollectionId`.
                 let hierarchical = added["fields"]
                     .as_array()
@@ -435,4 +525,40 @@ fn formula_metadata_has_closed_source_and_no_catalog_storage_requirement() {
     assert_eq!(computed.storage(), core_catalogs::StorageType::Boolean);
     assert_eq!(computed.spec.default, Some(json!(false)));
     assert!(!types.field("storageType").unwrap().required);
+}
+
+/// Kn-dev spec p10/09 R9, R11: every system collection has a wire id prefix of three lowercase
+/// letters, no two share one, and none is a prefix `kn-protocol/ids.yaml` reserves.
+#[test]
+fn system_prefixes_are_unique_and_complete() {
+    let registry = registry();
+    let mut seen = std::collections::BTreeMap::new();
+    for collection in registry.collections() {
+        let name = collection.name();
+        let prefix = collection
+            .spec
+            .id_prefix
+            .as_deref()
+            .unwrap_or_else(|| panic!("system collection {name} has no idPrefix"));
+        assert!(
+            prefix.len() == 3 && prefix.bytes().all(|b| b.is_ascii_lowercase()),
+            "{name}: {prefix}"
+        );
+        if let Some(other) = seen.insert(prefix.to_owned(), name.to_owned()) {
+            panic!("{name} and {other} share the prefix {prefix}");
+        }
+    }
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kn-protocol/ids.yaml")).unwrap();
+    let mut register = std::collections::BTreeSet::new();
+    for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        if let Some(rest) = line.split("prefix:").nth(1) {
+            let prefix = rest.trim().trim_end_matches('}').trim().to_owned();
+            assert!(register.insert(prefix.clone()), "ids.yaml repeats {prefix}");
+            assert!(
+                !seen.contains_key(&prefix),
+                "ids.yaml prefix {prefix} is a collection's"
+            );
+        }
+    }
+    assert!(register.len() >= 10, "the register was read");
 }

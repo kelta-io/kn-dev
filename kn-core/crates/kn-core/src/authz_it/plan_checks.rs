@@ -13,7 +13,7 @@ fn items(entries: Vec<Value>) -> Value {
 }
 
 fn collection() -> Value {
-    json!({"configType": "collections", "content": {"name": "orders", "displayName": "Orders"}})
+    json!({"configType": "collections", "content": {"name": "orders", "displayName": "Orders", "idPrefix": crate::testing::test_prefix("orders")}})
 }
 
 fn field(name: &str, kind: &str, extra: Value) -> Value {
@@ -307,4 +307,29 @@ async fn a_stored_view_keeps_its_verdict(pool: PgPoolOptions, connect: PgConnect
         refused["errors"][0]["meta"]["diagnostic"], "VIEW_PROP_INVALID",
         "{refused}"
     );
+}
+
+fn decision_table(test_level: i64) -> Value {
+    json!({"configType": "decision-tables", "content": {
+        "name": "levels",
+        "inputs": [{"name": "amount", "type": "NUMBER", "required": true}],
+        "outputs": [{"name": "level", "type": "NUMBER"}],
+        "rows": [
+            {"name": "big", "when": "amount > 100", "then": {"level": 2}},
+            {"name": "any", "when": "true", "then": {"level": 1}}
+        ],
+        "tests": [{"name": "big", "inputs": {"amount": 500}, "expect": {"matched": true, "outputs": {"level": test_level}}}]
+    }})
+}
+
+/// Kn-dev spec p10/05 R34: a plan runs a decision table's embedded tests, so a change that breaks a
+/// test fails the plan before it merges; the same table with a passing test plans.
+#[sqlx::test(migrations = false)]
+async fn a_plan_runs_a_decision_tables_tests(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, plan) = h.plan_of(items(vec![decision_table(2)])).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let (status, plan) = h.plan_of(items(vec![decision_table(9)])).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{plan}");
+    assert!(codes(&plan).iter().any(|c| c == "DECISION_TEST_FAILED"), "{plan}");
 }

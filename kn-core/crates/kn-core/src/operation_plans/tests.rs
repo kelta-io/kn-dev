@@ -15,7 +15,7 @@ const ID: &str = "0193a0b4-2222-7000-8000-000000000002";
 const CAP: usize = 65_536;
 
 fn tenant() -> Uuid {
-    Uuid::parse_str(TENANT).unwrap()
+    crate::testing::parse_any(TENANT).unwrap()
 }
 
 fn draft(operation: &str, parameters: Value, body: Value) -> Draft {
@@ -372,7 +372,7 @@ fn a_withdraw_takes_only_the_withdrawn_state() {
 #[test]
 fn a_plan_renders_as_operation_plan_v1() {
     let plan = super::store::Plan {
-        id: Uuid::parse_str(ID).unwrap(),
+        id: crate::testing::parse_any(ID).unwrap(),
         operation: "deleteSettingValue".to_owned(),
         method: "DELETE".to_owned(),
         path_template: "/api/admin/setting-values/{id}".to_owned(),

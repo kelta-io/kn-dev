@@ -270,12 +270,13 @@ async fn a_lazy_branch_still_suppresses_the_root(pool: PgPoolOptions, connect: P
     assert!(body["data"]["attributes"].get("calc").is_none(), "{body}");
 }
 
-/// N13: a companion follows its parent on read and on write.
+/// N13: what rides with a field follows it on read and on write. A money value is one member
+/// holding its currency (kn-dev spec p10/03 R31), so hiding the field hides the currency too.
 #[sqlx::test(migrations = false)]
 async fn a_companion_follows_its_parent(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let price = json!({"name": "price", "type": "CURRENCY"});
+    let price = json!({"name": "price", "type": "MONEY"});
     let w = World::with_fields(pool, connect, all(), &[price]).await;
-    let sent = json!({"price": 5, "price_currency_code": "EUR"});
+    let sent = json!({"price": {"amount": "5.00", "currency": "EUR"}});
     let (status, body) =
         w.h.patch(&w.h.b, w.h.b.admin, COLLECTION, &w.record, sent.clone())
             .await;
@@ -284,7 +285,7 @@ async fn a_companion_follows_its_parent(pool: PgPoolOptions, connect: PgConnectO
     let (status, body) = w.read(&format!("/{}", w.record)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(!body.to_string().contains("EUR"), "{body}");
-    let (status, _) = w.read("?sort=price_currency_code").await;
+    let (status, _) = w.read("?sort=price").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, body) = w.h.patch(&w.h.b, w.user, COLLECTION, &w.record, sent).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
@@ -502,7 +503,7 @@ impl World {
              VALUES (gen_random_uuid(), $1, $2, $3, $4, now(), now())",
         )
         .bind(self.h.b.uuid())
-        .bind(Uuid::parse_str(&self.profile).unwrap())
+        .bind(crate::testing::parse_any(&self.profile).unwrap())
         .bind(self.fields[field])
         .bind(visibility)
         .execute(writer.conn())
@@ -548,6 +549,7 @@ impl World {
     /// The caller's read of the seed record on `running`.
     async fn read_on(&self, running: &Running) -> (StatusCode, Value) {
         let path = api_path(&self.h.b, &format!("{COLLECTION}/{}", self.record));
+        let path = crate::testing::wire_path(self.h.registry.prefixes(), &path);
         let assertion = running.assertion(self.h.b.uuid(), Some(self.user), "GET", &path);
         let response = self
             .h
@@ -663,7 +665,7 @@ async fn a_write_admitted_before_a_grant_is_refused_at_the_fence(pool: PgPoolOpt
     sqlx::query("SELECT pg_temp.hold($1, $2, $3)")
         .bind(scope.data_schema().as_str())
         .bind(COLLECTION)
-        .bind(Uuid::parse_str(&w.record).unwrap())
+        .bind(crate::testing::parse_any(&w.record).unwrap())
         .execute(&mut sql)
         .await
         .unwrap();
@@ -715,7 +717,7 @@ async fn a_definition_admitted_before_a_revoke_is_refused(pool: PgPoolOptions, c
          WHERE tenant_id = $1 AND profile_id = $2 AND permission_name = 'MODIFY_ALL_DATA'",
     )
     .bind(w.h.b.uuid())
-    .bind(Uuid::parse_str(&w.profile).unwrap())
+    .bind(crate::testing::parse_any(&w.profile).unwrap())
     .execute(writer.conn())
     .await
     .unwrap();
@@ -750,7 +752,7 @@ async fn a_write_in_flight_does_not_outrun_a_profile_move(pool: PgPoolOptions, c
         w.h.post(&w.h.b, w.h.b.admin, "profiles", json!({"name": "Tighter"}))
             .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let tighter = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let tighter = crate::testing::parse_any(&resource_id(&body)).unwrap();
     let grant = json!({"profileId": tighter, "permissionName": "API_ACCESS"});
     let (status, body) = w.h.post(&w.h.b, w.h.b.admin, "profile-system-permissions", grant).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");

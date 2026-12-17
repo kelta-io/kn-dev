@@ -44,16 +44,25 @@ pub const INVALID_CHANGE: &str = "invalid-change";
 /// What one request's writes share (C18, → One budget per write). The record entry makes one per
 /// request, before its transaction; a write with none gets its own.
 pub struct WriteSession {
-    now: jiff::Timestamp,
+    /// Taken at the first read, so it is the instant of the write itself, never of the request
+    /// that waited before it (kn-dev spec p10/17 R17): one instant for the guests' clocks and the
+    /// stamp (spec p4/11 C18).
+    now: std::sync::OnceLock<jiff::Timestamp>,
     started: Instant,
     calls: AtomicU64,
     state: Mutex<Option<Arc<dyn Any + Send + Sync>>>,
+    /// What the next ledger entry's create stamps (kn-dev spec p10/04 R4, R10): set by a posting
+    /// before each operation, the only way a ledger's system fields are written.
+    ledger: Mutex<Option<crate::ledger_group::EntryStamp>>,
+    /// The rollup parents of the entries of a posting group written so far (kn-dev spec p10/04
+    /// R12): recomputed once, after the group's last entry.
+    deferred: Mutex<crate::rollups::Parents>,
 }
 
 impl std::fmt::Debug for WriteSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WriteSession")
-            .field("now", &self.now)
+            .field("now", &self.now.get())
             .field("calls", &self.calls.load(Ordering::Relaxed))
             .finish_non_exhaustive()
     }
@@ -66,25 +75,58 @@ impl Default for WriteSession {
 }
 
 impl WriteSession {
-    /// A session at the clock's instant, to the microsecond PostgreSQL keeps.
+    /// A session whose instant is the clock's at its first read, to the microsecond PostgreSQL
+    /// keeps.
     pub fn new() -> Self {
-        let now = jiff::Timestamp::now();
-        Self::at(jiff::Timestamp::from_microsecond(now.as_microsecond()).unwrap_or(now))
+        let mut session = Self::at(jiff::Timestamp::UNIX_EPOCH);
+        session.now = std::sync::OnceLock::new();
+        session
     }
 
     /// A session at `now`.
     pub fn at(now: jiff::Timestamp) -> Self {
         Self {
-            now,
+            now: std::sync::OnceLock::from(now),
             started: Instant::now(),
             calls: AtomicU64::new(0),
             state: Mutex::new(None),
+            ledger: Mutex::new(None),
+            deferred: Mutex::new(crate::rollups::Parents::new()),
         }
     }
 
-    /// The request's instant: what every guest's clock reads and what stage 9 stamps.
+    /// Sets (or clears) the stamp the next ledger entry create takes (kn-dev spec p10/04 R10).
+    pub fn stamp_ledger_entry(&self, stamp: Option<crate::ledger_group::EntryStamp>) {
+        *self.ledger.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = stamp;
+    }
+
+    /// The stamp of the entry being created, if a posting set one.
+    pub fn ledger_stamp(&self) -> Option<crate::ledger_group::EntryStamp> {
+        self.ledger
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Holds `parents` for the end of the posting group (R12).
+    pub fn defer_rollups(&self, parents: crate::rollups::Parents) {
+        self.deferred
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(parents);
+    }
+
+    /// Takes the parents held for the posting group's one recompute.
+    pub fn take_deferred_rollups(&self) -> crate::rollups::Parents {
+        std::mem::take(&mut *self.deferred.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
+    /// The write's instant: what every guest's clock reads and what stage 9 stamps.
     pub fn now(&self) -> jiff::Timestamp {
-        self.now
+        *self.now.get_or_init(|| {
+            let now = jiff::Timestamp::now();
+            jiff::Timestamp::from_microsecond(now.as_microsecond()).unwrap_or(now)
+        })
     }
 
     /// The wall clock spent since the session began: what the write's budget is taken from.
@@ -392,8 +434,13 @@ pub trait Extensions: Send + Sync {
 /// `APPLY` run none: imported history and configuration must load.
 pub fn runs_bindings(actor: &Actor, source: ChangeSource) -> bool {
     let by_source = match source {
-        ChangeSource::Api | ChangeSource::Workflow | ChangeSource::Approval | ChangeSource::Bulk => true,
-        ChangeSource::System | ChangeSource::Import | ChangeSource::Apply => false,
+        ChangeSource::Api
+        | ChangeSource::Workflow
+        | ChangeSource::Approval
+        | ChangeSource::Bulk
+        | ChangeSource::Calculation
+        | ChangeSource::Revalidation => true,
+        ChangeSource::System | ChangeSource::Import | ChangeSource::Apply | ChangeSource::Erasure => false,
     };
     let by_actor = match actor {
         Actor::User { .. } | Actor::Guest { .. } | Actor::PlatformAdmin { .. } => true,

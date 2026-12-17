@@ -16,6 +16,7 @@ import menuFixture from '../../test/fixtures/ui-menus.json';
 import routeFixture from '../../test/fixtures/ui-routes.json';
 import categoryFixture from '../../test/fixtures/ui-setup-categories.json';
 import { createQueryClient } from '../app/queryClient.ts';
+import type { StartOutcome } from '../auth/impersonation.ts';
 import type { IssuerAnswer, IssuerClient } from '../auth/issuerClient.ts';
 import type { SwitchOutcome } from '../auth/switch.ts';
 import {
@@ -387,6 +388,8 @@ export interface ShellOptions {
   readonly messagesVersion?: string | null;
   /** The data catalog boot read (`GET /api/ui/messages`): the app's copy, such as the approval actions'. */
   readonly messages?: Readonly<Record<string, string>>;
+  /** `/api/me`'s `meta.impersonation` (kn-dev spec p10/14 R50). */
+  impersonation?: NonNullable<ShellValue['principal']['impersonation']>;
   /** The principal's user id; null as for a principal without a user row. */
   readonly userId?: string | null;
   /** `/api/me`'s `orgAssignment` (kn-dev spec p9/02 R27). */
@@ -420,6 +423,8 @@ export function testShell(options: ShellOptions = {}) {
   const signOut = vi.fn();
   const reauthenticate = vi.fn();
   const switchAssignment = vi.fn(async (): Promise<SwitchOutcome> => ({ kind: 'switched' }));
+  const startImpersonation = vi.fn(async (): Promise<StartOutcome> => ({ kind: 'failed' }));
+  const endImpersonation = vi.fn(async () => true);
   const issuer: IssuerClient = {
     changePassword: vi.fn(async () => answer(204)),
     mintClaimLink: vi.fn(async () => answer(500)),
@@ -440,6 +445,8 @@ export function testShell(options: ShellOptions = {}) {
     deleteDeviceSession: vi.fn(async () => answer(500)),
     signOutEverywhere: vi.fn(async () => answer(500)),
     decideDevice: vi.fn(async () => answer(500)),
+    startImpersonation: vi.fn(async () => answer(500)),
+    endImpersonation: vi.fn(async () => answer(204)),
     ...options.issuer,
   };
   const api = fakeApi(options.api, ownSettingValues(options.ownValues));
@@ -460,6 +467,7 @@ export function testShell(options: ShellOptions = {}) {
       bindingNodeId: options.bindingNodeId ?? null,
       timeZone: options.timeZone ?? null,
       locale: options.locale ?? null,
+      ...(options.impersonation === undefined ? {} : { impersonation: options.impersonation }),
     },
     email: options.email === undefined ? 'admin@example.com' : options.email,
     permissions: {
@@ -509,6 +517,8 @@ export function testShell(options: ShellOptions = {}) {
     signOut,
     reauthenticate,
     switchAssignment,
+    startImpersonation,
+    endImpersonation,
   };
   const queryClient = createQueryClient();
   return {
@@ -519,6 +529,8 @@ export function testShell(options: ShellOptions = {}) {
     signOut,
     reauthenticate,
     switchAssignment,
+    startImpersonation,
+    endImpersonation,
     messages: catalog.messages,
     requests: api.requests,
     client: api.client,

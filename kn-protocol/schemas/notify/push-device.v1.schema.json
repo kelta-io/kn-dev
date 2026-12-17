@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/push-device.v1.schema.json",
   "title": "Push device v1 (the push-devices resource)",
-  "description": "One device of the calling user that receives push notifications (kn-dev spec p8/02 R52, R54), as kn-notify's `/api/notify/push-devices` answers it. A user registers and sees only their own devices. A device token is unique per `appId`: registering a token that exists moves it to the caller. The token is write-only: it is never answered. `platform` is `apple` (APNs); the enum grows by value with Web Push and FCM. `environment` is the build's APNs environment (`production`, or `sandbox` for a development build). `appId` is `<TEAMID>.<bundle id>` and must be in the platform setting `native.apple.app-ids`. `locale` is the device's language, which a push to this user is rendered in. `$defs/create` is the registration request, `$defs/document` one resource and `$defs/list` the caller's devices.",
+  "description": "One device of the calling user that receives push notifications (kn-dev spec p8/02 R52, R54), as kn-notify's `/api/notify/push-devices` answers it. A user registers and sees only their own devices. A device token is unique per `appId`: registering a token that exists moves it to the caller. The token is write-only: it is never answered. `platform` is `apple` (APNs) or `android` (FCM, kn-dev spec p10/13 R39: the token is the FCM registration token, `environment` is `production` only, `appId` an Android application id of `native.android.app-ids`); the enum grows by value with Web Push. `environment` is the build's APNs environment (`production`, or `sandbox` for a development build). `appId` is `<TEAMID>.<bundle id>` and must be in the platform setting `native.apple.app-ids` (`native.android.app-ids` for Android). `locale` is the device's language, which a push to this user is rendered in. `$defs/create` is the registration request, `$defs/document` one resource and `$defs/list` the caller's devices.",
   "type": "object",
   "required": [
     "type",
@@ -70,7 +70,8 @@
   "$defs": {
     "platform": {
       "enum": [
-        "apple"
+        "apple",
+        "android"
       ]
     },
     "environment": {
@@ -80,14 +81,34 @@
       ]
     },
     "appId": {
-      "type": "string",
-      "pattern": "^[A-Z0-9]{10}\\.[A-Za-z0-9.-]+$",
-      "maxLength": 255
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Z0-9]{10}\\.[A-Za-z0-9.-]+$",
+          "maxLength": 255,
+          "description": "Apple: <TEAMID>.<bundle id>."
+        },
+        {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "maxLength": 255,
+          "description": "Android application id (kn-dev spec p10/13 R39)."
+        }
+      ]
     },
     "token": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{64,200}$",
-      "description": "The APNs device token in lower-case hex (64 to 200 digits)."
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64,200}$",
+          "description": "The APNs device token in lower-case hex (64 to 200 digits)."
+        },
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_:\\-]{20,4096}$",
+          "description": "The FCM registration token (kn-dev spec p10/13 R39)."
+        }
+      ]
     },
     "create": {
       "description": "The registration request (`POST /api/notify/push-devices`). No `data.id` (`403` `CLIENT_ID_UNSUPPORTED`); another `data.type` is `409` `TYPE_CONFLICT`; another attribute, or a bad value, is `400` at its pointer with the field's code (`unknown`, `type`, `enum`, `format`; kn-protocol `errors.yaml`); an `appId` outside `native.apple.app-ids` is `422` `PUSH_APP_UNKNOWN`.",
@@ -134,7 +155,29 @@
                 "locale": {
                   "$ref": "message-template.v1.schema.json#/$defs/locale"
                 }
-              }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "platform": {
+                        "const": "android"
+                      }
+                    },
+                    "required": [
+                      "platform"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "environment": {
+                        "const": "production"
+                      }
+                    },
+                    "description": "FCM has no sandbox: `sandbox` is `400` (R39)."
+                  }
+                }
+              ]
             }
           }
         }

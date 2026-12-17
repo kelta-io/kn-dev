@@ -3,6 +3,7 @@
   "displayName": "Modules",
   "description": "The tenant's module installs (kn-dev spec p4/03 C1): one per module, with the version it runs, its service principal and its lifecycle state. Written only by the install, upgrade and uninstall applies and by PATCH /api/tenant-modules/{id} (enabled).",
   "table": "tenant_module",
+  "idPrefix": "tmo",
   "readOnly": true,
   "kind": "log",
   "readPermission": [

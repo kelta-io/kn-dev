@@ -37,7 +37,7 @@ use core_model::Collection;
 use core_query::{
     DeleteOptions, DiffTarget, Engine, EngineError, Fresh, Page, PageLimits, QueryError, ReadScope, Resolved,
 };
-use core_query::{aggregate, grammar, include};
+use core_query::{aggregate, grammar, include, running};
 use core_settings::api::RequestHead;
 use futures::future::BoxFuture;
 use kn_db::{Db, DbError, TenantScope, TenantTx};
@@ -212,6 +212,28 @@ pub trait Gate: Send + Sync + 'static {
         true
     }
 
+    /// The refusals [`Self::begin_write`] makes before it takes a transaction, for a write of
+    /// `collection` that runs in a transaction somebody else opened (kn-dev spec p10/02 R8: an
+    /// atomic request's operations): a delegated caller's plan-tier collections and the ones that
+    /// need a preparation the borrowed transaction cannot give. The default refuses nothing.
+    ///
+    /// # Errors
+    /// The refusal the single route would answer.
+    fn group_write_refused(
+        &self,
+        _identity: &Self::Identity,
+        _collection: &str,
+        _operation: Operation,
+    ) -> Result<(), ApiError> {
+        Ok(())
+    }
+
+    /// The calling principal, as an idempotency key is scoped to it (kn-dev spec p10/02 R16): the
+    /// user, and the install a delegated request acts through. The default is the subject.
+    fn principal(&self, identity: &Self::Identity) -> Option<String> {
+        self.subject(identity).map(|subject| subject.to_string())
+    }
+
     /// The view runtime's admission for a verified socket identity (spec p2/29 annex §2). A gate
     /// without one proves nothing.
     fn admit_view<'a>(&'a self, _identity: &'a Self::Identity, _view: &'a str) -> BoxFuture<'a, ViewDecision> {
@@ -308,6 +330,18 @@ pub trait Gate: Send + Sync + 'static {
         Box::pin(async move { Err(ApiError::forbidden(Operation::Read.action(), collection.name())) })
     }
 
+    /// The record that row `id` of `collection` is about, for a collection whose reads follow
+    /// their subject (kn-dev spec p10/01 R28): its collection's name and its id. `None`, the
+    /// default, for every other collection or a row that is none.
+    fn subject_of<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _collection: &'a Collection,
+        _id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<(String, Uuid)>, ApiError>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// The scope of the caller's own rows of `collection` (kn-dev spec p8/19 R18, R19): asked only
     /// after [`Self::access`] refused the read of one record by id, or of a create's answer.
     /// `None`, the default: the refusal stands. Never a list's scope.
@@ -386,6 +420,17 @@ pub trait Gate: Send + Sync + 'static {
     /// E10); `None` on every other request.
     fn credential(&self, identity: &Self::Identity) -> Option<Credential>;
 
+    /// Whether the caller may open the realtime socket at all, beyond holding `API_ACCESS` (kn-dev
+    /// spec p10/15 R13): an `oidc` caller may; an `app` caller only when its app is active and has
+    /// `realtime`; any other method is `403 FORBIDDEN`. The default admits every caller.
+    ///
+    /// # Errors
+    ///
+    /// `403` for a caller the socket refuses.
+    fn admit_socket(&self, _identity: &Self::Identity) -> Result<(), ApiError> {
+        Ok(())
+    }
+
     /// The actor the caller's writes stamp; `None` for a caller who may not write at all (an
     /// anonymous caller an access hook admitted for a read), which answers `401`.
     fn actor(&self, caller: &Self::Caller) -> Option<Actor>;
@@ -452,6 +497,19 @@ pub trait Gate: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         Box::pin(async { Ok(()) })
     }
+
+    /// Kn-dev spec p10/19 R12: the `touch.record-read` of a record get by a profile marked
+    /// `reads-and-writes`, coalesced per window, in a write transaction of its own after the read
+    /// committed and before its answer is sent. A refused enqueue fails the read. A gate without
+    /// the audit log writes nothing.
+    fn record_read<'a>(
+        &'a self,
+        _identity: &'a Self::Identity,
+        _pipeline: &'a core_metadata::Pipeline,
+        _rows: NodeRows,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// What an HTTP list, get or `include` returned at org nodes (kn-dev spec p9/06 R57): the node
@@ -469,6 +527,9 @@ pub struct NodeRows {
     pub correlation: Option<String>,
     /// The request's client.
     pub client: Option<kn_audit::Client>,
+    /// A record get by a person whose profile is marked `reads-and-writes`: the record-read touch
+    /// (kn-dev spec p10/19 R12), written after the read committed.
+    pub touch: Option<core_metadata::touch::ReadTouch>,
 }
 
 impl NodeRows {
@@ -535,11 +596,11 @@ struct Metrics {
 
 /// The record routes' state.
 pub struct RecordsState<G> {
-    gate: Arc<G>,
-    engine: Engine,
-    db: Db,
-    settings: Settings,
-    dispatcher: ConfigDispatcher,
+    pub(crate) gate: Arc<G>,
+    pub(crate) engine: Engine,
+    pub(crate) db: Db,
+    pub(crate) settings: Settings,
+    pub(crate) dispatcher: ConfigDispatcher,
     metrics: Metrics,
     extensions: Arc<BTreeMap<String, Arc<dyn RecordExtension>>>,
     metas: Arc<Vec<Arc<dyn crate::record_meta::RecordMeta>>>,
@@ -567,6 +628,30 @@ impl<G> std::fmt::Debug for RecordsState<G> {
 }
 
 impl<G: Gate> RecordsState<G> {
+    /// The wire id of the system collection `collection`'s record `id`, for a route that reads a row
+    /// it wrote back through the generic read (kn-dev spec p10/09 R2).
+    #[must_use]
+    pub fn wire_id(&self, collection: &str, id: Uuid) -> String {
+        self.engine
+            .pipeline()
+            .registry()
+            .prefixes()
+            .wire(collection, &id.to_string())
+    }
+
+    /// The stored UUID of a path id of the system collection or register resource `collection`
+    /// (kn-dev spec p10/09 R21): `None` for a malformed, wrong-prefix or bare id, which the caller
+    /// answers as an unknown record.
+    #[must_use]
+    pub fn stored_id(&self, collection: &str, text: &str) -> Option<Uuid> {
+        self.engine
+            .pipeline()
+            .registry()
+            .prefixes()
+            .stored(collection, text)
+            .ok()
+    }
+
     /// The state: `gate` admits callers, `engine` runs the requests in `db`'s transactions,
     /// `settings` holds the limits, `dispatcher` echoes a committed write's `ConfigChanged`.
     pub fn new(gate: G, engine: Engine, db: Db, settings: Settings, dispatcher: ConfigDispatcher) -> Self {
@@ -693,6 +778,8 @@ enum Op {
     Get(String),
     Create(Bytes),
     Update(String, Bytes),
+    /// `POST /api/record-transitions` (kn-dev spec p10/01 R14): the subject record's id and the body.
+    Transition(String, Bytes),
     Delete(String),
     /// `_history` (spec p1/03 → History contract).
     History(String),
@@ -770,7 +857,7 @@ impl Op {
             | Op::Diff(_)
             | Op::Aggregate => Operation::Read,
             Op::Create(_) => Operation::Create,
-            Op::Update(..) | Op::Revert(..) => Operation::Update,
+            Op::Update(..) | Op::Transition(..) | Op::Revert(..) => Operation::Update,
             Op::Delete(_) => Operation::Delete,
         }
     }
@@ -812,7 +899,7 @@ fn history_page(params: &[(String, String)], view: &View) -> Page {
 
 /// The filters of `GET /api/{collection}/_history` (spec p2/30 C15): `filter[changeType][eq]` and
 /// `filter[recordId][eq]`, nothing else.
-fn history_filter(params: &[(String, String)]) -> Result<history_data::Filter, ApiError> {
+fn history_filter(params: &[(String, String)], collection: &Collection) -> Result<history_data::Filter, ApiError> {
     let mut filter = history_data::Filter::default();
     for (name, value) in params.iter().filter(|(name, _)| name.starts_with("filter")) {
         match name.as_str() {
@@ -823,8 +910,14 @@ fn history_filter(params: &[(String, String)]) -> Result<history_data::Filter, A
                 return Err(QueryError::new(name, "changeType is CREATED, UPDATED or DELETED".to_owned()).into());
             }
             "filter[recordId][eq]" => {
-                let id =
-                    Uuid::try_parse(value).map_err(|_| QueryError::new(name, "recordId is a record id".to_owned()))?;
+                // Kn-dev spec p10/09 R23: a record id of the collection, as a wire id.
+                let id = collection
+                    .prefixes
+                    .stored_or_bare(collection.name(), value)
+                    .map_err(|problem| {
+                        QueryError::new(name, "recordId is a record id".to_owned())
+                            .bad_id(problem.reason(), problem.expected().map(|p| p.to_string()))
+                    })?;
                 filter.record_id = Some(id);
             }
             _ => {
@@ -883,9 +976,10 @@ fn document_error(error: kn_jsonapi::DocumentError) -> ApiError {
     ApiError::internal(&error)
 }
 
-fn db_error(error: DbError) -> ApiError {
+pub(crate) fn db_error(error: DbError) -> ApiError {
     match error {
         DbError::OrgNodeOffboarding { offboarding } => WriteError::frozen(&offboarding, None).into(),
+        DbError::Ledger(refusal) => WriteError::ledger_refusal(refusal).into(),
         DbError::StatementTimeout => ApiError::timeout(),
         DbError::PoolTimeout | DbError::Deadlock | DbError::SerializationFailure | DbError::LockTimeout => {
             ApiError::busy(&error.to_string())
@@ -933,6 +1027,11 @@ pub fn aggregate_read<G: Gate>(
         // Kn-dev spec p2/43 R8.
         auto_max_buckets: view.u64_or(aggregate::AUTO_MAX_BUCKETS, 100),
         week_start: i8::try_from(view.u64_or(aggregate::WEEK_START, 1)).unwrap_or(1),
+        // Kn-dev spec p10/03 R28.
+        money_rounding: core_catalogs::money::RoundingMode::parse(
+            &view.get_or(aggregate::MONEY_ROUNDING, String::new()),
+        )
+        .unwrap_or(core_catalogs::money::RoundingMode::HalfEven),
     };
     gate.aggregate_refused(collection.name(), params)?;
     let naming = aggregate::naming_parameters();
@@ -992,8 +1091,10 @@ impl<G: Gate> Call<'_, G> {
         tenant: Uuid,
     ) -> crate::formulas::Projection<'k> {
         match self.origin {
-            Origin::Http | Origin::Export => projection.opening(keys.map(AsRef::as_ref), tenant),
-            Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) => projection.withholding(),
+            Origin::Http | Origin::Export | Origin::Atomic => projection.opening(keys.map(AsRef::as_ref), tenant),
+            Origin::Tool(_) | Origin::Bulk(_) | Origin::Calculation(_) | Origin::Documents | Origin::Composed(_) => {
+                projection.withholding()
+            }
         }
     }
 }
@@ -1007,6 +1108,9 @@ enum Origin<'a> {
     Tool(&'a ToolCall<'a>),
     /// A bulk record job's row, in a savepoint of its batch's transaction (kn-dev spec p6/09 C3).
     Bulk(&'a BulkCall<'a>),
+    /// A calculation run's result row, in a savepoint of its chunk's transaction (kn-dev spec
+    /// p10/06 R10, R18): as a bulk row, with the change source `CALCULATION`.
+    Calculation(&'a CalculationCall<'a>),
     /// A document's snapshot read, in its own read-only transaction (kn-dev spec p6/12 C10): a
     /// `GET` with the request's include and sparse fieldset branches and labels, no page limits,
     /// and no sealed value opened.
@@ -1019,6 +1123,10 @@ enum Origin<'a> {
     /// savepoint of the page's transaction, as its HTTP read serves the rows (sealed values
     /// opened), with the internal page limits and no include.
     Export,
+    /// One operation of an atomic request (kn-dev spec p10/02 R7): a request's write as its caller,
+    /// every stage of the single route, in a savepoint of the request's transaction, its answer
+    /// served as the single route serves it (sealed values opened).
+    Atomic,
 }
 
 /// The collection gate a non-HTTP origin adds before the access stage (kn-dev spec p3/06 C12,
@@ -1033,6 +1141,9 @@ enum Borrow {
     /// A bulk job's row: only where [`Gate::borrows`] admits it, a read or a write; `flowAccess`
     /// is about flows and is not consulted.
     Bulk,
+    /// An atomic request's operation: only where [`Gate::borrows`] admits it; `flowAccess` is not
+    /// consulted.
+    Group,
 }
 
 /// What step 10 produced, before the commit.
@@ -1041,6 +1152,8 @@ enum Done {
     Read(Answer),
     /// A write, its events not yet committed.
     Write(core_metadata::Written),
+    /// A firing (kn-dev spec p10/01 R14): the record's write and the transition record it made.
+    Transition(Box<core_metadata::lifecycles::Fired>),
 }
 
 /// What steps 4 to 7 admitted.
@@ -1078,30 +1191,48 @@ async fn admit<G: Gate>(
     operation: Operation,
     origin: Origin<'_>,
     listing: Option<Listing<'_>>,
-    by_id: bool,
+    by_id: Option<&str>,
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
     if matches!(
         origin,
-        Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_)
+        Origin::Tool(_)
+            | Origin::Bulk(_)
+            | Origin::Calculation(_)
+            | Origin::Documents
+            | Origin::Composed(_)
+            | Origin::Atomic
     ) && !gate.permission_result(&caller, API_ACCESS)?
     {
         return Err(ApiError::unauthorized().into());
     }
     let borrow = match origin {
         Origin::Tool(call) if !call.module_read => Borrow::Flow,
-        Origin::Bulk(_) => Borrow::Bulk,
+        Origin::Bulk(_) | Origin::Calculation(_) => Borrow::Bulk,
+        Origin::Atomic => Borrow::Group,
         Origin::Http | Origin::Tool(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => Borrow::None,
     };
     let admitted = match admit_collection(gate, engine, tx, &caller, name, fresh, operation, borrow).await {
         // Kn-dev spec p8/19 R19: refused, a read of one record by id may still be of the caller's
         // own rows.
-        Err(Failure::Api(refused)) if by_id && refused.status() == StatusCode::FORBIDDEN => {
+        Err(Failure::Api(refused)) if by_id.is_some() && refused.status() == StatusCode::FORBIDDEN => {
             let resolved = engine.resolve(tx, name, fresh).await?;
             match gate.own_scope(&caller, &resolved.collection)? {
                 Some(scope) => Ok((resolved, scope)),
-                None => Err(Failure::Api(refused)),
+                None => match by_id {
+                    // Kn-dev spec p10/01 R28: a row about one record reads as that record does.
+                    Some(id) if gate.record_scope_of(name).is_some() => {
+                        match gate.subject_of(tx, &resolved.collection, id).await? {
+                            Some((subject, record)) => {
+                                let scoped = record_scope::Scoped::row(&subject, record);
+                                through(gate, engine, tx, &caller, name, fresh, &scoped).await
+                            }
+                            None => Err(Failure::Api(refused)),
+                        }
+                    }
+                    _ => Err(Failure::Api(refused)),
+                },
             }
         }
         admitted => admitted,
@@ -1172,13 +1303,29 @@ async fn through<G: Gate>(
         Err(error) => return Err(error.into()),
     };
     let mut readable = None;
-    if let (Some(target), Ok(uuid)) = (&target, Uuid::try_parse(id)) {
+    if let Some(target) = &target
+        && let Some(uuid) = scoped.subject_id.or_else(|| {
+            target
+                .collection
+                .prefixes
+                .stored_or_bare(target.collection.name(), id)
+                .ok()
+        })
+    {
         match gate.access(caller, tx, &target.collection, Operation::Read).await {
             Ok(scope) => {
                 if engine.readable(tx, &target.collection, &scope, uuid).await? {
                     readable = Some((scope, uuid));
                 }
             }
+            Err(error) if error.is_denial() => {}
+            Err(error) => return Err(error.into()),
+        }
+    } else if let (Some(target), true) = (&target, id.is_empty()) {
+        // Kn-dev spec p10/01 R28: no record named, the collection read whole.
+        match gate.access(caller, tx, &target.collection, Operation::Read).await {
+            Ok(scope) if scope.is_all() => readable = Some((scope, Uuid::nil())),
+            Ok(_) => {}
             Err(error) if error.is_denial() => {}
             Err(error) => return Err(error.into()),
         }
@@ -1221,7 +1368,7 @@ async fn admit_collection<G: Gate>(
     }
     // Kn-dev spec p3/06 C3, C12: before any preparation, and never a collection whose write takes
     // a lock or a preparation of its own transaction.
-    if borrow == Borrow::Bulk && !gate.borrows(collection.name()) {
+    if matches!(borrow, Borrow::Bulk | Borrow::Group) && !gate.borrows(collection.name()) {
         // Kn-dev spec p6/09 C3 (review S6): a collection whose write takes a lock or a
         // preparation of its own transaction is never a bulk job's.
         return Err(ApiError::forbidden(operation.action(), collection.name()).into());
@@ -1435,7 +1582,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     }
     // 4.
     let resource = match op {
-        Op::Update(id, _) | Op::Delete(id) | Op::Revert(id, _) => Some(id.as_str()),
+        Op::Update(id, _) | Op::Transition(id, _) | Op::Delete(id) | Op::Revert(id, _) => Some(id.as_str()),
         _ => None,
     };
     if operation.is_write() {
@@ -1448,10 +1595,20 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             runtime.prepare(scope.id(), call.session, &bindings).await;
         }
     }
+    let stored = resource
+        .and_then(|id| state.engine.pipeline().stored_id(call.name, id))
+        .map(|id| id.to_string());
     let (mut tx, prepared_evidence) = if operation.is_write() {
         state
             .gate
-            .begin_write(&state.db, identity, scope, call.name, resource, operation)
+            .begin_write(
+                &state.db,
+                identity,
+                scope,
+                call.name,
+                stored.as_deref().or(resource),
+                operation,
+            )
             .await?
     } else {
         (
@@ -1467,11 +1624,19 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         Entered::Read(mut answer) => {
             tx.commit().await.map_err(db_error)?;
             // Kn-dev spec p9/06 R57, R58: audited before the answer is sent, or not sent.
-            if let Some(rows) = answer.rows.take().filter(|rows| !rows.nodes.is_empty()) {
+            if let Some(rows) = answer
+                .rows
+                .take()
+                .filter(|rows| !rows.nodes.is_empty() || rows.touch.is_some())
+            {
                 state
                     .gate
-                    .ancestor_read(identity, state.engine.pipeline(), *rows)
+                    .ancestor_read(identity, state.engine.pipeline(), (*rows).clone())
                     .await?;
+                // Kn-dev spec p10/19 R12: the record-read touch, also before the answer is sent.
+                if rows.touch.is_some() {
+                    state.gate.record_read(identity, state.engine.pipeline(), *rows).await?;
+                }
             }
             return Ok(answer.respond(ctx));
         }
@@ -1484,6 +1649,8 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         tag,
         input,
     } = wrote;
+    // Kn-dev spec p10/02 R22: the registered group checks over this one write, before the commit.
+    single_write_checks(state, &mut tx, op, call.name, &written).await?;
     let receipts = state
         .engine
         .pipeline()
@@ -1526,7 +1693,11 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         return Ok(ctx.document(StatusCode::CREATED, &document.to_value()));
     }
     let created = matches!(op, Op::Create(_));
-    let status = if created { StatusCode::CREATED } else { StatusCode::OK };
+    let status = if created || matches!(op, Op::Transition(..)) {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
     let location = data
         .pointer("/links/self")
         .and_then(Value::as_str)
@@ -1662,7 +1833,10 @@ async fn within<G: Gate>(
         operation,
         call.origin,
         listing,
-        matches!((op, call.origin), (Op::Get(_), Origin::Http)),
+        match (op, call.origin) {
+            (Op::Get(id), Origin::Http) => Some(id.as_str()),
+            _ => None,
+        },
     )
     .await;
     let Admitted {
@@ -1762,9 +1936,13 @@ async fn within<G: Gate>(
         Err(failure) => return Err(explain(state, tx, &resolved, failure).await),
     };
     state.engine.check_definition(tx, &resolved).await?;
-    let mut written = match done {
+    let (mut written, fired) = match done {
         Done::Read(answer) => return Ok(Entered::Read(answer)),
-        Done::Write(written) => written,
+        Done::Write(written) => (written, None),
+        Done::Transition(fired) => {
+            let core_metadata::lifecycles::Fired { written, row } = *fired;
+            (written, Some(row))
+        }
     };
     // Spec p2/24 R11: a write response is projected like a read, by the caller's read scope, and
     // never echoes the stored row. Without READ on the written row it is a receipt.
@@ -1791,7 +1969,9 @@ async fn within<G: Gate>(
                     Some(read_scope)
                 } else {
                     // Spec p2/21 R6: the same read gives the ciphertext the scope admits.
-                    match state.engine.get_sealed(tx, collection, id, &read_scope).await {
+                    // The written record's own id is stored form; the engine takes the wire id.
+                    let wire = collection.prefixes.wire(collection.name(), id);
+                    match state.engine.get_sealed(tx, collection, &wire, &read_scope).await {
                         Ok((_, found)) => {
                             sealed = found;
                             Some(read_scope)
@@ -1814,6 +1994,8 @@ async fn within<G: Gate>(
                 state.engine.field_keys(),
                 tx.tenant().as_uuid(),
             )
+            .warm(tx, std::iter::once(&written.record))
+            .await
             .resource_sealed(&written.record, &sealed, None, read_scope, &ctx.links)?;
         if let Some(extension) = &extension {
             let ids = record_extension::ids([&resource]);
@@ -1829,6 +2011,15 @@ async fn within<G: Gate>(
     } else {
         Some(jsonapi::receipt(collection, &written.record, &ctx.links).map_err(document_error)?)
     };
+    // Kn-dev spec p10/01 R14: a firing answers with the transition record, and the record's new
+    // `ETag` in `meta.record`.
+    if let Some(row) = &fired {
+        let record_tag = read_scope
+            .as_ref()
+            .filter(|scope| scope.admits_field("updatedAt"))
+            .and_then(|_| etag::header_of(&written.record));
+        data = Some(transition_resource(row, &ctx.links, record_tag.as_ref()));
+    }
     state.engine.check_definition(tx, &resolved).await?;
     // Kn-dev spec p5/02 C3, p5/06: the lockout guard, once, after a write of a collection that can
     // change whether a method is usable and before the commit.
@@ -1907,6 +2098,7 @@ async fn within<G: Gate>(
     let tag = read_scope
         .as_ref()
         .filter(|scope| scope.admits_field("updatedAt"))
+        .filter(|_| fired.is_none())
         .and_then(|_| etag::header_of(&written.record));
     Ok(Entered::Write(Box::new(Wrote {
         written,
@@ -1986,6 +2178,129 @@ async fn record_metas<G: Gate>(
     Ok(())
 }
 
+/// The audit log's collection (kn-dev spec p10/19 R20).
+const AUDIT_EVENTS: &str = "audit-events";
+
+/// What a request for a record's trail names (kn-dev spec p10/19 R20).
+#[derive(Debug, PartialEq, Eq)]
+enum Trail {
+    /// `filter[targetType]=record` with the record's collection (`filter[targetName]`) and id.
+    Record { collection: String, id: Uuid },
+    /// A trail request whose target does not name one readable record.
+    Unreadable,
+}
+
+/// The value of `filter[<name>]` or `filter[<name>][eq]`, last wins.
+fn filter_value<'a>(params: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    let plain = format!("filter[{name}]");
+    let eq = format!("filter[{name}][eq]");
+    params
+        .iter()
+        .rev()
+        .find(|(key, _)| *key == plain || *key == eq)
+        .map(|(_, value)| value.as_str())
+}
+
+/// R20: a list of `audit-events` filtered to one record's trail (`targetType` `record` with a
+/// `targetId`): the record's collection is `targetName`. `None` for any other list.
+fn trail_target(params: &[(String, String)]) -> Option<Trail> {
+    if filter_value(params, "targetType") != Some("record") {
+        return None;
+    }
+    let id = filter_value(params, "targetId")?;
+    let (Some(collection), Ok(id)) = (filter_value(params, "targetName"), Uuid::parse_str(id)) else {
+        return Some(Trail::Unreadable);
+    };
+    Some(Trail::Record {
+        collection: collection.to_owned(),
+        id,
+    })
+}
+
+/// Kn-dev spec p10/01 R19: whether a list asks for `meta.transitions` (`withTransitions=true`).
+fn wants_transitions(params: &[(String, String)]) -> bool {
+    params
+        .iter()
+        .rev()
+        .find(|(key, _)| key == "withTransitions")
+        .is_some_and(|(_, value)| value == "true")
+}
+
+/// Kn-dev spec p10/04 R22: whether a list asks for `meta.runningBalance` (`runningBalance=true`).
+fn wants_running(params: &[(String, String)]) -> bool {
+    params
+        .iter()
+        .rev()
+        .find(|(key, _)| key == running::PARAMETER)
+        .is_some_and(|(_, value)| value == "true")
+}
+
+/// R19: `400 pageTooLarge` when a page that asks for transitions is past
+/// `lifecycles.max-list-transitions` rows.
+fn transitions_page(size: u64, cap: u64) -> Result<(), Failure> {
+    if size > cap {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "pageTooLarge",
+            format!("withTransitions=true serves at most {cap} rows per page"),
+        )
+        .with_source(kn_jsonapi::Source::Parameter("page[size]".to_owned()))
+        .into());
+    }
+    Ok(())
+}
+
+/// Kn-dev spec p10/01 R19: `meta.transitions` on the resources of a read of a collection with an
+/// active lifecycle: for each lifecycle, the state and the transitions the caller may fire now
+/// (the record's `edit` gate, the permission held explicitly, the guard on the stored values).
+/// `records` and `resources` are the same rows in the same order. Advisory: a firing re-checks.
+async fn transition_metas<G: Gate>(
+    call: &Call<'_, G>,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+    caller: &G::Caller,
+    records: &[core_metadata::store::Record],
+    resources: &mut [Value],
+) -> Result<(), Failure> {
+    let state = call.state;
+    if collection.lifecycles.is_empty() || collection.origin != core_model::Origin::User {
+        return Ok(());
+    }
+    let update = state.gate.access(caller, tx, collection, Operation::Update).await.ok();
+    let admissions = state.gate.admissions(caller, collection, Operation::Update).ok();
+    let holds = |permission: &str| {
+        admissions
+            .as_ref()
+            .and_then(|admissions| admissions.entry(collection.name()))
+            .is_some_and(|entry| entry.holds(permission))
+    };
+    for (record, resource) in records.iter().zip(resources.iter_mut()) {
+        let id = record
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| Uuid::parse_str(id).ok());
+        let may_edit = match (&update, id) {
+            (Some(scope), Some(id)) => state.engine.readable(tx, collection, scope, id).await?,
+            _ => false,
+        };
+        let guards = if may_edit {
+            state.engine.transition_guards(tx.tenant(), collection, record).await?
+        } else {
+            std::collections::BTreeMap::new()
+        };
+        let listed = core_metadata::lifecycles::listing(collection, record, may_edit, &holds, &guards);
+        if let Some(object) = resource.as_object_mut() {
+            let slot = object
+                .entry("meta")
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+            if let Some(meta) = slot.as_object_mut() {
+                meta.insert("transitions".into(), Value::Array(listed));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn perform<G: Gate>(
     call: &Call<'_, G>,
@@ -2026,36 +2341,43 @@ async fn perform<G: Gate>(
         caller,
     };
     // A write needs an actor; a read does not. A record tool's is the run's (kn-dev spec p3/06 C5).
-    let request = || match (actor, admissions, call.origin) {
-        (Some(actor), Some(admissions), Origin::Http | Origin::Composed(_)) => {
-            Ok(
+    let request =
+        || match (actor, admissions, call.origin) {
+            (Some(actor), Some(admissions), Origin::Http | Origin::Composed(_) | Origin::Atomic) => Ok(
                 Request::caller(actor, admissions, Some(ctx.request_id.as_str()), client.as_ref())
                     .within(call.session)
                     .with_lookups(&lookups)
                     .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
+            ),
+            (Some(actor), Some(admissions), Origin::Bulk(bulk)) => {
+                Ok(
+                    Request::bulk(actor, admissions, Some(ctx.request_id.as_str()), bulk.job)
+                        .within(call.session)
+                        .with_lookups(&lookups)
+                        .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
+                )
+            }
+            (Some(actor), Some(admissions), Origin::Calculation(calc)) => {
+                Ok(
+                    Request::calculation(actor, admissions, Some(ctx.request_id.as_str()), calc.run)
+                        .within(call.session)
+                        .with_lookups(&lookups)
+                        .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
+                )
+            }
+            (Some(actor), Some(admissions), Origin::Tool(tool)) => Ok(Request::workflow(
+                actor,
+                admissions,
+                Some(ctx.request_id.as_str()),
+                tool.run,
+                collection.name(),
+                tool.literal,
             )
-        }
-        (Some(actor), Some(admissions), Origin::Bulk(bulk)) => {
-            Ok(
-                Request::bulk(actor, admissions, Some(ctx.request_id.as_str()), bulk.job)
-                    .within(call.session)
-                    .with_lookups(&lookups)
-                    .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
-            )
-        }
-        (Some(actor), Some(admissions), Origin::Tool(tool)) => Ok(Request::workflow(
-            actor,
-            admissions,
-            Some(ctx.request_id.as_str()),
-            tool.run,
-            collection.name(),
-            tool.literal,
-        )
-        .within(call.session)
-        .with_lookups(&lookups)
-        .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000))),
-        _ => Err(ApiError::unauthorized()),
-    };
+            .within(call.session)
+            .with_lookups(&lookups)
+            .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000))),
+            _ => Err(ApiError::unauthorized()),
+        };
     // The caller's entry for this collection: a write has one, or fails closed.
     let entry = || {
         admissions
@@ -2091,9 +2413,30 @@ async fn perform<G: Gate>(
         actor: actor.cloned(),
         correlation: Some(ctx.request_id.as_str().to_owned()),
         client: client.clone(),
+        touch: None,
     });
     let written = match op {
         Op::List => {
+            // Kn-dev spec p10/19 R20: a record's trail needs read access to that record, else `404`.
+            if collection.name() == AUDIT_EVENTS
+                && let Some(trail) = trail_target(params)
+            {
+                let readable = match &trail {
+                    Trail::Record { collection: target, id } => {
+                        record_extension::Reader::readable(&lookups, tx, target, &[*id])
+                            .await?
+                            .contains(id)
+                    }
+                    Trail::Unreadable => false,
+                };
+                if !readable {
+                    return Err(EngineError::RecordNotFound {
+                        collection: "audit-events".to_owned(),
+                        id: filter_value(params, "targetId").unwrap_or_default().to_owned(),
+                    }
+                    .into());
+                }
+            }
             // 9.
             let in_max = usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX);
             // Spec p2/03: the include paths, resolved before any query runs.
@@ -2101,12 +2444,25 @@ async fn perform<G: Gate>(
             let included = scanned(call, tx, collection, caller, scope, params, &["sort"]).await?;
             let related = match call.origin {
                 Origin::Http => related_sorts(call, tx, collection, caller, scope, params).await?,
-                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => {
-                    std::collections::BTreeMap::new()
-                }
+                Origin::Tool(_)
+                | Origin::Bulk(_)
+                | Origin::Calculation(_)
+                | Origin::Documents
+                | Origin::Composed(_)
+                | Origin::Export
+                | Origin::Atomic => std::collections::BTreeMap::new(),
             };
             let mut query =
                 grammar::parse_with_related_sorts(params, collection, in_max, &related).map_err(ApiError::from)?;
+            // Kn-dev spec p10/04 R22: a running balance reads the ledger's fixed order.
+            let running = match (&collection.ledger, wants_running(params)) {
+                (Some(spec), true) => {
+                    let code = running::check(collection, spec, params, &query).map_err(ApiError::from)?;
+                    query.sort = running::order(collection, spec).map_err(ApiError::from)?;
+                    Some((spec, code))
+                }
+                _ => None,
+            };
             // Kn-dev spec p2/42 R11, R14: every step of a walk meets the read scope.
             let depth = view.u64_or(HIERARCHY_MAX_DEPTH, core_query::hierarchy::DEFAULT_MAX_DEPTH);
             core_query::hierarchy::bind(&mut query.filters, scope.conditions(), depth);
@@ -2117,13 +2473,20 @@ async fn perform<G: Gate>(
                     default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
                     max_size: view.u64_or(PAGE_SIZE_MAX_HTTP, 200),
                 },
-                Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export => {
-                    PageLimits {
-                        default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
-                        max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
-                    }
-                }
+                Origin::Tool(_)
+                | Origin::Bulk(_)
+                | Origin::Calculation(_)
+                | Origin::Documents
+                | Origin::Composed(_)
+                | Origin::Export
+                | Origin::Atomic => PageLimits {
+                    default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
+                    max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
+                },
             };
+            let with_transitions =
+                matches!(call.origin, Origin::Http) && wants_transitions(params) && !collection.lifecycles.is_empty();
+            let transition_cap = view.u64_or(core_metadata::lifecycles::MAX_LIST_TRANSITIONS, 100);
             if let Some(after) = query.page_after.as_deref() {
                 // Kn-dev spec ops/db-query-load C1–C4: a cursor page, HTTP only.
                 if !matches!(call.origin, Origin::Http) {
@@ -2138,15 +2501,23 @@ async fn perform<G: Gate>(
                 let position = core_query::cursor::decode(&target, &order, after).map_err(ApiError::from)?;
                 let sized = Page::parse(None, query.page_size.as_deref(), &limits);
                 let size = sized.size;
+                if with_transitions {
+                    transitions_page(size, transition_cap)?;
+                }
                 let found = state
                     .engine
                     .list_after(tx, &target, &query, &order, position.as_ref(), size)
                     .await?;
-                let projection = call.sealing(
-                    crate::formulas::Projection::new(collection, call.formula)?,
-                    state.engine.field_keys(),
-                    tx.tenant().as_uuid(),
-                );
+                let projection = call
+                    .sealing(
+                        crate::formulas::Projection::new(collection, call.formula)?,
+                        state.engine.field_keys(),
+                        tx.tenant().as_uuid(),
+                    )
+                    .warm(tx, found.records.iter())
+                    .await
+                    .unseal(&found.sealed)
+                    .await;
                 let mut resources = found
                     .records
                     .iter()
@@ -2157,6 +2528,9 @@ async fn perform<G: Gate>(
                     .collect::<Result<Vec<_>, _>>()?;
                 if query.fields.is_none() {
                     computed_into(state, tx, collection, caller, &mut resources).await?;
+                }
+                if with_transitions {
+                    transition_metas(call, tx, collection, caller, &found.records, &mut resources).await?;
                 }
                 state.gate.label_relationships(tx, collection, &mut resources).await?;
                 omit_listed(collection, &mut resources);
@@ -2187,19 +2561,31 @@ async fn perform<G: Gate>(
                 return Ok(Done::Read(Answer::of(document).at(rows)));
             }
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
-            if let Origin::Tool(_) | Origin::Bulk(_) | Origin::Documents | Origin::Composed(_) | Origin::Export =
-                call.origin
+            if with_transitions {
+                transitions_page(page.size, transition_cap)?;
+            }
+            if let Origin::Tool(_)
+            | Origin::Bulk(_)
+            | Origin::Calculation(_)
+            | Origin::Documents
+            | Origin::Composed(_)
+            | Origin::Export = call.origin
             {
                 // Kn-dev spec p3/06 C9: one row ahead instead of a count; no include.
                 let ahead = state
                     .engine
                     .list_ahead(tx, &scope.view(collection), &query, &page)
                     .await?;
-                let projection = call.sealing(
-                    crate::formulas::Projection::new(collection, call.formula)?,
-                    state.engine.field_keys(),
-                    tx.tenant().as_uuid(),
-                );
+                let projection = call
+                    .sealing(
+                        crate::formulas::Projection::new(collection, call.formula)?,
+                        state.engine.field_keys(),
+                        tx.tenant().as_uuid(),
+                    )
+                    .warm(tx, ahead.records.iter())
+                    .await
+                    .unseal(&ahead.sealed)
+                    .await;
                 let mut resources = ahead
                     .records
                     .iter()
@@ -2223,11 +2609,16 @@ async fn perform<G: Gate>(
             }
             // 10.
             let listed = state.engine.list(tx, &scope.view(collection), &query, &page).await?;
-            let projection = call.sealing(
-                crate::formulas::Projection::new(collection, call.formula)?,
-                state.engine.field_keys(),
-                tx.tenant().as_uuid(),
-            );
+            let projection = call
+                .sealing(
+                    crate::formulas::Projection::new(collection, call.formula)?,
+                    state.engine.field_keys(),
+                    tx.tenant().as_uuid(),
+                )
+                .warm(tx, listed.records.iter())
+                .await
+                .unseal(&listed.sealed)
+                .await;
             let mut resources = listed
                 .records
                 .iter()
@@ -2238,6 +2629,37 @@ async fn perform<G: Gate>(
                 .collect::<Result<Vec<_>, _>>()?;
             if query.fields.is_none() {
                 computed_into(state, tx, collection, caller, &mut resources).await?;
+            }
+            if with_transitions {
+                transition_metas(call, tx, collection, caller, &listed.records, &mut resources).await?;
+            }
+            if let Some((spec, code)) = &running {
+                let ids: Vec<String> = listed
+                    .records
+                    .iter()
+                    .filter_map(|r| r.get("id").and_then(Value::as_str).map(str::to_owned))
+                    .collect();
+                let max = view.u64_or(running::MAX_ROWS, running::DEFAULT_MAX_ROWS);
+                let sums = running::balances(tx, collection, spec, &query.filters, scope, &ids, max).await?;
+                let exponent = collection
+                    .field(&spec.amount)
+                    .and_then(|f| f.currency_table().exponent(code))
+                    .unwrap_or(2);
+                for (record, resource) in listed.records.iter().zip(resources.iter_mut()) {
+                    let sum = record
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .and_then(|id| sums.get(id))
+                        .and_then(|sum| sum.parse::<i128>().ok());
+                    if let (Some(sum), Some(object)) = (sum, resource.as_object_mut()) {
+                        let slot = object
+                            .entry("meta")
+                            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                        if let Some(meta) = slot.as_object_mut() {
+                            meta.insert("runningBalance".into(), running::money_object(sum, exponent, code));
+                        }
+                    }
+                }
             }
             state.gate.label_relationships(tx, collection, &mut resources).await?;
             omit_listed(collection, &mut resources);
@@ -2271,6 +2693,10 @@ async fn perform<G: Gate>(
                     state.engine.field_keys(),
                     tx.tenant().as_uuid(),
                 )
+                .warm(tx, std::iter::once(&record))
+                .await
+                .unseal(std::iter::once(&sealed))
+                .await
                 .resource_sealed(&record, &sealed, fields.as_ref(), scope, &ctx.links)?;
             let mut data = data;
             if fields.is_none() {
@@ -2278,9 +2704,20 @@ async fn perform<G: Gate>(
             }
             if matches!(call.origin, Origin::Http)
                 && collection.origin == core_model::Origin::User
-                && let Ok(id) = Uuid::parse_str(id)
+                && let Ok(id) = collection.prefixes.stored_or_bare(collection.name(), id)
             {
                 record_metas(call, tx, collection, caller, id, &mut data).await?;
+            }
+            if matches!(call.origin, Origin::Http) {
+                transition_metas(
+                    call,
+                    tx,
+                    collection,
+                    caller,
+                    std::slice::from_ref(&record),
+                    std::slice::from_mut(&mut data),
+                )
+                .await?;
             }
             if matches!(call.origin, Origin::Http | Origin::Documents) {
                 state
@@ -2291,6 +2728,25 @@ async fn perform<G: Gate>(
             let mut document = json!({ "data": data });
             if let Some(rows) = rows.as_mut() {
                 rows.add(collection, std::slice::from_ref(&record));
+                // Kn-dev spec p10/19 R12: a get by a profile marked `reads-and-writes`.
+                if collection.origin == core_model::Origin::User
+                    && let Some(Actor::User { user_id, .. }) = actor
+                    && let Ok(record_id) = collection.prefixes.stored_or_bare(collection.name(), id)
+                    && core_metadata::touch::tenant_mode_of(tx, *user_id)
+                        .await
+                        .map_err(|e| ApiError::busy(&e.to_string()))?
+                        >= core_metadata::touch::READS_AND_WRITES
+                {
+                    rows.touch = Some(core_metadata::touch::ReadTouch {
+                        user: *user_id,
+                        record: record_id,
+                        node: record
+                            .get(core_model::tree::ORG_NODE_FIELD)
+                            .and_then(Value::as_str)
+                            .and_then(|node| Uuid::parse_str(node).ok())
+                            .unwrap_or_else(|| tx.node()),
+                    });
+                }
             }
             if let Some(included) = included {
                 included
@@ -2349,7 +2805,7 @@ async fn perform<G: Gate>(
             if !scope.is_all() {
                 return Err(ApiError::forbidden(op.operation().action(), collection.name()).into());
             }
-            let filter = history_filter(params)?;
+            let filter = history_filter(params, collection)?;
             let page = history_page(params, view);
             let found = state
                 .engine
@@ -2358,7 +2814,14 @@ async fn perform<G: Gate>(
             let data = found
                 .versions
                 .iter()
-                .map(|v| jsonapi::version(collection, &v.record_id.to_string(), v, &ctx.links))
+                .map(|v| {
+                    jsonapi::version(
+                        collection,
+                        &collection.prefixes.wire(collection.name(), &v.record_id.to_string()),
+                        v,
+                        &ctx.links,
+                    )
+                })
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(document_error)?;
             let data = omit_versions(collection, data);
@@ -2449,6 +2912,25 @@ async fn perform<G: Gate>(
                 .await
                 .map_err(|e| redacted(e, entry().ok().as_deref()))
                 .map_err(|e| Failure::from(e).at_relationships(&relationships))?
+        }
+        Op::Transition(id, bytes) => {
+            let (_, _, firing) = body::transition(bytes)?;
+            definition(Some(id), None)?;
+            let if_match = etag::if_match(&head.headers);
+            let fired = state
+                .engine
+                .transition(
+                    tx,
+                    &request()?,
+                    collection,
+                    id,
+                    &firing,
+                    if_match.as_deref(),
+                    scope.conditions(),
+                )
+                .await
+                .map_err(|e| redacted(e, entry().ok().as_deref()))?;
+            return Ok(Done::Transition(Box::new(fired)));
         }
         Op::Revert(id, bytes) => {
             // Spec p2/30 § 4: no restore of a record, answered before anything reads a version.
@@ -2750,6 +3232,21 @@ impl<G: Gate> record_extension::Reader for CallerReader<'_, G> {
         })
     }
 
+    fn wire_id<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<String, ApiError>> {
+        Box::pin(async move {
+            match self.engine.resolve(tx, collection, Fresh::Registry).await {
+                Ok(resolved) => Ok(resolved.collection.prefixes.wire(collection, &id.to_string())),
+                Err(EngineError::CollectionNotFound(_)) => Ok(id.to_string()),
+                Err(error) => Err(error.into()),
+            }
+        })
+    }
+
     fn readable<'a>(
         &'a self,
         tx: &'a mut TenantTx<'_>,
@@ -2926,8 +3423,9 @@ impl Includes {
                 .get(&(target.name().to_owned(), id.to_owned()))
                 .cloned()
                 .unwrap_or_default();
+            projection.ensure_row(&sealed).await;
             let mut value = projection.resource_sealed(record, &sealed, fields.as_ref(), target_scope, links)?;
-            jsonapi::link_to_many(&mut value, &found.to_many);
+            jsonapi::link_to_many(&mut value, &found.to_many, &collection.prefixes);
             // A sparse fieldset of the type names fields only: no computed attribute (C5).
             if !self.fieldsets.contains_key(target.name())
                 && let Some(extension) = call.state.extension(target.name())
@@ -2954,10 +3452,10 @@ impl Includes {
         match document.get_mut("data") {
             Some(Value::Array(resources)) => {
                 for value in resources {
-                    jsonapi::link_to_many(value, &found.to_many);
+                    jsonapi::link_to_many(value, &found.to_many, &collection.prefixes);
                 }
             }
-            Some(value) => jsonapi::link_to_many(value, &found.to_many),
+            Some(value) => jsonapi::link_to_many(value, &found.to_many, &collection.prefixes),
             None => {}
         }
         if let Value::Object(map) = document {
@@ -3204,6 +3702,83 @@ pub async fn create<G: Gate>(
     bytes: Bytes,
 ) -> Response {
     handle(&state, request_id, head, &collection, Op::Create(bytes)).await
+}
+
+/// `POST /{slug}/api/record-transitions` (kn-dev spec p10/01 R14): fires one transition on one
+/// record. The body names the record, so the write is the record collection's own entry.
+pub async fn record_transition<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    bytes: Bytes,
+) -> Response {
+    // A caller with no subject is refused before the body is read.
+    match state.gate.identify(&head).await {
+        Ok(identity) if state.gate.subject(&identity).is_none() => {
+            return context(request_id, &head, &state.settings).error(ApiError::no_credential());
+        }
+        Err(error) => return context(request_id, &head, &state.settings).error(error),
+        Ok(_) => {}
+    }
+    match body::transition(&bytes) {
+        Ok((collection, id, _)) => handle(&state, request_id, head, &collection, Op::Transition(id, bytes)).await,
+        Err(error) => context(request_id, &head, &state.settings).error(error),
+    }
+}
+
+/// `GET /{slug}/api/record-transitions`: the generic list of the collection (kn-dev spec p10/01
+/// R28); the create's own path would otherwise answer a `GET` `405`, since a static path wins
+/// over `/{slug}/api/{collection}` for every method.
+pub async fn record_transitions_list<G: Gate>(
+    state: State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Response {
+    list(
+        state,
+        request_id,
+        head,
+        Path((slug, core_model::RECORD_TRANSITIONS.to_owned())),
+    )
+    .await
+}
+
+/// The transition record a firing wrote, as a resource object (kn-dev spec p10/01 R14, R25).
+fn transition_resource(
+    row: &core_metadata::lifecycles::FiredRow,
+    links: &LinkBuilder,
+    record_tag: Option<&HeaderValue>,
+) -> Value {
+    let id = row.id.to_string();
+    let to_one =
+        |kind: &str, id: Option<Uuid>| json!({ "data": id.map(|id| json!({ "type": kind, "id": id.to_string() })) });
+    let mut resource = json!({
+        "type": "record-transitions",
+        "id": id,
+        "attributes": {
+            "collection": row.collection,
+            "lifecycle": row.lifecycle,
+            "transition": row.transition,
+            "fromState": row.from_state,
+            "toState": row.to_state,
+            "reason": row.reason,
+            "effectiveDate": row.effective_date,
+            "recordVersion": row.record_version,
+            "changeSource": row.change_source,
+        },
+        "relationships": {
+            "record": { "data": { "type": row.collection, "id": row.record_id } },
+            "actor": to_one("users", row.actor),
+            "flowRun": to_one("flow-runs", row.flow_run),
+            "approvalRequest": to_one("approval-requests", row.approval_request),
+        },
+        "links": { "self": links.path(&["record-transitions", &id]) },
+    });
+    if let Some(tag) = record_tag {
+        resource["meta"] = json!({ "record": { "etag": String::from_utf8_lossy(tag.as_bytes()) } });
+    }
+    resource
 }
 
 /// `GET /{slug}/api/{collection}/{id}`.
@@ -3500,6 +4075,19 @@ pub enum ToolOperation {
     Aggregate(Vec<(String, String)>),
     /// `GET /{collection}/{id}`.
     Get(String),
+    /// `POST /record-transitions` for the record `id` with this JSON:API document (kn-dev spec
+    /// p10/01 R21): the collection is the record's.
+    Transition(String, Bytes),
+}
+
+impl ToolOperation {
+    /// Whether the operation writes.
+    pub fn is_write(&self) -> bool {
+        matches!(
+            self,
+            Self::Create(_) | Self::Update(..) | Self::Delete(_) | Self::Transition(..)
+        )
+    }
 }
 
 /// One record tool call of the record entry.
@@ -3572,10 +4160,66 @@ pub async fn tool_call<G: Gate>(
     tx: &mut TenantTx<'_>,
     call: &ToolCall<'_>,
 ) -> Result<ToolAnswer, ApiError> {
+    tool_call_in(state, identity, ready, tx, call, true, None).await
+}
+
+/// [`tool_call`] for one write of a group (kn-dev spec p10/02 R25: a flow's `record.transaction`):
+/// the registered group checks are not run over this write alone; the caller runs them once over
+/// the whole group ([`run_group_checks`]).
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn grouped_tool_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &ToolCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    tool_call_in(state, identity, ready, tx, call, false, None).await
+}
+
+/// [`grouped_tool_call`] under the group's one `session` (kn-dev spec p10/04 R10: a flow's
+/// `ledger.post` stamps each entry on it, as the atomic route does).
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn session_tool_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &ToolCall<'_>,
+    session: &core_metadata::extensions::WriteSession,
+) -> Result<ToolAnswer, ApiError> {
+    tool_call_in(state, identity, ready, tx, call, false, Some(session)).await
+}
+
+/// The registered group checks (kn-dev spec p10/02 R22) once over `touched`, in `tx`.
+///
+/// # Errors
+/// The first check's refusal: its error and the operation it names.
+pub async fn run_group_checks<G: Gate>(
+    state: &RecordsState<G>,
+    tx: &mut TenantTx<'_>,
+    touched: &[core_metadata::Touched],
+) -> Result<(), core_metadata::Refusal> {
+    state.engine.pipeline().group_checks().run(tx, touched).await
+}
+
+async fn tool_call_in<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &ToolCall<'_>,
+    checks: bool,
+    session: Option<&core_metadata::extensions::WriteSession>,
+) -> Result<ToolAnswer, ApiError> {
     if call.module_read && !matches!(call.operation, ToolOperation::List(_) | ToolOperation::Get(_)) {
         let action = match call.operation {
             ToolOperation::Create(_) => Operation::Create,
-            ToolOperation::Update(..) => Operation::Update,
+            ToolOperation::Update(..) | ToolOperation::Transition(..) => Operation::Update,
             ToolOperation::Delete(_) => Operation::Delete,
             ToolOperation::List(_) | ToolOperation::Aggregate(_) | ToolOperation::Get(_) => Operation::Read,
         };
@@ -3590,10 +4234,75 @@ pub async fn tool_call<G: Gate>(
         call.slug,
         call.collection,
         &call.operation,
-        call.correlation_id,
+        request_id_of(call.correlation_id),
         origin,
+        EntryExtra {
+            checks: checks && call.operation.is_write(),
+            session,
+            ..EntryExtra::default()
+        },
     )
     .await
+}
+
+/// The request id a run's, job's or command's id names (kn-dev spec p3/06 C11).
+fn request_id_of(id: Uuid) -> RequestId {
+    RequestId::parse(&id.to_string()).unwrap_or_else(RequestId::generate)
+}
+
+/// What a non-HTTP caller adds to the synthetic request of [`entry_call`].
+#[derive(Clone, Copy, Default)]
+struct EntryExtra<'a> {
+    /// The write's `If-Match`.
+    if_match: Option<&'a str>,
+    /// The request's `User-Agent`, for the audit client.
+    user_agent: Option<&'a HeaderValue>,
+    /// The request's one session (kn-dev spec p10/02 R8, R11), else the call has its own.
+    session: Option<&'a core_metadata::extensions::WriteSession>,
+    /// Whether the call runs the group checks over its one write (kn-dev spec p10/02 R22).
+    checks: bool,
+}
+
+/// What a write of `op` did to its record, as the group checks name it (kn-dev spec p10/02 R22).
+fn touched_by(op: &Op, collection: &str, written: &core_metadata::Written) -> Option<core_metadata::Touched> {
+    use core_metadata::group_check::Change;
+    let (change, id) = match op {
+        Op::Create(_) => (Change::Add, None),
+        Op::Update(id, _) | Op::Revert(id, _) => (Change::Update, Some(id.clone())),
+        Op::Delete(id) => (Change::Remove, Some(id.clone())),
+        _ => return None,
+    };
+    let id = id.or_else(|| written.record.get("id").and_then(Value::as_str).map(str::to_owned))?;
+    // The group checks read stored ids (kn-dev spec p10/09 R30).
+    let id = crate::body::stored_text(&id);
+    Some(core_metadata::Touched {
+        operation: 0,
+        collection: collection.to_owned(),
+        id,
+        change,
+    })
+}
+
+/// The registered group checks over one write (kn-dev spec p10/02 R22: none is skipped on the
+/// single route); a refusal is the write's own refusal, answered.
+async fn single_write_checks<G: Gate>(
+    state: &RecordsState<G>,
+    tx: &mut TenantTx<'_>,
+    op: &Op,
+    collection: &str,
+    written: &core_metadata::Written,
+) -> Result<(), ApiError> {
+    let checks = state.engine.pipeline().group_checks();
+    if checks.is_empty() {
+        return Ok(());
+    }
+    let Some(touched) = touched_by(op, collection, written) else {
+        return Ok(());
+    };
+    checks
+        .run(tx, &[touched])
+        .await
+        .map_err(|refusal| ApiError::from(*refusal.error))
 }
 
 /// The record entry for a record tool's or a bulk row's `operation` on `collection`, with
@@ -3607,8 +4316,9 @@ async fn entry_call<G: Gate>(
     slug: &str,
     collection: &str,
     operation: &ToolOperation,
-    correlation_id: Uuid,
+    request_id: RequestId,
     origin: Origin<'_>,
+    extra: EntryExtra<'_>,
 ) -> Result<ToolAnswer, ApiError> {
     let (method, path, op, params) = match operation {
         ToolOperation::Create(bytes) => (
@@ -3647,6 +4357,12 @@ async fn entry_call<G: Gate>(
             Op::Get(id.clone()),
             &[][..],
         ),
+        ToolOperation::Transition(id, bytes) => (
+            axum::http::Method::POST,
+            "record-transitions".to_owned(),
+            Op::Transition(id.clone(), bytes.clone()),
+            &[][..],
+        ),
     };
     // Kn-dev spec p9/06 R18 with p9/03 R36, p9/05 R25: a run or bulk row below the root is refused
     // a `root` collection, the unscoped forms and a `root-write` write before any read, as the
@@ -3681,16 +4397,25 @@ async fn entry_call<G: Gate>(
         );
     }
     // The route's own query parameters and an empty header set: no `If-Match`, no client.
+    let mut headers = axum::http::HeaderMap::new();
+    // Kn-dev spec p10/02 R7: an atomic operation's `meta.ifMatch` is its `If-Match`; the request's
+    // `User-Agent` is the audit client's.
+    if let Some(tag) = extra.if_match.and_then(|tag| HeaderValue::from_str(tag).ok()) {
+        headers.insert(header::IF_MATCH, tag);
+    }
+    if let Some(agent) = extra.user_agent {
+        headers.insert(header::USER_AGENT, agent.clone());
+    }
     let head = RequestHead {
         method,
         uri: target
             .parse()
             .map_err(|_| ApiError::from(EngineError::CollectionNotFound(collection.to_owned())))?,
-        headers: axum::http::HeaderMap::new(),
+        headers,
     };
-    let request_id = RequestId::parse(&correlation_id.to_string()).unwrap_or_else(RequestId::generate);
     let ctx = context(request_id, &head, &state.settings);
-    let session = core_metadata::extensions::WriteSession::new();
+    let own_session = core_metadata::extensions::WriteSession::new();
+    let session = extra.session.unwrap_or(&own_session);
     let entry = Call {
         state,
         ctx: &ctx,
@@ -3702,13 +4427,22 @@ async fn entry_call<G: Gate>(
         op: &op,
         params,
         origin,
-        session: &session,
+        session,
     };
     let mut fresh = Fresh::Registry;
     loop {
         let savepoint = tx.savepoint().await.map_err(db_error)?;
         let failure = match within(&entry, tx, None, fresh).await {
             Ok(entered) => {
+                // Kn-dev spec p10/02 R22: a single write hands the group checks one entry; a group's
+                // caller runs them once over the whole group.
+                if extra.checks
+                    && let Entered::Write(wrote) = &entered
+                    && let Err(error) = single_write_checks(state, tx, &op, collection, &wrote.written).await
+                {
+                    tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+                    return Err(error);
+                }
                 tx.release_savepoint(savepoint).await.map_err(db_error)?;
                 return Ok(match entered {
                     Entered::Read(answer) => ToolAnswer {
@@ -3782,8 +4516,61 @@ pub async fn bulk_call<G: Gate>(
         call.slug,
         call.collection,
         &call.operation,
-        call.job,
+        request_id_of(call.job),
         origin,
+        EntryExtra {
+            checks: call.operation.is_write(),
+            ..EntryExtra::default()
+        },
+    )
+    .await
+}
+
+// ---- Calculation runs (kn-dev spec p10/06 R10, R18) ----------------------------------------
+
+/// One result row of a calculation run at the record entry: a create as the run's owner, in a
+/// savepoint of the chunk's transaction.
+#[derive(Debug)]
+pub struct CalculationCall<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The output collection.
+    pub collection: &'a str,
+    /// What the row asks.
+    pub operation: ToolOperation,
+    /// The run: a write's `CALCULATION` source and `correlationId`.
+    pub run: Uuid,
+}
+
+/// **The record entry's part for one result row** (kn-dev spec p10/06 R10, R18, R22): `call` as
+/// `identity` (the run's owner, a run identity), in `tx` (the chunk's transaction), through the
+/// route's own steps ([`within`]) with `Origin::Calculation`: as [`bulk_call`], and the write's
+/// request is [`Request::calculation`]. Nothing is committed; each attempt runs in a nested
+/// savepoint.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn calculation_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &CalculationCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &call.operation,
+        request_id_of(call.run),
+        Origin::Calculation(call),
+        EntryExtra {
+            checks: call.operation.is_write(),
+            ..EntryExtra::default()
+        },
     )
     .await
 }
@@ -3830,8 +4617,12 @@ pub async fn composed_call<G: Gate>(
         call.slug,
         call.collection,
         &ToolOperation::Create(call.body.clone()),
-        call.request,
+        request_id_of(call.request),
         Origin::Composed(call.id),
+        EntryExtra {
+            checks: true,
+            ..EntryExtra::default()
+        },
     )
     .await
 }
@@ -3858,8 +4649,114 @@ pub async fn composed_update<G: Gate>(
         call.slug,
         call.collection,
         &ToolOperation::Update(id.to_owned(), call.body.clone()),
-        call.request,
+        request_id_of(call.request),
         Origin::Composed(None),
+        EntryExtra {
+            checks: true,
+            ..EntryExtra::default()
+        },
+    )
+    .await
+}
+
+// ---- Atomic requests (kn-dev spec p10/02) --------------------------------------------------
+
+/// One operation of an atomic request at the record entry (kn-dev spec p10/02 R7).
+#[derive(Debug)]
+pub struct AtomicCall<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The collection.
+    pub collection: &'a str,
+    /// What the operation asks: a create, an update or a delete.
+    pub operation: ToolOperation,
+    /// The write's `If-Match` (`meta.ifMatch`).
+    pub if_match: Option<&'a str>,
+    /// The request's id: every write's `correlationId` (R8, R23).
+    pub request_id: RequestId,
+    /// The request's `User-Agent`, for the audit client.
+    pub user_agent: Option<&'a HeaderValue>,
+    /// The request's one instant and module-call budget (R8, R11).
+    pub session: &'a core_metadata::extensions::WriteSession,
+}
+
+/// **One operation of an atomic request** (kn-dev spec p10/02 R7, R10): `POST`, `PATCH` or
+/// `DELETE /{collection}[/{id}]` as `identity` in `tx` (the request's transaction, which the
+/// caller commits), through every stage of the single route, with the request's one
+/// [`core_metadata::extensions::WriteSession`]. The answer is the stored record as `GET` serves
+/// it. Nothing is committed; each attempt runs in a nested savepoint, so a failed operation leaves
+/// the transaction as it was before it. The group checks are not run: the caller runs them once.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn atomic_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &AtomicCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    let operation = match &call.operation {
+        ToolOperation::Create(_) => Operation::Create,
+        ToolOperation::Update(..) | ToolOperation::Transition(..) => Operation::Update,
+        ToolOperation::Delete(_) => Operation::Delete,
+        ToolOperation::List(_) | ToolOperation::Aggregate(_) | ToolOperation::Get(_) => {
+            return Err(ApiError::forbidden(Operation::Read.action(), call.collection));
+        }
+    };
+    state.gate.group_write_refused(identity, call.collection, operation)?;
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &call.operation,
+        call.request_id.clone(),
+        Origin::Atomic,
+        EntryExtra {
+            if_match: call.if_match,
+            user_agent: call.user_agent,
+            session: Some(call.session),
+            checks: false,
+        },
+    )
+    .await
+}
+
+/// **A read of the ledger routes** (kn-dev spec p10/04 R16): `GET /{collection}` with `call`'s query
+/// as the caller, in `tx`, through every stage of the single route's read. A reversal reads the
+/// group it reverses this way, so profile, field security and reach decide what it sees.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn read_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &AtomicCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    if !matches!(call.operation, ToolOperation::List(_)) {
+        return Err(ApiError::forbidden(Operation::Read.action(), call.collection));
+    }
+    entry_call(
+        state,
+        identity,
+        ready,
+        tx,
+        call.slug,
+        call.collection,
+        &call.operation,
+        call.request_id.clone(),
+        Origin::Atomic,
+        EntryExtra {
+            if_match: None,
+            user_agent: call.user_agent,
+            session: Some(call.session),
+            checks: false,
+        },
     )
     .await
 }
@@ -3954,6 +4851,111 @@ pub async fn documents_read<G: Gate>(
                     "the definition of {} changed twice",
                     read.collection
                 )));
+            }
+        }
+    }
+}
+
+/// One read of a data snapshot's capture (kn-dev spec p10/07 R10): a record by id (or by a config
+/// type's natural key) or one page of a filtered list, with `params`.
+#[derive(Debug)]
+pub struct SnapshotRead<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The collection (a config type is a system collection).
+    pub collection: &'a str,
+    /// The record's id or natural key; `None` is a list read.
+    pub id: Option<&'a str>,
+    /// `filter[..]`, `sort`, `page[size]` and `fields[..]` parameters.
+    pub params: Vec<(String, String)>,
+    /// The request's id.
+    pub request: Uuid,
+}
+
+/// **The record entry's part for a capture** (kn-dev spec p10/07 R10): the same read as
+/// [`documents_read`] (every stage of a request's `GET`, `API_ACCESS` required, **no field key**:
+/// a sealed value is never opened, a withheld field has no value), for one record or one list
+/// page. The caller's read-only `TenantTx` carries the capture's isolation.
+///
+/// # Errors
+/// The route's answer: `404` for a record that does not exist or that the caller cannot read.
+pub async fn snapshot_read<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    read: &SnapshotRead<'_>,
+) -> Result<Value, ApiError> {
+    match read.id {
+        Some(id) => {
+            let one = DocumentsRead {
+                slug: read.slug,
+                collection: read.collection,
+                id,
+                params: read.params.clone(),
+                request: read.request,
+            };
+            documents_read(state, identity, ready, tx, &one).await
+        }
+        None => {
+            let op = Op::List;
+            let mut target = format!("/{}/api/{}", read.slug, read.collection);
+            if !read.params.is_empty() {
+                target.push('?');
+                target.push_str(
+                    &url::form_urlencoded::Serializer::new(String::new())
+                        .extend_pairs(&read.params)
+                        .finish(),
+                );
+            }
+            let head = RequestHead {
+                method: axum::http::Method::GET,
+                uri: target
+                    .parse()
+                    .map_err(|_| ApiError::from(EngineError::CollectionNotFound(read.collection.to_owned())))?,
+                headers: axum::http::HeaderMap::new(),
+            };
+            let request_id = RequestId::parse(&read.request.to_string()).unwrap_or_else(RequestId::generate);
+            let ctx = context(request_id, &head, &state.settings);
+            let session = core_metadata::extensions::WriteSession::new();
+            let entry = Call {
+                state,
+                ctx: &ctx,
+                head: &head,
+                identity,
+                view: &ready.view,
+                formula: &ready.formula,
+                name: read.collection,
+                op: &op,
+                params: &read.params,
+                origin: Origin::Documents,
+                session: &session,
+            };
+            let mut fresh = Fresh::Registry;
+            loop {
+                let savepoint = tx.savepoint().await.map_err(db_error)?;
+                let failure = match within(&entry, tx, None, fresh).await {
+                    Ok(Entered::Read(answer)) => {
+                        tx.release_savepoint(savepoint).await.map_err(db_error)?;
+                        return Ok(answer.document);
+                    }
+                    Ok(Entered::Write(_)) => {
+                        tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+                        return Err(ApiError::internal(&"a capture's read wrote"));
+                    }
+                    Err(failure) => failure,
+                };
+                tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+                match failure {
+                    Failure::Api(error) => return Err(error),
+                    Failure::Stale if fresh == Fresh::Registry => fresh = Fresh::Database { lock: false },
+                    Failure::Stale => {
+                        return Err(ApiError::busy(&format!(
+                            "the definition of {} changed twice",
+                            read.collection
+                        )));
+                    }
+                }
             }
         }
     }
@@ -4351,4 +5353,49 @@ async fn seed_attempt<G: Gate>(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod trail_tests {
+    use super::*;
+
+    fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    }
+
+    /// R20: only a list filtered to `targetType` `record` and a `targetId` is a trail; one without
+    /// the record's collection or with an id that is no id is refused as unreadable.
+    #[test]
+    fn a_trail_names_one_record() {
+        let id = Uuid::now_v7();
+        let found = trail_target(&params(&[
+            ("filter[targetType][eq]", "record"),
+            ("filter[targetId]", &id.to_string()),
+            ("filter[targetName]", "widgets"),
+        ]));
+        assert_eq!(
+            found,
+            Some(Trail::Record {
+                collection: "widgets".into(),
+                id
+            })
+        );
+        assert_eq!(trail_target(&params(&[("filter[eventType]", "x")])), None);
+        assert_eq!(trail_target(&params(&[("filter[targetType]", "record")])), None);
+        assert_eq!(
+            trail_target(&params(&[
+                ("filter[targetType]", "record"),
+                ("filter[targetId]", &id.to_string())
+            ])),
+            Some(Trail::Unreadable)
+        );
+        assert_eq!(
+            trail_target(&params(&[
+                ("filter[targetType]", "record"),
+                ("filter[targetId]", "nope"),
+                ("filter[targetName]", "widgets")
+            ])),
+            Some(Trail::Unreadable)
+        );
+    }
 }

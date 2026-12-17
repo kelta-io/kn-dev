@@ -243,7 +243,7 @@
     {
       "key": "core.audit.retention",
       "displayName": "Audit retention",
-      "description": "Deletes the tenant's audit entries older than audit.retention-days and lowers its audit storage usage; receipts stay. An armed run that deleted entries writes audit.retention-applied. Dry-run counts only (audit.retention.dry-run).",
+      "description": "Deletes the tenant's sealed audit blocks, per retention class, whose newest entry is older than the class's window (audit.retention.by-class, else audit.retention-days), oldest first and whole blocks only; leaves the chain's anchor and lowers the audit storage usage; receipts stay. An armed run that deleted entries writes audit.retention-applied per class. Dry-run counts only (audit.retention.dry-run).",
       "owner": "core",
       "scopes": [
         "tenant",
@@ -342,6 +342,108 @@
         "backoffSeconds": 60
       },
       "since": "p3/04"
+    },
+    {
+      "key": "core.atomic.idempotency.retention",
+      "displayName": "Idempotency key retention",
+      "description": "Deletes atomic-request idempotency keys, with their stored answers, older than atomic.idempotency-ttl-hours; a newer key stays. Dry-run counts only (atomic.idempotency-retention.dry-run).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/02"
+    },
+    {
+      "key": "core.lifecycles.retention",
+      "displayName": "Transition record retention",
+      "description": "Deletes stage-history rows (record-transitions) older than lifecycles.transition-retention-days; 0 keeps them all. Dry-run counts only (lifecycles.transition-retention.dry-run). Writes no event (kn-dev spec p10/01 R27).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/01"
     },
     {
       "key": "core.org-node.export-expiry",
@@ -589,6 +691,368 @@
         "backoffSeconds": 60
       },
       "since": "p6/12"
+    },
+    {
+      "key": "core.analytics.maintain",
+      "displayName": "Analytics maintenance",
+      "description": "Retires deprecated analytics declarations at their sunset, revokes expired analytics grants, and prunes tombstones past analytics.tombstone.retention-days. The tombstone prune only counts (dryRun true) until the scheduled job's armed parameter is true (kn-dev spec p10/17 R16, R24, R30).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "armed": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "retired",
+          "expiredGrants",
+          "prunedTombstones",
+          "dryRun",
+          "matchedTombstones"
+        ],
+        "properties": {
+          "retired": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expiredGrants": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "prunedTombstones": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "matchedTombstones": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/17"
+    },
+    {
+      "key": "core.analytics.index",
+      "displayName": "Analytics cursor index",
+      "description": "Builds, with CREATE INDEX CONCURRENTLY and without blocking writers, the extraction cursor index of a table over analytics.index.sync-rows rows, then applies the declaration that waited (status applying) again so it returns to active or deprecated (kn-dev spec p10/17 R20).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "indexed",
+          "completed"
+        ],
+        "properties": {
+          "indexed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "completed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 3600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 300
+      },
+      "since": "p10/17"
+    },
+    {
+      "key": "core.analytics.health",
+      "displayName": "Analytics health",
+      "description": "Every analytics.health.interval-seconds: the catalog self-check of the published schemas (an unsafe one is revoked and its declaration blocked), drift against the stored contract with the repair of a missing view, freshness, and the replica lag when KN_ANALYTICS_REPLICA_URL is set. The metrics carry no tenant, view or column label (kn-dev spec p10/17 R34-R38).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "checked",
+          "blocked",
+          "reapplied",
+          "repaired",
+          "stale",
+          "drifted"
+        ],
+        "properties": {
+          "checked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blocked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reapplied": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "repaired": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stale": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "drifted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 300,
+      "retry": {
+        "maxAttempts": 2,
+        "backoffSeconds": 30
+      },
+      "since": "p10/17"
+    },
+    {
+      "key": "core.snapshots.retention",
+      "displayName": "Snapshot retention",
+      "description": "Deletes data snapshots whose retainUntil is past and that no LOOKUP field references, each with its items and a data-snapshot.deleted event (reason retention, the digest, never content). Never a dry run; matched and deleted count snapshots (kn-dev spec p10/07 R20, R21).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/07"
+    },
+    {
+      "key": "core.connectors.retention",
+      "displayName": "Connector request retention",
+      "description": "Deletes finished connector requests past their expiry (connectors.requests.retention-days). A request that is not finished is never deleted. A dry run until the scheduled job's armed parameter is true (kn-dev spec p10/16 R19).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "armed": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/16"
+    },
+    {
+      "key": "core.calculations.retention",
+      "displayName": "Calculation run retention",
+      "description": "Deletes final CANCELLED, FAILED and VERIFY runs older than calc.retention.max-age-days (those that wrote no result rows) and, when calc.inputs.keep-days-after-close is set, the stored inputs of CLOSED runs older than that. A CLOSED run is never deleted. With both settings empty it does nothing (kn-dev spec p10/06 R29).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/06"
+    },
+    {
+      "key": "core.llm-calls.retention",
+      "displayName": "LLM call retention",
+      "description": "Deletes llm-calls rows (never one still STARTED) and llm-recordings older than llm.calls.keep-days, in bounded batches (kn-dev spec p10/12 R26).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/12"
     },
     {
       "key": "flow.run",
@@ -881,6 +1345,364 @@
         "backoffSeconds": 60
       },
       "since": "p9/10"
+    },
+    {
+      "key": "core.audit.seal",
+      "displayName": "Audit seal",
+      "description": "Seals the tenant's unsealed audit entries into a signed Merkle block per retention class (spec p10/19 R26): when the oldest is older than audit.chain.seal-seconds or audit.chain.max-block-rows are waiting. An idle tenant seals nothing. Each block enqueues audit.block-sealed.",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "blocks",
+          "rows"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 300,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 30
+      },
+      "since": "p10/19"
+    },
+    {
+      "key": "core.audit.rotate-signing-key",
+      "displayName": "Audit signing key rotation",
+      "description": "Rotates the platform's audit signing key when the active one is older than audit.chain.signing-key-max-age-days (spec p10/19 R27); the old public key stays. Idempotent: a run on any tenant's schedule rotates at most once per age window.",
+      "owner": "core",
+      "scopes": [
+        "tenant",
+        "platform"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rotated"
+        ],
+        "properties": {
+          "rotated": {
+            "type": "boolean"
+          },
+          "kid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "timeoutSeconds": 120,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/19"
+    },
+    {
+      "key": "core.protection.rewrap-keys",
+      "displayName": "Data key re-wrap",
+      "description": "Moves this tenant's and the platform's data key rows off the configured key-encryption key (protection.kek-ref, or the key ring's current master) onto it, through the key provider; no value changes (spec p10/18 R25). Idempotent.",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "changed"
+        ],
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/18"
+    },
+    {
+      "key": "core.protection.rotate-keys",
+      "displayName": "Data key rotation",
+      "description": "Gives this tenant's and the platform's data keys that are older than protection.dek.max-age-days, or sealed more than protection.dek.max-seals times, a new active key; the old one keeps decrypting (spec p10/18 R22).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rotated"
+        ],
+        "properties": {
+          "rotated": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/18"
+    },
+    {
+      "key": "core.protection.rewrap-values",
+      "displayName": "Protected value re-seal",
+      "description": "Seals every protected field value and vault secret of this tenant that is off its owner's active data key under it, without changing updatedAt, versions or events (spec p10/18 R24).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "complete"
+        ],
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 3600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/18"
+    },
+    {
+      "key": "core.retention.apply",
+      "displayName": "Retention apply",
+      "description": "Erases the records every active retention policy has expired: anonymize or delete, each through the erasure operation, held records skipped and counted (kn-dev spec p10/08 R8). Dry-run counts only (retention.policies.dry-run).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "policies",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "collection",
+                "policy",
+                "matched",
+                "erased",
+                "deleted",
+                "anonymized",
+                "held",
+                "sealed",
+                "locked",
+                "failed"
+              ],
+              "properties": {
+                "collection": {
+                  "type": "string"
+                },
+                "policy": {
+                  "type": "string"
+                },
+                "matched": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "erased": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "deleted": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "anonymized": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "held": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "sealed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "locked": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 3600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/08"
+    },
+    {
+      "key": "core.erasure.plan",
+      "displayName": "Erasure plan",
+      "description": "Computes the set of every PLANNING erasure request and counts and moves it from PLANNING to PLANNED (kn-dev spec p10/08 R21).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "erased": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/08"
+    },
+    {
+      "key": "core.erasure.execute",
+      "displayName": "Erasure execute",
+      "description": "Erases the set of every due CONFIRMED (and resumable RUNNING) erasure request in dependency order, in pages, resumable from its cursor, and writes its report (kn-dev spec p10/08 R25).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "erased": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 3600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p10/08"
     }
   ]
 }

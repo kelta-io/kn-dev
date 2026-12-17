@@ -3,10 +3,10 @@ import { type ApiClient, createApiClient } from '../http/client.ts';
 import { parseBaseUrl } from '../http/destination.ts';
 import { tokenSession } from '../http/session.ts';
 import { generateTypes } from './generate.ts';
-import { schemasFromApi, schemasFromDir } from './sources.ts';
+import { schemasFromApi, schemasFromDir, schemasFromOpenApi } from './sources.ts';
 
 const USAGE =
-  'Usage: kn-sdk-types (--base-url <https://host/slug> [--token-env NAME] | --schemas <dir>) --out <file> [--check]';
+  'Usage: kn-sdk-types (--base-url <https://host/slug> | --from-openapi <https://host/slug>) [--token-env NAME] | --schemas <dir> --out <file> [--check]';
 export async function main(
   args: readonly string[],
   environment: Readonly<Record<string, string | undefined>> = process.env,
@@ -20,9 +20,10 @@ export async function main(
       check = true;
       continue;
     }
+
     if (
       key === undefined ||
-      !['--base-url', '--schemas', '--out', '--token-env'].includes(key) ||
+      !['--base-url', '--from-openapi', '--schemas', '--out', '--token-env'].includes(key) ||
       options.has(key) ||
       args[index + 1] === undefined ||
       args[index + 1]?.startsWith('--')
@@ -33,12 +34,16 @@ export async function main(
     options.set(key, args[index + 1] ?? '');
     index += 1;
   }
-  const base = options.get('--base-url'),
+  // R24: `--from-openapi <url>` reads the tenant OpenAPI document of that workspace in place of
+  // `collection-definitions`.
+  const fromOpenApi = options.has('--from-openapi');
+  const base = options.get('--base-url') ?? options.get('--from-openapi'),
     directory = options.get('--schemas'),
     output = options.get('--out');
   if (
     !output ||
     (base === undefined) === (directory === undefined) ||
+    (fromOpenApi && options.has('--base-url')) ||
     (directory !== undefined && options.has('--token-env'))
   ) {
     console.error(USAGE);
@@ -61,7 +66,10 @@ export async function main(
     }
   }
   try {
-    const inputs = client === undefined ? await schemasFromDir(directory ?? '') : await schemasFromApi(client);
+    const inputs =
+      client === undefined
+        ? await schemasFromDir(directory ?? '')
+        : await (fromOpenApi ? schemasFromOpenApi(client) : schemasFromApi(client));
     const generated = generateTypes(inputs);
     if (check) {
       let current: string | undefined;

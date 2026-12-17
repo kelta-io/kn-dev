@@ -313,6 +313,29 @@
               "items": {
                 "$ref": "principal-permissions.v1.schema.json#/$defs/resource"
               }
+            },
+            "meta": {
+              "type": "object",
+              "properties": {
+                "impersonation": {
+                  "type": "object",
+                  "description": "(kn-dev spec p10/14 R50) Present only on a request with an impersonation token: who acts as the caller and in which mode. Absent otherwise. `expiresAt` is not served: no assertion names it (deviation D1); the shell has it from the answer that opened the impersonation.",
+                  "required": ["by", "mode"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "by": {
+                      "type": "object",
+                      "required": ["id", "displayName"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {"type": "string", "format": "uuid", "description": "The staff user."},
+                        "displayName": {"type": ["string", "null"], "description": "Their display name, null if core cannot read them."}
+                      }
+                    },
+                    "mode": {"enum": ["read-only", "read-write"]}
+                  }
+                }
+              }
             }
           }
         }

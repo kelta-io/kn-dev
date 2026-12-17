@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use core_model::SystemCollectionRegistry;
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
-use kn_db::ddl::{CatalogColumn, CatalogConstraint, CatalogIndex, CatalogTable, ConstraintKind, names};
+use kn_db::ddl::{CatalogColumn, CatalogConstraint, CatalogIndex, CatalogTable, ConstraintKind, ExpressionPart, names};
 use kn_db::{DataCatalog, DdlOp, SchemaName};
 use uuid::Uuid;
 
@@ -47,15 +47,22 @@ fn projects() -> UserCollection {
         display_name: None,
         display_field: None,
         unique_constraints: Vec::new(),
+        range_keys: Vec::new(),
+        ledger: None,
+        erasure_delete_allowed: true,
         field_types: Vec::new(),
+        currencies: None,
         owner_field: None,
         owner_scope: None,
         owner_scope_reads: None,
         rules: Vec::new(),
+        seals: Vec::new(),
+        lifecycles: Vec::new(),
         extensions: Vec::new(),
         track_history: false,
         flow_access: core_model::FlowAccess::Write,
         icon: None,
+        id_prefix: None,
         tree: core_model::Tree::default(),
     }
 }
@@ -220,6 +227,131 @@ fn unique_keys_are_created_and_orphans_reported() {
             .others
             .iter()
             .any(|i| i.object == format!("index {stale}") && i.action == Action::Orphaned)
+    );
+}
+
+/// Kn-dev spec p2/48 R11, R12: a missing `rk_` constraint is created, one that is not the item's
+/// is rebuilt, a matching one is left alone, and one no item names is reported and kept.
+#[test]
+fn range_keys_are_created_rebuilt_and_orphans_reported() {
+    let mut ranged = projects();
+    ranged.fields.push(field("validFrom", "valid_from", "DATE"));
+    ranged.fields.push(field("validTo", "valid_to", "DATE"));
+    ranged.range_keys = vec![core_model::RangeItem {
+        key: vec!["title".into()],
+        from: "validFrom".into(),
+        to: "validTo".into(),
+        scope: core_model::UniqueScope::Node,
+    }];
+    let name = names::range_key(
+        "projects",
+        &["title".to_owned()],
+        "valid_from",
+        "valid_to",
+        kn_db::RangeKind::Date,
+        kn_db::UniqueScope::Node,
+    );
+    let created = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[ranged.clone()],
+        &DataCatalog::default(),
+    );
+    let last = created.ops.last().unwrap();
+    assert_eq!(last.0.object, format!("constraint {name}"));
+    assert_eq!(last.0.action, Action::Create);
+    assert!(matches!(
+        &last.1,
+        DdlOp::CreateRangeKey { key, from, to, kind: kn_db::RangeKind::Date, .. }
+            if key == &["title"] && from == "valid_from" && to == "valid_to"
+    ));
+
+    let catalog = |constraints: Vec<CatalogConstraint>| {
+        let mut tables = BTreeMap::new();
+        tables.insert(
+            "projects".to_owned(),
+            CatalogTable {
+                constraints,
+                ..CatalogTable::default()
+            },
+        );
+        DataCatalog {
+            schema_exists: true,
+            tables,
+        }
+    };
+    let exclusion = |name: &str, columns: &[&str]| CatalogConstraint {
+        name: name.to_owned(),
+        kind: ConstraintKind::Exclusion,
+        columns: columns.iter().map(|c| (*c).to_owned()).collect(),
+        references: None,
+        referenced_columns: Vec::new(),
+        on_delete: None,
+        set_null_columns: Vec::new(),
+        expression: None,
+    };
+    let creates = |diff: &Diff| {
+        diff.ops
+            .iter()
+            .filter(|(_, op)| matches!(op, DdlOp::CreateRangeKey { .. } | DdlOp::DropRangeKey { .. }))
+            .count()
+    };
+    // A matching constraint is left alone.
+    let kept = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[ranged.clone()],
+        &catalog(vec![exclusion(&name, &["tenant_id", "org_node_id", "title"])]),
+    );
+    assert_eq!(creates(&kept), 0);
+    // One of that name on other columns is dropped and made again.
+    let rebuilt = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[ranged.clone()],
+        &catalog(vec![exclusion(&name, &["tenant_id", "title"])]),
+    );
+    let ops: Vec<&DdlOp> = rebuilt
+        .ops
+        .iter()
+        .map(|(_, op)| op)
+        .filter(|op| matches!(op, DdlOp::CreateRangeKey { .. } | DdlOp::DropRangeKey { .. }))
+        .collect();
+    assert!(matches!(
+        ops[..],
+        [DdlOp::DropRangeKey { .. }, DdlOp::CreateRangeKey { .. }]
+    ));
+    assert!(
+        rebuilt
+            .ops
+            .iter()
+            .all(|(item, _)| item.object != format!("constraint {name}") || item.action == Action::Update)
+    );
+    // A constraint no item names is reported and kept; the item's own is created beside it.
+    let orphan = names::range_key(
+        "projects",
+        &["title".to_owned()],
+        "valid_from",
+        "valid_to",
+        kn_db::RangeKind::DateTime,
+        kn_db::UniqueScope::Node,
+    );
+    let reported = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[ranged],
+        &catalog(vec![exclusion(&orphan, &["tenant_id", "org_node_id", "title"])]),
+    );
+    assert_eq!(creates(&reported), 1);
+    assert!(
+        reported
+            .others
+            .iter()
+            .any(|i| i.object == format!("constraint {orphan}") && i.action == Action::Orphaned)
     );
 }
 
@@ -392,4 +524,84 @@ fn report_lines() {
         },
     };
     insta::assert_snapshot!(report.lines().join("\n"));
+}
+
+/// Kn-dev spec p10/11 R34: a `filterKeys` entry added to an existing `DEFINED_VALUES` field makes
+/// reconcile create that key's expression index (and only it: the pin's index is there already);
+/// a second run over the result finds nothing to create.
+#[test]
+fn a_filter_key_added_to_an_existing_field_creates_its_index() {
+    let mut with_keys = projects();
+    let mut details = field("details", "details", "DEFINED_VALUES");
+    details.attributes.type_config = Some(
+        serde_json::from_value(serde_json::json!({
+            "select": {"country": "title"},
+            "filterKeys": [{"key": "age", "type": "INTEGER"}],
+        }))
+        .unwrap(),
+    );
+    with_keys.fields.push(details);
+    let mut without_keys = with_keys.clone();
+    without_keys.fields.last_mut().unwrap().attributes.type_config =
+        Some(serde_json::from_value(serde_json::json!({"select": {"country": "title"}})).unwrap());
+    let creates = |diff: &Diff| -> Vec<ExpressionPart> {
+        diff.ops
+            .iter()
+            .filter_map(|(_, op)| match op {
+                DdlOp::CreateExpressionIndex { part, .. } => Some(part.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    // The field as it was: the pin's index only.
+    let first = diff(
+        Uuid::nil(),
+        &schema(),
+        &registry(),
+        &[without_keys],
+        &DataCatalog::default(),
+    );
+    assert_eq!(creates(&first), [ExpressionPart::Set]);
+    // The table as that left it, then the config gains a key.
+    let index = |name: String| CatalogIndex {
+        name,
+        unique: false,
+        columns: Vec::new(),
+        backs_constraint: false,
+    };
+    let table = CatalogTable {
+        columns: ["created_at", "title", "details"]
+            .iter()
+            .map(|name| CatalogColumn {
+                name: (*name).into(),
+                data_type: if *name == "details" { "jsonb" } else { "text" }.into(),
+                not_null: false,
+                default: None,
+            })
+            .collect(),
+        indexes: vec![index(names::expression_index(
+            "projects",
+            "details",
+            &ExpressionPart::Set,
+        ))],
+        ..CatalogTable::default()
+    };
+    let mut tables = BTreeMap::new();
+    tables.insert("projects".to_owned(), table);
+    let actual = DataCatalog {
+        schema_exists: true,
+        tables,
+    };
+    let second = diff(Uuid::nil(), &schema(), &registry(), &[with_keys.clone()], &actual);
+    let created = creates(&second);
+    assert_eq!(created.len(), 1, "{created:?}");
+    assert!(matches!(&created[0], ExpressionPart::Key { key, .. } if key == "age"));
+    // With the key's index there too, nothing is left to create.
+    let mut done = actual.clone();
+    done.tables
+        .get_mut("projects")
+        .unwrap()
+        .indexes
+        .push(index(names::expression_index("projects", "details", &created[0])));
+    assert!(creates(&diff(Uuid::nil(), &schema(), &registry(), &[with_keys], &done)).is_empty());
 }

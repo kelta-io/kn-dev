@@ -135,7 +135,7 @@ pub(super) async fn index(h: &Harness, record: Uuid) -> Outcome {
 
 pub(super) async fn ticket(h: &Harness, attributes: Value) -> Uuid {
     let created = h.create("tickets", attributes).await;
-    Uuid::parse_str(created["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(created["id"].as_str().unwrap()).unwrap()
 }
 
 async fn indexed_ticket(h: &Harness, attributes: Value) -> Uuid {
@@ -1491,7 +1491,7 @@ async fn tickets_at_nodes(h: &Harness) -> (super::tree::Tree, BTreeMap<&'static 
     let mut ids = BTreeMap::new();
     for (name, node) in [("r", t.root), ("a", t.a), ("a1", t.a1), ("b", t.b)] {
         let id = h.at("tickets", node, json!({"subject": format!("delta {name}")})).await;
-        let id = Uuid::try_parse(&id).unwrap();
+        let id = crate::testing::parse_any(&id).unwrap();
         index(h, id).await;
         ids.insert(name, id);
     }
@@ -1533,7 +1533,7 @@ async fn out_of_reach_rows_do_not_crowd_out(pool: PgPoolOptions, connect: PgConn
                 json!({"subject": "delta delta delta", "body": "delta delta"}),
             )
             .await;
-        index(&h, Uuid::try_parse(&id).unwrap()).await;
+        index(&h, crate::testing::parse_any(&id).unwrap()).await;
     }
     let (server, _) = search_server(&h).await;
     let url = search_url(&server, &[("filter[text]", "delta"), ("page[size]", "2")]);

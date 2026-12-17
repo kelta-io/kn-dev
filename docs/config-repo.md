@@ -117,6 +117,21 @@ Any delete, reset, replace or access change stops at `plan`. A person then:
 A digest that differs from a fresh plan refuses the run. An environment without reviewers so
 applies only non-destructive plans unattended.
 
+### Adding a range key over existing rows
+
+A `rangeKeys` item added to a collection that already holds overlapping rows fails: in the
+console with `400 rangeOverlap`, in a git apply as a failed apply step after the merge (a plan
+cannot see the rows). Query first. For a key `plan` with `startsOn` and `endsOn` on table `<t>`
+(DATE columns, closed ranges; use `tstzrange(from, to, '[)')` for DATETIME):
+
+```sql
+SELECT a.id, b.id FROM "<t>" a JOIN "<t>" b
+  ON a.id < b.id AND a.tenant_id = b.tenant_id AND a.plan = b.plan
+ AND daterange(a.starts_on, a.ends_on, '[]') && daterange(b.starts_on, b.ends_on, '[]');
+```
+
+Fix the pairs it lists (and any row whose end is before its start), then apply.
+
 ## Managed by git
 
 Set the tenant's `config.managed-by-git`:

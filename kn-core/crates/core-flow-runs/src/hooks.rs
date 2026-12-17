@@ -323,12 +323,13 @@ impl LaunchOrRetry {
                 format!("the flow runs against records of {collection}"),
             )]));
         }
+        let wire_id = context.collection.prefixes.wire(collection, named);
         let read = context
             .pipeline
             .input_only(FLOW_RUNS)
             .and_then(|input| input.get(LAUNCH_RECORD))
             .map(|value| value.expose().clone())
-            .filter(|value| value.get("id").and_then(Value::as_str) == Some(named));
+            .filter(|value| value.get("id").and_then(Value::as_str) == Some(wire_id.as_str()));
         read.map(Some).ok_or(WriteError::NotFound)
     }
 

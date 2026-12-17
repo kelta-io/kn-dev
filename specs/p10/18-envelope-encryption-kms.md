@@ -1,6 +1,11 @@
 # P10.18 — Envelope encryption with an external KMS: per-tenant data keys, rotation, revoke
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice: it changes the keys behind every protected
+> **Status:** 🟢 Built (2026-12-16): the key hierarchy, v2 envelopes, DB directory, KMS adapter,
+> cache and broadcast, jobs, operator commands, the stand-in, the HTTP admin API (`data-keys`,
+> `data-key-actions`, R27-R32), the event-type contracts, the compose overlay and the acceptance
+> cases. Not emitted yet (catalog and contract only): `data-key.provider-denied`,
+> `key-provider.unavailable` and `key-provider.recovered`; the breaker's state is the
+> `kn_kms_breaker_state` metric meanwhile. Earlier: ⚪ Draft (2026-12-15). Security slice: it changesSecurity slice: it changes the keys behind every protected
 > value, the vault, the module signing keys and the custom-host certificate keys, and adds a trust
 > dependency on an external system. Craig reviews the spec; the reviewer bot reviews it too.
 > **Repos:** kn-core (`core-protection`, `core-vault`, `core-modules`, `core-jobs`, `kn-core`
@@ -291,3 +296,27 @@ amended to the KEK/DEK split), `.claude/docs/stacks.md` (the KMS overlay), `.cla
 by this slice), `inventory/features.yaml` (three rows), this status line. A **security PR**: it
 changes `core-protection`, `core-vault`, the module and certificate key paths and adds list
 entries (R43), so it waits for Craig's review (CLAUDE.md rule 10).
+
+
+## Implementation outcomes (2026-12-16)
+
+- **R16.** A write's ensure (`FieldKeys::ensure_seal`) runs at the start of create and update,
+  before any row is read or locked; a read's projection runs in the read transaction and holds no
+  row lock. Startup steps that seal through the cache-only path (module signing keys) warm the
+  platform's vault key first (`Rings::load`, `rotate`); the test harness attaches a real
+  `DbDirectory` with the local KEK.
+- **R19 payload.** The broadcast is the generic `CacheInvalidated {cache: "data-key", key: <owner>}`
+  on `kn.inval.data-key.<tenantId|platform>`, not `{dekId, state}`: a receiver clears the owner's
+  entries and reads the state again. Contract: `cache-invalidated.v1.schema.json`.
+- **Platform key creation** happens at startup before the outbox is loaded: it commits without an
+  audit entry or broadcast. Tenant key creation, rotation, revoke, restore, destroy and rewrap emit
+  their `data-key.*` audit entry in the state-change transaction.
+- **Admin API.** `tenant` is the URL tenant; a refusal is logged as a `FAILED` action row and
+  answered 409 (`CONFIRMATION_MISMATCH`, `DATA_KEY_IN_USE`, `DATA_KEY_DESTROYED`,
+  `KEY_PROVIDER_REFUSES`) or 503 `KEY_UNAVAILABLE` with `Retry-After`. `destroy` reuses
+  `keys_in_use` (R26). Revoke sets `destroy_after` from `protection.min-revoked-days`; restore
+  clears it.
+- **R14 warning.** In `kms` mode, startup logs one `warn` with the count of keys still wrapped by
+  the `local` provider (`DbDirectory::warn_local_wrapped`).
+- **R36.** `kn_kms_breaker_state` and `kn_data_key_cache_total{result}` are observable instruments
+  registered at startup (`protection::metrics`).

@@ -1,0 +1,54 @@
+# Kelta Next notifications (kn-dev spec p10/13). JSON:API 1.1 exactly (kn-dev spec p2/40, through `kn-jsonapi`), under kn-notify's
+# `/api/` segment `notify`. Errors use the JSON:API error envelope (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next notifications
+  version: 1.0.0
+  description: |
+    One send of a notification to one recipient on every channel the person allows (kn-dev spec p10/13 R25-R29). The template is rendered once per channel before anything is stored; a bad variable or part fails the whole send `400` at its pointer. A caller names a `recipient` user or a chat `target`, never an address (R54).
+    
+    Send, in this order: (1) spec p2/40's negotiation and write rules; (2) attributes (`400` at the pointer with the field's code; `400 unknownChannelPart` is the template's); exactly one of `recipient` and `target`; (3) `SEND_NOTIFICATIONS` and an `ACTIVE` user (`403`); (4) an `ACTIVE` tenant (`404`); (5) the hourly caps of R51 (`429 SEND_LIMIT_EXCEEDED`); (6) a named target is a key of the chat provider's `targets` (`422 TARGET_UNKNOWN`); (7) the recipient an `ACTIVE` user (`409 RECIPIENT_INACTIVE`, nothing written); (8) a send naming only a channel the tenant switched off (`409 CHANNEL_DISABLED`, `409 PUSH_DISABLED` for push), only a channel at its cap (`429 CHANNEL_LIMIT_EXCEEDED`); (9) the variant and its variables (`400 UNKNOWN_TEMPLATE`, `VALIDATION_FAILED`, `TEMPLATE_RENDER_FAILED`); (10) `201` with a delivery per channel considered.
+
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/notify/notifications:
+    post:
+      operationId: sendNotification
+      x-kn-agent: {expose: tool, tier: plan, gate: {system: SEND_NOTIFICATIONS}}
+      summary: Sends one notification to one recipient on the allowed channels (steps 1-10 above).
+      x-kn-caller: admin
+      x-kn-tree: {scope: root-only}
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/notify/notification.v1.schema.json#/$defs/create' }
+      responses:
+        '201':
+          description: The send and its deliveries; `replayed` is true for a repeated idempotency key.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/notification.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; kn-notify reads the caller from the edge's `Kn-Assertion`.

@@ -20,6 +20,20 @@
       "setupCategory": "administration",
       "sortOrder": 60,
       "enabled": true
+    },
+    {
+      "name": "kn-notify.inbox",
+      "path": "/m/kn-notify/inbox",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "kn-notify.inbox"
+      },
+      "title": "Inbox",
+      "description": "The signed-in user's notifications",
+      "icon": "bell",
+      "enabled": true
     }
   ]
 }

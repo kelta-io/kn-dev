@@ -11,6 +11,7 @@ code with the result the sandbox's check gives for it.
 | `kn-extension/log.wit` | `log.write`: lines for the platform operator |
 | `kn-extension/records.wit` | `records.get` and `records.find`: reads as the install's service principal |
 | `kn-extension/hooks.wit`, `validators.wit` | the exports |
+| `kn-extension/calculator.wit`, `calculation.wit` | the calculator export and the world `calculation` (kn-dev spec p10/06 R3): `calculate(input: string) -> calculation-verdict`, imports `log` only |
 | `kn-extension/write.wit` | the world `write`, the only world a module implements |
 | `kn-extension/javascript.wit`, `js-engine.wit` | the world of kn's JavaScript engine; not for modules |
 

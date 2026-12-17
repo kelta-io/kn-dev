@@ -511,6 +511,246 @@
       "exposure": "client"
     },
     {
+      "key": "calendar.default",
+      "label": "Default calendar",
+      "description": "The key of the calendar every surface that takes a `calendar` and gets none uses (kn-dev spec p10/20 R2): the nearest org node's value wins. Null: such a call is `400 calendarNotSpecified`. A calendar a value names cannot be deleted.",
+      "category": "calendar",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant",
+        "org-node"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "calendar.max-depth",
+      "label": "Calendar chain depth",
+      "description": "The longest chain of a calendar and its parents (kn-dev spec p10/20 R3).",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "calendar.max-range-days",
+      "label": "Calendar range",
+      "description": "The most days one evaluation walks from its start (kn-dev spec p10/20 R11): past it `400 calendarRangeTooLarge`. A tenant or tier value may only lower the inherited one.",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 31,
+        "maximum": 36600,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 3660,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "calendar.max-shift-days",
+      "label": "Calendar shift",
+      "description": "The most consecutive non-working days one step of a search crosses before `422 CALENDAR_NO_WORKING_DAY` (kn-dev spec p10/20 R11).",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 7,
+        "maximum": 366
+      },
+      "default": 31,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "calendar.max-list",
+      "label": "Calendar list size",
+      "description": "The most periods one `periods` evaluation returns (kn-dev spec p10/20 R10).",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 366,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "calendar.max-batch",
+      "label": "Calendar batch size",
+      "description": "The most dates one evaluation request that lists answers (kn-dev spec p10/20 R28).",
+      "category": "calendar",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "quota.calendars",
+      "label": "Calendars",
+      "description": "Calendars the tenant keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "calendars"
+      }
+    },
+    {
+      "key": "quota.calendar-rules-per-calendar",
+      "label": "Calendar rules per calendar",
+      "description": "Work-week rules one calendar keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "calendar-rules",
+        "per": "calendar"
+      }
+    },
+    {
+      "key": "quota.calendar-days-per-calendar",
+      "label": "Calendar days per calendar",
+      "description": "Holiday and extra-working-day rows one calendar keeps (kn-dev spec p10/20 R6, R28). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "calendar-days",
+        "per": "calendar"
+      }
+    },
+    {
+      "key": "quota.schedules-per-calendar",
+      "label": "Period schedules per calendar",
+      "description": "Period schedules one calendar keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "period-schedules",
+        "per": "calendar"
+      }
+    },
+    {
+      "key": "quota.cutoff-rules-per-calendar",
+      "label": "Cutoff rules per calendar",
+      "description": "Cutoff rules one calendar keeps (kn-dev spec p10/20 R28). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "cutoff-rules",
+        "per": "calendar"
+      }
+    },
+    {
       "key": "query.aggregate.avg-scale",
       "label": "Average digits",
       "description": "The fractional digits an aggregate's average is rounded to, half to even.",
@@ -2229,6 +2469,188 @@
         "maximum": 1000
       },
       "default": 100,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "metadata.seal-rules.max-per-collection",
+      "label": "Seal rules per collection",
+      "description": "How many seal rules one collection can hold. Every update and delete of a record runs every active seal rule of its collection that names the write.",
+      "category": "metadata",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "money.fx.default-source",
+      "label": "Default exchange-rate source",
+      "description": "The `source` of fx-rates a CONVERT or money.convert uses when the call names none (kn-dev spec p10/03 R15). Empty: a call must name one.",
+      "category": "money",
+      "schema": {
+        "type": ["string", "null"],
+        "maxLength": 50
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "query.aggregate.money-rounding",
+      "label": "Average of money: rounding mode",
+      "description": "How `avgOf` over a MONEY field rounds its exact quotient to the currency's exponent, once (kn-dev spec p10/03 R28).",
+      "category": "query",
+      "schema": {
+        "type": "string",
+        "enum": ["HALF_EVEN", "HALF_UP", "HALF_DOWN", "UP", "DOWN", "CEILING", "FLOOR"]
+      },
+      "default": "HALF_EVEN",
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ledger.max-group-entries",
+      "label": "Ledger entries per group",
+      "description": "The most entries one ledger posting group may hold; more is 400 maxItems (kn-dev spec p10/04 R8, R13).",
+      "category": "ledger",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ledger.running-balance.max-rows",
+      "label": "Running balance rows",
+      "description": "The most entries one runningBalance read may window; more is 400 ledgerRunningTooLarge, narrow by date (kn-dev spec p10/04 R22).",
+      "category": "ledger",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 50000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "records.auto-number.max-scopes-per-field",
+      "label": "Number series scopes per field",
+      "description": "The most scope values (counter rows) one scoped auto-number field may hold; past it an assignment is 409 SERIES_SCOPES_EXCEEDED (kn-dev spec p10/04 R30).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "defined-fields.max-items-per-set",
+      "label": "Definitions per set",
+      "description": "The most field definitions (items) one definition set may hold (kn-dev spec p10/11 R4).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "defined-fields.max-sets-per-field",
+      "label": "Definition sets per field",
+      "description": "The most definition sets one DEFINED_VALUES field may hold (kn-dev spec p10/11 R4).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "defined-fields.max-value-bytes",
+      "label": "Defined values size",
+      "description": "The most serialized bytes of one record's defined values; past it a write is 400 definedValuesTooLarge (kn-dev spec p10/11 R4).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "defined-fields.revalidate.batch",
+      "label": "Re-validation batch",
+      "description": "How many records one re-validation batch moves in a transaction (kn-dev spec p10/11 R39).",
+      "category": "records",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "metadata.range-keys.max-per-collection",
+      "label": "Range keys per collection",
+      "description": "How many range keys one collection can hold. Each is an exclusion constraint every write of the collection checks.",
+      "category": "metadata",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32
+      },
+      "default": 4,
       "allowedScopes": [
         "tenant"
       ],
@@ -7561,6 +7983,140 @@
       }
     },
     {
+      "key": "atomic.max-operations",
+      "label": "Atomic operations",
+      "description": "The most operations one POST /api/operations request or record.transaction step may hold; more is 400 at /atomic:operations (kn-dev spec p10/02 R2). A tenant may only lower it.",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "atomic.max-body-bytes",
+      "label": "Atomic request size",
+      "description": "The largest body of a POST /api/operations request, in bytes; more is 413 PAYLOAD_TOO_LARGE with meta.limit (kn-dev spec p10/02 R2).",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 16777216
+      },
+      "default": 1048576,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "atomic.max-written-rows",
+      "label": "Atomic written rows",
+      "description": "The most records one atomic request may write, cascade deletes, clears and derived writes counted; more is 422 ATOMIC_TOO_LARGE and nothing is written (kn-dev spec p10/02 R20). A tenant may only lower it.",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "atomic.deadline-ms",
+      "label": "Atomic request deadline",
+      "description": "The longest one POST /api/operations request may run; past it the transaction is dropped, nothing is written and the answer is 504 ATOMIC_TIMEOUT. Clamped to service.shutdown.deadline-ms less 2000 ms (kn-dev spec p10/02 R20).",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 28000
+      },
+      "default": 20000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "atomic.max-errors",
+      "label": "Atomic errors reported",
+      "description": "The most errors one failed atomic request collects before it stops and answers with meta.errorsTruncated (kn-dev spec p10/02 R12).",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "atomic.idempotency-ttl-hours",
+      "label": "Idempotency key lifetime",
+      "description": "How long a POST /api/operations Idempotency-Key and its stored answer are kept; core.atomic.idempotency.retention deletes older rows and a key reused after the window is a new request (kn-dev spec p10/02 R19).",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "atomic.idempotency-retention.dry-run",
+      "label": "Idempotency retention dry run",
+      "description": "core.atomic.idempotency.retention counts what it would delete and deletes nothing. A row past its window is never replayed either way (kn-dev spec p10/02 R19).",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "atomic.max-stored-response-bytes",
+      "label": "Stored answer size",
+      "description": "The largest answer stored with an idempotency key; a larger one is stored as its status and the record ids only and replays with meta.replayedCompact (kn-dev spec p10/02 R19).",
+      "category": "atomic",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "bulk.max-rows",
       "label": "Bulk job rows",
       "description": "The most data rows one bulk record job's file may hold; more is 422 BULK_TOO_MANY_ROWS (Kn-dev spec p6/09 C13). A tenant may only lower it.",
@@ -7947,6 +8503,22 @@
         "maximum": 64
       },
       "default": 2,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "api.openapi-max-bytes",
+      "label": "Tenant OpenAPI document cap",
+      "description": "The most bytes GET /api/openapi.json may answer; past it 413 OPENAPI_TOO_LARGE with a hint to request one collection with ?collection=<name> (Kn-dev spec p10/15 R23).",
+      "category": "api",
+      "schema": {
+        "type": "integer",
+        "minimum": 262144,
+        "maximum": 33554432
+      },
+      "default": 8388608,
       "allowedScopes": [
         "platform"
       ],
@@ -8649,6 +9221,394 @@
       ],
       "exposure": "platform",
       "protected": true
-    }
+    },
+    {
+      "key": "lifecycles.max-per-collection",
+      "label": "Lifecycles per collection",
+      "description": "How many active lifecycles one collection can hold, one per picklist field it binds (kn-dev spec p10/01 R1).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 5,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.max-states",
+      "label": "States per lifecycle",
+      "description": "The most states one lifecycle can hold (kn-dev spec p10/01 R3).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 500
+      },
+      "default": 50,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.max-transitions",
+      "label": "Transitions per lifecycle",
+      "description": "The most transitions one lifecycle can hold (kn-dev spec p10/01 R4).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.in-use-count-cap",
+      "label": "In-use count cap",
+      "description": "The most records counted when a state a lifecycle change removes is still in use; past it the answer says the count is capped (kn-dev spec p10/01 R10).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 1000000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.max-list-transitions",
+      "label": "Rows with next transitions",
+      "description": "The most rows of a list page that may carry meta.transitions with withTransitions=true (kn-dev spec p10/01 R19).",
+      "category": "lifecycles",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.transition-retention-days",
+      "label": "Transition record retention",
+      "description": "The age in days after which transition records are deleted by core.lifecycles.retention; 0 keeps them (kn-dev spec p10/01 R27).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 36500
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "lifecycles.transition-retention.dry-run",
+      "label": "Transition retention dry run",
+      "description": "core.lifecycles.retention counts what it would delete and deletes nothing (kn-dev spec p10/01 R27).",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "formulas.lookup.max-key-fields",
+      "label": "Key fields per lookup",
+      "description": "The most key pairs one `LOOKUP` names (kn-dev spec p10/05 R1).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "formulas.lookup.max-per-expression",
+      "label": "Lookups per expression",
+      "description": "The most `LOOKUP` and `LOOKUPREQUIRED` call sites in one expression; more is `LOOKUP_LIMIT` at save (kn-dev spec p10/05 R9).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "formulas.lookup.max-per-request",
+      "label": "Distinct lookups per request",
+      "description": "The most distinct (table, field, keys, as-of) lookups one request or flow step evaluates; each further one is the evaluation error `LOOKUP_LIMIT` (kn-dev spec p10/05 R9).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "formulas.lookup.timeout-ms",
+      "label": "Lookup read timeout",
+      "description": "The statement timeout of one lookup read, in milliseconds; a timeout is the evaluation error `LOOKUP_TIMEOUT` (kn-dev spec p10/05 R10).",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 50,
+        "maximum": 30000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "decisions.max-inputs",
+      "label": "Inputs per decision table",
+      "description": "The most inputs one decision table has (kn-dev spec p10/05 R18).",
+      "category": "decisions",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "decisions.max-outputs",
+      "label": "Outputs per decision table",
+      "description": "The most outputs one decision table has (kn-dev spec p10/05 R18).",
+      "category": "decisions",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "decisions.max-rows",
+      "label": "Rows per decision table",
+      "description": "The most rows one decision table has (kn-dev spec p10/05 R19).",
+      "category": "decisions",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "decisions.max-tests",
+      "label": "Tests per decision table",
+      "description": "The most embedded tests one decision table has (kn-dev spec p10/05 R33).",
+      "category": "decisions",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "decisions.max-eval-steps",
+      "label": "Evaluation steps per decision",
+      "description": "The step budget one evaluation of a decision table shares across its rows; exhausting it is `Decision.Limit` (kn-dev spec p10/05 R24).",
+      "category": "decisions",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 10000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {"key": "snapshots.max-items", "label": "Snapshot items", "description": "The most items one capture holds. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1, "maximum": 5000}, "default": 500, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.max-bytes", "label": "Snapshot bytes", "description": "The most bytes of values one capture holds. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1024, "maximum": 16777216}, "default": 1048576, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.max-records-per-selector", "label": "Records per selector", "description": "The most records one filter selector may take. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1, "maximum": 1000}, "default": 200, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.max-selectors", "label": "Selectors per spec", "description": "The most selectors one snapshot spec names. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1, "maximum": 500}, "default": 50, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.capture-deadline-ms", "label": "Capture deadline", "description": "The time one capture may take, in milliseconds. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1000, "maximum": 60000}, "default": 10000, "allowedScopes": ["platform"], "exposure": "admin"},
+    {"key": "snapshots.max-retain-days", "label": "Longest retention", "description": "The most days a spec may ask a snapshot to be kept; 0 is no limit. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 0, "maximum": 36500}, "default": 0, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.default-retain-days", "label": "Default retention", "description": "Days a snapshot is kept when its spec says nothing; 0 keeps it forever. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 0, "maximum": 36500}, "default": 0, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.min-age-before-delete-days", "label": "Minimum age before delete", "description": "Days before a manager may delete a snapshot. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 0, "maximum": 365}, "default": 1, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "snapshots.max-bytes-per-tenant", "label": "Snapshot storage", "description": "The most bytes of snapshot values a tenant keeps. (kn-dev spec p10/07 R11).", "category": "snapshots", "schema": {"type": "integer", "minimum": 1048576, "maximum": 1099511627776}, "default": 1073741824, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "reach.relations.max", "label": "Reach relations", "description": "The most reach relations a tenant defines (kn-dev spec p10/10 R2). A tenant or tier value may only lower the inherited one.", "category": "reach", "schema": {"type": "integer", "minimum": 1, "maximum": 200, "x-kn-check": "at-most-inherited"}, "default": 20, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "reach.resolve.max-rows", "label": "Reach resolution rows", "description": "The most relation rows one reach approver entry reads when a step starts; more is 409 REACH_TOO_WIDE and nothing is written (kn-dev spec p10/10 R8). A tenant or tier value may only lower the inherited one.", "category": "reach", "schema": {"type": "integer", "minimum": 1, "maximum": 100000, "x-kn-check": "at-most-inherited"}, "default": 1000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "org-tree.assignment-nodes.max", "label": "Extra nodes per assignment", "description": "The most extra nodes one assignment names (kn-dev spec p10/10 R11). A tenant or tier value may only lower the inherited one.", "category": "org-tree", "schema": {"type": "integer", "minimum": 1, "maximum": 100000, "x-kn-check": "at-most-inherited"}, "default": 5000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.max-subjects", "label": "Calculation subjects", "description": "The most subjects one run takes (R7, R26). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1, "maximum": 2000000, "x-kn-check": "at-most-inherited"}, "default": 500000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.chunk-size", "label": "Calculation chunk size", "description": "Subjects one chunk job computes (R17). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1, "maximum": 5000, "x-kn-check": "at-most-inherited"}, "default": 200, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.max-parallel-chunks", "label": "Parallel chunks", "description": "Chunk jobs of one run on the queue at once (R17). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1, "maximum": 64, "x-kn-check": "at-most-inherited"}, "default": 4, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.max-active-runs", "label": "Active runs", "description": "Runs a tenant computes at once; the rest stay QUEUED (R26). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1, "maximum": 50, "x-kn-check": "at-most-inherited"}, "default": 2, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.subject-timeout-ms", "label": "Subject timeout", "description": "One calculator call, in milliseconds (R18). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 10, "maximum": 60000, "x-kn-check": "at-most-inherited"}, "default": 5000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.chunk-timeout-seconds", "label": "Chunk timeout", "description": "One chunk job, in seconds (R18). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 10, "maximum": 900, "x-kn-check": "at-most-inherited"}, "default": 120, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.chunk-max-attempts", "label": "Chunk attempts", "description": "Queue attempts of one chunk job (R19). (kn-dev spec p10/06)", "category": "calc", "schema": {"type": "integer", "minimum": 1, "maximum": 10}, "default": 5, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "calc.max-input-bytes", "label": "Subject input bytes", "description": "The most bytes of one subject's input document (R16). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1024, "maximum": 8388608, "x-kn-check": "at-most-inherited"}, "default": 262144, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.max-run-input-bytes", "label": "Run input bytes", "description": "The most bytes of every stored input of one run (R16). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1048576, "maximum": 68719476736, "x-kn-check": "at-most-inherited"}, "default": 4294967296, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.max-output-bytes", "label": "Subject output bytes", "description": "The most bytes of one subject's result document (R18). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1024, "maximum": 8388608, "x-kn-check": "at-most-inherited"}, "default": 1048576, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.max-rows-per-commit", "label": "Rows per commit", "description": "Result rows written in one transaction (R18). (kn-dev spec p10/06)", "category": "calc", "schema": {"type": "integer", "minimum": 10, "maximum": 5000}, "default": 2000, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "calc.max-trace-bytes", "label": "Trace bytes", "description": "The most bytes of one subject's trace (R12). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1024, "maximum": 1048576, "x-kn-check": "at-most-inherited"}, "default": 65536, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.plan-batch-size", "label": "Plan batch", "description": "Subjects assembled per planning transaction (R16). (kn-dev spec p10/06)", "category": "calc", "schema": {"type": "integer", "minimum": 100, "maximum": 10000}, "default": 2000, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "calc.max-explicit-subjects", "label": "Explicit subjects", "description": "The most ids a run's subjects member lists (R7). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1, "maximum": 100000, "x-kn-check": "at-most-inherited"}, "default": 10000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.queue-timeout-minutes", "label": "Queue timeout", "description": "Minutes a run may stay QUEUED before it fails QUEUE_TIMEOUT (R26). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1, "maximum": 43200, "x-kn-check": "at-most-inherited"}, "default": 1440, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.verify.max-differences", "label": "Verify differences", "description": "The differing subjects a VERIFY run lists (R30). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 1, "maximum": 1000, "x-kn-check": "at-most-inherited"}, "default": 50, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.verify.sample-percent", "label": "Verify sample", "description": "Percent of an action engine's subjects recomputed in the chunk (R31). (kn-dev spec p10/06) A tenant or tier value may only lower the inherited one.", "category": "calc", "schema": {"type": "integer", "minimum": 0, "maximum": 100, "x-kn-check": "at-most-inherited"}, "default": 1, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.retention.max-age-days", "label": "Calculation run retention", "description": "Final CANCELLED, FAILED and VERIFY runs older than this many days are deleted by core.calculations.retention; a CLOSED run never is (kn-dev spec p10/06 R29). 0 keeps them.", "category": "retention", "schema": {"type": "integer", "minimum": 0, "maximum": 3650}, "default": 0, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "calc.inputs.keep-days-after-close", "label": "Calculation input retention", "description": "The stored input documents of a CLOSED run are deleted this many days after it closed; the run, its results and its trace stay, and a later VERIFY is CALCULATION_INPUTS_PURGED (kn-dev spec p10/06 R29). 0 keeps them.", "category": "calc", "schema": {"type": "integer", "minimum": 0, "maximum": 3650}, "default": 0, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "quota.calculation-subjects-per-month", "label": "Calculation subjects per month", "description": "Subjects planned by calculation runs per UTC month (kn-dev spec p10/06 R28). Empty (null) is no limit.", "category": "quota", "schema": {"type": ["integer", "null"], "minimum": 0}, "default": null, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true, "quota": {"counter": "period", "period": "month"}},
+    {"key": "audit.chain.max-block-rows", "label": "Audit block size", "description": "The most entries one sealed audit block holds; a backlog this long seals at once (R26). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 100, "maximum": 100000}, "default": 10000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "audit.chain.seal-seconds", "label": "Audit seal interval", "description": "How old the oldest unsealed audit entry is before the sealer seals a block (R26). Entries inserted and deleted inside this window are not covered by the chain (R32). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 10, "maximum": 3600}, "default": 60, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "audit.chain.max-blocks-per-run", "label": "Audit blocks per seal run", "description": "The most blocks one tenant's seal run writes (R26). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 1, "maximum": 100}, "default": 10, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "audit.chain.signing-key-max-age-days", "label": "Audit signing key age", "description": "The age at which core.audit.rotate-signing-key rotates the audit signing key; the old public key stays (R27). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 30, "maximum": 3650}, "default": 365, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "audit.retention.by-class", "label": "Audit retention per class", "description": "Days to keep sealed audit blocks per retention class, each 30-3650; a class not named uses audit.retention-days (R22a, spec p10/19). A guard setting: a personal access token cannot shorten it.", "category": "retention", "schema": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 30, "maximum": 3650}}, "default": {}, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "guard": true},
+    {"key": "audit.verify.max-sample-rows", "label": "Audit verification rows", "description": "The most rows one audit verification recomputes leaves for (R34). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 0, "maximum": 10000000}, "default": 100000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "audit.verify.max-concurrent", "label": "Concurrent audit verifications", "description": "The most audit verifications one tenant runs at once (R34). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 1, "maximum": 10}, "default": 1, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "audit.export.max-rows", "label": "Audit export rows", "description": "The most rows one audit export holds (R36). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 1000, "maximum": 100000000}, "default": 5000000, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "audit.export.max-bytes", "label": "Audit export bytes", "description": "The most bytes of audit export parts a tenant keeps at once (R36). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 1048576, "maximum": 107374182400}, "default": 2147483648, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "audit.export.keep-days", "label": "Audit export keep days", "description": "Days an audit export's parts are kept after completion (R36). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 1, "maximum": 90}, "default": 7, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "audit.touch.read-window-seconds", "label": "Touch read window", "description": "One record-read touch per actor and record in this window (R12). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 10, "maximum": 86400}, "default": 600, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "audit.touch.ancestor-actor", "label": "Touch on writes below the actor", "description": "When true, a record write below the actor's bound node (a person acting down the org tree) is a touch whatever the profile (R11, spec p10/19).", "category": "audit", "schema": {"type": "boolean"}, "default": false, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "audit.record.max-skew-seconds", "label": "Audit record clock skew", "description": "How far from now a caller-supplied occurredAt of POST /api/audit-records may be (R17). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 0, "maximum": 86400}, "default": 300, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "audit.custom-types.max", "label": "Custom audit types", "description": "The most custom.* audit types a tenant defines (R18). (spec p10/19)", "category": "audit", "schema": {"type": "integer", "minimum": 1, "maximum": 500}, "default": 50, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "connectors.call.default-timeout-seconds", "label": "Connector call timeout", "description": "A connector call's timeout when neither the operation nor the connector sets one (R13). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 300}, "default": 30, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.call.max-timeout-seconds", "label": "Connector call maximum timeout", "description": "The longest timeout any connector call may have; a larger value is refused on save (R13). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 300}, "default": 120, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.call.max-per-minute", "label": "Connector calls per minute", "description": "The most connector calls one tenant makes per minute across every connector (R32). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 100000}, "default": 3000, "allowedScopes": ["platform", "tier"], "exposure": "platform"},
+    {"key": "connectors.call.max-in-flight", "label": "Connector calls in flight", "description": "The most connector calls one process holds open; the rest wait and then fail RateLimited (R34). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}, "default": 256, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.call.honor-retry-after", "label": "Honor vendor Retry-After", "description": "Whether a vendor 429 or 503 with Retry-After pauses the connector (R33). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "boolean"}, "default": true, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.call.max-pause-seconds", "label": "Longest vendor pause", "description": "The longest a vendor's Retry-After pauses a connector (R33). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 86400}, "default": 300, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.record.max-bytes", "label": "Recorded exchange size", "description": "The most bytes of one stored side (request or response) of a request row (R17). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 256, "maximum": 1048576}, "default": 16384, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.poll.min-seconds", "label": "Shortest poll interval", "description": "The shortest everySeconds of an operation's poll (R15). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 3600}, "default": 5, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.callback.max-timeout-seconds", "label": "Longest callback wait", "description": "The longest callbackTimeoutSeconds a connector may set (R18). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 60, "maximum": 31536000}, "default": 2592000, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.inbound.max-body-bytes", "label": "Inbound body limit", "description": "The largest body the connector-events route reads (R20). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 1024, "maximum": 8388608}, "default": 262144, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.inbound.max-tolerance-seconds", "label": "Inbound clock tolerance", "description": "The largest toleranceSeconds a connector may set (R21). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 3600}, "default": 900, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.inbound.audit-window-seconds", "label": "Refused delivery audit window", "description": "Refused inbound deliveries of one connector are one audit event per window, with a count (R40). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 10, "maximum": 86400}, "default": 300, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.oauth2.skew-seconds", "label": "Token refresh skew", "description": "A stored OAuth 2.0 token expiring within this many seconds is replaced (R6). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 0, "maximum": 600}, "default": 60, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.oauth2.max-ttl-seconds", "label": "Token lifetime cap", "description": "The longest a stored OAuth 2.0 token is kept, whatever expires_in says (R6). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 60, "maximum": 86400}, "default": 3600, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.double.allowed", "label": "Connector test doubles allowed", "description": "Whether a connector may be in double mode; a platform operator turns it off for a production tier (R35). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "boolean"}, "default": true, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "platform"},
+    {"key": "connectors.requests.retention-days", "label": "Connector request retention", "description": "How many days a finished connector request is kept (R19). (kn-dev spec p10/16)", "category": "retention", "schema": {"type": "integer", "minimum": 7, "maximum": 3650}, "default": 90, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "connectors.events.max-orphans", "label": "Orphan inbound events kept", "description": "The most inbound events that matched no request kept per connector; the oldest are dropped (R23). (kn-dev spec p10/16)", "category": "connectors", "schema": {"type": "integer", "minimum": 1, "maximum": 100000}, "default": 1000, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "connectors.system-callers", "label": "System modules that may call connectors", "description": "The system modules a connector's allowedCallers.system may list (R29). A guard: a tenant admin alone cannot make a system module call a vendor. Seeded with kn-notify, the one system module that calls connectors (p10/13). (kn-dev spec p10/16 R29, C14)", "category": "connectors", "schema": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,99}$"}, "maxItems": 20, "uniqueItems": true}, "default": ["kn-notify"], "allowedScopes": ["platform"], "exposure": "platform", "guard": true},
+    {"key": "quota.connectors", "label": "Connectors", "description": "Connectors the tenant keeps (kn-dev spec p10/16 R1). Empty (null) is no limit.", "category": "quota", "schema": {"type": ["integer", "null"], "minimum": 0}, "default": 50, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true, "quota": {"counter": "count", "collection": "connectors"}},
+    {"key": "analytics.enabled", "label": "Analytics extraction", "description": "Whether declarations publish schemas at all. False until the cluster provisions kn_analytics_reader and kn migrate finds it safe (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "boolean"}, "default": false, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "analytics.pii.allowed", "label": "Analytics may publish pii unredacted", "description": "The operator switch of R7: a pii column with no redaction is refused unless this is true. Held by the platform operator, never a tenant admin (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "boolean"}, "default": false, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true},
+    {"key": "analytics.sensitive.allowed", "label": "Analytics may publish sensitive columns", "description": "The operator switch of R7 for sensitive columns. Held by the platform operator (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "boolean"}, "default": false, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true},
+    {"key": "analytics.tombstone.retention-days", "label": "Tombstone retention", "description": "Days a hard delete's tombstone stays readable to an extraction tool (R16). Raise it above the longest pause the tool accepts (kn-dev spec p10/17 C9).", "category": "retention", "schema": {"type": "integer", "minimum": 1, "maximum": 3650}, "default": 90, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "analytics.max-views", "label": "Views per declaration", "description": "The most views one declaration holds (R20) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "integer", "minimum": 1, "maximum": 500}, "default": 50, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "analytics.max-columns", "label": "Columns per view", "description": "The most columns one view holds (R20) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "integer", "minimum": 1, "maximum": 1000}, "default": 200, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "analytics.deprecation.min-days", "label": "Deprecation notice", "description": "The least days between deprecating a version and its sunset (R30) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "integer", "minimum": 1, "maximum": 3650}, "default": 30, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "analytics.watermark-lag-seconds", "label": "Watermark lag", "description": "How far behind now() the _meta watermark runs, so a late commit of a short transaction is never missed (R18) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "integer", "minimum": 0, "maximum": 86400}, "default": 60, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "analytics.reader.max-statement-seconds", "label": "Reader statement limit", "description": "The statement_timeout the reader role's contract allows at most (R21) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "integer", "minimum": 1, "maximum": 86400}, "default": 300, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "analytics.changes.retention-days", "label": "Schema change history", "description": "Days a _schema_changes row is kept (R33) (kn-dev spec p10/17 C9).", "category": "retention", "schema": {"type": "integer", "minimum": 1, "maximum": 3650}, "default": 365, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "analytics.health.interval-seconds", "label": "Analytics health interval", "description": "How often the health job reads lag, freshness and drift (R34) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "integer", "minimum": 10, "maximum": 86400}, "default": 60, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "analytics.replica.max-lag-seconds", "label": "Replica lag alarm", "description": "The replay lag above which analytics.replica-lag is published (R34) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "integer", "minimum": 1}, "default": 300, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "analytics.freshness.stale-seconds", "label": "Stale after", "description": "A declaration whose views have no change for this long is flagged stale (informational, R35) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "integer", "minimum": 60}, "default": 86400, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "analytics.drift.auto-repair", "label": "Repair a missing view", "description": "Re-create a view that is missing from a published schema at the next reconcile (R36) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "boolean"}, "default": true, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "analytics.index.sync-rows", "label": "Cursor index built inline up to", "description": "A table over this many rows gets its cursor index from the analytics.index job instead of the apply (R20) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "integer", "minimum": 0}, "default": 5000000, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "analytics.max-node-grants", "label": "Node-scoped grants per tenant", "description": "The most node-scoped grants a tenant holds (R25) (kn-dev spec p10/17 C9).", "category": "analytics", "schema": {"type": "integer", "minimum": 0}, "default": 20, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "quota.analytics-schemas", "label": "Analytics declarations", "description": "Declarations (versions included) the tenant keeps (R20). Empty (null) is no limit (kn-dev spec p10/17 C9).", "category": "quota", "schema": {"type": ["integer", "null"], "minimum": 0}, "default": 10, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true, "quota": {"counter": "count", "collection": "analytics-schemas"}},
+    {"key": "protection.kek-ref", "label": "KEK reference", "description": "The key-encryption key that wraps new data keys (spec p10/18 R6): `default` is the provider's own default KEK. A tenant value brings the tenant's own KEK; changing it touches no existing key until core.protection.rewrap-keys runs. A protected setting: a personal access token cannot change it. (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "string", "minLength": 1, "maxLength": 512}, "default": "default", "allowedScopes": ["platform", "tier", "tenant"], "exposure": "platform", "protected": true},
+    {"key": "protection.dek.max-age-days", "label": "Data key age", "description": "The age at which core.protection.rotate-keys makes a data key DECRYPT_ONLY and creates a new ACTIVE one (R22). 0 is never. (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 0, "maximum": 3650}, "default": 365, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "protection.dek.max-seals", "label": "Data key seal budget", "description": "The approximate seals under one data key at which it rotates (R22, R23): the AES-GCM random-nonce budget, 2^32 at most; the default is half of it because a crash can lose a flush interval's count. (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 1000000, "maximum": 4294967296}, "default": 1073741824, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "platform"},
+    {"key": "protection.dek.count-flush-seconds", "label": "Seal count flush", "description": "How often each pod adds its seal counts to the data key rows (R23). (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 1, "maximum": 3600}, "default": 30, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "protection.dek-cache.max-entries", "label": "Data key cache size", "description": "The most unwrapped data keys one pod holds; the least recently used goes first (R15). (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 100, "maximum": 1000000}, "default": 10000, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "protection.dek-cache.ttl-seconds", "label": "Data key cache life", "description": "How long an unwrapped data key is used before it is unwrapped again (R15); also the longest a revoke can wait to reach a pod that missed its broadcast (R19). 0 unwraps on every use. (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 0, "maximum": 86400}, "default": 300, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "protection.dek-cache.stale-seconds", "label": "Data key stale period", "description": "How long past its life a held data key stays usable while the key provider cannot be reached (R18). 0 disables serving stale. (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 0, "maximum": 86400}, "default": 900, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "protection.dek-cache.verify-state", "label": "Verify key state on open", "description": "When true, every open of a protected value reads the data key row, so a revoke is immediate on every pod, at the cost of one indexed read per page (R19, spec p10/18 Q6). (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "boolean"}, "default": false, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "protection.destroy.min-revoked-days", "label": "Days revoked before destroy", "description": "The days a data key stays REVOKED before a destroy is allowed (R30). A protected setting. (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 0, "maximum": 365}, "default": 7, "allowedScopes": ["platform"], "exposure": "platform", "protected": true},
+    {"key": "kms.timeout-ms", "label": "KMS call deadline", "description": "The deadline of every call to the KMS adapter (R17). (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 100, "maximum": 30000}, "default": 2000, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "kms.max-concurrent-calls", "label": "KMS concurrent calls", "description": "The most KMS adapter calls one pod has in flight; a call past it waits at most the deadline for a slot (R17). (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 1, "maximum": 256}, "default": 16, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "kms.breaker.failures", "label": "KMS breaker failures", "description": "Consecutive unavailable results that open the KMS circuit breaker (R17). (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 1, "maximum": 1000}, "default": 5, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "kms.breaker.open-seconds", "label": "KMS breaker open time", "description": "Seconds the breaker stays open before one call is let through (R17). (kn-dev spec p10/18)", "category": "protection", "schema": {"type": "integer", "minimum": 1, "maximum": 3600}, "default": 15, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "retention.max-policies-per-collection", "label": "Retention policies per collection", "description": "The most retention policies one collection may hold (kn-dev spec p10/08 R6).", "category": "retention", "schema": {"type": "integer", "minimum": 1, "maximum": 100}, "default": 10, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "retention.policies.dry-run", "label": "Retention policies dry run", "description": "core.retention.apply counts what it would erase and erases nothing. A guard setting: a personal access token cannot arm it (kn-dev spec p10/08 R9).", "category": "retention", "schema": {"type": "boolean"}, "default": true, "allowedScopes": ["platform", "tenant"], "exposure": "admin", "guard": true},
+    {"key": "erasure.grace-days", "label": "Erasure grace days", "description": "Days between confirming an erasure request and its run (kn-dev spec p10/08 R23).", "category": "erasure", "schema": {"type": "integer", "minimum": 0, "maximum": 90}, "default": 0, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "erasure.max-set-size", "label": "Erasure set size", "description": "The most records one erasure request may reach (kn-dev spec p10/08 R20).", "category": "erasure", "schema": {"type": "integer", "minimum": 100, "maximum": 1000000}, "default": 100000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "erasure.max-depth", "label": "Erasure depth", "description": "How far an erasure set follows references (kn-dev spec p10/08 R20).", "category": "erasure", "schema": {"type": "integer", "minimum": 1, "maximum": 10}, "default": 5, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "erasure.max-open-requests", "label": "Open erasure requests", "description": "The most erasure requests a tenant holds that are not completed, cancelled or failed (kn-dev spec p10/08 R42).", "category": "erasure", "schema": {"type": "integer", "minimum": 1, "maximum": 100}, "default": 5, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "erasure.batch-size", "label": "Erasure batch size", "description": "The records one erasure execution page erases (kn-dev spec p10/08 R25).", "category": "erasure", "schema": {"type": "integer", "minimum": 1, "maximum": 5000}, "default": 100, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "legal-hold.max-active", "label": "Active legal holds", "description": "The most active legal holds a tenant holds (kn-dev spec p10/08 R42).", "category": "legal-hold", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}, "default": 100, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "legal-hold.max-depth", "label": "Legal hold reference depth", "description": "How far a subject hold follows reference fields upward from a record (kn-dev spec p10/08 R30).", "category": "legal-hold", "schema": {"type": "integer", "minimum": 1, "maximum": 10}, "default": 5, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "llm.platform-enabled", "label": "LLM step enabled (platform)", "description": "The operator's kill switch: false makes every llm.complete step fail Llm.Disabled (R22). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "boolean"}, "default": true, "allowedScopes": ["platform"], "exposure": "platform", "guard": true},
+    {"key": "llm.enabled", "label": "LLM step enabled", "description": "Whether this tenant's flows may call a model; false by default, an admin turns it on (R22). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "boolean"}, "default": false, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true},
+    {"key": "llm.replay.mode", "label": "LLM replay mode", "description": "off, record or replay (R30): replay never calls a model. (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "string", "enum": ["off", "record", "replay"]}, "default": "off", "allowedScopes": ["platform", "tenant"], "exposure": "admin", "protected": true},
+    {"key": "llm.calls.record-content", "label": "Call content kept", "description": "none keeps hashes and counts, output also the answer, full also the rendered messages (R19). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "string", "enum": ["none", "output", "full"]}, "default": "output", "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "llm.max-calls-per-minute", "label": "LLM calls per minute", "description": "Calls per minute per tenant; a call past it is deferred (R24). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 1, "maximum": 6000}, "default": 60, "allowedScopes": ["platform", "tier"], "exposure": "platform"},
+    {"key": "llm.max-deferrals", "label": "LLM deferrals", "description": "A step deferred this often fails Llm.BudgetExceeded (R24). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 1, "maximum": 100}, "default": 10, "allowedScopes": ["platform", "tier"], "exposure": "platform"},
+    {"key": "llm.max-calls-per-run", "label": "LLM calls per run", "description": "Calls of one run tree (R25). A tenant or tier value may only lower the inherited one. (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "x-kn-check": "at-most-inherited"}, "default": 50, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "llm.max-input-bytes", "label": "LLM input bytes", "description": "The most rendered input bytes of a call (R12, R26). A tenant or tier value may only lower the inherited one. (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 1024, "maximum": 4194304, "x-kn-check": "at-most-inherited"}, "default": 262144, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "llm.call.default-timeout-seconds", "label": "LLM call timeout", "description": "A call's timeout when nothing else sets one (R26). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 1, "maximum": 300}, "default": 60, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "llm.call.max-timeout-seconds", "label": "LLM call max timeout", "description": "The most a call's timeout may be (R26). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 1, "maximum": 300}, "default": 120, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "llm.call.connect-timeout-ms", "label": "LLM connect timeout", "description": "Milliseconds to connect to a provider (R12). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 100, "maximum": 30000}, "default": 5000, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "llm.call.max-response-bytes", "label": "LLM response cap", "description": "The most bytes of a provider's answer (R12). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 1024, "maximum": 8388608}, "default": 1048576, "allowedScopes": ["platform"], "exposure": "platform"},
+    {"key": "llm.max-repair-attempts", "label": "LLM repair attempts", "description": "Extra calls after an invalid answer (R13). A tenant or tier value may only lower the inherited one. (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 0, "maximum": 3, "x-kn-check": "at-most-inherited"}, "default": 1, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "llm.calls.max-content-bytes", "label": "LLM kept content cap", "description": "The most bytes of input or output a call row keeps (R19). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 1024, "maximum": 1048576}, "default": 65536, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "llm.calls.keep-days", "label": "LLM call retention days", "description": "Days a call row is kept (R26). (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 1, "maximum": 3650}, "default": 365, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "llm.recordings.max-per-tenant", "label": "LLM recordings per tenant", "description": "The most recordings a tenant stores (R31). A tenant or tier value may only lower the inherited one. (kn-dev spec p10/12)", "category": "llm", "schema": {"type": "integer", "minimum": 1, "maximum": 100000, "x-kn-check": "at-most-inherited"}, "default": 2000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin"},
+    {"key": "quota.llm-tokens-per-month", "label": "LLM tokens per month", "description": "Tokens of live model calls per UTC month; a call past it is Llm.BudgetExceeded (R23). Empty (null) is no limit. (kn-dev spec p10/12)", "category": "quota", "schema": {"type": ["integer", "null"], "minimum": 0}, "default": null, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true, "quota": {"counter": "period", "period": "month"}},
+    {"key": "quota.llm-models", "label": "LLM models", "description": "The most llm-models a tenant has (R1). (kn-dev spec p10/12)", "category": "quota", "schema": {"type": ["integer", "null"], "minimum": 0, "maximum": 1000}, "default": 20, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true, "quota": {"counter": "count", "collection": "llm-models"}},
+    {"key": "quota.llm-prompts", "label": "LLM prompts", "description": "The most llm-prompts versions a tenant has (R26). (kn-dev spec p10/12)", "category": "quota", "schema": {"type": ["integer", "null"], "minimum": 0, "maximum": 100000}, "default": 500, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true, "quota": {"counter": "count", "collection": "llm-prompts"}}
   ]
 }

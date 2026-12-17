@@ -141,6 +141,44 @@ pub struct Federation {
     pub max_token_age: Duration,
 }
 
+/// The back-channel logout endpoint's live knobs (kn-dev spec p10/14 R19, R20).
+#[derive(Clone, Copy, Debug)]
+pub struct Backchannel {
+    /// `identity.federation.backchannel.max-bytes`.
+    pub max_bytes: usize,
+    /// `identity.federation.backchannel.max-age-seconds`.
+    pub max_age: Duration,
+}
+
+/// Staff impersonation's live knobs (kn-dev spec p10/14 R38). `enabled` is core's to read
+/// (the check refuses `IMPERSONATION_DISABLED`); kn-identity reads the rest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Impersonation {
+    /// `identity.impersonation.enabled`.
+    pub enabled: bool,
+    /// `identity.impersonation.max-ttl-seconds`.
+    pub max_ttl: Duration,
+    /// `identity.impersonation.max-auth-age-seconds`.
+    pub max_auth_age: i64,
+    /// `identity.impersonation.max-concurrent-per-actor`.
+    pub max_concurrent: usize,
+    /// `identity.impersonation.notify-user` (R52).
+    pub notify_user: bool,
+}
+
+/// `identity.impersonation.enabled` (kn-dev spec p10/14 R38).
+pub const IMPERSONATION_ENABLED: &str = "identity.impersonation.enabled";
+/// `identity.impersonation.max-ttl-seconds`.
+pub const IMPERSONATION_MAX_TTL: &str = "identity.impersonation.max-ttl-seconds";
+/// `identity.impersonation.max-auth-age-seconds`.
+pub const IMPERSONATION_MAX_AUTH_AGE: &str = "identity.impersonation.max-auth-age-seconds";
+/// `identity.impersonation.max-concurrent-per-actor`.
+pub const IMPERSONATION_MAX_CONCURRENT: &str = "identity.impersonation.max-concurrent-per-actor";
+/// `identity.impersonation.notify-user`.
+pub const IMPERSONATION_NOTIFY_USER: &str = "identity.impersonation.notify-user";
+/// `identity.impersonation.sweep-seconds` (platform).
+pub const IMPERSONATION_SWEEP: &str = "identity.impersonation.sweep-seconds";
+
 /// The package's definition file.
 pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
 /// The package manifest.
@@ -205,7 +243,7 @@ pub const REFRESH_IDLE: &str = "identity.refresh.idle-timeout-seconds";
 /// `identity.refresh.max-age-seconds` (spec 09b P1).
 pub const REFRESH_MAX_AGE: &str = "identity.refresh.max-age-seconds";
 /// The lifetimes a tenant may only shorten (spec 09b finding 19).
-pub const SHORTEN_ONLY: [&str; 11] = [
+pub const SHORTEN_ONLY: [&str; 12] = [
     SESSION_MAX_AGE,
     SESSION_IDLE,
     REFRESH_IDLE,
@@ -223,6 +261,8 @@ pub const SHORTEN_ONLY: [&str; 11] = [
     // live grants per URL client.
     RESOURCE_TOKEN_TTL,
     RESOURCE_MAX_LIVE_GRANTS,
+    // kn-dev spec p10/14 R38: a tenant may only lower an impersonation's longest lifetime.
+    IMPERSONATION_MAX_TTL,
 ];
 /// `identity.outbox.relay.tasks` and the other relay knobs of kn-identity's own outbox.
 pub const RELAY_TASKS: &str = "identity.outbox.relay.tasks";
@@ -276,6 +316,10 @@ pub const FEDERATION_JWKS_MIN_REFETCH: &str = "identity.federation.jwks-min-refe
 pub const FEDERATION_SKEW: &str = "identity.federation.clock-skew-seconds";
 /// `identity.federation.max-id-token-age-seconds`.
 pub const FEDERATION_MAX_TOKEN_AGE: &str = "identity.federation.max-id-token-age-seconds";
+/// `identity.federation.backchannel.max-bytes`.
+pub const BACKCHANNEL_MAX_BYTES: &str = "identity.federation.backchannel.max-bytes";
+/// `identity.federation.backchannel.max-age-seconds`.
+pub const BACKCHANNEL_MAX_AGE: &str = "identity.federation.backchannel.max-age-seconds";
 /// `identity.sign-in.min-failure-ms`.
 pub const MIN_FAILURE: &str = "identity.sign-in.min-failure-ms";
 /// `identity.claim-link.ttl-seconds`.
@@ -825,6 +869,30 @@ impl Values {
             skew: secs(FEDERATION_SKEW),
             max_token_age: secs(FEDERATION_MAX_TOKEN_AGE),
         }
+    }
+
+    /// The back-channel logout knobs (kn-dev spec p10/14 R19, R20).
+    pub fn backchannel(&self) -> Backchannel {
+        Backchannel {
+            max_bytes: usize::try_from(self.get_u64(BACKCHANNEL_MAX_BYTES)).unwrap_or(8192),
+            max_age: Duration::from_secs(self.get_u64(BACKCHANNEL_MAX_AGE)),
+        }
+    }
+
+    /// `identity.impersonation.*` (kn-dev spec p10/14 R38) at this layer, read live per request.
+    pub fn impersonation(&self) -> Impersonation {
+        Impersonation {
+            enabled: self.get::<bool>(IMPERSONATION_ENABLED),
+            max_ttl: Duration::from_secs(self.get_u64(IMPERSONATION_MAX_TTL)),
+            max_auth_age: i64::try_from(self.get_u64(IMPERSONATION_MAX_AUTH_AGE)).unwrap_or(300),
+            max_concurrent: usize::try_from(self.get_u64(IMPERSONATION_MAX_CONCURRENT)).unwrap_or(1),
+            notify_user: self.get::<bool>(IMPERSONATION_NOTIFY_USER),
+        }
+    }
+
+    /// `identity.impersonation.sweep-seconds` (platform, kn-dev spec p10/14 R44).
+    pub fn impersonation_sweep(&self) -> Duration {
+        Duration::from_secs(self.get_u64(IMPERSONATION_SWEEP))
     }
 
     /// `identity.client-metadata-documents.enabled` (kn-dev spec p8/07 C7).

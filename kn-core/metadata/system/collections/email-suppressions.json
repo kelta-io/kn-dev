@@ -3,6 +3,7 @@
   "displayName": "Email suppressions",
   "description": "Addresses mail is no longer sent to: unsubscribed, bounced, complained or added by an admin (kn-dev spec p5/13 C1). Every address is lower case, so one entry stands for an address whoever writes it.",
   "table": "email_suppression",
+  "idPrefix": "esu",
   "kind": "data",
   "displayField": "address",
   "naturalKey": [

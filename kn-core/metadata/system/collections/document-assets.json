@@ -4,6 +4,7 @@
   "description": "A PNG or JPEG image document templates show by key, such as a logo (kn-dev spec p6/12 C9). A save sniffs the bytes and refuses any other format, SVG included, and an image over 4096 by 4096 pixels. A list answers every attribute but content; a single item's read answers it.",
   "moduleWrite": "user",
   "table": "document_asset",
+  "idPrefix": "das",
   "fieldGrants": false,
   "naturalKey": [
     "key"

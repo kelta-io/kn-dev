@@ -97,6 +97,7 @@ fn problems(items: &BTreeMap<NodeId, Map<String, Value>>, removed: &BTreeSet<Nod
         stored: &BTreeMap::new(),
         limits: Limits::default(),
         api: true,
+        host: None,
     };
     let content = &items[&NodeId::new(FIELDS, key)];
     field_problems(&end, &inputs, key, content, None).unwrap()
@@ -131,6 +132,7 @@ fn hook_and_plan_share_each_judge() {
         limits: Limits::default(),
         before: None,
         after: &after,
+        host: None,
     });
     assert_eq!(found, judged);
 

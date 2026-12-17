@@ -138,7 +138,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         }
       ],
@@ -1889,6 +1890,104 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "create_audit_record",
+      "operationId": "createAuditRecord",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-records",
+      "file": "openapi/core/audit-chain.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "write",
+        "gate": {
+          "system": "WRITE_AUDIT"
+        }
+      },
+      "summary": "Records one audit row of the tenant's own `custom.*` type (`WRITE_AUDIT`).",
+      "description": "R17. The actor is the caller (never named in the body: any member not listed is `400`), the kind follows the credential (R1). `details` must fit the type's `detailsSchema` (`400 VALIDATION_FAILED` at `/data/attributes/details`) and be at most 8 KiB; `occurredAt` must be within `audit.record.max-skew-seconds` of now. Answers `201` with `Cache-Control: no-store`; reads go through `audit-events`.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/audit-record.v1.schema.json#/$defs/create"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "list_audit_signing_keys",
+      "operationId": "listAuditSigningKeys",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-signing-keys",
+      "file": "openapi/core/audit-chain.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_AUDIT"
+        }
+      },
+      "summary": "The public audit signing keys (`VIEW_AUDIT`).",
+      "description": "R27. The private half is never served; a retired key stays so an old export verifies.",
+      "parameters": [
+        {
+          "name": "page[number]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "From 1. Below 1 or unparsable is the default, 1.",
+          "schema": {
+            "type": "string",
+            "default": "1"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "description": "Default: the setting `query.page-size.default` (20), itself clamped to `max-http`.\nClamped to 1 – `query.page-size.max-http` (200). Unparsable is the default. Only a size\nabove the maximum adds `meta.page.requestedSize` and `meta.page.clamped: true`.\n",
+          "schema": {
+            "type": "string",
+            "default": "20"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "create_calendar_evaluation",
+      "operationId": "createCalendarEvaluation",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calendar-evaluations",
+      "file": "openapi/core/calendars.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Evaluates a calendar operation; stores nothing.",
+        "gate": "none",
+        "toolset": "checks"
+      },
+      "summary": "Evaluate one calendar operation (kn-dev spec p10/20 R10, R18).",
+      "description": "Needs `read` on `calendars`. An attribute the operation does not use is 400 `notApplicable`,\na missing one 400 `required`, each at `/data/attributes/<name>`. An unknown calendar,\nschedule or rule is 400 `reference`; no calendar and no `calendar.default` is 400\n`calendarNotSpecified`; a walk past `calendar.max-range-days` is 400 `calendarRangeTooLarge`;\na date no rule covers is 422 `CALENDAR_NOT_DEFINED`; a shift that finds no working day is\n422 `CALENDAR_NO_WORKING_DAY`. Cache-Control is no-store on the response.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/calendar-evaluation.v1.schema.json#"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_collection_definitions",
       "operationId": "listCollectionDefinitions",
       "server": "/{tenantSlug}",
@@ -2649,6 +2748,35 @@
       "body": null,
       "success": 204,
       "successMediaType": null
+    },
+    {
+      "name": "create_decision_table_evaluation",
+      "operationId": "createDecisionTableEvaluation",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/decision-table-evaluations",
+      "file": "openapi/core/decisions.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Evaluates a decision table on sample inputs; stores nothing.",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "checks"
+      },
+      "summary": "Evaluate a decision table on sample inputs.",
+      "description": "The result carries meta.table and meta.version, the table definition's version, so a caller\ncan keep it. Cache-Control is no-store. Query parameters are not supported.",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/core/decision-table-evaluation.v1.schema.json#"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
     },
     {
       "name": "preview_document",
@@ -4857,7 +4985,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         },
         {
@@ -4899,13 +5028,181 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         }
       ],
       "body": null,
       "success": 204,
       "successMediaType": null
+    },
+    {
+      "name": "list_channel_usage",
+      "operationId": "listChannelUsage",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/channel-usage",
+      "file": "openapi/notify/inbox.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      },
+      "summary": "Per channel the current hour and day count and cost and the effective limits.",
+      "description": "",
+      "parameters": [],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "list_deliveries",
+      "operationId": "listDeliveries",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries",
+      "file": "openapi/notify/deliveries.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      },
+      "summary": "The deliveries, newest first.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "filter[channel]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One channel key or a comma-separated list.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[status]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One status or a comma-separated list (R44).",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[recipient]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "A user id.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[templateKey]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "description": "One key or a comma-separated list.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "filter[createdAt][gte]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        {
+          "name": "filter[createdAt][lt]",
+          "in": "query",
+          "required": false,
+          "family": "filter",
+          "schema": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "family": "sort",
+          "description": "`-createdAt` (default) or `createdAt`.",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "page[size]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        {
+          "name": "page[after]",
+          "in": "query",
+          "required": false,
+          "family": "page",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
+      "name": "get_delivery",
+      "operationId": "getDelivery",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries/{id}",
+      "file": "openapi/notify/deliveries.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      },
+      "summary": "One delivery.",
+      "description": "",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "The delivery's id. Another user's delivery for a member, or anything not a UUID, is `404`.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
     },
     {
       "name": "list_email_messages",
@@ -5135,6 +5432,33 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "send_notification",
+      "operationId": "sendNotification",
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/notifications",
+      "file": "openapi/notify/notifications.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "plan",
+        "gate": {
+          "system": "SEND_NOTIFICATIONS"
+        }
+      },
+      "summary": "Sends one notification to one recipient on the allowed channels (steps 1-10 above).",
+      "description": "",
+      "parameters": [],
+      "body": {
+        "mediaType": "application/vnd.api+json",
+        "required": true,
+        "schema": {
+          "$ref": "schemas/notify/notification.v1.schema.json#/$defs/create"
+        }
+      },
+      "success": 201,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "send_push_message",
       "operationId": "sendPushMessage",
       "server": "/{tenantSlug}",
@@ -5258,7 +5582,8 @@
                             },
                             "id": {
                               "type": "string",
-                              "format": "uuid"
+                              "format": "uuid",
+                              "x-kn-internal-id": true
                             }
                           }
                         }
@@ -6985,6 +7310,32 @@
           "schema": {
             "type": "string"
           }
+        },
+        {
+          "name": "withTransitions",
+          "in": "query",
+          "required": false,
+          "description": "Kn-dev spec p10/01 R19: `true` adds `meta.transitions` to each listed resource of a\ncollection with an active lifecycle (a single-record read always carries it): for each\nlifecycle, `{lifecycle, field, state, available: [{name, displayName, to, reason,\neffectiveDate, inputs, approvalOnly}]}`, the transitions the caller may fire now (the\nrecord's `edit`, the permission held, the guard true on the stored record). At most\n`lifecycles.max-list-transitions` (100) rows per page: a larger page answers `400`\n`pageTooLarge`. Advisory: a firing checks everything again. Ignored on other collections.\n",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ]
+          }
+        },
+        {
+          "name": "runningBalance",
+          "in": "query",
+          "required": false,
+          "description": "Kn-dev spec p10/04 R22: `true` adds `meta.runningBalance` (a money object) to each listed\nentry of a ledger collection: the sum of the amounts of the entries the filter matches, in\nthe ledger's fixed order (effective date, posted time, group, line), up to and including that\nentry. The request carries no `sort`, pins the account and every dimension with `eq`\n(`400` `ledgerRunningScope`), is currency-closed (`moneyCurrencyOpen`) and spans at most\n`ledger.running-balance.max-rows` entries (`400` `ledgerRunningTooLarge`). Ignored on other\ncollections.\n",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ]
+          }
         }
       ],
       "body": null,
@@ -7156,6 +7507,60 @@
       "successMediaType": "application/vnd.api+json"
     },
     {
+      "name": "resolve_defined_fields",
+      "operationId": "resolveDefinedFields",
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/{collection}/_defined-fields/{field}",
+      "file": "openapi/core/defined-fields.yaml",
+      "tag": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      },
+      "summary": "The set a defined-values field serves for a selector and date (R35).",
+      "description": "The resolved set as the primary data and its items as `included`, in order. `select[<name>]`\ngives the selector values the field's config names; `asOf` (`YYYY-MM-DD`) the date; `orgNode`\nthe node. An item whose `readPermission` the caller does not hold is left out. A draft is\nserved only to a holder of `CUSTOMIZE_APPLICATION`. No set is `404 definedNoSet`.",
+      "parameters": [
+        {
+          "name": "collection",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "field",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "asOf",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        {
+          "name": "orgNode",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "body": null,
+      "success": 200,
+      "successMediaType": "application/vnd.api+json"
+    },
+    {
       "name": "list_collection_versions",
       "operationId": "listCollectionVersions",
       "server": "/{tenantSlug}",
@@ -7226,7 +7631,8 @@
             "enum": [
               "CREATED",
               "UPDATED",
-              "DELETED"
+              "DELETED",
+              "ERASED"
             ]
           }
         }
@@ -7289,6 +7695,19 @@
           "description": "Comma-separated include paths (spec p2/03 → Include contract; JSON:API 1.1 → Inclusion of\nRelated Resources). A path is a dot-separated list of relationship names: a reference\nfield, `createdBy` or `updatedBy` (to-one), or the `inverseName` a child's reference field\ndeclares (to-many). A collection name is not a relationship name. Each path adds its\nprefixes (`contacts.notes` includes the contacts). The answer is a compound document:\n`included` is present (`[]` when nothing is related), every included resource is linked\nfrom `data` or another included resource, each `(type, id)` appears once across both, and\na to-many relationship reached by a path gets `data`. An included resource is served only\nwhen the caller's read scope of its collection admits it: a collection the caller may not\nread is left out with every path under it (no `403`), and its to-many relationship then\nhas `links` and no `data`.\n\nErrors, each `400` with `source.parameter` `include`, found before any query: an empty\np",
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "withTransitions",
+          "in": "query",
+          "required": false,
+          "description": "Kn-dev spec p10/01 R19: `true` adds `meta.transitions` to each listed resource of a\ncollection with an active lifecycle (a single-record read always carries it): for each\nlifecycle, `{lifecycle, field, state, available: [{name, displayName, to, reason,\neffectiveDate, inputs, approvalOnly}]}`, the transitions the caller may fire now (the\nrecord's `edit`, the permission held, the guard true on the stored record). At most\n`lifecycles.max-list-transitions` (100) rows per page: a larger page answers `400`\n`pageTooLarge`. Advisory: a firing checks everything again. Ignored on other collections.\n",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ]
           }
         }
       ],
@@ -7758,7 +8177,8 @@
           "description": "The attachment id. Not a UUID is `404 NOT_FOUND`.",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         }
       ],
@@ -7790,7 +8210,8 @@
           "description": "The attachment id. Not a UUID is `404 NOT_FOUND`.",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         }
       ],
@@ -7823,7 +8244,8 @@
           "description": "The attachment id. Not a UUID is `404 NOT_FOUND`.",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         }
       ],
@@ -8628,7 +9050,8 @@
           "description": "The app's id (the `connected-apps` item's).",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "x-kn-internal-id": true
           }
         },
         {
@@ -8711,7 +9134,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "x-kn-internal-id": true
           }
         }
       ],
@@ -8751,7 +9175,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "x-kn-internal-id": true
           }
         }
       ],
@@ -8839,6 +9264,7 @@
           "schema": {
             "type": "string",
             "format": "uuid",
+            "x-kn-internal-id": true,
             "not": {
               "const": "00000000-0000-0000-0000-000000000000"
             }
@@ -8932,6 +9358,42 @@
                   "type": "string",
                   "pattern": "^[A-Za-z0-9_.:-]{1,200}$",
                   "description": "Unique per generator and tenant (C16); never served."
+                }
+              }
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "snapshot": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "description": "A data snapshot the generator may read the content of (kn-dev spec p10/07 R25); `404` or `403 SNAPSHOT_CONTENT_WITHHELD` otherwise. The document stores it and its digest.",
+                  "properties": {
+                    "data": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "required": [
+                        "type",
+                        "id"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "data-snapshots"
+                        },
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -9030,7 +9492,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "from-type"
             },
             "attributes": {
               "type": "object",
@@ -9111,7 +9574,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9135,7 +9599,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9163,7 +9628,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9240,7 +9706,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9297,7 +9764,8 @@
         },
         "id": {
           "type": "string",
-          "format": "uuid"
+          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+          "x-kn-id-prefix": "from-type"
         }
       }
     },
@@ -9408,7 +9876,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "from-type"
             },
             "attributes": {
               "$ref": "schemas/ui/generated/list-views-attributes.v1.schema.json#"
@@ -9434,7 +9903,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9465,7 +9935,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "from-type"
             },
             "attributes": {
               "$ref": "schemas/ui/generated/ui-menus-attributes.v1.schema.json#"
@@ -10624,6 +11095,446 @@
               "description": "Any other attribute is `400 immutable` at its pointer."
             }
           }
+        }
+      }
+    },
+    "schemas/core/audit-record.v1.schema.json#/$defs/create": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "audit-records"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "eventType"
+              ],
+              "properties": {
+                "eventType": {
+                  "type": "string",
+                  "pattern": "^custom(\\.[a-z][a-z0-9-]{0,31})+$",
+                  "maxLength": 120
+                },
+                "target": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "id"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 256
+                    }
+                  }
+                },
+                "details": {
+                  "type": "object"
+                },
+                "occurredAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/core/calendar-evaluation.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/calendar-evaluation.v1.schema.json",
+      "title": "Calendar evaluations v1 (kn-dev spec p10/20 R18)",
+      "description": "A creation resource that is not stored: one evaluation of a calendar operation. An attribute the operation does not use is 400 notApplicable, a missing one 400 required.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "calendar-evaluations"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "operation": {
+                  "type": "string",
+                  "enum": [
+                    "is-working-day",
+                    "roll",
+                    "add-working-days",
+                    "working-days-between",
+                    "period",
+                    "periods",
+                    "cutoff",
+                    "cutoff-reached"
+                  ]
+                },
+                "calendar": {
+                  "type": "string",
+                  "description": "A calendar key; without one `calendar.default` at the caller's node (R2)."
+                },
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "days": {
+                  "type": "integer"
+                },
+                "from": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "to": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "convention": {
+                  "type": "string",
+                  "enum": [
+                    "following",
+                    "preceding",
+                    "modified-following"
+                  ]
+                },
+                "schedule": {
+                  "type": "string"
+                },
+                "rule": {
+                  "type": "string"
+                },
+                "referenceDate": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "An RFC 3339 instant with an offset; the request's start time when omitted (R15)."
+                }
+              },
+              "required": [
+                "operation"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "attributes"
+          ]
+        },
+        "jsonapi": {
+          "type": "object"
+        },
+        "meta": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "$defs": {
+        "response": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "jsonapi": {
+              "type": "object"
+            },
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "calendar-evaluations"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "attributes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "operation": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "description": "A boolean, a date, a count, a period `{start, end}`, a list of periods, or `{instant, utc}`."
+                    }
+                  },
+                  "required": [
+                    "operation",
+                    "result"
+                  ]
+                },
+                "meta": {
+                  "type": "object",
+                  "properties": {
+                    "chain": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The calendars consulted, nearest first."
+                    }
+                  },
+                  "required": [
+                    "chain"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "id",
+                "attributes",
+                "meta"
+              ]
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "allOf": [
+            {
+              "$ref": "schemas/jsonapi/document.schema.json#/$defs/resourceDocument"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "schemas/jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ]
+    },
+    "schemas/core/decision-table-evaluation.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/decision-table-evaluation.v1.schema.json",
+      "title": "Nonpersisted decision-table evaluations v1",
+      "description": "A dry run of a decision table (kn-dev spec p10/05 R31): nothing is stored. Needs `VIEW_SETUP`.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "decision-table-evaluations"
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "table",
+                "inputs"
+              ],
+              "properties": {
+                "table": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,99}$",
+                  "description": "The name of an active decision table of the tenant. An unknown name is `404`."
+                },
+                "inputs": {
+                  "type": "object",
+                  "description": "The input values by name; unknown inputs are refused, a wrong type is `DECISION_INPUT_INVALID` (R30)."
+                }
+              }
+            }
+          },
+          "required": [
+            "type",
+            "attributes"
+          ]
+        },
+        "jsonapi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        },
+        "meta": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "$defs": {
+        "request": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "decision-table-evaluations"
+                },
+                "attributes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "table",
+                    "inputs"
+                  ],
+                  "properties": {
+                    "table": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,99}$",
+                      "description": "The name of an active decision table of the tenant. An unknown name is `404`."
+                    },
+                    "inputs": {
+                      "type": "object",
+                      "description": "The input values by name; unknown inputs are refused, a wrong type is `DECISION_INPUT_INVALID` (R30)."
+                    }
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "attributes"
+              ]
+            }
+          },
+          "required": [
+            "data"
+          ]
+        },
+        "response": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "decision-table-evaluations"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "attributes": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "table"
+                  ],
+                  "properties": {
+                    "table": {
+                      "type": "string"
+                    },
+                    "inputs": {
+                      "type": "object"
+                    },
+                    "result": {
+                      "type": "object",
+                      "description": "The R22 result: `{matched, row, outputs}` for `first` and `unique`, `{matched, results}` for `collect`, with `meta` `{table, version}`.",
+                      "properties": {
+                        "meta": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    "error": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "code"
+                      ],
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "Decision.NoMatch",
+                            "Decision.Ambiguous",
+                            "Decision.Limit"
+                          ]
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      },
+                      "description": "An evaluation error, answered `201` so a tester sees why."
+                    }
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "id",
+                "attributes"
+              ]
+            },
+            "jsonapi": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "const": "1.1"
+                }
+              },
+              "required": [
+                "version"
+              ]
+            },
+            "meta": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "allOf": [
+            {
+              "$ref": "schemas/jsonapi/document.schema.json#/$defs/resourceDocument"
+            }
+          ]
         }
       }
     },
@@ -14494,7 +15405,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json",
       "title": "Auto-number field definition v1",
-      "description": "The format of a per-tenant, per-field counter (kn-dev spec p2/27). prefix and padding apply to later numbers only.",
+      "description": "The format of a per-tenant, per-field counter (kn-dev spec p2/27), optionally one counter per scope value and without gaps (kn-dev spec p10/04 R24-R32). prefix and padding apply to later numbers only. `scope` and `gapless` absent is the field-wide counter assigned on create.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -14515,6 +15426,36 @@
           "minimum": 0,
           "default": 1,
           "description": "The first number. Immutable after create."
+        },
+        "scope": {
+          "type": "object",
+          "description": "One counter per scope value (kn-dev spec p10/04 R25): the value of a single-valued `STRING`, `PICKLIST` or `LOOKUP` field of the collection, or the record's org node. Numbering restarts at `startValue` for each value. An empty or null scope value at assignment is `400 seriesScopeRequired`; the scope field is immutable on a numbered record. Immutable with `gapless`.",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "maxProperties": 1,
+          "properties": {
+            "field": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The scope field's name."
+            },
+            "node": {
+              "const": true,
+              "description": "The record's org node is the scope."
+            }
+          }
+        },
+        "assignWhen": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "A BOOLEAN formula over the record (kn-dev spec p10/04 R26). Absent: the number is assigned at create. Present: the field is null on create and assigned by the first write after which the formula is true and the field is still null, in that write's transaction, so a draft takes no number. An assigned number is never cleared or reassigned. `PRIORVALUE`, `LOOKUP` and `DECIDE` are refused."
+        },
+        "gapless": {
+          "type": "boolean",
+          "default": false,
+          "description": "A record that holds a number cannot be deleted (`409 NUMBER_RETAINED`); `startValue` and `scope` are immutable on the field; a platform write that supplies a number sets the counter to the highest and refuses one below it (`409 NUMBER_NOT_NEXT`) (kn-dev spec p10/04 R27)."
         }
       }
     },
@@ -14548,10 +15489,16 @@
         "collection": {
           "type": "object",
           "required": [
-            "name"
+            "name",
+            "idPrefix"
           ],
           "additionalProperties": false,
           "properties": {
+            "idPrefix": {
+              "type": "string",
+              "pattern": "^[a-z]{3}$",
+              "description": "Required, immutable (kn-dev spec p10/09 R7, R8): the prefix of the collection's wire ids (`<prefix>_<22 characters>`, `schemas/wire-id.v1.schema.json`). Unique in the tenant over every collection, system collections and the prefixes `ids.yaml` reserves included (`409 UNIQUE_VIOLATION` on `/data/attributes/idPrefix`)."
+            },
             "name": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9_-]*$",
@@ -14576,6 +15523,10 @@
               "maxLength": 50,
               "x-kn-icon": true,
               "description": "The collection's icon (kn-dev spec p8/14 R10): a name of the icon set, drawn beside its records' header, reference chips, related lists and menu links without an icon of their own."
+            },
+            "deprecated": {
+              "type": "boolean",
+              "description": "The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated` and the definition serves the flag. Nothing else changes."
             },
             "displayField": {
               "type": "string",
@@ -14620,6 +15571,46 @@
                 }
               }
             },
+            "rangeKeys": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "description": "Range keys (kn-dev spec p2/48, `range-keys.v1`): each item says no two records with equal `key` values may cover overlapping dates, `from` to `to`; `null` means `[]`. Checked after the fields are written. `from` and `to` are both `DATE` or both `DATETIME`, `from` is `required`; an empty `to` is open-ended. `DATE` ranges are closed (`[from, to]`), `DATETIME` ranges half-open (`[from, to)`). An overlap is `409 RANGE_OVERLAP`.",
+              "items": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "enum": [
+                      "node",
+                      "tenant"
+                    ],
+                    "default": "node",
+                    "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide."
+                  }
+                }
+              }
+            },
             "treeScope": {
               "enum": [
                 "node",
@@ -14640,6 +15631,17 @@
               ],
               "default": "down",
               "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
+            },
+            "ledger": {
+              "description": "The collection's ledger attribute (kn-dev spec p10/04, `ledger.v1`): append-only entries, balanced groups, derived balances; `null` is none. Immutable once the collection holds entries.",
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "schemas/metadata/ledger.v1.schema.json#"
+                }
+              ]
             }
           }
         },
@@ -14679,6 +15681,17 @@
               ],
               "maxLength": 1048576,
               "description": "A BOOLEAN formula over the same record (kn-dev spec p8/13): while it is true the field applies (it is shown, and required if `required`); while it is false or blank the field does not apply and must be empty. Compiled at save like a validation rule's formula; it may not read its own field or an encrypted field, conditions may not form a cycle, and it is refused on a computed or `systemMaintained` field."
+            },
+            "money": {
+              "anyOf": [
+                {
+                  "$ref": "schemas/metadata/money-field.v1.schema.json#"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A MONEY field's currency rule and, for a fixed currency, its bounds in minor units (kn-dev spec p10/03 R2). Absent means a variable currency over every active currency."
             },
             "derive": {
               "anyOf": [
@@ -14743,6 +15756,10 @@
             },
             "immutable": {
               "type": "boolean"
+            },
+            "deprecated": {
+              "type": "boolean",
+              "description": "The field is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its property `deprecated`; the API is unchanged."
             },
             "systemMaintained": {
               "type": "boolean"
@@ -14811,6 +15828,7 @@
             "type": "collection-definitions",
             "attributes": {
               "name": "projects",
+              "idPrefix": "prj",
               "displayName": "Projects",
               "description": "Every project",
               "active": true,
@@ -14863,6 +15881,15 @@
                   "scope": "tenant"
                 }
               ],
+              "rangeKeys": [
+                {
+                  "key": [
+                    "account"
+                  ],
+                  "from": "validFrom",
+                  "to": "validTo"
+                }
+              ],
               "treeScope": "node",
               "treeReads": "down"
             }
@@ -14873,10 +15900,16 @@
     "schemas/metadata/collection-definition.v1.schema.json#/$defs/collection": {
       "type": "object",
       "required": [
-        "name"
+        "name",
+        "idPrefix"
       ],
       "additionalProperties": false,
       "properties": {
+        "idPrefix": {
+          "type": "string",
+          "pattern": "^[a-z]{3}$",
+          "description": "Required, immutable (kn-dev spec p10/09 R7, R8): the prefix of the collection's wire ids (`<prefix>_<22 characters>`, `schemas/wire-id.v1.schema.json`). Unique in the tenant over every collection, system collections and the prefixes `ids.yaml` reserves included (`409 UNIQUE_VIOLATION` on `/data/attributes/idPrefix`)."
+        },
         "name": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]*$",
@@ -14901,6 +15934,10 @@
           "maxLength": 50,
           "x-kn-icon": true,
           "description": "The collection's icon (kn-dev spec p8/14 R10): a name of the icon set, drawn beside its records' header, reference chips, related lists and menu links without an icon of their own."
+        },
+        "deprecated": {
+          "type": "boolean",
+          "description": "The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated` and the definition serves the flag. Nothing else changes."
         },
         "displayField": {
           "type": "string",
@@ -14945,6 +15982,46 @@
             }
           }
         },
+        "rangeKeys": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Range keys (kn-dev spec p2/48, `range-keys.v1`): each item says no two records with equal `key` values may cover overlapping dates, `from` to `to`; `null` means `[]`. Checked after the fields are written. `from` and `to` are both `DATE` or both `DATETIME`, `from` is `required`; an empty `to` is open-ended. `DATE` ranges are closed (`[from, to]`), `DATETIME` ranges half-open (`[from, to)`). An overlap is `409 RANGE_OVERLAP`.",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "array",
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "scope": {
+                "enum": [
+                  "node",
+                  "tenant"
+                ],
+                "default": "node",
+                "description": "Where the key holds (kn-dev spec p9/03 R31): `node`, per org node, or `tenant`, tenant-wide."
+              }
+            }
+          }
+        },
         "treeScope": {
           "enum": [
             "node",
@@ -14965,6 +16042,17 @@
           ],
           "default": "down",
           "description": "What a node reads of a `treeScope: node` collection (kn-dev spec p9/03 R14): `down`, its own records and its descendants'; `down-and-up`, also its ancestors' records, read-only (`403 ORG_NODE_READ_ONLY` on a write). `null` on a `tenant` collection, where a value is `400 notApplicable` at `/data/attributes/treeReads`; absent, `down` on a `node` collection and `null` on a `tenant` one."
+        },
+        "ledger": {
+          "description": "The collection's ledger attribute (kn-dev spec p10/04, `ledger.v1`): append-only entries, balanced groups, derived balances; `null` is none. Immutable once the collection holds entries.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "schemas/metadata/ledger.v1.schema.json#"
+            }
+          ]
         }
       }
     },
@@ -15004,6 +16092,17 @@
           ],
           "maxLength": 1048576,
           "description": "A BOOLEAN formula over the same record (kn-dev spec p8/13): while it is true the field applies (it is shown, and required if `required`); while it is false or blank the field does not apply and must be empty. Compiled at save like a validation rule's formula; it may not read its own field or an encrypted field, conditions may not form a cycle, and it is refused on a computed or `systemMaintained` field."
+        },
+        "money": {
+          "anyOf": [
+            {
+              "$ref": "schemas/metadata/money-field.v1.schema.json#"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A MONEY field's currency rule and, for a fixed currency, its bounds in minor units (kn-dev spec p10/03 R2). Absent means a variable currency over every active currency."
         },
         "derive": {
           "anyOf": [
@@ -15068,6 +16167,10 @@
         },
         "immutable": {
           "type": "boolean"
+        },
+        "deprecated": {
+          "type": "boolean",
+          "description": "The field is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its property `deprecated`; the API is unchanged."
         },
         "systemMaintained": {
           "type": "boolean"
@@ -15415,7 +16518,42 @@
             "OVERFLOW",
             "INVALID_REGEX",
             "INVALID_DATE",
-            "DEPENDENCY_ERROR"
+            "DEPENDENCY_ERROR",
+            "PRIOR_VALUE_UNAVAILABLE",
+            "LOOKUP_UNAVAILABLE",
+            "LOOKUP_LITERAL",
+            "LOOKUP_TABLE_SCOPE",
+            "LOOKUP_KEY_MISMATCH",
+            "LOOKUP_NO_UNIQUE_KEY",
+            "LOOKUP_FIELD_TYPE",
+            "LOOKUP_ASOF_TYPE",
+            "LOOKUP_KEY_TYPE",
+            "LOOKUP_LIMIT",
+            "LOOKUP_NESTED",
+            "LOOKUP_NOT_READABLE",
+            "LOOKUP_NOT_FOUND",
+            "LOOKUP_TIMEOUT",
+            "LOOKUP_AMBIGUOUS",
+            "DECIDE_UNAVAILABLE",
+            "CALENDAR_UNAVAILABLE",
+            "DECIDE_LITERAL",
+            "DECIDE_INPUTS",
+            "DECIDE_INPUT_TYPE",
+            "DECIDE_COLLECT",
+            "DECIDE_TABLE",
+            "DECISION_PURE",
+            "DECISION_NO_MATCH",
+            "DECISION_AMBIGUOUS",
+            "DECISION_LIMIT",
+            "DECISION_INPUT_INVALID",
+            "FX_RATE_NOT_FOUND",
+            "FX_SOURCE_REQUIRED",
+            "MONEY_CURRENCIES_UNAVAILABLE",
+            "MONEY_CURRENCY",
+            "MONEY_CURRENCY_MISMATCH",
+            "MONEY_ROUNDING_MODE",
+            "MONEY_ROUNDING_REQUIRED",
+            "MONEY_SCALE"
           ]
         },
         "message": {
@@ -15649,6 +16787,79 @@
           "returnType": "TEXT"
         }
       ]
+    },
+    "schemas/metadata/ledger.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json",
+      "title": "Ledger v1",
+      "description": "A collection's `ledger` attribute (kn-dev spec p10/04 R1): its records are entries that are never edited or deleted (Postgres refuses it for every role, `409 LEDGER_APPEND_ONLY`), posted in balanced groups (each currency of a group sums to zero, `409 LEDGER_UNBALANCED`) and corrected by a contra entry. `account` names a single-valued `STRING`, `PICKLIST` or `LOOKUP` field; `amount` a required `MONEY` field; `effectiveDate` a required `DATE` field; `dimensions` 0 to 4 more single-valued `STRING`, `PICKLIST` or `LOOKUP` fields that, with the account and the currency, key a balance. The names are distinct fields of the collection (x-kn-ref `within: self`, `onDelete: restrict`: `409 IN_USE`). Setting `ledger` adds the system fields `entryGroup`, `line`, `postingKey`, `entryGroupHash`, `postedAt` and `reverses`; their names are reserved (`400 reservedField`). Setting it on a collection that holds records is `409 LEDGER_NOT_EMPTY`; once set it cannot change or be removed while the collection holds entries (`400 immutable`); a system collection takes none (`400 systemCollection`); a collection with a seal rule takes none (`400 ledgerSealRule`). A `pii` or `sensitive` field cannot join a ledger collection (`400 ledgerPii`).",
+      "type": "object",
+      "required": [
+        "account",
+        "amount",
+        "effectiveDate"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The single-valued `STRING`, `PICKLIST` or `LOOKUP` field naming the entry's account.",
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": "self"
+          }
+        },
+        "amount": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The required `MONEY` field (p10/03; a variable currency is allowed, `min` and `max` unset). The amount is signed: the platform names no side. Zero is `400 ledgerZeroAmount`.",
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": "self"
+          }
+        },
+        "effectiveDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The required `DATE` field: the date the entry counts from, which may differ from the posting time.",
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": "self"
+          }
+        },
+        "dimensions": {
+          "type": "array",
+          "maxItems": 4,
+          "uniqueItems": true,
+          "default": [],
+          "description": "0 to 4 more single-valued `STRING`, `PICKLIST` or `LOOKUP` fields that, with the account and the currency, key a balance (a party, a leave type, a cost centre).",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "x-kn-ref": {
+              "type": "fields",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict",
+              "within": "self"
+            }
+          }
+        }
+      }
     },
     "schemas/metadata/metadata-revert.v1.schema.json#": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -15895,6 +17106,69 @@
               }
             }
           }
+        }
+      }
+    },
+    "schemas/metadata/money-field.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json",
+      "title": "MoneyField",
+      "description": "The `money` attribute of a MONEY field (kn-dev spec p10/03 R2). `currency` is fixed to one code or variable over an optional allowed list; `min` and `max` are minor units and only a fixed-currency field takes them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency"
+      ],
+      "properties": {
+        "currency": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "code"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "fixed"
+                },
+                "code": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$",
+                  "x-kn-ref": "currencies"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "variable"
+                },
+                "allowed": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$",
+                    "x-kn-ref": "currencies"
+                  },
+                  "uniqueItems": true,
+                  "minItems": 1
+                }
+              }
+            }
+          ]
+        },
+        "min": {
+          "type": "integer"
+        },
+        "max": {
+          "type": "integer"
         }
       }
     },
@@ -17152,6 +18426,134 @@
       "maxLength": 35,
       "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
       "description": "A BCP 47 language tag, the language subtag lower-case."
+    },
+    "schemas/notify/notification.v1.schema.json#/$defs/create": {
+      "description": "The send request (`POST /api/notify/notifications`, `SEND_NOTIFICATIONS`): exactly one of the `recipient` relationship or the `target` attribute (`400` otherwise). There is no `to` member (R54).",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "object",
+          "required": [
+            "type",
+            "attributes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "notifications-send"
+            },
+            "attributes": {
+              "$ref": "schemas/notify/notification.v1.schema.json#/$defs/input"
+            },
+            "relationships": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "recipient": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "schemas/notify/notification.v1.schema.json#/$defs/userIdentifier"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas/notify/notification.v1.schema.json#/$defs/input": {
+      "type": "object",
+      "required": [
+        "templateKey"
+      ],
+      "additionalProperties": false,
+      "description": "The attributes of a send; also the `notify` operation's input of the port `kn-notify.send` v4 (with `recipient` as a user id string and `target`).",
+      "properties": {
+        "templateKey": {
+          "$ref": "schemas/notify/message-template.v1.schema.json#/$defs/key"
+        },
+        "locale": {
+          "$ref": "schemas/notify/message-template.v1.schema.json#/$defs/locale"
+        },
+        "variables": {
+          "type": "object"
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$",
+            "description": "A channel key of `notification-channels` (R1)."
+          }
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "record": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "maxLength": 63
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "description": "A key of the chat provider's `targets` (R15); `422 TARGET_UNKNOWN` otherwise."
+        },
+        "collapseKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,100}$",
+          "description": "R36."
+        }
+      }
+    },
+    "schemas/notify/notification.v1.schema.json#/$defs/userIdentifier": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "users"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
     },
     "schemas/notify/push-message.v1.schema.json#/$defs/create": {
       "description": "The send request (`POST /api/notify/push-messages`, `SEND_PUSH`). `recipient` is an `ACTIVE` user of the tenant (`400` `inactive` at `/data/relationships/recipient`); `variables` is validated against the variant's schema. With `notify.push.enabled` off the answer is `409` `PUSH_DISABLED` and nothing is stored.",
@@ -18505,6 +19907,7 @@
                 "shell.switch-workspace",
                 "shell.switch-assignment",
                 "shell.api-tokens",
+                "shell.impersonate",
                 "shell.theme-mode",
                 "shell.density",
                 "shell.sign-out"
@@ -18900,6 +20303,7 @@
             "shell.switch-workspace",
             "shell.switch-assignment",
             "shell.api-tokens",
+            "shell.impersonate",
             "shell.theme-mode",
             "shell.density",
             "shell.sign-out"

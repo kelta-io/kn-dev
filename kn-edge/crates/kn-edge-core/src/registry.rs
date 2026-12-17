@@ -420,9 +420,11 @@ mod tests {
             owned,
             [
                 ("notify.api", Auth::Required),
+                ("notify.channel-usage.list", Auth::Required),
                 ("notify.email-messages.get", Auth::Required),
                 ("notify.email-messages.list", Auth::Required),
                 ("notify.email-messages.send", Auth::Required),
+                ("notify.notifications.send", Auth::Required),
                 ("notify.push-messages.get", Auth::Required),
                 ("notify.push-messages.send", Auth::Required),
                 ("notify.ses-feedback", Auth::Public),

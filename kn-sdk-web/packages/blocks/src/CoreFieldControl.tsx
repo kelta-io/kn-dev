@@ -13,7 +13,8 @@ import {
   useT,
 } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { AMOUNT, type ControlParts, type ControlValue, isControlParts } from './fields.ts';
+import { AMOUNT, type ControlParts, type ControlValue, CURRENCY, type CurrencyRow, isControlParts } from './fields.ts';
+import { MoneyInputs } from './MoneyInputs.tsx';
 import { documentOf, isEmptyDocument } from './richText.ts';
 
 // Lexical loads only where a rich-text field is edited.
@@ -99,7 +100,8 @@ function Control({ aria, control, onChange, dispatch }: ControlProps): ReactNode
           onChange={onChange}
         />
       );
-    case 'currency':
+    case 'money':
+      return <ModelMoney aria={aria} control={control} value={value} onChange={onChange} />;
     case 'geolocation':
       return <ModelParts aria={aria} control={control} renderer={renderer} value={value} onChange={onChange} />;
     case 'rich_text':
@@ -346,7 +348,7 @@ function ModelPicklist({ aria, control, value, many, onChange }: PicklistProps):
 interface PartsProps {
   readonly aria: FieldAria;
   readonly control: RenderModelRecordFormControl;
-  readonly renderer: 'currency' | 'geolocation';
+  readonly renderer: 'geolocation';
   readonly value: ControlValue;
   readonly onChange: (value: ControlValue) => void;
 }
@@ -366,51 +368,68 @@ interface Part {
   readonly inputClassName?: string;
 }
 
-/** `FieldControl`'s parts control: the core's value holds every part (a currency's amount and companions). */
+/** The core's `money` member of a control (spec p10/03 R33): the picker's rows and the amount's digits. */
+interface ModelMoneyMember {
+  readonly fixed?: boolean;
+  readonly code?: string;
+  readonly currencies?: readonly { readonly code: string; readonly exponent?: number }[];
+}
+
+/** A money control from the core's model: the amount and the currency picker, bound to one object. */
+function ModelMoney({
+  aria,
+  control,
+  value,
+  onChange,
+}: {
+  readonly aria: FieldAria;
+  readonly control: RenderModelRecordFormControl;
+  readonly value: ControlValue;
+  readonly onChange: (value: ControlValue) => void;
+}): ReactNode {
+  const money = (control as { readonly money?: ModelMoneyMember }).money ?? {};
+  const parts: ControlParts = isControlParts(value) ? value : { [AMOUNT]: '', [CURRENCY]: '' };
+  const choices: CurrencyRow[] = (money.currencies ?? []).flatMap((row) =>
+    row.exponent === undefined ? [] : [{ code: row.code, exponent: row.exponent }],
+  );
+  const fixed = money.fixed === true ? (money.code ?? money.currencies?.[0]?.code ?? null) : null;
+  return (
+    <MoneyInputs
+      aria={aria}
+      name={control.field}
+      parts={parts}
+      fixed={fixed}
+      choices={choices}
+      disabled={control.disabled}
+      onChange={onChange}
+      wrap={(input) => (
+        <Affixed affix={control.affix} testId={`field-${control.field}`}>
+          {input}
+        </Affixed>
+      )}
+    />
+  );
+}
+
+/** `FieldControl`'s parts control: the core's value holds every part (a geolocation's latitude and longitude). */
 function ModelParts({ aria, control, renderer, value, onChange }: PartsProps): ReactNode {
   const t = useT();
   const { field, disabled } = control;
-  const parts: ControlParts = isControlParts(value)
-    ? value
-    : renderer === 'currency'
-      ? { [AMOUNT]: '' }
-      : { latitude: '', longitude: '' };
-  const list: Part[] =
-    renderer === 'currency'
-      ? [
-          {
-            key: AMOUNT,
-            labelKey: 'blocks.currency.amount',
-            input:
-              control.decimal === true
-                ? { type: 'text', inputMode: 'decimal' }
-                : { type: 'number', step: '0.01', inputMode: 'decimal' },
-            className: 'min-w-0 flex-1',
-          },
-          ...Object.keys(parts)
-            .filter((key) => key !== AMOUNT)
-            .map((key) => ({
-              key,
-              labelKey: 'blocks.currency.code',
-              input: { type: 'text', maxLength: 3 },
-              className: 'w-24',
-              inputClassName: 'uppercase',
-            })),
-        ]
-      : [
-          {
-            key: 'latitude',
-            labelKey: 'blocks.geolocation.latitude',
-            input: { type: 'number', step: 'any', inputMode: 'decimal', min: '-90', max: '90' },
-            className: 'min-w-0 flex-1',
-          },
-          {
-            key: 'longitude',
-            labelKey: 'blocks.geolocation.longitude',
-            input: { type: 'number', step: 'any', inputMode: 'decimal', min: '-180', max: '180' },
-            className: 'min-w-0 flex-1',
-          },
-        ];
+  const parts: ControlParts = isControlParts(value) ? value : { latitude: '', longitude: '' };
+  const list: Part[] = [
+    {
+      key: 'latitude',
+      labelKey: 'blocks.geolocation.latitude',
+      input: { type: 'number', step: 'any', inputMode: 'decimal', min: '-90', max: '90' },
+      className: 'min-w-0 flex-1',
+    },
+    {
+      key: 'longitude',
+      labelKey: 'blocks.geolocation.longitude',
+      input: { type: 'number', step: 'any', inputMode: 'decimal', min: '-180', max: '180' },
+      className: 'min-w-0 flex-1',
+    },
+  ];
   return (
     <fieldset
       aria-labelledby={`${aria.id}-label`}
@@ -420,31 +439,24 @@ function ModelParts({ aria, control, renderer, value, onChange }: PartsProps): R
       {list.map((part, index) => {
         const id = index === 0 ? aria.id : `${aria.id}-${part.key}`;
         const partId = `${aria.id}-${part.key}-label`;
-        const first = index === 0 && renderer === 'currency';
         return (
           <div key={part.key} className={`flex flex-col gap-1 ${part.className}`}>
             <span id={partId} className="text-muted-fg text-xs">
               {t(part.labelKey)}
             </span>
-            <Affixed affix={first ? control.affix : undefined} testId={`field-${field}`}>
-              <Input
-                {...aria}
-                id={id}
-                aria-labelledby={`${aria.id}-label ${partId}`}
-                testId={first ? `field-${field}` : `field-${field}-${part.key}`}
-                {...part.input}
-                className={part.inputClassName}
-                value={parts[part.key] ?? ''}
-                onChange={(event) => {
-                  const next =
-                    renderer === 'currency' && part.key !== AMOUNT
-                      ? event.target.value.toUpperCase()
-                      : event.target.value;
-                  onChange({ ...parts, [part.key]: next });
-                }}
-                disabled={disabled}
-              />
-            </Affixed>
+            <Input
+              {...aria}
+              id={id}
+              aria-labelledby={`${aria.id}-label ${partId}`}
+              testId={`field-${field}-${part.key}`}
+              {...part.input}
+              className={part.inputClassName}
+              value={parts[part.key] ?? ''}
+              onChange={(event) => {
+                onChange({ ...parts, [part.key]: event.target.value });
+              }}
+              disabled={disabled}
+            />
           </div>
         );
       })}

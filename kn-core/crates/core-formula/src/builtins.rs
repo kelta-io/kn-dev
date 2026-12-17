@@ -36,9 +36,38 @@ pub(crate) enum Builtin {
     Min,
     Regex,
     DateDiff,
+    /// `MONEY(amount, currency [, mode])` (spec p10/03 R20).
+    Money,
+    /// `AMOUNT(m)`: the exact amount in major units.
+    Amount,
+    /// `MINORUNITS(m)`.
+    MinorUnits,
+    /// `CURRENCYOF(m)`.
+    CurrencyOf,
+    /// `MULTIPLY(m, factor, mode)`.
+    Multiply,
+    /// `DIVIDE(m, divisor, mode)`.
+    Divide,
+    /// `CONVERT(m, to, asOf, mode [, source])`.
+    Convert,
+    /// `FXRATE(from, to, asOf [, source])`.
+    FxRate,
+    /// The rule-only comparison `ISCHANGED(field)` compiles to: the new value, then the stored one
+    /// (kn-dev spec p2/47 R16). Not in [`ALL`]: no expression names it outside a rule.
+    IsChanged,
+    /// `LOOKUP(...)` after the compile pass (kn-dev spec p10/05): host functions, see [`crate::host`].
+    /// Not in [`ALL`]: no expression names the private spelling.
+    Lookup,
+    /// `LOOKUPREQUIRED(...)` after the compile pass.
+    LookupRequired,
+    /// `DECIDE(...)` after the compile pass.
+    Decide,
+    /// `ISWORKINGDAY(...)` and the other calendar functions after the compile pass (kn-dev spec
+    /// p10/20 R25): the function's name, its two operands, the calendar or `NULL`, then the tag.
+    Calendar,
 }
 
-pub(crate) const ALL: [Builtin; 21] = [
+pub(crate) const ALL: [Builtin; 29] = [
     Builtin::Today,
     Builtin::Now,
     Builtin::IsBlank,
@@ -60,6 +89,14 @@ pub(crate) const ALL: [Builtin; 21] = [
     Builtin::Min,
     Builtin::Regex,
     Builtin::DateDiff,
+    Builtin::Money,
+    Builtin::Amount,
+    Builtin::MinorUnits,
+    Builtin::CurrencyOf,
+    Builtin::Multiply,
+    Builtin::Divide,
+    Builtin::Convert,
+    Builtin::FxRate,
 ];
 
 impl Builtin {
@@ -86,6 +123,19 @@ impl Builtin {
             Builtin::Min => "MIN",
             Builtin::Regex => "REGEX",
             Builtin::DateDiff => "DATEDIFF",
+            Builtin::Money => "MONEY",
+            Builtin::Amount => "AMOUNT",
+            Builtin::MinorUnits => "MINORUNITS",
+            Builtin::CurrencyOf => "CURRENCYOF",
+            Builtin::Multiply => "MULTIPLY",
+            Builtin::Divide => "DIVIDE",
+            Builtin::Convert => "CONVERT",
+            Builtin::FxRate => "FXRATE",
+            Builtin::IsChanged => "__ISCHANGED",
+            Builtin::Lookup => "__LOOKUP",
+            Builtin::LookupRequired => "__LOOKUPREQUIRED",
+            Builtin::Decide => "__DECIDE",
+            Builtin::Calendar => "__CALENDAR",
         }
     }
 
@@ -104,20 +154,43 @@ impl Builtin {
             | Builtin::Trim
             | Builtin::Text
             | Builtin::Value => 0,
-            Builtin::Not | Builtin::Abs => 1,
+            Builtin::Not | Builtin::Abs | Builtin::Amount | Builtin::MinorUnits | Builtin::CurrencyOf => 1,
+            Builtin::Money => 2,
+            Builtin::Multiply | Builtin::Divide | Builtin::FxRate => 3,
+            Builtin::Convert => 4,
             Builtin::BlankValue
             | Builtin::Contains
             | Builtin::Round
             | Builtin::Max
             | Builtin::Min
             | Builtin::Regex
-            | Builtin::DateDiff => 2,
-            Builtin::If => 3,
+            | Builtin::DateDiff
+            | Builtin::IsChanged => 2,
+            Builtin::If | Builtin::Decide => 3,
+            Builtin::Lookup | Builtin::LookupRequired => 6,
+            Builtin::Calendar => 5,
         }
     }
 
     pub(crate) fn lookup(upper_name: &str) -> Option<Builtin> {
-        ALL.iter().copied().find(|b| b.name() == upper_name)
+        ALL.iter()
+            .copied()
+            .chain([
+                Builtin::Lookup,
+                Builtin::LookupRequired,
+                Builtin::Decide,
+                Builtin::Calendar,
+            ])
+            .find(|b| b.name() == upper_name)
+    }
+
+    /// [`Self::lookup`] inside a validation rule, where the prior-value comparison resolves too.
+    pub(crate) fn lookup_rule(upper_name: &str) -> Option<Builtin> {
+        if upper_name == Builtin::IsChanged.name() {
+            Some(Builtin::IsChanged)
+        } else {
+            Self::lookup(upper_name)
+        }
     }
 
     pub(crate) fn arity_error(self) -> FormulaError {
@@ -207,6 +280,12 @@ impl Builtin {
             return Err(self.arity_error());
         }
         let a0 = args.first().unwrap_or(&Value::Null);
+        if let Some(result) = crate::money_fns::call(self, args, env) {
+            return result;
+        }
+        if let Some(result) = crate::host::call(self, args, env) {
+            return result;
+        }
         Ok(match self {
             Builtin::Today => Value::Date(env.today()),
             Builtin::Now => Value::DateTime(env.now),
@@ -253,6 +332,18 @@ impl Builtin {
                 let text = text_or_empty(a0);
                 let pattern = text_or_empty(&args[1]);
                 Value::Bool(regexes.get(&pattern)?.is_match(&text))
+            }
+            Builtin::IsChanged => Value::Bool(!crate::coerce::equals(a0, &args[1], env)),
+            Builtin::Money
+            | Builtin::Amount
+            | Builtin::MinorUnits
+            | Builtin::CurrencyOf
+            | Builtin::Multiply
+            | Builtin::Divide
+            | Builtin::Convert
+            | Builtin::FxRate => return Err(FormulaError::type_err("Money function misrouted")),
+            Builtin::Lookup | Builtin::LookupRequired | Builtin::Decide | Builtin::Calendar => {
+                return Err(FormulaError::type_err("Host function misrouted"));
             }
             Builtin::DateDiff => {
                 let d1 = to_date(a0, env)?;

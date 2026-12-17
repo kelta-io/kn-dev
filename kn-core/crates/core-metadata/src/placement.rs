@@ -49,6 +49,9 @@ pub const FOLLOWS_MASTER: &str = "orgNodeFollowsMaster";
 struct Bound {
     tenant: Uuid,
     node: Uuid,
+    /// The bound assignment, whose live `write` extra nodes widen the write reach (kn-dev spec
+    /// p10/10 R13).
+    assignment: Option<Uuid>,
 }
 
 impl Bound {
@@ -57,10 +60,12 @@ impl Bound {
             Tx::Tenant(tx) => Some(Self {
                 tenant: tx.tenant().as_uuid(),
                 node: tx.node(),
+                assignment: tx.assignment(),
             }),
             Tx::PlatformFor(_, tenant) => Some(Self {
                 tenant: tenant.as_uuid(),
                 node: tenant.as_uuid(),
+                assignment: None,
             }),
             Tx::Platform(_) => None,
         }
@@ -122,8 +127,25 @@ pub async fn writable(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) ->
             let Tx::Tenant(tenant_tx) = tx else {
                 return Ok(());
             };
-            let table = tenant_tx.user_table(collection.table())?.quoted();
+            let table = table_of(tenant_tx, collection)?;
             // Read through the binding's `SELECT` policy (down and up).
+            let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+                "SELECT t.{ORG_NODE_COLUMN} FROM {table} AS t WHERE t.tenant_id = "
+            ));
+            qb.push_bind(bound.tenant).push(" AND t.id = ").push_bind(id);
+            let node: Option<Uuid> = qb.build_query_scalar().fetch_optional(tenant_tx.conn()).await?;
+            match node {
+                Some(node) if !below(tx, bound, node, false).await? => Err(read_only()),
+                _ => Ok(()),
+            }
+        }
+        // Kn-dev spec p10/10 R13: a record the binding reads only through a `read` extra node is
+        // read-only: the node is not in its write reach.
+        TreeScope::Node if bound.assignment.is_some() => {
+            let Tx::Tenant(tenant_tx) = tx else {
+                return Ok(());
+            };
+            let table = table_of(tenant_tx, collection)?;
             let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
                 "SELECT t.{ORG_NODE_COLUMN} FROM {table} AS t WHERE t.tenant_id = "
             ));
@@ -155,7 +177,18 @@ async fn below(tx: &mut Tx<'_, '_>, bound: Bound, node: Uuid, lock: bool) -> Res
         .bind(node)
         .fetch_optional(conn)
         .await)?;
-    Ok(found.is_some())
+    if found.is_some() {
+        return Ok(true);
+    }
+    // Kn-dev spec p10/10 R13: the subtrees of the live `write` extra nodes of the bound
+    // assignment reach for writes as the bound node's does; `read` extras never do.
+    if bound.assignment.is_none() {
+        return Ok(false);
+    }
+    match tx {
+        Tx::Tenant(tenant_tx) => Ok(tenant_tx.writes_node_by_extra(node, lock).await?),
+        _ => Ok(false),
+    }
 }
 
 /// Whether `ancestor` is an ancestor of `descendant`, or the same node.
@@ -215,6 +248,24 @@ async fn target_node(
     qb.push_bind(tenant).push(" AND t.id = ").push_bind(id);
     let node: Option<Uuid> = qb.build_query_scalar().fetch_optional(tenant_tx.conn()).await?;
     Ok(node.map(|node| (tree, node)))
+}
+
+/// The quoted table of `collection`: a user collection's in the tenant's data schema, a system
+/// collection's in `public` (a placement read of a system collection, such as a bulk job, is the
+/// same query).
+fn table_of(tx: &kn_db::TenantTx<'_>, collection: &Collection) -> Result<String, WriteError> {
+    if collection.origin == core_model::Origin::User {
+        return Ok(tx.user_table(collection.table())?.quoted());
+    }
+    let table = collection.table();
+    if table.is_empty()
+        || !table
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    {
+        return Err(WriteError::Internal(format!("not a system table name: {table}")));
+    }
+    Ok(format!("public.\"{table}\""))
 }
 
 /// The pointer of a record's placement.

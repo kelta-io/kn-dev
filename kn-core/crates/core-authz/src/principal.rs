@@ -151,6 +151,8 @@ pub async fn read_bound(
         delegation: None,
         read_only_system: std::collections::BTreeSet::new(),
         read_intent: false,
+        staff: None,
+        credential: None,
         assignment,
     }))
 }

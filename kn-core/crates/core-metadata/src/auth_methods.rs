@@ -165,12 +165,15 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
                 format!("A {kind} method does not serve the MFA rule '{required}' in this release"),
             ));
         }
-        if mfa.get("acceptAmr").is_some() && !ACCEPT_AMR_KINDS.contains(&kind) {
-            errors.push(FieldError::new(
-                "mfa/acceptAmr",
-                NOT_SERVED,
-                format!("A {kind} method cannot accept an identity provider's second factor"),
-            ));
+        // Kn-dev spec p10/14 R13: `acceptAcr` is served on the same kinds as `acceptAmr`.
+        for member in ["acceptAmr", "acceptAcr"] {
+            if mfa.get(member).is_some() && !ACCEPT_AMR_KINDS.contains(&kind) {
+                errors.push(FieldError::new(
+                    &format!("mfa/{member}"),
+                    NOT_SERVED,
+                    format!("A {kind} method cannot accept an identity provider's second factor"),
+                ));
+            }
         }
     }
     errors.extend(mfa_shape);
@@ -369,7 +372,7 @@ async fn existing(tx: &mut Tx<'_, '_>, after: &Record) -> Result<Option<String>,
 pub fn sort_sets(body: &mut Record) {
     // `mfa.profiles`, `mfa.acceptAmr` and `profiles` are sets: sorted on write, so a plan and
     // the tree see one form.
-    for member in ["profiles", "acceptAmr"] {
+    for member in ["profiles", "acceptAmr", "acceptAcr"] {
         if let Some(list) = body
             .get_mut("mfa")
             .and_then(|mfa| mfa.get_mut(member))

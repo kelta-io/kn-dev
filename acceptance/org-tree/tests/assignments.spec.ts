@@ -39,6 +39,7 @@ import {
   retire,
 } from '../support/sign-in';
 import { forSlice, sliceBuilt } from '../support/slices';
+import { wire } from '../../support/wire';
 
 async function profileOfUser(request: Parameters<typeof call>[0], userId: string): Promise<string | null> {
   const result = await call(request, admin, 'GET', `/api/users/${userId}`);
@@ -148,7 +149,7 @@ test.describe('P9.02 assignments', forSlice('p9/02'), () => {
     const root = await ownTenantId(request, admin);
     const standard = await profileIdOf(request, 'Standard User');
     const user = await createUser(request, null);
-    const unknown = '019a0000-0000-7000-8000-000000000000';
+    const unknown = wire('org', '019a0000-0000-7000-8000-000000000000');
     try {
       expectError(await postAssignment(request, admin, unknown, root, standard), 400, 'reference', '/data/relationships/user');
       // p9/07 R15: org_assignment is tree-scoped, so an unknown node is placed by 03 R24–R25 and

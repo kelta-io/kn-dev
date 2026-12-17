@@ -102,8 +102,12 @@ async fn ancestors_and_descendants(pool: PgPoolOptions, connect: PgConnectOption
     .await;
     assert_eq!(names(&small), ["side"]);
     assert_eq!(small["meta"]["page"]["total"], json!(1));
-    let none = list(&h, "filter[parent][descendantOf]=not-an-id").await;
-    assert_eq!(names(&none), Vec::<String>::new());
+    // Kn-dev spec p10/09 R23: a start that is no wire id of the collection is a 400, not an empty answer.
+    let (status, refused) = h
+        .call(Method::GET, "nodes?filter[parent][descendantOf]=not-an-id", None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(refused["errors"][0]["meta"]["reason"], "malformed", "{refused}");
     let _ = side;
     h.stop().await;
 }

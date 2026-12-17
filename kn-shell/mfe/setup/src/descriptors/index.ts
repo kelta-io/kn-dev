@@ -29,7 +29,12 @@ import {
 } from './config.ts';
 import { configGitDescriptor } from './config-git.ts';
 import { connectedAppsGrantsDescriptor, connectedAppsSecretsDescriptor } from './connected-apps.ts';
-import { credentialEditorDescriptor, credentialsTestDescriptor, platformCredentialsDescriptor } from './credentials.ts';
+import {
+  connectorTestDescriptor,
+  credentialEditorDescriptor,
+  credentialsTestDescriptor,
+  platformCredentialsDescriptor,
+} from './credentials.ts';
 import { documentTemplateEditorDescriptor } from './documents.ts';
 import { fieldsDisplayDescriptor } from './fields-display.ts';
 import { flowDesignerDescriptor, flowRunDescriptor, jobRunsDescriptor } from './flows.ts';
@@ -142,6 +147,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   profilesCopyDescriptor,
   // Spec p3/05: the vault's pages.
   credentialsTestDescriptor,
+  connectorTestDescriptor,
   platformCredentialsDescriptor,
   credentialEditorDescriptor,
   // Spec p3/15: the git page.

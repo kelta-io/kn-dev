@@ -238,6 +238,103 @@ pub fn check(parsed: Parsed, key: Option<&Key>, expect: &Expect<'_>) -> Result<V
     })
 }
 
+/// The checks a back-channel logout token passes after its signature (OpenID Connect Back-Channel
+/// Logout 1.0 §2.4, §2.6; kn-dev spec p10/14 R20), by name.
+pub const LOGOUT_CHECKS: [&str; 7] = ["iss", "aud", "iat", "exp", "events", "nonce", "jti_or_subject"];
+
+/// What a verified logout token names. `jti` is the replay key; `sub` and `sid` pick the sessions.
+/// Nothing here is logged or audited.
+pub struct Logout {
+    /// `jti`, 1 to 255 characters.
+    pub jti: Secret<String>,
+    /// `sub`, ≤ 255 characters.
+    pub subject: Option<Secret<String>>,
+    /// `sid`, ≤ 255 characters.
+    pub sid: Option<Secret<String>>,
+}
+
+impl std::fmt::Debug for Logout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Logout").finish_non_exhaustive()
+    }
+}
+
+/// The back-channel logout event member (OpenID Connect Back-Channel Logout 1.0 §2.4).
+pub const LOGOUT_EVENT: &str = "http://schemas.openid.net/event/backchannel-logout";
+
+/// The checks of a logout token after `alg`: the signature, then `iss`, `aud`, `iat` (within
+/// `skew` of now, and not older than `max_age`), `exp` when present, `events`, no `nonce`, `jti`,
+/// and `sub` or `sid`. The first failure is returned; the caller answers one `400` whatever it was.
+///
+/// # Errors
+///
+/// The first failed check's name.
+pub fn check_logout(
+    parsed: Parsed,
+    key: Option<&Key>,
+    issuer: &str,
+    client_id: &str,
+    now: Timestamp,
+    skew: Duration,
+    max_age: Duration,
+) -> Result<Logout, &'static str> {
+    if !key.is_some_and(|key| verify_signature(&parsed, key)) {
+        return Err("signature");
+    }
+    let claims = parsed.claims;
+    let text = |name: &str| claims.get(name).and_then(Value::as_str);
+    if text("iss") != Some(issuer) {
+        return Err("iss");
+    }
+    let aud_ok = match claims.get("aud") {
+        Some(Value::String(aud)) => aud == client_id,
+        Some(Value::Array(list)) => list.iter().any(|a| a.as_str() == Some(client_id)),
+        _ => false,
+    };
+    if !aud_ok {
+        return Err("aud");
+    }
+    let skew = signed(skew);
+    match seconds(claims.get("iat")) {
+        Some(iat) if iat <= now + skew && iat >= now - signed(max_age) => {}
+        _ => return Err("iat"),
+    }
+    if let Some(exp) = claims.get("exp") {
+        match seconds(Some(exp)) {
+            Some(exp) if exp > now - skew => {}
+            _ => return Err("exp"),
+        }
+    }
+    let event = claims
+        .get("events")
+        .and_then(Value::as_object)
+        .and_then(|events| events.get(LOGOUT_EVENT));
+    if !event.is_some_and(Value::is_object) {
+        return Err("events");
+    }
+    if claims.contains_key("nonce") {
+        return Err("nonce");
+    }
+    let bounded = |value: Option<&Value>, min: usize| -> Result<Option<String>, &'static str> {
+        match value {
+            None => Ok(None),
+            Some(Value::String(v)) if (min..=255).contains(&v.chars().count()) => Ok(Some(v.clone())),
+            Some(_) => Err("jti_or_subject"),
+        }
+    };
+    let jti = bounded(claims.get("jti"), 1)?.ok_or("jti_or_subject")?;
+    let subject = bounded(claims.get("sub"), 0)?.filter(|v| !v.is_empty());
+    let sid = bounded(claims.get("sid"), 0)?.filter(|v| !v.is_empty());
+    if subject.is_none() && sid.is_none() {
+        return Err("jti_or_subject");
+    }
+    Ok(Logout {
+        jti: Secret::new(jti),
+        subject: subject.map(Secret::new),
+        sid: sid.map(Secret::new),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

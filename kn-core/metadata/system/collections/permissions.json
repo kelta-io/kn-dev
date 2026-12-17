@@ -3,6 +3,7 @@
   "displayName": "Permissions",
   "description": "The system permissions (spec p2/04 → The permissions catalog): what a profile may hold, what the profile editor shows for it and what it grants on data collections. Only packages write it.",
   "table": "permission",
+  "idPrefix": "per",
   "fieldGrants": false,
   "readOnly": true,
   "moduleWrite": "host",

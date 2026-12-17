@@ -1,0 +1,264 @@
+{
+  "name": "calculation-runs",
+  "displayName": "Calculation runs",
+  "description": "One run of a calculation kind over a set of subjects (kn-dev spec p10/06 R6): versioned per (kind, key), computed in chunks, closed to become final. Written by POST /api/calculation-runs, the engine and PATCH status (cancel, close); never by the generic write.",
+  "table": "calculation_run",
+  "idPrefix": "cru",
+  "kind": "log",
+  "readOnly": true,
+  "readPermission": [
+    "RUN_CALCULATIONS"
+  ],
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "platform",
+    "detail": "A run starts through POST /api/calculation-runs and the flow tool calculation.run; the engine writes its progress (kn-dev spec p10/06 R6)."
+  },
+  "treeScope": "node",
+  "treeReads": "down",
+  "fields": [
+    {
+      "name": "kind",
+      "type": "STRING",
+      "description": "The calculation kind's key.",
+      "systemMaintained": true,
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "key",
+      "type": "STRING",
+      "description": "The run's business key, e.g. a period.",
+      "systemMaintained": true,
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "version",
+      "type": "INTEGER",
+      "description": "Server-assigned, 1 for the first run of a key.",
+      "systemMaintained": true,
+      "required": true
+    },
+    {
+      "name": "mode",
+      "type": "STRING",
+      "description": "CALCULATE or VERIFY.",
+      "systemMaintained": true,
+      "required": true,
+      "validation": {
+        "maxLength": 10
+      }
+    },
+    {
+      "name": "asOf",
+      "type": "DATE",
+      "description": "The date the pins and inputs are read as of.",
+      "systemMaintained": true
+    },
+    {
+      "name": "params",
+      "type": "JSON",
+      "description": "The kind's params.",
+      "systemMaintained": true
+    },
+    {
+      "name": "subjects",
+      "type": "JSON",
+      "description": "{filter} or {ids}.",
+      "systemMaintained": true
+    },
+    {
+      "name": "failurePolicy",
+      "type": "JSON",
+      "description": "{mode: stop} or {mode: tolerate, count}.",
+      "systemMaintained": true
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "description": "QUEUED, PLANNING, CALCULATING, CALCULATED, CLOSED, FAILED or CANCELLED.",
+      "systemMaintained": true,
+      "required": true,
+      "validation": {
+        "maxLength": 50
+      }
+    },
+    {
+      "name": "snapshot",
+      "type": "LOOKUP",
+      "description": "The configuration pin: a data snapshot (R11).",
+      "systemMaintained": true,
+      "column": "snapshot_id",
+      "reference": {
+        "collection": "data-snapshots"
+      }
+    },
+    {
+      "name": "engine",
+      "type": "JSON",
+      "description": "The engine and its digest at planning (R14).",
+      "systemMaintained": true
+    },
+    {
+      "name": "subjectsTotal",
+      "type": "INTEGER",
+      "description": "Subjects planned.",
+      "systemMaintained": true
+    },
+    {
+      "name": "subjectsSkipped",
+      "type": "INTEGER",
+      "description": "Explicit ids the owner could not read.",
+      "systemMaintained": true
+    },
+    {
+      "name": "subjectsSucceeded",
+      "type": "INTEGER",
+      "description": "Subjects done.",
+      "systemMaintained": true
+    },
+    {
+      "name": "subjectsFailed",
+      "type": "INTEGER",
+      "description": "Subjects that failed.",
+      "systemMaintained": true
+    },
+    {
+      "name": "subjectsMatched",
+      "type": "INTEGER",
+      "description": "VERIFY: hashes that matched.",
+      "systemMaintained": true
+    },
+    {
+      "name": "subjectsDiffer",
+      "type": "INTEGER",
+      "description": "VERIFY: hashes that differ.",
+      "systemMaintained": true
+    },
+    {
+      "name": "subjectsMissing",
+      "type": "INTEGER",
+      "description": "VERIFY: subjects with no stored result.",
+      "systemMaintained": true
+    },
+    {
+      "name": "chunksTotal",
+      "type": "INTEGER",
+      "description": "Chunk jobs the run makes.",
+      "systemMaintained": true
+    },
+    {
+      "name": "chunksDone",
+      "type": "INTEGER",
+      "description": "Chunk jobs finished.",
+      "systemMaintained": true
+    },
+    {
+      "name": "resultRecords",
+      "type": "INTEGER",
+      "description": "Output records written.",
+      "systemMaintained": true
+    },
+    {
+      "name": "queuedAt",
+      "type": "DATETIME",
+      "description": "When created.",
+      "systemMaintained": true
+    },
+    {
+      "name": "plannedAt",
+      "type": "DATETIME",
+      "description": "When planning ended.",
+      "systemMaintained": true
+    },
+    {
+      "name": "startedAt",
+      "type": "DATETIME",
+      "description": "When the first chunk started.",
+      "systemMaintained": true
+    },
+    {
+      "name": "calculatedAt",
+      "type": "DATETIME",
+      "description": "When the last subject finished.",
+      "systemMaintained": true
+    },
+    {
+      "name": "closedAt",
+      "type": "DATETIME",
+      "description": "When closed.",
+      "systemMaintained": true
+    },
+    {
+      "name": "finishedAt",
+      "type": "DATETIME",
+      "description": "When the run became final.",
+      "systemMaintained": true
+    },
+    {
+      "name": "errorCode",
+      "type": "STRING",
+      "description": "Why the run failed.",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "reason",
+      "type": "STRING",
+      "description": "Required text from version 2 on.",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 500
+      }
+    },
+    {
+      "name": "owner",
+      "type": "LOOKUP",
+      "description": "The user the run acts as.",
+      "systemMaintained": true,
+      "column": "owner_id",
+      "reference": {
+        "collection": "users"
+      }
+    },
+    {
+      "name": "supersedes",
+      "type": "LOOKUP",
+      "description": "The previous version of the key.",
+      "systemMaintained": true,
+      "column": "supersedes_id",
+      "reference": {
+        "collection": "calculation-runs"
+      }
+    },
+    {
+      "name": "verifies",
+      "type": "LOOKUP",
+      "description": "VERIFY only: the run being replayed.",
+      "systemMaintained": true,
+      "column": "verifies_id",
+      "reference": {
+        "collection": "calculation-runs"
+      }
+    },
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "description": "The org node the run was created at.",
+      "column": "org_node_id",
+      "reference": {
+        "collection": "org-nodes",
+        "relationshipName": "Org Node"
+      }
+    }
+  ]
+}

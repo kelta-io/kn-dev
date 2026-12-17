@@ -93,11 +93,11 @@ pub(crate) fn bound(mut claims: serde_json::Value) -> serde_json::Value {
         && let Some(subject) = object
             .get("sub")
             .and_then(|v| v.as_str())
-            .and_then(|v| Uuid::try_parse(v).ok())
+            .and_then(|v| crate::testing::parse_any(v).ok())
         && let Some(tenant) = object
             .get("tid")
             .and_then(|v| v.as_str())
-            .and_then(|v| Uuid::try_parse(v).ok())
+            .and_then(|v| crate::testing::parse_any(v).ok())
     {
         let binding = kn_service::assertion::testing::default_binding(tenant, subject);
         object.insert("nid".to_owned(), serde_json::json!(binding.node.to_string()));
@@ -538,6 +538,20 @@ pub(crate) fn certificate_exceptions() -> Vec<kn_db::testing::Exception> {
     )]
 }
 
+/// Spec p10/18 R2: a tenant's data keys are read and written only by the key directory, in the
+/// tenant's root-bound transaction: no node column, no tree policies.
+pub(crate) fn data_key_exceptions() -> Vec<kn_db::testing::Exception> {
+    ["data_key", "data_key_action"]
+        .map(|table| {
+            kn_db::testing::Exception::new(
+                table,
+                kn_db::testing::Convention::TreeScoped,
+                "a tenant's key rows: the key directory's root-bound access only (spec p10/18 R2)",
+            )
+        })
+        .to_vec()
+}
+
 /// Kn-dev spec p9/10 R12: the host registry is platform data, keyed by the host, which is
 /// unique across tenants. `custom_host` and `custom_host_revocation` name the holding tenant in
 /// `tenant_id` but are no tenant tables: RLS is forced with no policy, so no `TenantTx` reads
@@ -586,6 +600,39 @@ pub(crate) fn test_field_keys() -> Arc<core_protection::FieldKeys> {
         Ok(keys) => Arc::new(keys),
         Err(e) => panic!("the test ring: {e}"),
     }
+}
+
+/// [`test_field_keys`] with the `local` key directory over `db` attached (spec p10/18): a ring a
+/// test seals and opens with outside the service, as the service's own does.
+pub(crate) fn test_field_keys_on(db: &kn_db::Db) -> Arc<core_protection::FieldKeys> {
+    let keys = test_field_keys();
+    let config = match crate::protection::keys::ProviderConfig::from(|_| None) {
+        Ok(config) => config,
+        Err(e) => panic!("the test key provider: {e:?}"),
+    };
+    if let Err(e) = crate::protection::keys::attach(&keys, db.clone(), None, config) {
+        panic!("the test key directory: {e:?}");
+    }
+    keys
+}
+
+/// Fills `keys`' cache with the platform's vault keys, as a transaction's caller does before it
+/// seals or opens (spec p10/18 R16).
+pub(crate) async fn warm_platform(keys: &core_protection::FieldKeys) {
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        keys.ensure_seal(core_protection::Owner::Platform, core_protection::PURPOSE_VAULT),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("ensure_seal hangs"))
+    .unwrap_or_else(|e| panic!("warm the platform key: {e:?}"));
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        keys.ensure_owner(core_protection::Owner::Platform),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("ensure_owner hangs"))
+    .unwrap_or_else(|e| panic!("warm the platform keys: {e:?}"));
 }
 
 /// The test-only CA of `tests/fixtures/ca.test-only.pem`: it issued
@@ -707,6 +754,16 @@ pub(crate) fn org_tree_exceptions() -> Vec<kn_db::testing::Exception> {
             "a part is keyed by its offboarding and its number, 0 the manifest (kn-dev spec p9/12 R32)",
         ),
         Exception::new(
+            "connector_inbound_audit",
+            Convention::Ids,
+            "a connector's refused-delivery window is keyed by the connector's name (kn-dev spec p10/16 R40)",
+        ),
+        Exception::new(
+            "connector_usage",
+            Convention::Ids,
+            "a connector's windows and pause are keyed by the connector's name (kn-dev spec p10/16 R31, R33)",
+        ),
+        Exception::new(
             "org_node_purged_record",
             Convention::Ids,
             "a ledger row is keyed by its offboarding and the record it names (kn-dev spec p9/12 R43)",
@@ -754,10 +811,22 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             "a tenant-wide counter, budget or ledger: one row per tenant or key, never a record of a node",
             &[
                 "api_call_budget",
+                "audit_block",
+                "audit_chain_anchor",
+                "audit_custom_type",
+                "audit_export",
+                "audit_export_part",
                 "audit_storage_usage",
+                "audit_touch_window",
+                "audit_verification",
                 "auto_number_counter",
+                "connector_call_budget",
+                "connector_inbound_audit",
+                "connector_token",
+                "connector_usage",
                 "credential_test_budget",
                 "document_usage",
+                "llm_call_budget",
                 "member_quota_usage",
                 "module_fetch_budget",
                 "quota_usage",
@@ -793,8 +862,8 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             &["authz_revision", "ui_input_tenant_head"],
         ),
         (
-            "a principal's credential or sign-in state: scoped by its user and assignment (spec \
-             p9/02), never by a record's node",
+            "a principal's credential, sign-in state or idempotency key (kn-dev spec p10/02 R16): \
+             scoped by its user and assignment (spec p9/02), never by a record's node",
             &[
                 "audit_intake_key",
                 "credential_read_window",
@@ -802,6 +871,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "credential_state",
                 "federated_user_receipt",
                 "identity_creation_receipt",
+                "idempotency_key",
                 "identity_profile_security",
                 "identity_tenant_security",
                 "identity_user_security",
@@ -1149,6 +1219,18 @@ impl Running {
             Err(problems) => panic!("the core registry: {problems:?}"),
         };
         let (preparation, export) = db.security_preparation_for_testing().with_export_snapshot();
+        // Spec p10/18: every seal needs a DEK, so the harness has the real directory over the test
+        // database with the `local` provider (the ring is the KEK).
+        let field_keys = test_field_keys();
+        let key_config = match crate::protection::keys::ProviderConfig::from(|_| None) {
+            Ok(config) => config,
+            Err(e) => panic!("the test key provider: {e:?}"),
+        };
+        let key_directory =
+            match crate::protection::keys::attach(&field_keys, db.clone(), Some(settings.clone()), key_config) {
+                Ok(directory) => directory,
+                Err(e) => panic!("the test key directory: {e:?}"),
+            };
         let service = crate::service_observed(
             crate::Wiring {
                 preparation: Arc::new(preparation),
@@ -1161,10 +1243,11 @@ impl Running {
                 verifier: Verifier::new(signer.keys(), crate::AUDIENCE),
                 internal_token: kn_config::Secret::new(INTERNAL_TOKEN.to_owned()),
                 segments: crate::tenancy::CoreSegments::new(None),
-                field_keys: test_field_keys(),
+                field_keys,
                 outbound,
                 wasm: test_wasm_bootstrap(),
                 warm_renderer: false,
+                key_directory: Some(key_directory),
                 module_lookup: module_lookup
                     .unwrap_or_else(|| core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup))),
             },
@@ -1334,4 +1417,234 @@ pub(crate) async fn drop_root_audits(tdb: &TestDatabase) -> usize {
         sqlx::query(statement).bind(&ids).execute(&mut admin).await.unwrap();
     }
     ids.len()
+}
+
+/// A UUID from the text a test holds: the stored form, or the wire id a response served (kn-dev
+/// spec p10/09 R44). Tests that read an id out of a response and need its UUID go through this.
+pub(crate) fn parse_any(text: &str) -> Result<Uuid, uuid::Error> {
+    match kn_wire_id::decode(text) {
+        Ok((_, id)) => Ok(id),
+        Err(_) => Uuid::parse_str(text),
+    }
+}
+
+/// A wire id prefix for a collection a test defines (kn-dev spec p10/09 R7: required on create):
+/// `x` and two letters taken from the name's hash, so test collections never meet a system prefix
+/// (none begins with `x`).
+pub(crate) fn test_prefix(name: &str) -> String {
+    let hash = name.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ u32::from(b));
+    let letter = |n: u32| char::from(b'a' + (n % 26) as u8);
+    format!("x{}{}", letter(hash), letter(hash / 26))
+}
+
+/// The stored UUID of a wire id a response served (tests write SQL by it).
+pub(crate) fn bare(wire: &str) -> Uuid {
+    parse_any(wire).unwrap()
+}
+
+/// `text` with each wire id inside it written as its UUID, so the labels and `<id>` still apply
+/// (kn-dev spec p10/09).
+pub(crate) fn unwire(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::new();
+    let mut at = 0;
+    let mut i = 0;
+    while i + 26 <= bytes.len() {
+        let end = i + 26;
+        let boundary_before = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        let boundary_after = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if boundary_before
+            && boundary_after
+            && text.is_char_boundary(i)
+            && text.is_char_boundary(end)
+            && let Ok((prefix, id)) = kn_wire_id::decode(&text[i..end])
+        {
+            LEARNED.lock().unwrap().insert(id, prefix.to_string());
+            out.push_str(&text[at..i]);
+            out.push_str(&id.to_string());
+            at = end;
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// `value` with every wire id in its strings written as the UUID it encodes: a test reads the ids
+/// a response served as the stored ids it already works with (kn-dev spec p10/09 R44).
+pub(crate) fn unwire_value(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => *text = unwire(text),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(unwire_value),
+        serde_json::Value::Object(map) => map.values_mut().for_each(unwire_value),
+        _ => {}
+    }
+}
+
+/// The prefix each id a response served carried: a test that writes an id back (a path, a query
+/// value, a linkage) as the bare UUID it read gets the wire id it needs (kn-dev spec p10/09 R44).
+static LEARNED: std::sync::Mutex<std::collections::BTreeMap<Uuid, String>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Remembers that `id` is a record of the collection `prefix` names.
+pub(crate) fn learn(prefix: &str, id: Uuid) {
+    LEARNED.lock().unwrap().insert(id, prefix.to_owned());
+}
+
+/// `text` with each bare UUID a response taught us written as its wire id.
+pub(crate) fn rewire(text: &str) -> String {
+    let learned = LEARNED.lock().unwrap();
+    let bytes = text.as_bytes();
+    let mut out = String::new();
+    let mut at = 0;
+    let mut i = 0;
+    while i + 36 <= bytes.len() {
+        let end = i + 36;
+        let before = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-');
+        let after = end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'-');
+        if before
+            && after
+            && text.is_char_boundary(i)
+            && text.is_char_boundary(end)
+            && let Ok(id) = Uuid::parse_str(&text[i..end])
+            && let Some(prefix) = learned.get(&id)
+            && let Some(prefix) = kn_wire_id::Prefix::parse(prefix)
+        {
+            out.push_str(&text[at..i]);
+            out.push_str(&kn_wire_id::encode(prefix, id));
+            at = end;
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// `path` (with its query) with each bare-UUID segment written as a wire id: a learned id keeps the
+/// prefix it was served with, any other takes the prefix of the segment before it (kn-dev spec
+/// p10/09 R44).
+pub(crate) fn wire_path(prefixes: &core_model::Prefixes, path: &str) -> String {
+    let (head, query) = path.split_once('?').map_or((path, None), |(p, q)| (p, Some(q)));
+    let mut previous = "";
+    let mut out: Vec<String> = Vec::new();
+    for segment in head.split('/') {
+        let wired = match Uuid::parse_str(segment) {
+            Ok(id) => wire_one(prefixes, previous, id),
+            Err(_) => segment.to_owned(),
+        };
+        out.push(wired);
+        previous = segment;
+    }
+    let head = out.join("/");
+    match query {
+        Some(query) => {
+            let query = query
+                .split('&')
+                .map(|part| {
+                    // Audit filters that address the persisted event attributes take the stored UUID.
+                    if part.starts_with("filter[recordUUID]")
+                        || part.starts_with("filter%5BrecordUUID%5D")
+                        || (head.ends_with("/audit-events")
+                            && (part.starts_with("filter[targetId]") || part.starts_with("filter%5BtargetId%5D")))
+                    {
+                        part.to_owned()
+                    } else {
+                        rewire(part)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("&");
+            format!("{head}?{query}")
+        }
+        None => head,
+    }
+}
+
+fn wire_one(prefixes: &core_model::Prefixes, collection: &str, id: Uuid) -> String {
+    // The standalone module-version handlers still parse UUID paths and plan linkages.
+    if collection == "module-versions" {
+        return id.to_string();
+    }
+    let learned = LEARNED.lock().unwrap().get(&id).cloned();
+    // A resource with no prefix keeps its bare id.
+    let Some(prefix) = prefixes.prefix_of(collection).map(|p| p.to_string()).or(learned) else {
+        return id.to_string();
+    };
+    kn_wire_id::Prefix::parse(&prefix).map_or_else(|| id.to_string(), |p| kn_wire_id::encode(p, id))
+}
+
+/// `body` with every `{"type", "id"}` identifier written as a wire id, then each learned bare UUID.
+pub(crate) fn wire_body(prefixes: &core_model::Prefixes, body: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    fn walk(prefixes: &core_model::Prefixes, value: &mut Value) {
+        match value {
+            Value::Object(object) => {
+                let kind = object.get("type").and_then(Value::as_str);
+                if matches!(kind, Some("collections" | "collection-definitions"))
+                    && let Some(attributes) = object.get_mut("attributes")
+                {
+                    add_id_prefix(attributes);
+                }
+                if object.get("type").and_then(Value::as_str) == Some("platform-admins")
+                    && let Some(attributes) = object.get_mut("attributes").and_then(Value::as_object_mut)
+                {
+                    for (member, collection) in [("granteeTenantId", "tenants"), ("granteeUserId", "users")] {
+                        if let Some(Value::String(id)) = attributes.get_mut(member) {
+                            *id = prefixes.wire(collection, id);
+                        }
+                    }
+                }
+                if object.get("configType").and_then(Value::as_str) == Some("collections")
+                    && let Some(content) = object.get_mut("content")
+                {
+                    add_id_prefix(content);
+                }
+                if let (Some(Value::String(kind)), Some(Value::String(id))) = (object.get("type"), object.get("id"))
+                    && let Ok(parsed) = Uuid::parse_str(id)
+                {
+                    let wired = wire_one(prefixes, kind, parsed);
+                    object.insert("id".into(), Value::String(wired));
+                }
+                let typed = object.get("type").and_then(Value::as_str).is_some();
+                for (name, value) in object {
+                    if !typed || name != "id" {
+                        walk(prefixes, value);
+                    }
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|v| walk(prefixes, v)),
+            Value::String(text) => *text = rewire(text),
+            _ => {}
+        }
+    }
+    let mut body = body.clone();
+    let uuid_member = match body.pointer("/data/type").and_then(Value::as_str) {
+        Some("data-snapshots") => Some("params"),
+        Some("snapshot-specs") => Some("records"),
+        _ => None,
+    };
+    let stored_values = uuid_member
+        .and_then(|member| body.pointer(&format!("/data/attributes/{member}")))
+        .cloned();
+    walk(prefixes, &mut body);
+    if let (Some(member), Some(values)) = (uuid_member, stored_values) {
+        // Snapshot selectors and declared UUID parameters use the stored id.
+        body["data"]["attributes"][member] = values;
+    }
+    body
+}
+
+/// A collection definition `object` (its attributes) with the `idPrefix` it needs (kn-dev spec p10/09 R3),
+/// when it names none: fixtures predate the attribute.
+pub(crate) fn add_id_prefix(object: &mut serde_json::Value) {
+    if let Some(map) = object.as_object_mut()
+        && !map.contains_key("idPrefix")
+        && let Some(name) = map.get("name").and_then(|n| n.as_str()).map(str::to_owned)
+    {
+        map.insert("idPrefix".into(), serde_json::Value::String(test_prefix(&name)));
+    }
 }

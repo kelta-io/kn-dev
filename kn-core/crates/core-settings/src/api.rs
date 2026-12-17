@@ -847,6 +847,18 @@ async fn get_admin(
     }
 }
 
+/// Settings routes accept their related records' wire IDs alongside the UUIDs used by existing callers.
+pub(crate) fn stored_id(state: &ApiState, collection: &str, id: &str) -> Option<Uuid> {
+    state
+        .service
+        .pipeline()
+        .registry()
+        .prefixes()
+        .stored(collection, id)
+        .ok()
+        .or_else(|| Uuid::try_parse(id).ok())
+}
+
 /// The profile `?profileId=` previews: `400` when it names no profile of the tenant.
 async fn previewed(state: &ApiState, call: &Call, query: &QueryParams) -> Result<Option<Uuid>, Errors> {
     let Some((_, sent)) = query.pairs().iter().find(|(name, _)| name == PROFILE_FIELD) else {
@@ -862,7 +874,7 @@ async fn previewed(state: &ApiState, call: &Call, query: &QueryParams) -> Result
             .with_source(Source::Parameter(PROFILE_FIELD.into())),
         )
     };
-    let id = sent.parse::<Uuid>().map_err(|_| refused())?;
+    let id = stored_id(state, PROFILES, sent).ok_or_else(refused)?;
     let found = state
         .service
         .profile_exists(&call.principal.tenant, id)
@@ -887,7 +899,7 @@ async fn previewed_node(state: &ApiState, call: &Call, query: &QueryParams) -> R
             .with_source(Source::Parameter(NODE_FIELD.into())),
         )
     };
-    let id = sent.parse::<Uuid>().map_err(|_| refused())?;
+    let id = stored_id(state, ORG_NODES, sent).ok_or_else(refused)?;
     state
         .service
         .node_path(&call.principal.tenant, id)
@@ -1028,7 +1040,7 @@ async fn stored(
     node_admin: Option<&NodeAdmin>,
     id: &str,
 ) -> Result<StoredValue, Errors> {
-    let Ok(uuid) = id.parse::<Uuid>() else {
+    let Some(uuid) = stored_id(state, SETTING_VALUES, id) else {
         return Err(call.fail(value_not_found(id)));
     };
     let visible = |value: &StoredValue| match node_admin {
@@ -1129,6 +1141,7 @@ pub(crate) fn actor(principal: &Principal, target: &Target) -> Actor {
             tenant_id: principal.tenant.id(),
             user_id: principal.user_id,
             via: None,
+            credential: Default::default(),
         },
         _ => Actor::PlatformAdmin {
             user_id: principal.user_id,
@@ -1204,7 +1217,7 @@ pub(crate) fn attributes(call: &Call, body: &Bytes, id: Option<&str>) -> Result<
 }
 
 /// The profile a write's relationship `profileId` names (spec p2/40 D6), if it sends one.
-fn profile_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
+fn profile_named(state: &ApiState, call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
     let document: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let Some(related) = document.pointer("/data/relationships") else {
         return Ok(None);
@@ -1225,7 +1238,7 @@ fn profile_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
         .pointer("/data/id")
         .and_then(Value::as_str)
         .filter(|_| linkage.pointer("/data/type").and_then(Value::as_str) == Some(PROFILES))
-        .and_then(|id| id.parse::<Uuid>().ok());
+        .and_then(|id| stored_id(state, PROFILES, id));
     match id {
         Some(id) => Ok(Some(id)),
         None => Err(call.fail(invalid_payload(
@@ -1236,7 +1249,7 @@ fn profile_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
 }
 
 /// The node a write's relationship `orgNodeId` names (kn-dev spec p9/08 R3), if it sends one.
-fn org_node_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
+fn org_node_named(state: &ApiState, call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
     let document: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let Some(linkage) = document.pointer("/data/relationships/orgNodeId") else {
         return Ok(None);
@@ -1245,7 +1258,7 @@ fn org_node_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
         .pointer("/data/id")
         .and_then(Value::as_str)
         .filter(|_| linkage.pointer("/data/type").and_then(Value::as_str) == Some(ORG_NODES))
-        .and_then(|id| id.parse::<Uuid>().ok());
+        .and_then(|id| stored_id(state, ORG_NODES, id));
     match id {
         Some(id) => Ok(Some(id)),
         None => Err(call.fail(invalid_payload(
@@ -1294,8 +1307,8 @@ async fn create_value(
     let scope_name =
         text("scope")?.ok_or_else(|| call.fail(invalid_payload("scope is required", "/data/attributes/scope")))?;
     let tier = text("tier")?;
-    let profile = profile_named(&call, &body)?;
-    let node = org_node_named(&call, &body)?;
+    let profile = profile_named(&state, &call, &body)?;
+    let node = org_node_named(&state, &call, &body)?;
     let scope = Scope::parse(&scope_name)
         .filter(|s| {
             matches!(

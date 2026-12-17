@@ -105,6 +105,14 @@ fn check(result: Result<Json, FormulaError>, expect: &Json) -> Result<(), String
             if !throws {
                 return Err(format!("unexpected error: {} ({})", e.message, e.kind.as_str()));
             }
+            if let Some(code) = expect.get("code").and_then(Json::as_str)
+                && !e.code.unwrap_or_else(|| e.kind.as_str()).eq_ignore_ascii_case(code)
+            {
+                return Err(format!(
+                    "error {} is not {code}",
+                    e.code.unwrap_or_else(|| e.kind.as_str())
+                ));
+            }
             if let Some(gt) = expect.get("positionGt").and_then(Json::as_u64) {
                 match e.position {
                     Some(p) if u64::from(p) > gt => {}
@@ -270,12 +278,29 @@ fn public_result(result: Result<Json, crate::Diagnostic>) -> Result<Json, Formul
             "INVALID_REGEX" => crate::ErrorKind::InvalidRegex,
             "INVALID_DATE" => crate::ErrorKind::InvalidDate,
             "LIMIT" => crate::ErrorKind::Limit,
+            "PRIOR_VALUE_UNAVAILABLE" => crate::ErrorKind::PriorValueUnavailable,
+            "MONEY_ROUNDING_REQUIRED" => crate::ErrorKind::MoneyRoundingRequired,
+            "MONEY_ROUNDING_MODE" => crate::ErrorKind::MoneyRoundingMode,
+            "MONEY_CURRENCIES_UNAVAILABLE" => crate::ErrorKind::MoneyCurrenciesUnavailable,
+            "MONEY_CURRENCY_MISMATCH" => crate::ErrorKind::MoneyCurrencyMismatch,
+            "MONEY_SCALE" => crate::ErrorKind::MoneyScale,
+            "MONEY_CURRENCY" => crate::ErrorKind::MoneyCurrency,
+            "FX_RATE_NOT_FOUND" => crate::ErrorKind::FxRateNotFound,
+            "FX_SOURCE_REQUIRED" => crate::ErrorKind::FxSourceRequired,
+            "LOOKUP_UNAVAILABLE" | "DECIDE_UNAVAILABLE" | "CALENDAR_UNAVAILABLE" => crate::ErrorKind::Host,
             other => panic!("unexpected public diagnostic code {other}"),
+        };
+        let code = match diagnostic.code.as_str() {
+            "LOOKUP_UNAVAILABLE" => Some("LOOKUP_UNAVAILABLE"),
+            "DECIDE_UNAVAILABLE" => Some("DECIDE_UNAVAILABLE"),
+            "CALENDAR_UNAVAILABLE" => Some("CALENDAR_UNAVAILABLE"),
+            _ => None,
         };
         FormulaError {
             kind,
             message: diagnostic.message,
             position: diagnostic.position,
+            code,
         }
     })
 }
@@ -323,7 +348,7 @@ fn run_case(c: &Json, expect: &Json, spec: &Json) -> Result<(), String> {
         max_output_bytes: 16_777_216,
     };
     let engine = crate::Engine::default();
-    let environment = crate::Environment::new(
+    let mut environment = crate::Environment::new(
         &crate::value::format_timestamp(env.now),
         c.get("env")
             .and_then(|e| e.get("tz"))
@@ -331,11 +356,24 @@ fn run_case(c: &Json, expect: &Json, spec: &Json) -> Result<(), String> {
             .unwrap_or("UTC"),
     )
     .unwrap();
+    // Spec p10/03 R21: a vector may carry the host's currency table, rates and default source,
+    // and a field schema (money fields need one).
+    if let Some(e) = c.get("env") {
+        if let Some(t) = e.get("currencies") {
+            environment.currencies = Some(serde_json::from_value(t.clone()).unwrap());
+        }
+        if let Some(r) = e.get("rates") {
+            environment.rates = serde_json::from_value(r.clone()).unwrap();
+        }
+        environment.default_source = e.get("defaultSource").and_then(Json::as_str).map(str::to_string);
+    }
+    let schema: Option<crate::FieldSchema> = c.get("schema").map(|s| serde_json::from_value(s.clone()).unwrap());
+    let schema = schema.as_ref();
     match c["op"].as_str().unwrap() {
         "eval" => check(
             public_result(
                 engine
-                    .compile(expr, None, limits)
+                    .compile(expr, schema, limits)
                     .and_then(|compiled| engine.evaluate(&compiled, &ctx_of(c, "ctx"), &environment, limits)),
             ),
             expect,
@@ -349,8 +387,24 @@ fn run_case(c: &Json, expect: &Json, spec: &Json) -> Result<(), String> {
             ),
             expect,
         ),
+        // Kn-dev spec p2/47 R16: a validation rule's formula, with the stored record as `prior`
+        // (absent or null on a create).
+        "evalRule" => check(
+            public_result(engine.compile_rule(expr, None, limits).and_then(|compiled| {
+                let prior = match c.get("prior").map(wire) {
+                    Some(Json::Object(prior)) => Some(prior),
+                    _ => None,
+                };
+                engine.evaluate_rule(&compiled, &ctx_of(c, "ctx"), prior.as_ref(), &environment, limits)
+            })),
+            expect,
+        ),
+        "validateRule" => check(
+            public_result(engine.compile_rule(expr, None, limits).map(|_| Json::Null)),
+            expect,
+        ),
         "validate" => check(
-            public_result(engine.compile(expr, None, limits).map(|_| Json::Null)),
+            public_result(engine.compile(expr, schema, limits).map(|_| Json::Null)),
             expect,
         ),
         "parse" => check(ev.parse(expr).and_then(|a| a.to_ts_json()), expect),

@@ -11,14 +11,18 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use core_model::VALIDATION_RULES;
 use core_model::kernel::{COLLECTIONS, FIELD_TYPES, FIELDS};
+use core_model::{LIFECYCLES, SEAL_RULES, VALIDATION_RULES};
 use futures::future::BoxFuture;
 use kn_db::{Db, DbError, TenantId, TenantScope};
 use kn_nats::config::{ConfigChange, ConfigDelivery, ConfigRegistry};
 use uuid::Uuid;
 
 use crate::definition::{self, UserCollection};
+
+/// The config collection whose `ConfigChanged` says a tenant's currencies changed (kn-dev spec
+/// p10/03 R12): its `MONEY` fields read them with their collection's definition.
+const CURRENCIES: &str = "currencies";
 
 /// The label-free reads the registry needs of the tenant registry.
 pub trait TenantSource: Send + Sync {
@@ -156,7 +160,7 @@ impl UserCollections {
         self.snapshot().get(tenant, name).cloned()
     }
 
-    /// The `ConfigChanged` handler of `collections`, `fields`, `validation-rules` and
+    /// The `ConfigChanged` handler of `collections`, `fields`, `validation-rules`, `seal-rules` and
     /// `tenant-modules` (and of `reloaded`): the only way the registry changes (rule 3).
     pub async fn apply(&self, delivery: &ConfigDelivery) -> Result<(), RegistryError> {
         let registry = match self.inner.registry.get() {
@@ -182,7 +186,10 @@ impl UserCollections {
         // Kn-dev spec p4/11: an install's bindings are part of every collection they bind, and a
         // `*` binding of every user collection. The whole tenant is read again, whatever the
         // authorization head says: an enable or a disable need not move it.
-        if delivery.collection() == Some(core_model::module_bindings::TENANT_MODULES) {
+        if matches!(
+            delivery.collection(),
+            Some(core_model::module_bindings::TENANT_MODULES | CURRENCIES)
+        ) {
             registry
                 .apply(delivery, |current, _| async move {
                     let mut next = (*current).clone();
@@ -205,8 +212,9 @@ impl UserCollections {
         let collection = match delivery.collection() {
             Some(COLLECTIONS) => Some(changed.record_id),
             // Spec p2/26: a rule belongs to its collection's definition.
-            Some(FIELDS) | Some(VALIDATION_RULES) => changed.parents.get("collectionId").copied(),
-            Some(FIELD_TYPES) | Some("global-picklists") => None,
+            Some(FIELDS) | Some(VALIDATION_RULES) | Some(SEAL_RULES) => changed.parents.get("collectionId").copied(),
+            // Kn-dev spec p10/01: a lifecycle names its collection, so a change reloads the tenant.
+            Some(FIELD_TYPES) | Some("global-picklists") | Some(LIFECYCLES) => None,
             _ => return Ok(()),
         };
         let deleted = delivery.collection() == Some(COLLECTIONS) && delivery.change() == ConfigChange::Deleted;

@@ -283,6 +283,23 @@ Seeded in `core_settings::seed` (platform, tier and tenant scopes; admin, protec
 - `apis.max-operations`: the operations one `apis` item may hold.
 - The quotas `quota.apis` (50) and `quota.egress-hosts` (20) count the two config types.
 
+## The `atomic.*` settings (kn-dev spec p10/02 R2, R12, R19, R20)
+
+Seeded in `core_settings::seed`, read by `core_api::atomic` at each request (`Limits::of`) and by
+`core.atomic.idempotency.retention`. `t` is platform, tier and tenant with `at-most-inherited`; `p`
+is platform only; `p n` is platform and tenant.
+
+| Key | Scope | Default | Range | Bounds |
+|---|---|---|---|---|
+| `atomic.max-operations` | t | 100 | 1-1000 | operations per request or `record.transaction` step (`400 maxItems`, `meta.limit`) |
+| `atomic.max-body-bytes` | p | 1048576 | 1024-16777216 | the request body (`413`, `meta.limit`) |
+| `atomic.max-written-rows` | t | 1000 | 1-10000 | records written, cascades and derived writes counted (`422 ATOMIC_TOO_LARGE`) |
+| `atomic.deadline-ms` | p | 20000 | 1000-28000 | the request, clamped to `service.shutdown.deadline-ms` less 2000 (`504 ATOMIC_TIMEOUT`, nothing stored) |
+| `atomic.max-errors` | p | 50 | 1-500 | errors collected before the pass stops (`meta.errorsTruncated`) |
+| `atomic.idempotency-ttl-hours` | p n | 24 | 1-168 | how long a key and its answer live; the retention window, in hours |
+| `atomic.idempotency-retention.dry-run` | p n | false | | `core.atomic.idempotency.retention` counts and deletes nothing |
+| `atomic.max-stored-response-bytes` | p | 262144 | 1024-4194304 | an answer over it is stored as type and id per result and replays with `meta.replayedCompact` |
+
 ## The `bulk.*` settings (kn-dev spec p6/09 C10, C11, C13, C15)
 
 Seeded in `core_settings::seed` and read by `kn_core::bulk_jobs` at each create and each batch,

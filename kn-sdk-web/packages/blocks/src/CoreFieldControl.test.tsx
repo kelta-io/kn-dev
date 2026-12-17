@@ -3,7 +3,7 @@ import type { RenderModelRecordFormControl } from '@kn/protocol';
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CoreFieldControl } from './CoreFieldControl.tsx';
-import { AMOUNT } from './fields.ts';
+import { AMOUNT, CURRENCY } from './fields.ts';
 import { renderBlock } from './testing/render.tsx';
 
 function control(extra: Partial<RenderModelRecordFormControl>): RenderModelRecordFormControl {
@@ -34,11 +34,11 @@ describe('CoreFieldControl', () => {
           control={control({
             field: 'amount',
             label: 'Amount',
-            renderer: 'currency',
-            value: { [AMOUNT]: '10' },
-            decimal: true,
+            renderer: 'money',
+            value: { [AMOUNT]: '10', [CURRENCY]: 'EUR' },
             affix: { start: '€' },
-          })}
+            money: { fixed: true, code: 'EUR', currencies: [{ code: 'EUR', exponent: 2 }] },
+          } as unknown as Partial<RenderModelRecordFormControl>)}
           dispatch={dispatch}
         />
         <CoreFieldControl control={control({ field: 'plain', label: 'Plain', renderer: 'text' })} dispatch={dispatch} />
@@ -54,7 +54,15 @@ describe('CoreFieldControl', () => {
     const amount = screen.getByTestId('field-amount');
     expect(screen.getByTestId('field-amount-affix-start')).toHaveTextContent('€');
     fireEvent.change(amount, { target: { value: '1234.5' } });
-    expect(dispatch).toHaveBeenLastCalledWith('change', { field: 'amount', value: { [AMOUNT]: '1234.5' } });
+    expect(dispatch).toHaveBeenLastCalledWith('change', {
+      field: 'amount',
+      value: { [AMOUNT]: '1234.5', [CURRENCY]: 'EUR' },
+    });
+    // A digit beyond the exponent is refused as typed (spec p10/03 R33).
+    dispatch.mockClear();
+    fireEvent.change(amount, { target: { value: '1234.505' } });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(screen.getByTestId('field-amount-currency')).toHaveTextContent('EUR');
 
     // No affix in the model: none drawn.
     expect(screen.getByTestId('field-plain')).toBeInTheDocument();

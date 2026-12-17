@@ -458,6 +458,12 @@ codes:
     detail: "Request body is missing or could not be parsed as JSON"
     since: p1/08
     description: "A write body that is missing or not JSON, or (detail `Request body must be a JSON object`) a body or a `data` member that is not a JSON object, or a body without a top-level `data` (spec p2/40 A7: a flat body is refused). A `PATCH` whose `data` has no `id` answers it with detail `data.id is required`, `source.pointer` `/data/id` (spec p2/40 rule 6). `meta.path` when there is no `source`."
+  - code: INVALID_ID
+    status: 400
+    title: Bad Request
+    detail: "Invalid id"
+    since: p10/09
+    description: "(kn-dev spec p10/09 R22, R26, R29) An id in a request body, or in a stored view or setting value, is not the wire id of the collection it names (`<prefix>_<22 characters>`, `schemas/wire-id.v1.schema.json`). `source.pointer` names the `id` member (a relationship linkage's `data.id`, or `data.id` of a write). `meta.reason` is `malformed`, `wrongIdPrefix` or `bareUuid` (a bare UUID is refused everywhere); `meta.expectedPrefix` is the three-letter prefix the position takes. A path id answers `404 NOT_FOUND` instead, with the same `meta.reason` and `meta.expectedPrefix`, so a status never says whether a record exists; a query value is `400 INVALID_QUERY` with them."
   - code: INVALID_QUERY
     status: 400
     title: Bad Request
@@ -478,6 +484,61 @@ codes:
     source: pointer
     since: p1/08
     description: "The database found a duplicate the validator's `400 unique` did not see (a race): one error per field of the constraint, pointer `/data/attributes/<field>`. For a composite key the detail adds ` in combination with '<other>'` and `meta.fields` lists the key's fields; a one-field key (a field's `uniqueConstraint`, its entry's `unique`, or a one-field `uniqueConstraints` item) has no `meta.fields` (spec p2/05 R10, D5). The constraint is mapped to its field by computing every field's constraint name from the definition, never by parsing it; an unmapped one answers `500` (spec p1/08 R26, C23). (kn-dev spec p2/08 K1) A config item whose composed natural key another item already has: `<type> '<key>' already exists`, `meta.fields` the natural key's fields. (kn-dev spec p9/03 R31) A unique key has a scope (`uniqueConstraints[].scope`): on a `treeScope: node` collection a key of scope `node` (the default, and every field's `unique`) holds per org node, its index on `(tenant_id, org_node_id, <columns>)`, so two nodes may hold the same value; scope `tenant` holds tenant-wide. A duplicate the validator sees answers `400 unique`, a move into a node that holds the value included; only a race reaches this code. A key of scope `tenant` tells every writer that the value exists somewhere in the tenant, out of the writer's reach included."
+  - code: RANGE_OVERLAP
+    status: 409
+    title: Conflict
+    detail: "The period given by '<from>' and '<to>' overlaps another record of collection '<collection>' with the same key"
+    source: pointer
+    since: p2/48
+    description: "A write whose period overlaps another record's with equal key values, refused by the range key's exclusion constraint (`23P01`) in the same statement as the write, so two concurrent writers cannot both pass (kn-dev spec p2/48 R7, R9). One error at the `from` field's pointer `/data/attributes/<from>`, and a second at the `to` field's when the write sets it; `meta.fields` lists every field of the range key, key first, then `from`, then `to`. The detail names no other record's id or values: under `scope: node` a key cannot reveal another node's record; under `scope: tenant` the existence of an overlapping record elsewhere in the tenant is revealed, as for a tenant-wide unique key. A bulk create or an import fails the row alone, as for a unique violation (R13). An exclusion constraint no range key of the definition names is a defect (`500`). A caller that may not write one of the key's fields gets the detail without a field name, as `UNIQUE_VIOLATION` does."
+  - code: LEDGER_APPEND_ONLY
+    status: 409
+    title: Conflict
+    detail: "Entries of ledger '<collection>' are never changed or deleted"
+    since: p10/04
+    description: "An update or delete of an entry of a collection with a `ledger` attribute, by any caller and any path (kn-dev spec p10/04 R2, R3): the pipeline refuses it first, and the database's append-only trigger refuses what bypasses the pipeline with the same code. Nothing is written. A correction is a reversal and a new posting."
+  - code: LEDGER_UNBALANCED
+    status: 409
+    title: Conflict
+    detail: "The entries of posting '<key>' do not balance in every currency"
+    since: p10/04
+    description: "A group of entries sharing a `postingKey` at one org node whose amounts do not sum to zero in every currency (kn-dev spec p10/04 R9), or an entry with no key. Checked by the group check of `POST /api/operations` and by a deferred constraint trigger at commit. `meta.imbalance` lists the currencies that do not sum to zero, as money values. Nothing is written."
+  - code: LEDGER_KEY_CONFLICT
+    status: 409
+    title: Conflict
+    detail: "The posting key was used for a posting with other content"
+    since: p10/04
+    description: "A `_postings` or `_reversals` request whose `postingKey` is already stored at the caller's node with another content hash (kn-dev spec p10/04 R14). The same content replays with `200`. Pointer `/data/attributes/postingKey`."
+  - code: LEDGER_ALREADY_REVERSED
+    status: 409
+    title: Conflict
+    detail: "The group was reversed already"
+    since: p10/04
+    description: "A `_reversals` request for a group a contra entry already reverses (kn-dev spec p10/04 R17). `meta.group` is the reversing group."
+  - code: LEDGER_NOT_EMPTY
+    status: 409
+    title: Conflict
+    detail: "Collection '<collection>' holds records and cannot become a ledger"
+    since: p10/04
+    description: "A write that sets `ledger` on a collection that holds records (kn-dev spec p10/04 R1); a ledger is declared at creation. Nothing is written."
+  - code: NUMBER_RETAINED
+    status: 409
+    title: Conflict
+    detail: "A record that holds a gapless number is never deleted: void it by status"
+    since: p10/04
+    description: "A delete, by the API or a cascade, of a record that holds a number of a field whose `autoNumber.gapless` is true (kn-dev spec p10/04 R27). `meta.field` names the field. Nothing is deleted."
+  - code: NUMBER_NOT_NEXT
+    status: 409
+    title: Conflict
+    detail: "A supplied number of a gapless series must be past its counter"
+    since: p10/04
+    description: "A platform write (an import) supplied a number of a field whose `autoNumber.gapless` is true that is not past the series' counter, or is not a number of the series (kn-dev spec p10/04 R27d). `meta.field` names the field. Nothing is written."
+  - code: SERIES_SCOPES_EXCEEDED
+    status: 409
+    title: Conflict
+    detail: "The series has as many scope values as it may: a scope field holds a bounded set of values"
+    since: p10/04
+    description: "A write that would start a number series for a new scope value past the setting `records.auto-number.max-scopes-per-field` (kn-dev spec p10/04 R30). `meta.field` names the numbered field. Nothing is written."
   - code: REFERENCED_RECORD
     status: 409
     title: Conflict
@@ -802,6 +863,54 @@ codes:
     detail: "The email's domain is not verified at the provider's node"
     since: p9/09
     description: "The federated-users route's create for a node-bound provider where the email's domain (after its last `@`, ASCII lower-cased) is not an `ACTIVE` `org-node-email-domains` row at the provider's node or below it, kn-dev spec p9/09 R15, R16. Nothing is written."
+  - code: OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL
+    status: 400
+    title: Bad Request
+    detail: "A provider that activates invited users links by verified email"
+    since: p10/14
+    description: "An `oidc-providers` write with `activatePending: true` and a `linkRule` other than `verified-email`, kn-dev spec p10/14 R1. `source.pointer` is `/data/attributes/activatePending`."
+  - code: PROVISIONING_NODE_UNRESOLVED
+    status: 409
+    title: Conflict
+    detail: "The provider places no node for this user"
+    since: p10/14
+    description: "The federated-users route's create or reapply for a tenant-wide provider whose `provisioning.placement` is `emailDomain` or `claim` where no node resolves: the email domain has no `ACTIVE` row, the claim is absent, not a string or names no node by `externalKey`, or the node is the root or suspended, kn-dev spec p10/14 R6. Nothing is written."
+  - code: IMPERSONATION_DISABLED
+    status: 409
+    title: Conflict
+    detail: "Impersonation is off for this tenant"
+    since: p10/14
+    description: "`POST I/impersonations` where the setting `identity.impersonation.enabled` is false, kn-dev spec p10/14 R40 (1)."
+  - code: IMPERSONATION_NOT_PERMITTED
+    status: 403
+    title: Forbidden
+    detail: "You may not impersonate users"
+    since: p10/14
+    description: "`POST I/impersonations` by an actor who is not an active internal user or does not hold `IMPERSONATE_USERS` (and `IMPERSONATE_USERS_WRITE` for `read-write`) at the bound assignment, kn-dev spec p10/14 R40 (2)."
+  - code: IMPERSONATION_MODE_NOT_ALLOWED
+    status: 400
+    title: Bad Request
+    detail: "This impersonation mode is not allowed"
+    since: p10/14
+    description: "`POST I/impersonations` whose `mode` is not in `identity.impersonation.allowed-modes`, kn-dev spec p10/14 R40 (3)."
+  - code: IMPERSONATION_TARGET_INVALID
+    status: 403
+    title: Forbidden
+    detail: "This user cannot be impersonated"
+    since: p10/14
+    description: "`POST I/impersonations` whose target is not an active internal or portal user, is the actor, a service user, a grant holder, a holder of an impersonation permission or a user who has not been activated, kn-dev spec p10/14 R40 (4), R57."
+  - code: IMPERSONATION_READ_ONLY
+    status: 403
+    title: Forbidden
+    detail: "This impersonation is read-only"
+    since: p10/14
+    description: "A write by a `read-only` impersonation token, refused by the edge for any method but `GET`, `HEAD` and `OPTIONS` and by core's write pipeline for any write whose actor is such an impersonation, kn-dev spec p10/14 R46."
+  - code: IMPERSONATION_FORBIDDEN_ACTION
+    status: 403
+    title: Forbidden
+    detail: "An impersonation cannot do this"
+    since: p10/14
+    description: "A route an impersonation token can never call (a credential, a session-only route, a plan approval, a guard setting, userinfo, the realtime socket, another impersonation, a delegated token), whatever the target holds, kn-dev spec p10/14 R47. `meta.reason` is the route's own code where one exists."
   - code: PROVISIONING_CEILING
     status: 409
     title: Conflict
@@ -877,6 +986,36 @@ codes:
     detail: Push notifications are turned off for this workspace
     since: p8/02
     description: "kn-notify's push send (`openapi/notify/push.yaml`): the tenant setting `notify.push.enabled` is false (kn-dev spec p8/02 R53). Nothing is stored or sent; the in-app jobs are unaffected."
+  - code: CHANNEL_LIMIT_EXCEEDED
+    status: 429
+    title: Too Many Requests
+    detail: "The tenant's <window> limit of <channel> is reached"
+    since: p10/13
+    description: "kn-notify's notification send (`openapi/notify/notifications.yaml`): a send that names only one channel, and that channel is at `notify.channels.<channel>.max-per-hour`, `.max-per-day` or `.max-cost-per-day` (kn-dev spec p10/13 R49, R50). `meta.channel`, `meta.window`; `Retry-After` is the seconds to the window's end. A send on several channels never answers this: that channel's delivery is `FAILED` `LIMIT_EXCEEDED` and the others go."
+  - code: CHANNEL_DISABLED
+    status: 409
+    title: Conflict
+    detail: "The channel is turned off for this workspace"
+    since: p10/13
+    description: "kn-notify's notification send: a send that names only a channel the tenant switched off with `notify.channels.<channel>.enabled` (kn-dev spec p10/13 R21). Nothing is stored or sent; `PUSH_DISABLED` stays the push route's answer."
+  - code: TARGET_UNKNOWN
+    status: 422
+    title: Unprocessable Entity
+    detail: "The chat target is not configured"
+    since: p10/13
+    description: "kn-notify's notification send: `target` is not a key of the chat provider's `targets` (kn-dev spec p10/13 R15). Pointer `/data/attributes/target`. Nothing is stored."
+  - code: RECIPIENT_INACTIVE
+    status: 409
+    title: Conflict
+    detail: "The recipient is not an active user"
+    since: p10/13
+    description: "kn-notify's notification send and the port `kn-notify.send` `notify` (`Notify.RecipientInactive`): the recipient is inactive or suspended (kn-dev spec p10/13 R17). No delivery is written on any channel."
+  - code: CODE_ATTEMPTS_EXHAUSTED
+    status: 409
+    title: Conflict
+    detail: "The verification code was wrong too many times"
+    since: p10/13
+    description: "kn-notify's destination verification (`openapi/notify/inbox.yaml`): five wrong codes ended the verification (kn-dev spec p10/13 R16). The user starts a new one."
   - code: PUSH_DEVICE_LIMIT
     status: 409
     title: Conflict
@@ -923,7 +1062,7 @@ codes:
     detail: "Invalid formula definition"
     source: pointer
     since: p2/16
-    description: A blank, invalid, wrongly typed or cyclic formula fails atomically at `/data/attributes/formula`; meta.diagnostics contains safe formula-diagnostic.v1 objects. Source changes must leave dependent formulas valid. (kn-dev spec p8/13 R1, R2) A field's `applicableWhen` that does not parse, does not return BOOLEAN, names a field the collection lacks, reads its own field (`SELF_REFERENCE`) or reads an encrypted field (`PROTECTED_FIELD`), at `/data/attributes/applicableWhen`. (kn-dev spec p8/16 R1, R3) A field's `derive.expression` that does not compile with the collection's schema and its lookups, whose type does not coerce to the field's storage type (`RETURN_TYPE`), that reads its own field (`SELF_REFERENCE`) or an encrypted field (`PROTECTED_FIELD`), at `/data/attributes/derive`; a change to another field that would break a derivation, at that change's attribute.
+    description: A blank, invalid, wrongly typed or cyclic formula fails atomically at `/data/attributes/formula`; meta.diagnostics contains safe formula-diagnostic.v1 objects. Source changes must leave dependent formulas valid. (kn-dev spec p8/13 R1, R2) A field's `applicableWhen` that does not parse, does not return BOOLEAN, names a field the collection lacks, reads its own field (`SELF_REFERENCE`) or reads an encrypted field (`PROTECTED_FIELD`), at `/data/attributes/applicableWhen`. (kn-dev spec p8/16 R1, R3) A field's `derive.expression` that does not compile with the collection's schema and its lookups, whose type does not coerce to the field's storage type (`RETURN_TYPE`), that reads its own field (`SELF_REFERENCE`) or an encrypted field (`PROTECTED_FIELD`), at `/data/attributes/derive`; a change to another field that would break a derivation, at that change's attribute. (kn-dev spec p2/47 R16) `PRIORVALUE` or `ISCHANGED` in any formula but a validation rule's `errorConditionFormula` (a seal rule's `condition`, an `applicableWhen`, a derivation, a formula field, a view condition, a formula check without a rule context), with the diagnostic code `PRIOR_VALUE_UNAVAILABLE`.
   - code: VALIDATION_RULE_FAILED
     status: 422
     title: Unprocessable Content
@@ -1025,6 +1164,24 @@ codes:
     detail: "Handing out or erasing a customer's data needs a signed-in session"
     since: p9/12
     description: "A fetch of an offboarding's export file, its early erasure, a purge confirm or a resume (kn-dev spec p9/12 R58) by a caller whose `amr` is not `oidc`: a personal access token, a delegated, service or connected app's token. A start and a cancel take a token."
+  - code: AUDIT_NEEDS_SESSION
+    status: 403
+    title: Forbidden
+    detail: "Verifying, exporting and fetching the audit log need a signed-in session"
+    since: p10/19
+    description: "A verification or export request, a part fetch or an export erasure (kn-dev spec p10/19 R34, R36) by a caller whose `amr` is not `oidc`: a personal access token, a delegated, service or connected app's token."
+  - code: AUDIT_VERIFICATION_BUSY
+    status: 409
+    title: Conflict
+    detail: "A verification is already running"
+    since: p10/19
+    description: "`POST /api/audit-verifications` while `audit.verify.max-concurrent` verifications of the tenant are `PENDING` (kn-dev spec p10/19 R34)."
+  - code: EXPORT_TOO_LARGE
+    status: 409
+    title: Conflict
+    detail: "The range holds more rows than one export takes; ask for a shorter range"
+    since: p10/19
+    description: "`POST /api/audit-exports` for a range of whole blocks holding more than `audit.export.max-rows` rows (kn-dev spec p10/19 R36)."
   - code: ORG_NODE_HAS_CHILDREN
     status: 409
     title: Conflict
@@ -1263,6 +1420,224 @@ codes:
     detail: "The record is pending approval and is locked"
     since: p3/11
     description: "An update or delete of a record that has a `PENDING` `approval-requests` row (kn-dev spec p3/11 C11), by any actor but a platform writer: the record routes, the record tools (`Record.Conflict`, spec p3/06 C6) and cascades. It is answered after the gate and owner scope, so a caller who cannot see the record gets `404` or `403` first, and before the stale-write check. When the request's pinned process is `ADMIN_ONLY`, an update passes for a writer whose profile is owner-exempt for edit and a delete for one owner-exempt for delete (spec p2/25 R2). Nothing is written."
+  - code: CURRENCY_RETAINED
+    status: 409
+    title: Conflict
+    detail: "A currency is never deleted"
+    since: p10/03
+    description: "A delete of a `currencies` row, for every row (kn-dev spec p10/03 R11): a stored amount cannot be read without its exponent, so a currency is deactivated (`active: false`), never deleted. Nothing is written."
+  - code: RECORD_SEALED
+    status: 409
+    title: Conflict
+    detail: "The record is sealed"
+    since: p2/47
+    description: "An update or delete of a record whose stored state matches an active seal rule of its collection (`seal-rules`, kn-dev spec p2/47 R5, R6), by any actor but a platform writer other than the approvals writer, unless the caller holds every blocking rule's `overrideBy` permission (R9). It is answered after the owner scope, personal reach and placement checks and before the stale-write check, `RECORD_LOCKED` and every field stage (R13), so nothing is written. `detail` is the rule's `errorMessage`; `meta.rule` names the first blocking rule by name, `meta.collection` the collection and, on an update, `meta.fields` the changed fields the rule does not allow; never a field value."
+  - code: SEAL_RULE_ERROR
+    status: 409
+    title: Conflict
+    detail: "Seal rule '<name>' could not be evaluated"
+    since: p2/47
+    description: "A seal rule of the record's collection could not be evaluated against the stored record, so the write is refused rather than let through (kn-dev spec p2/47 R14). `meta.rule` names it and `meta.diagnostics` holds safe formula-diagnostic.v1 objects. No override reaches it."
+  - code: SEAL_RULE_LIMIT
+    status: 409
+    title: Conflict
+    detail: "A collection can hold at most <n> seal rules"
+    since: p2/47
+    description: "A create in `seal-rules` over `metadata.seal-rules.max-per-collection` (kn-dev spec p2/47 R2). `meta.limit` is the limit; inactive rules count."
+  - code: TRANSITION_NOT_ALLOWED
+    status: 409
+    title: Conflict
+    detail: "Transition '<name>' does not leave state '<state>'"
+    since: p10/01
+    description: "A `POST /api/record-transitions` (or a flow's `record.transition`, or an approval outcome's transition) whose record is not in a `from` state of the named transition, or whose transition is `approvalOnly` and not fired by an approval outcome (kn-dev spec p10/01 R15, R18, R22, R23). It is answered after the seal, the approval lock and the stale-write check and before the permission and the inputs. `meta.state` is the record's state, `meta.transition` the requested name and `meta.allowedTransitions` the names the caller may fire now, never a guard reason. A concurrent firing that wins the row lock makes the second answer this."
+  - code: TRANSITION_GUARD_FAILED
+    status: 422
+    title: Unprocessable Entity
+    detail: "The guard's own message"
+    since: p10/01
+    description: "A transition's `guard` is false on the record as the firing would leave it (kn-dev spec p10/01 R5, R15). `detail` is the transition's `guardMessage` as written; `meta.lifecycle` and `meta.transition` name them, never a field value. Nothing is written."
+  - code: TRANSITION_GUARD_ERROR
+    status: 409
+    title: Conflict
+    detail: "The guard of transition '<name>' of lifecycle '<name>' could not be evaluated"
+    since: p10/01
+    description: "A transition's guard could not be evaluated, so the firing is refused rather than let through (kn-dev spec p10/01 R30). `meta.lifecycle` and `meta.transition` name them. No permission reaches it."
+  - code: LIFECYCLE_LIMIT
+    status: 409
+    title: Conflict
+    detail: "A collection can hold at most <n> active lifecycles"
+    since: p10/01
+    description: "A create or activation of a `lifecycles` item over `lifecycles.max-per-collection` (kn-dev spec p10/01 R1). `meta.limit` is the limit."
+  - code: CALENDAR_CYCLE
+    status: 409
+    title: Conflict
+    detail: "Calendar '<key>' cannot have '<parent>' as its parent: the chain would loop"
+    since: p10/20
+    description: "A write of `calendars.parent` that makes a calendar its own ancestor (kn-dev spec p10/20 R3). Checked in the write's transaction under the tenant's calendar lock, so two concurrent writes cannot close a loop. `meta.fields` is `[parent]`; no other calendar's key is named."
+  - code: CALENDAR_NOT_DEFINED
+    status: 422
+    title: Unprocessable Entity
+    detail: "Calendar '<calendar>' has no work week covering <date>"
+    since: p10/20
+    description: "A calendar evaluation of a date that no `calendar-rules` row of the calendar's chain covers, and no `calendar-days` row of the chain names (kn-dev spec p10/20 R7, C4): never a guess. `meta.calendar` is the calendar's key, `meta.date` the civil date. A scheduled job's slot on such a date is a run `FAILED` with this `errorCode` (R22); a seal rule's or validation rule's formula error that comes from it follows the rule's own failure (R27)."
+  - code: CALENDAR_NO_WORKING_DAY
+    status: 422
+    title: Unprocessable Entity
+    detail: "Calendar '<calendar>' has no working day within <n> days of <date>"
+    since: p10/20
+    description: "An `add-working-days`, `roll` or cutoff search that found no working day within `calendar.max-shift-days` of a step (kn-dev spec p10/20 R11): a calendar of all holidays cannot loop. `meta.calendar` and `meta.date` (where the search started)."
+  - code: DECISION_TEST_FAILED
+    status: 422
+    title: Unprocessable Entity
+    detail: "A test of the decision table failed"
+    source: pointer
+    since: p10/05
+    description: "(kn-dev spec p10/05 R33, R34) A save, a config plan step or a git apply of a `decision-tables` item with a failing embedded test: the whole item is refused and nothing is stored. One error per failing test at `/data/attributes/tests/<i>`; `meta.test` is the test's name, `meta.expected` and `meta.actual` the answers in the result shape (outputs only, no input values)."
+  - code: DECISION_INPUT_INVALID
+    status: 422
+    title: Unprocessable Entity
+    detail: "An input of the decision table is invalid"
+    source: pointer
+    since: p10/05
+    description: "(kn-dev spec p10/05 R30) An evaluation, over `POST /api/decision-table-evaluations`, with an input of the wrong type, an unknown input or a missing required one. `meta.input` is the input's name; the value is never echoed. A flow's error is `Decision.InputInvalid`."
+  - code: LOOKUP_AMBIGUOUS
+    status: 500
+    title: Internal Server Error
+    detail: "A lookup matched more than one record"
+    since: p10/05
+    description: "(kn-dev spec p10/05 R6) A lookup read two rows for one key and day: the range key's exclusion constraint makes that impossible, so it is a defect, logged with the table and never answered with a guess."
+  - code: SNAPSHOT_ITEM_HIDDEN
+    status: 422
+    title: Unprocessable Entity
+    detail: "A selected item is not readable by the capturer"
+    since: p10/07
+    description: "A capture whose spec names a record, config item or setting the capturer cannot read (kn-dev spec p10/07 R10, C5): a capture is never a platform read, so nothing is stored. `meta.kind` and `meta.key` name the item, never a value. A flow's error is `Snapshot.Hidden`."
+  - code: SNAPSHOT_TOO_LARGE
+    status: 422
+    title: Unprocessable Entity
+    detail: "The capture is over a snapshot limit"
+    since: p10/07
+    description: "A capture over `snapshots.max-items`, `snapshots.max-bytes`, `snapshots.max-records-per-selector` or `snapshots.capture-deadline-ms` (kn-dev spec p10/07 R11). `meta.limit` is the setting and `meta.value` its value. Nothing is stored. A flow's error is `Snapshot.TooLarge`."
+  - code: SNAPSHOT_STORAGE_FULL
+    status: 422
+    title: Unprocessable Entity
+    detail: "The tenant's snapshot storage is full"
+    since: p10/07
+    description: "A capture that would take the tenant's stored snapshot bytes past `snapshots.max-bytes-per-tenant`, checked under the tenant's snapshot lock (kn-dev spec p10/07 R29). `meta.limit`. Nothing is written."
+  - code: SNAPSHOT_CONTENT_WITHHELD
+    status: 403
+    title: Forbidden
+    detail: "The caller may not read everything the snapshot holds"
+    since: p10/07
+    description: "A read of a snapshot's items, a `_verify` or a `_diff` by a viewer who cannot read every record, config item, setting and field the snapshot holds, under the current policy (kn-dev spec p10/07 R17). The row itself is served with `meta.contentWithheld`. No item and no count beyond `itemCount` is revealed."
+  - code: CALCULATION_RUN_ACTIVE
+    status: 409
+    title: Conflict
+    detail: "A run of this key is already active"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R13) A create of a `(kind, key)` while a version of it is QUEUED, PLANNING or CALCULATING. `meta.runId` names it."
+  - code: CALCULATION_RUN_CLOSED
+    status: 409
+    title: Conflict
+    detail: "The run is closed"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R25) A retry, cancel or write on a CLOSED run: closing makes the run and its outputs final. A correction is a new version."
+  - code: CALCULATION_RUN_FINAL
+    status: 409
+    title: Conflict
+    detail: "The run has ended"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R21) A cancel or retry of a run that is FAILED or CANCELLED."
+  - code: CALCULATION_RUN_NOT_COMPLETE
+    status: 409
+    title: Conflict
+    detail: "The run cannot be closed yet"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R25) A close while a subject is PENDING or more subjects failed than the policy allows. `meta.pending` and `meta.failed`."
+  - code: CALCULATION_ENGINE_UNAVAILABLE
+    status: 409
+    title: Conflict
+    detail: "The calculation engine is not available"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R14) The kind's engine (a wasm capability or a module action) is not installed or not enabled, or a VERIFY names an engine digest that is gone."
+  - code: CALCULATION_INPUTS_PURGED
+    status: 409
+    title: Conflict
+    detail: "The run's stored inputs were purged"
+    since: p10/06
+    description: "(kn-dev spec p10/06 R30) A VERIFY of a run whose inputs retention removed (R29)."
+  - code: ANALYTICS_BREAKING_CHANGE
+    status: 409
+    title: Conflict
+    detail: "The change would break version <version> of '<name>'; create version <next>"
+    since: p10/17
+    description: "A write of an `analytics-schemas` item of an existing (name, version) that removes, renames or retypes a view or column, exposes more through a redaction, changes a filter or loosens a classification (kn-dev spec p10/17 R28). `meta.changes` lists each as `{kind, view, column}`; nothing is saved."
+  - code: ANALYTICS_SUNSET_NOT_REACHED
+    status: 409
+    title: Conflict
+    detail: "Version <version> of '<name>' cannot retire before <sunsetAt>"
+    since: p10/17
+    description: "A retire of an `analytics-schemas` version before its `sunsetAt` has passed (kn-dev spec p10/17 R30): a warehouse pipeline must have its notice."
+  - code: ANALYTICS_SCHEMA_KEPT
+    status: 409
+    title: Conflict
+    detail: "A declaration is retired, never deleted: its name and version stay taken"
+    since: p10/17
+    description: "A delete of an `analytics-schemas` item (kn-dev spec p10/17 R30). Retire it instead: the row keeps its name and version taken so a pipeline never meets a reused one."
+  - code: ANALYTICS_ROLE_UNSAFE
+    status: 503
+    title: Service Unavailable
+    detail: "The analytics role is not safe; analytics is off"
+    since: p10/17
+    description: "`kn_analytics_reader` or a login that holds it fails the contract of kn-dev spec p10/17 R22. Declarations stay stored with `status: blocked`; nothing else is affected."
+  - code: ANALYTICS_CATALOG_UNSAFE
+    status: 500
+    title: Internal Server Error
+    detail: "A published analytics schema failed its catalog check"
+    since: p10/17
+    description: "The catalog self-check of kn-dev spec p10/17 R38 found a published object that is not a tenant-literal view owned by `kn_platform`. The schema's grants are revoked at once and the declaration is `blocked`. `meta.problem` names the object."
+  - code: RECORD_ON_HOLD
+    status: 409
+    title: Conflict
+    detail: "The record is on legal hold"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R31, R32) A delete of a record that an active legal hold matches, by a user, a flow, a bulk delete or a cascade (one refused write, rolled back), and an update of a held record whose hold has `freezeUpdates`, unless the caller holds `MANAGE_LEGAL_HOLDS`. Answered after the owner scope's `404` and before the stale-write `412`. `meta.hold` is the first matching hold's `name`, never its reason."
+  - code: RECORD_ERASED
+    status: 409
+    title: Conflict
+    detail: "The record's personal data was erased"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R37) An update of an erased record that sets a field the erasure cleared or replaced to anything but its current value. Updates of other fields are unaffected; a create for the same person is a new record. `meta.fields` names the refused fields."
+  - code: ERASURE_SET_TOO_LARGE
+    status: 409
+    title: Conflict
+    detail: "The erasure set is larger than erasure.max-set-size"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R20) An erasure request whose set, following the erasure rules to `erasure.max-depth`, passes `erasure.max-set-size`. `meta.setting` and `meta.limit`. Narrow the set with erasure rules or run it in parts."
+  - code: ERASURE_PLAN_STALE
+    status: 409
+    title: Conflict
+    detail: "The plan changed since it was read"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R23) A confirm whose `confirmCounts` differs from the plan's total because the set changed. A fresh plan is queued; read it and confirm again."
+  - code: ERASURE_USER_ACTIVE
+    status: 409
+    title: Conflict
+    detail: "This user cannot be erased"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R18) An erasure of a `users` record who holds a platform-admin grant, is a `SERVICE` user or is the requester. Deleting a user is not offered."
+  - code: ERASURE_REQUIRED_FIELD
+    status: 400
+    title: Bad Request
+    detail: "A required field cannot be cleared"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R3) A `fields` write whose effective erasure is `clear` (explicit, or by its classification) on a `required` field with no replacement, at the field's `erasureAction`. `meta.field`. Pick `replace`, or drop `required`."
+  - code: ERASURE_NEEDS_SESSION
+    status: 403
+    title: Forbidden
+    detail: "Erasing data and managing legal holds need a signed-in session"
+    since: p10/08
+    description: "(kn-dev spec p10/08 R21, R29) A write of an `erasure-requests` or `legal-holds` row by a caller whose `amr` is not `oidc`: a personal access token, a delegated, service or connected app's token."
   - code: APPROVAL_PENDING
     status: 409
     title: Conflict
@@ -1281,6 +1656,12 @@ codes:
     detail: "Step '<step>' has no available approver"
     since: p3/11
     description: "A submit, or the approval that would start the next step, while that step's approvers do not resolve to available users (active, holding `API_ACCESS`, reading the collection), the submitter excluded unless the process allows self-approval (kn-dev spec p3/11 C5). Without `requireAll` the step needs at least one; with `requireAll` every entry must resolve to a distinct available approver. `meta.step` names the step. Nothing is written."
+  - code: REACH_TOO_WIDE
+    status: 409
+    title: Conflict
+    detail: "The relation <name> relates more than <max> rows to one subject"
+    since: p10/10
+    description: "A reach relation resolved more than `reach.resolve.max-rows` rows for one subject while a submit or an approval started a step (kn-dev spec p10/10 R8). `meta.relation` names the relation and `meta.max` the limit. Nothing is written."
   - code: APPROVAL_NOT_PENDING
     status: 409
     title: Conflict
@@ -1433,7 +1814,7 @@ codes:
     title: Unprocessable Content
     detail: "The module manifest is invalid"
     since: p4/01
-    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`, `apiAccessImplied`, `writesOnStar`, kn-dev spec p4/07's `portNamespace` and `portSelf`, kn-dev spec p5/16's `directNeedsPermission`, `directNeedsOwnPermission` and `directNotAsync`, kn-dev spec p6/08's `quotasNeedRegistry`, and kn-dev spec p4/16's `uiCodeRetired`). (kn-dev spec p4/16 C1) A manifest with a `ui` member is one error, `uiCodeRetired` at `/ui`, checked before the schema (never `additionalProperties`), with the detail \"A module's UI is catalog views: ship ui-views, ui-routes, ui-slot-assignments and ui-messages in its package, with no UI code.\" No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
+    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`, `apiAccessImplied`, `writesOnStar`, `calculatorWorld`, `pureAction`, kn-dev spec p4/07's `portNamespace` and `portSelf`, kn-dev spec p5/16's `directNeedsPermission`, `directNeedsOwnPermission` and `directNotAsync`, kn-dev spec p6/08's `quotasNeedRegistry`, and kn-dev spec p4/16's `uiCodeRetired`). (kn-dev spec p4/16 C1) A manifest with a `ui` member is one error, `uiCodeRetired` at `/ui`, checked before the schema (never `additionalProperties`), with the detail \"A module's UI is catalog views: ship ui-views, ui-routes, ui-slot-assignments and ui-messages in its package, with no UI code.\" No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
   - code: UNSUPPORTED_PROTOCOL_VERSION
     status: 422
     title: Unprocessable Content
@@ -1717,6 +2098,40 @@ codes:
     source: pointer
     since: p5/11
     description: "A connected app with a `signupProfile` and `selfSignup` false (kn-dev spec p5/11). `source.pointer` is `/data/attributes/signupProfile`."
+  - code: FIRST_PARTY_NEEDS_PUBLIC_CODE
+    status: 400
+    title: Bad Request
+    detail: "firstParty needs a public app with authorization_code"
+    source: pointer
+    since: p10/15
+    description: "A connected app with `firstParty: true` that is not `clientType: public` with `authorization_code` (kn-dev spec p10/15 R1). `source.pointer` is `/data/attributes/firstParty`."
+  - code: REQUIRE_DPOP_NEEDS_PUBLIC_REFRESH
+    status: 400
+    title: Bad Request
+    detail: "requireDpop needs a public app with authorization_code and refresh_token"
+    source: pointer
+    since: p10/15
+    description: "A connected app with `requireDpop: true` that is not a public app with `authorization_code` and `refresh_token` (kn-dev spec p10/15 R2). `source.pointer` is `/data/attributes/requireDpop`."
+  - code: SESSION_UNBOUND_NEEDS_DPOP
+    status: 400
+    title: Bad Request
+    detail: "A grant that is not tied to a browser session needs requireDpop"
+    source: pointer
+    since: p10/15
+    description: "A connected app with `browserSessionBound: false` and `requireDpop` false (kn-dev spec p10/15 R3, p8/03 R2). `source.pointer` is `/data/attributes/browserSessionBound`."
+  - code: REALTIME_NEEDS_FIRST_PARTY
+    status: 400
+    title: Bad Request
+    detail: "realtime needs firstParty"
+    source: pointer
+    since: p10/15
+    description: "A connected app with `realtime: true` and `firstParty` false (kn-dev spec p10/15 R11). `source.pointer` is `/data/attributes/realtime`."
+  - code: OPENAPI_TOO_LARGE
+    status: 413
+    title: Payload Too Large
+    detail: "The tenant OpenAPI document is over the size cap"
+    since: p10/15
+    description: "`GET /api/openapi.json` would exceed the platform setting `api.openapi-max-bytes` (kn-dev spec p10/15 R23). `meta.hint` says to request one collection with `?collection=<name>`."
   - code: INITIATE_LOGIN_URI
     status: 400
     title: Bad Request
@@ -2062,7 +2477,26 @@ codes:
     detail: "The idempotency key was used for another request"
     source: pointer
     since: p6/12
-    description: "A generation whose `idempotencyKey` this generator already used for a document of another template or record (kn-dev spec p6/12 C16, Generate step 5). Pointer `/data/attributes/idempotencyKey`. Nothing is written."
+    description: "A generation whose `idempotencyKey` this generator already used for a document of another template or record (kn-dev spec p6/12 C16, Generate step 5). Pointer `/data/attributes/idempotencyKey`. Nothing is written. (kn-dev spec p10/02 R18) A `POST /api/operations` whose `Idempotency-Key` the caller already used with another request body (another JCS digest of the body, the `ext` and the route): `source.header` `Idempotency-Key`, nothing is written."
+  - code: ATOMIC_TOO_LARGE
+    status: 422
+    title: Unprocessable Content
+    detail: "The request would write more records than one atomic request may"
+    since: p10/02
+    description: "(kn-dev spec p10/02 R20) A `POST /api/operations` (or a flow's `record.transaction`) whose operations would write more records than `atomic.max-written-rows`, cascade deletes, clears and derived writes counted. `meta.limit` is the limit. Nothing is written and no event is enqueued. A single operation's cascade past `query.cascade.max-records` is `CASCADE_TOO_LARGE` as on the single route."
+  - code: ATOMIC_DDL_MIXED
+    status: 422
+    title: Unprocessable Content
+    detail: "A collection definition change cannot join a data transaction"
+    source: pointer
+    since: p10/02
+    description: "(kn-dev spec p10/02 R24) A `POST /api/operations` that writes a collection's definition (DDL, kn-dev spec p1/07 Q4) together with any other operation: the DDL session cannot join the data transaction. Pointer `/atomic:operations/<i>`. Nothing is written."
+  - code: ATOMIC_TIMEOUT
+    status: 504
+    title: Gateway Timeout
+    detail: "The request took longer than the atomic deadline"
+    since: p10/02
+    description: "(kn-dev spec p10/02 R20) A `POST /api/operations` still running at `atomic.deadline-ms`: the transaction is dropped, so nothing is written and no key row is stored. A retry with the same `Idempotency-Key` runs again."
   - code: OPERATION_NEEDS_APPROVAL
     status: 403
     title: Forbidden
@@ -2096,6 +2530,43 @@ codes:
     source: header
     since: p8/06
     description: "A request with `Kn-Operation-Plan` that does not carry out that plan exactly (kn-dev spec p8/06 R12): `meta.reason` is `state` (not `pending`, expired, or another tenant's or unknown), `session` (the caller's `amr` is not `oidc`), `actor` (the caller is not the plan's `requestedBy`), `operation` (the matched route's `operationId` differs), `digest` (the request digest differs) or `binding` (the caller's credential is bound to another assignment than the one that drafted the plan, kn-dev spec p9/06 R33). Header `Kn-Operation-Plan`. Nothing runs, and the plan is unchanged."
+  - code: KEY_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: The encryption key service did not answer; nothing was written
+    since: p10/18
+    description: "(kn-dev spec p10/18 R10, R18) A write that must seal a protected value or a vault secret could not get its active data key: the key provider did not answer within `kms.timeout-ms` and no usable key is cached. Nothing was committed. It carries `Retry-After`. A write that touches no protected field is never affected."
+  - code: TENANT_KEY_REVOKED
+    status: 409
+    title: Conflict
+    detail: This tenant's encryption keys are revoked; protected values cannot be written
+    since: p10/18
+    description: "(kn-dev spec p10/18 R10, R27, R29) The tenant's data keys are `REVOKED` or `DESTROYED`, or the key provider refuses the tenant's key-encryption key. Protected values are not written and not read (reads leave them out with the reason `key-revoked`) until a platform admin restores the keys or the provider grants again."
+  - code: DATA_KEY_IN_USE
+    status: 409
+    title: Conflict
+    detail: A value is still sealed under this data key
+    since: p10/18
+    description: "(kn-dev spec p10/18 R26) A destroy of a data key that still has rows sealed under it. `meta.count` is the number of rows."
+  - code: DATA_KEY_DESTROYED
+    status: 409
+    title: Conflict
+    detail: The data key was destroyed
+    since: p10/18
+    description: "(kn-dev spec p10/18 R28, R30) A restore, rotate or other action on a data key whose wrapped bytes were destroyed. Crypto-shredding is irreversible."
+  - code: KEY_PROVIDER_REFUSES
+    status: 409
+    title: Conflict
+    detail: The key provider no longer allows this key-encryption key
+    since: p10/18
+    description: "(kn-dev spec p10/18 R28, R29) A restore whose pre-check found that the KMS refuses the tenant's key-encryption key. Nothing changed."
+  - code: CONFIRMATION_MISMATCH
+    status: 409
+    title: Conflict
+    detail: The confirmation does not match the keys to destroy
+    since: p10/18
+    description: "(kn-dev spec p10/18 R30) A destroy whose `confirmDekIds` is not exactly the set of the tenant's revoked data keys, or whose keys were revoked fewer than `protection.destroy.min-revoked-days` days ago."
+
 constraints:
   - code: maxBytes
     since: p1/04
@@ -2121,6 +2592,15 @@ constraints:
   - code: uniqueItems
     since: p1/04
     description: An array repeats an item while `uniqueItems` is true.
+  - code: lidDuplicate
+    since: p10/02
+    description: "(kn-dev spec p10/02 R4) A `lid` that an earlier operation of the same `POST /api/operations` already declared: pointer `/atomic:operations/<i>/data/lid` of the second."
+  - code: lidUnresolved
+    since: p10/02
+    description: "(kn-dev spec p10/02 R4) A `lid` used by an operation (`ref.lid`, `data.lid`, a relationship linkage `lid`) before, or without, the `add` that declares it: pointer at the use. Operations are never reordered."
+  - code: unsupportedOperation
+    since: p10/02
+    description: "(kn-dev spec p10/02 R3) An atomic operation that addresses a relationship (`ref.relationship`) or carries an `href`: pointer `/atomic:operations/<i>/ref` or `/atomic:operations/<i>/href`. Resource bodies set relationships."
   - code: notApplicable
     since: p8/13
     description: "A field whose `applicableWhen` is false or blank on the record about to be stored holds a value: `Field does not apply to this record`, pointer `/data/attributes/<field>` (kn-dev spec p8/13 R7). A write that sets the field to `null` in the same body passes; an encrypted field is judged by whether its column holds a value (R12). (kn-dev spec p9/03 R14) A `treeReads` value on a `treeScope: tenant` or `root` collection, pointer `/data/attributes/treeReads`: it applies to `node` collections only, and is `null` elsewhere. (kn-dev spec p9/07 R28) A setting definition's `nodeAdminEditable` that is true on a definition whose `allowedScopes` lack `org-node`, that is `protected`, or that is a quota (category `quota` or a `quota` member), and a `nodeAdminChoices` without `nodeAdminEditable` or that names no array setting of the same package allowing `org-node`: a package check problem at `/nodeAdminEditable` or `/nodeAdminChoices`. (kn-dev spec p9/11 R1) A `node-quotas` `collection` or `where` on a quota whose `meter` is not `records`, pointer `/data/attributes/collection` or `/data/attributes/where`."
@@ -2157,6 +2637,117 @@ constraints:
   - code: unique
     since: p1/03
     description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract). (spec p2/04) A grant whose composite natural key (profile and permission, collection or field) another grant holds: pointer on the key's last field. (kn-dev spec p4/01 C7) In a module manifest (`INVALID_MANIFEST`, `meta.pointer`): a key repeated within one list (`wasmComponents`, `actions`, `jobs`, `subscriptions`, `hooks`, `validators`, `credentials`), a port repeated in `provides` or `requires`, or an op repeated in one port. (kn-dev spec p9/03 R31) On a `treeScope: node` collection the validator looks for the value within the key's scope: at the record's org node (the move's target node on a move) for scope `node`, the default and every field's `unique`; tenant-wide for scope `tenant`. A non-root writer gets this answer for a duplicate out of its reach under a `tenant` key, so such a key tells it that the value exists."
+  - code: rangeOverlap
+    since: p2/48
+    description: "A collection write whose `rangeKeys` item the existing records already overlap, pointer `/data/attributes/rangeKeys/<i>`, detail `Fields '<a>', '<b>' have overlapping periods; fix them before adding the key` (kn-dev spec p2/48 R10). Nothing is written and the collection is as it was. A config plan cannot know (its checks are apply-only), so a git apply that adds a key over such data fails its apply step after merge; docs/config-repo.md has the query that finds the rows first (R16)."
+  - code: rangeInverted
+    since: p2/48
+    description: "A record write whose `to` is not after `from` (`to < from` for `DATE`, `to <= from` for `DATETIME`), pointer `/data/attributes/<to field>`, refused before the database (kn-dev spec p2/48 R6): Postgres would raise `22000`, which is not a client error. Only a collection with a range key judges it."
+  - code: rangeKeyType
+    since: p2/48
+    description: "A `rangeKeys` item whose `from` and `to` are not both `DATE` or both `DATETIME`, or that names a protected, encrypted, `vector`, `bytes`, `json`, float or many-valued field, pointer `/data/attributes/rangeKeys/<i>/<member>` (kn-dev spec p2/48 R3)."
+  - code: rangeKeyFromRequired
+    since: p2/48
+    description: "A `rangeKeys` item whose `from` field is not `required: true`, pointer `/data/attributes/rangeKeys/<i>/from` (kn-dev spec p2/48 R4): a record with no start would have an unbounded period."
+  - code: moneyScale
+    since: p10/03
+    description: "A `MONEY` amount with a non-zero digit beyond its currency's exponent (`0.5` JPY, `1.234` USD), pointer `/data/attributes/<field>/amount` (kn-dev spec p10/03 R6). Trailing zeros are the exact value they are; nothing is ever rounded."
+  - code: moneyCurrency
+    since: p10/03
+    description: "A `MONEY` value whose currency is missing on a variable field, unknown, inactive, not in the field's `allowed` list, or not the fixed field's code, pointer `/data/attributes/<field>/currency` (kn-dev spec p10/03 R4, R6)."
+  - code: fxPair
+    since: p10/03
+    description: "An `fx-rates` write whose `base` and `quote` are the same currency, pointer `/data/attributes/quote` (kn-dev spec p10/03 R13)."
+  - code: fxRate
+    since: p10/03
+    description: "An `fx-rates` write whose `rate` is not greater than zero, pointer `/data/attributes/rate` (kn-dev spec p10/03 R13)."
+  - code: moneyBound
+    since: p10/03
+    description: "A `money` attribute with `min` or `max` on a variable-currency field, or `min` above `max`, pointer `/data/attributes/money` (kn-dev spec p10/03 R2): a bound on a variable-currency field is a validation rule, because 100 means different sums in JPY and USD."
+  - code: moneyKey
+    since: p10/03
+    description: "A `money` attribute on a field that is not `MONEY`, pointer `/data/attributes/money` (kn-dev spec p10/03 R2); also a `MONEY` field used where a single comparable value is needed: a unique constraint, range key, sort key, `ownerField`, display field or natural-key part (R8, R9)."
+  - code: moneyRange
+    since: p10/03
+    description: "A `MONEY` amount whose minor units do not fit `bigint` or the field's `min` and `max`, pointer `/data/attributes/<field>/amount` (kn-dev spec p10/03 R6)."
+  - code: ledgerZeroAmount
+    since: p10/04
+    description: "A ledger entry whose amount is zero, pointer `/data/attributes/<amount field>/amount` (kn-dev spec p10/04 R11)."
+  - code: ledgerGroupNode
+    since: p10/04
+    description: "A posting group whose entries sit at more than one org node (kn-dev spec p10/04 R9): a group balances inside one node."
+  - code: ledgerField
+    since: p10/04
+    description: "A `ledger` attribute naming a field that is missing or of the wrong type (`account` a STRING, PICKLIST or LOOKUP; `amount` a `MONEY` field without `min` or `max`; `effectiveDate` a `DATE`; `dimensions` distinct) (kn-dev spec p10/04 R1), pointer `/data/attributes/ledger/<member>`."
+  - code: ledgerSealRule
+    since: p10/04
+    description: "A seal rule on a ledger collection, or a `ledger` attribute on a collection with one (kn-dev spec p10/04 R23): a ledger is sealed by its append-only guarantee, never by a rule."
+  - code: ledgerPii
+    since: p10/04
+    description: "A ledger collection with a `pii` field, or a `pii` field added to one (kn-dev spec p10/04 R1): a ledger is never erased, so it holds no personal data."
+  - code: reservedField
+    since: p10/04
+    description: "A field whose name is one of a ledger's six system fields (`entryGroup`, `line`, `postingKey`, `entryGroupHash`, `postedAt`, `reverses`) on a ledger collection (kn-dev spec p10/04 R4)."
+  - code: ledgerRunningScope
+    since: p10/04
+    description: "`runningBalance` without a filter on one account, or with a `groupBy` other than the account and dimensions (kn-dev spec p10/04 R21)."
+  - code: ledgerRunningTooLarge
+    since: p10/04
+    description: "A `runningBalance` window over more than `ledger.running-balance.max-rows` rows (kn-dev spec p10/04 R21); `meta.limit` the setting."
+  - code: seriesScopeRequired
+    since: p10/04
+    description: "A write whose number series' scope value (`autoNumber.scope`) is missing or empty, pointer `/data/attributes/<scope field>` (kn-dev spec p10/04 R25); `meta.field` names the numbered field. No number is taken."
+  - code: snapshotSpec
+    since: p10/07
+    description: "A `snapshot-specs` row whose parameters, selectors or markers are wrong, pointer at the member (kn-dev spec p10/07 R2, R5, R6): an undeclared parameter, a marker of a type its position does not take, a filter selector without a `limit`, an unknown collection, setting, config type or field, or more selectors than `snapshots.max-selectors`; and a capture's parameter value of the wrong type, pointer `/data/attributes/params/<name>`."
+  - code: maxSubjects
+    since: p10/06
+    description: "A run whose subjects exceed `calc.max-subjects` or `calc.max-explicit-subjects`, pointer `/data/attributes/subjects` (kn-dev spec p10/06 R7)."
+  - code: outputNotUnique
+    since: p10/06
+    description: "A calculation kind whose output collection has no unique key over the run and the subject's keys, so a rerun could not tell its rows (kn-dev spec p10/06 R4)."
+  - code: lifecycleEngineStage
+    since: p10/06
+    description: "A lifecycle of `calculation-runs` that removes or renames an engine stage or adds a transition out of a terminal one (kn-dev spec p10/06 R8)."
+  - code: retentionPolicy
+    since: p10/08
+    description: "A `retention-policies` row whose `basisField` is not a date, datetime, `createdAt` or `updatedAt` field of its collection, whose `condition` does not compile or reads a protected field, or whose collection is a system collection or already holds `retention.max-policies-per-collection` policies, pointer at the member (kn-dev spec p10/08 R5, R6)."
+  - code: erasureRule
+    since: p10/08
+    description: "An `erasure-rules` row whose `referenceField` is not a LOOKUP or MASTER_DETAIL field of its collection, pointer `/data/attributes/referenceField` (kn-dev spec p10/08 R24)."
+  - code: erasureAttribute
+    since: p10/08
+    description: "A `fields` write with `erasureReplacement` and no `replace`, `replace` on a field type that is not string-storage, a replacement that fails the field's own checks, or `keep` on a `secret` field, pointer at the member (kn-dev spec p10/08 R2)."
+  - code: legalHold
+    since: p10/08
+    description: "A `legal-holds` row whose scope members do not fit its `scopeType`, whose subject or collection does not exist, or whose `condition` does not compile, pointer at the member (kn-dev spec p10/08 R28)."
+  - code: calendarNotSpecified
+    since: p10/20
+    description: "An evaluation that names no `calendar` while `calendar.default` resolves to nothing at the caller's node, pointer `/data/attributes/calendar` (kn-dev spec p10/20 R2)."
+  - code: calendarRangeTooLarge
+    since: p10/20
+    description: "An evaluation that would look at more than `calendar.max-range-days` days from its start (kn-dev spec p10/20 R11), pointer on the request's range attribute, `meta.limit` the setting. A flow's error is `Calendar.RangeTooLarge`."
+  - code: calendarRequired
+    since: p10/20
+    description: "A `scheduled-jobs` write whose `onNonWorkingDay` is not `run` while `calendar` is empty, pointer `/data/attributes/onNonWorkingDay` (kn-dev spec p10/20 R21)."
+  - code: anchorInvalid
+    since: p10/20
+    description: "A `period-schedules` row whose `anchorDate` is not a start the pattern generates, pointer `/data/attributes/anchorDate`; or a `cutoff-rules` row whose `anchor` is `reference-date` with a `schedule`, or `period-start` or `period-end` without one, pointer `/data/attributes/anchor` (kn-dev spec p10/20 R8, R9)."
+  - code: calendarDepth
+    since: p10/20
+    description: "A `calendars.parent` that makes the chain longer than `calendar.max-depth`, pointer `/data/attributes/parent` (kn-dev spec p10/20 R3)."
+  - code: columnNotExtractable
+    since: p10/17
+    description: "A view column that names a `secret`, encrypted or `serverOnly` field, a system-collection field that is not exposable, or a `pii` or `sensitive` field that its redaction and the policy switches do not permit, pointer `/data/attributes/views/<i>/columns/<j>`, `meta.reason` the cause (kn-dev spec p10/17 R6, R7)."
+  - code: columnTypeUnsupported
+    since: p10/17
+    description: "A view column over a field whose storage type has no analytics type (bytes, vector, a many-valued array, or JSON without `allowJson`), pointer `/data/attributes/views/<i>/columns/<j>` (kn-dev spec p10/17 R4)."
+  - code: classificationMismatch
+    since: p10/17
+    description: "A view column that states a `classification` other than its field's (kn-dev spec p10/17 R3): the platform reads it from the field."
+  - code: reservedColumn
+    since: p10/17
+    description: "A view column named with a leading underscore (kn-dev spec p10/17 R15), pointer `/data/attributes/views/<i>/columns/<j>/name`."
   - code: unknownKey
     since: p4/04
     description: "A `PATCH /api/tenant-modules/{id}` whose `settings` holds a key the installed version's `module-settings.json` does not define, pointer `/data/attributes/settings/<key>` (kn-dev spec p4/04 C20)."
@@ -2187,6 +2778,18 @@ constraints:
   - code: secretVariable
     since: p2/07
     description: "A `message-templates` subject that names a secret variable (`x-kn-secret`): `The subject cannot use the secret variable '<name>'`, pointer `/data/attributes/subject` (validator rule 4). (kn-dev spec p3/10 C7) A flow's literal `notify.email` `templateKey` whose key has a secret variable in any variant: `Template '<key>' has a secret variable and cannot be sent by a flow`, `FLOW_PARAMETERS_INVALID` at the `templateKey` parameter."
+  - code: unknownChannelPart
+    since: p10/13
+    description: "A `message-templates` `channels` member that is not a channel of the catalog, or a part the channel does not list: `Channel '<channel>' has no part '<part>'`, pointer `/data/attributes/channels/<channel>/<part>` (kn-dev spec p10/13 R9)."
+  - code: categoryNotMandatory
+    since: p10/13
+    description: "A `transactional: true` `message-templates` row whose `category` is not mandatory: `A transactional template needs a mandatory category` (kn-dev spec p10/13 R13)."
+  - code: mappingInvalid
+    since: p10/13
+    description: "A `channel-providers` connector `mapping` member that is not an input member of the named operation, or a template that does not parse: pointer `/data/attributes/mapping/<member>` (kn-dev spec p10/13 R6)."
+  - code: timezoneUnknown
+    since: p10/13
+    description: "A quiet-hours `notification-preferences` row whose IANA zone is not in the platform's zone data (kn-dev spec p10/13 R22)."
   - code: computed
     since: p2/16
     description: A caller supplied a computed formula attribute, even if equal to its computed result. Source pointer names that record attribute; no record/history/event mutation occurs. (kn-dev spec p8/16 R10) Also a value for a non-editable derived field (`A derived field's value is the server's; it cannot be supplied`) from every writer that derives; an editable one takes the caller's value.
@@ -2340,6 +2943,12 @@ constraints:
   - code: writesOnStar
     since: p4/11
     description: "A module manifest's hook that declares `writes` while its `collections` is `[\"*\"]` (`INVALID_MANIFEST`, kn-dev spec p4/11 → Capabilities): a field a hook sets must be a field of every collection it lists. `meta.pointer` is `/hooks/<n>/writes`."
+  - code: pureAction
+    since: p10/06
+    description: "A module manifest whose `pure: true` action is not a plain `http` action: it declares a `permission`, an `async` wait, `direct` or the `native` runtime (`INVALID_MANIFEST`, kn-dev spec p10/06 R2). `meta.pointer` is `/actions/<n>/pure`."
+  - code: calculatorWorld
+    since: p10/06
+    description: "A module manifest whose calculator runs a component that is not of the world `kn:extension/calculation@1.0.0`, or whose hook or validator runs one that is (`INVALID_MANIFEST`, kn-dev spec p10/06 R3). `meta.pointer` is `/<list>/<n>/wasm/component`."
   - code: apiAccessImplied
     since: p4/02
     description: "A module manifest whose `permissions.system` lists `API_ACCESS` (`INVALID_MANIFEST`, kn-dev spec p4/02 C15a): every service principal holds it, so it is never declared. `meta.pointer` is `/permissions/system/<n>`."
@@ -2370,15 +2979,42 @@ constraints:
   - code: credentialBindingMismatch
     since: p6/10
     description: "An `apis` write whose `credential` names a credential whose `baseUrl` property, normalized, is not the API's `baseUrl` (kn-dev spec p6/10 C1, C6): a secret is sent only to the base URL it is bound to. A missing credential, one of another tenant or of another type is `reference` at the same pointer, checked first. Pointer `/data/attributes/credential`."
+  - code: templateInvalid
+    since: p10/12
+    description: "An `llm-prompts` `user` text that is not the substitution grammar (kn-dev spec p10/12 R6): an unclosed or stray `{{`/`}}`, or anything but `{{name}}` and `{{name.path}}` (no conditional, loop, filter or include). The detail names the line and column. Pointer `/data/attributes/user`."
+  - code: templateUnknownVariable
+    since: p10/12
+    description: "An `llm-prompts` `user` text that names a variable its `variables` schema does not declare (kn-dev spec p10/12 R6). Pointer `/data/attributes/user`."
+  - code: systemNotTemplated
+    since: p10/12
+    description: "An `llm-prompts` `system` text that holds `{{` (kn-dev spec p10/12 R7): run data goes into the user message only. Pointer `/data/attributes/system`."
+  - code: promptTooLarge
+    since: p10/12
+    description: "A prompt that cannot fit `llm.max-input-bytes` with every variable at its schema's maximum (kn-dev spec p10/12 R8). Pointer `/data/attributes/user`."
   - code: portNotAllowed
     since: p6/10
     description: "An `egress-hosts` `port` that the platform setting `net.egress.allowed-ports` does not list (kn-dev spec p6/10 C2). Pointer `/data/attributes/port`."
+  - code: systemCollection
+    since: p2/47
+    description: "A `seal-rules` write whose `collectionId` names a system collection (kn-dev spec p2/47 R2): a seal belongs to a user collection. Pointer `/data/attributes/collectionId`. (kn-dev spec p10/01 R1) A `lifecycles` write whose `collection` names a system collection, pointer `/data/attributes/collection`."
+  - code: transitionManaged
+    since: p10/01
+    description: "A write that changes a field an active lifecycle binds, by any caller but the transition engine (kn-dev spec p10/01 R11, R12): a `PATCH`, a flow's `record.update`, a bulk row, an import, a cascade clear, or a create naming a state outside the lifecycle's `createStates`. An approval process's `fieldUpdates` entry that names such a field is refused on save with it (R13). Pointer `/data/attributes/<field>`; a write that supplies the stored value is no change and is not refused."
+  - code: lifecycleField
+    since: p10/01
+    description: "A `lifecycles` item whose `field` is not a single-valued, restricted `PICKLIST` that is writable, not computed, not encrypted, not immutable and not system-maintained (kn-dev spec p10/01 R2). Pointer `/data/attributes/field`."
+  - code: lifecycleState
+    since: p10/01
+    description: "A `lifecycles` item whose states do not match its picklist or whose graph has a state no path reaches (kn-dev spec p10/01 R3, R9): a state that is not an option, an active option that is not a state, an `initialState` or `createStates` entry that is not a state, a transition naming a state outside `states`, or an unreachable state (`meta.unreachable`). Pointer under `/data/attributes/states` or `/transitions/<i>/from`."
+  - code: lifecycleTransition
+    since: p10/01
+    description: "A `lifecycles` transition that is not a stage change or leaves a final state (kn-dev spec p10/01 R4): `to` is in `from`, or a final state is in `from`. Pointer `/data/attributes/transitions/<i>/to` or `/from`."
   - code: headerNotAllowed
     since: p6/10
     description: "A header name an outside call may not set (kn-dev spec p6/10 C5, C6): an `apis` operation's `parameters.headers` property on the deny list (`Authorization`, `Proxy-Authorization`, `Cookie`, `Host`, `Content-Length`, `Content-Type`, `Content-Encoding`, `Accept-Encoding`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `TE`, `Trailer`, `Upgrade`, `Idempotency-Key`, `Forwarded`, `Proxy-*`, `Sec-*`, `X-Forwarded-*`, any case) or equal to the API key credential's header `name`, pointer at the property in `/data/attributes/operations/<n>/parameters/headers/properties`; or an `api-key` credential whose `properties.name` is on the deny list while `properties.in` is `header`, pointer `/data/attributes/properties/name`."
   - code: derivedRow
     since: p6/10
-    description: "A write of a `flow-tools` row of kind `api-operation` by anyone but core's write of its `apis` item: a records write, a plan's apply or a bundle (kn-dev spec p6/10 C3). The row changes only with its item. Status `403`, pointer `/data/attributes/kind`."
+    description: "A write of a `flow-tools` row of kind `api-operation` by anyone but core's write of its `apis` item: a records write, a plan's apply or a bundle (kn-dev spec p6/10 C3). The row changes only with its item. Also a write of a row of a calculation kind's output collection by anyone but a calculation run (kn-dev spec p10/06 R5). Status `403`, pointer `/data/attributes/kind` or none."
   - code: pathNotAllowed
     since: p6/10
     description: "An `apis` operation's `path` template with a literal segment that is empty, `.` or `..`, or that holds `%2e` (any case), `%2f` or `%5c`, so a call could leave the credential's bound base path (kn-dev spec p6/10 C5). Pointer `/data/attributes/operations/<n>/path`."
@@ -2466,6 +3102,36 @@ constraints:
   - code: orgNodeNotInReach
     since: p9/03
     description: "A record create or move whose `orgNode` names no org node of the writer's reach (kn-dev spec p9/03 R24, R26): the bound node or one of its descendants, down only even on a `treeReads: down-and-up` collection. A node that does not exist, is in another tenant, is an ancestor or a sibling gets the same answer. In a `treeScope: tenant` collection every record sits at the root: an `orgNode` other than the root answers it. Pointer `/data/relationships/orgNode`. Nothing is written. (kn-dev spec p9/07 R29, R30) A node admin's `org-node` setting value at a node outside its reach (the root and the binding node's ancestors included; the binding node itself is in reach), pointer `/data/relationships/orgNodeId`; on `GET /api/setting-choices`, `source.parameter` `filter[orgNode]`."
+  - code: nodeAlreadyReached
+    since: p10/10
+    description: "An `org-assignment-nodes` create whose `node` is the assignment's own node or inside its subtree (kn-dev spec p10/10 R11): the row would add nothing. Pointer `/data/relationships/node`. Nothing is written."
+  - code: reachSubjectMismatch
+    since: p10/10
+    description: "An approval process approver entry `{reach, subject}` whose `subject` is not a single-valued relationship field of the process's collection, or whose target is not the target of the relation's `subjectField` (kn-dev spec p10/10 R3). Pointer `/data/attributes/steps/<i>/approvers/<j>/subject`. Nothing is written."
+  - code: reachRelationScope
+    since: p10/10
+    description: "A `reach-relations` item whose `collection` is not `treeScope: tenant` (kn-dev spec p10/10 R2): resolution reads the relation rows as every binding does, which only a tenant-scoped collection guarantees. Pointer `/data/attributes/collection`. Nothing is written."
+  - code: definedKeyUnknown
+    since: p10/11
+    description: "`400` A `DEFINED_VALUES` write names a key the resolved set does not define, or one whose `visibleWhen` is false (detail 'not applicable') (kn-dev spec p10/11 R15, R18, R19). Pointer `/data/attributes/<f>/values/<key>`. Nothing is written."
+  - code: definedNoSet
+    since: p10/11
+    description: "`400` No published set resolves for the record's selector inputs and date, and `values` is non-empty or the field is required (kn-dev spec p10/11 R11). Pointer `/data/attributes/<f>`; the resolution route answers `404` with this in `meta.code` (R35)."
+  - code: definedSetMismatch
+    since: p10/11
+    description: "`400` The client sent a `set` other than the one the server resolved, or than the record's current pin on an update that changed no selector input (kn-dev spec p10/11 R13). Pointer `/data/attributes/<f>/set`."
+  - code: definedValuesTooLarge
+    since: p10/11
+    description: "`400` The serialized `values` exceed `defined-fields.max-value-bytes` (kn-dev spec p10/11 R4). Pointer `/data/attributes/<f>`."
+  - code: definedItemType
+    since: p10/11
+    description: "`400` A `field-definitions` item takes a type an item cannot have: a reference, `UUID`, `vector`, bytes, a computed or rollup type, a file or signature, `MONEY`, `GEOLOCATION`, an auto-number, or one that is encrypted or secret (kn-dev spec p10/11 R3). Pointer `/data/attributes/type`."
+  - code: definedSetEmpty
+    since: p10/11
+    description: "`409` A `field-definition-sets` publish of a set with no item (kn-dev spec p10/11 R6). Pointer `/data/attributes/status`. Nothing is written."
+  - code: definedKeyTypeConflict
+    since: p10/11
+    description: "`409` A publish of a set holding an item of one of the field's `filterKeys` whose type is not the one the field declares for that key (kn-dev spec p10/11 R6, R34). Pointer `/data/attributes/status`; `meta.key` the key."
   - code: referenceNotInReach
     since: p9/03
     description: "A reference (`LOOKUP` or `MASTER_DETAIL`) to a record the writer reads but some reader of the referencing record does not (kn-dev spec p9/03 R28): every node that can read the record, at its own node (and, with `treeReads: down-and-up`, below it), must read the target. A writer at A placing a record at A1 with a reference to A2's record, or a `down-and-up` record at A referencing A2's record, answers it; a move re-checks the record's outgoing references from its new node. A target outside the writer's reach answers `reference`, as a missing record. Pointer `/data/relationships/<field>`, `meta.field` the field."
@@ -2544,7 +3210,13 @@ constraints:
   - code: exportNotConfirmed
     since: p9/12
     description: "A purge confirm whose `confirmExportSha256` is not the SHA-256 of the export's manifest (kn-dev spec p9/12 R39): only the requester can fetch the manifest, so the digest proves the export was fetched. Pointer `/data/attributes/confirmExportSha256`."
+  - code: decisionOverlap
+    since: p10/05
+    description: "A `unique` decision table with two rows whose `when` are the same expression, pointer `/data/attributes/rows/<i>/when` (kn-dev spec p10/05 R23). The check is sound but incomplete: other overlaps are `Decision.Ambiguous` at evaluation."
 meta:
+  - key: budget
+    since: p10/15
+    description: "Which budget a `429 RATE_LIMIT_EXCEEDED` came from when it was a connected app's own: `app` (kn-dev spec p10/15 R17). Absent on the tenant's, a member's and an address's."
   - key: children
     since: p9/01
     description: "The number of children of an org node a delete was refused for (`ORG_NODE_HAS_CHILDREN`, kn-dev spec p9/01 R13)."
@@ -2586,7 +3258,7 @@ meta:
     description: "The reference fields a `treeScope` or `treeReads` change would break, as `<collection>.<field>` strings sorted, at most 50 (`TREE_SCOPE_IN_USE`, kn-dev spec p9/03 R17, R28, R29)."
   - key: fields
     since: p1/07
-    description: The names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26), or of a config item's natural key (`UNIQUE_VIOLATION`, kn-dev spec p2/08 K1).
+    description: The names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26), or of a config item's natural key (`UNIQUE_VIOLATION`, kn-dev spec p2/08 K1). (kn-dev spec p2/47 R6) On an update refused `RECORD_SEALED`, the changed fields the blocking rule does not allow. (kn-dev spec p2/48 R9) The names of a range key's fields, key first, then `from`, then `to` (`RANGE_OVERLAP`).
   - key: dependants
     since: p2/08
     description: "The first 50 config items that keep a delete or a rename from happening, as `{type, key, path}` (`IN_USE`, kn-dev spec p2/08 G2, G4). (kn-dev spec p4/07 C5) The enabled installs that require a port of a provider an uninstall or an upgrade would remove, as `{tenantModule, moduleId, port, version}` (`MODULE_PORT_IN_USE`)."
@@ -2604,7 +3276,7 @@ meta:
     description: The setting key a settings error is about, or the setting that holds the limit of a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error.
   - key: field
     since: p1/03
-    description: The field a `reference` error is about (spec p1/03 R16), or the field a query error names (`INVALID_QUERY`, spec p2/40 C15). (kn-dev spec p9/03 R28) The reference field a `referenceNotInReach` error is about.
+    description: The field a `reference` error is about (spec p1/03 R16), or the field a query error names (`INVALID_QUERY`, spec p2/40 C15). (kn-dev spec p9/03 R28) The reference field a `referenceNotInReach` error is about. (kn-dev spec p10/04 R25, R27) The numbered field of `seriesScopeRequired` and `NUMBER_RETAINED`.
   - key: value
     since: p1/03
     description: The reference value that names no record (`reference`, spec p1/03 R16).
@@ -2628,7 +3300,7 @@ meta:
     description: Safe formula-diagnostic.v1 objects on FORMULA_INVALID, ordered by UTF-16 position then code; no record/source values.
   - key: rule
     since: p2/26
-    description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR.
+    description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR. (kn-dev spec p2/47) The seal rule on RECORD_SEALED and SEAL_RULE_ERROR.
   - key: limit
     since: p3/02
     description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`. (kn-dev spec p6/04) The effective size limit of `ATTACHMENT_TOO_LARGE`, the per-record count of `ATTACHMENT_LIMIT_REACHED` and the tenant byte budget of `FILES_STORAGE_FULL`. (kn-dev spec p4/16) The byte cap of `MODULE_RESPONSE_INVALID` `TOO_LARGE`: `modules.routes.max-response-bytes`, or `modules.routes.max-stream-bytes` for a stream route. (kn-dev spec p9/11) A quota's limit (`QUOTA_EXCEEDED`), `quotas.node.max-active` (`NODE_QUOTA_LIMIT`), and the cap a node has without its override (`ORG_NODE_OVERRIDE_EXCEEDS`, `null` for no limit)."
@@ -2730,10 +3402,37 @@ meta:
     description: "The operation a port call names that the provider does not offer (`PORT_OPERATION_UNKNOWN`, kn-dev spec p4/07 C10)."
   - key: operation
     since: p8/06
-    description: "The `operationId` a delegated request may not perform without a person's approval (`OPERATION_NEEDS_APPROVAL`, kn-dev spec p8/06 R8)."
+    description: "The `operationId` a delegated request may not perform without a person's approval (`OPERATION_NEEDS_APPROVAL`, kn-dev spec p8/06 R8). (kn-dev spec p10/02 R13) On an error of a `POST /api/operations`, the index of the operation in `atomic:operations` the error belongs to (an integer), except `OPERATION_NEEDS_APPROVAL` of such a request (R8), whose `meta.operation` is the string `atomic-operations` and whose pointer names the operation."
   - key: collection
     since: p8/06
-    description: "The system collection whose `agent.write` is `plan`, on a delegated records write refused `OPERATION_NEEDS_APPROVAL` (kn-dev spec p8/06 R8)."
+    description: "The system collection whose `agent.write` is `plan`, on a delegated records write refused `OPERATION_NEEDS_APPROVAL` (kn-dev spec p8/06 R8). (kn-dev spec p2/47 R6) The collection a `RECORD_SEALED` or `SEAL_RULE_ERROR` write was refused in."
+  - key: allowedTransitions
+    since: p10/01
+    description: "The names of the transitions the caller may fire on the record now, on `TRANSITION_NOT_ALLOWED` (kn-dev spec p10/01 R18)."
+  - key: transition
+    since: p10/01
+    description: "The transition a `TRANSITION_NOT_ALLOWED`, `TRANSITION_GUARD_FAILED` or `TRANSITION_GUARD_ERROR` is about."
+  - key: lifecycle
+    since: p10/01
+    description: "The lifecycle a `TRANSITION_GUARD_FAILED` or `TRANSITION_GUARD_ERROR` is about."
+  - key: state
+    since: p10/01
+    description: "The record's state on `TRANSITION_NOT_ALLOWED` (kn-dev spec p10/01 R18)."
+  - key: unreachable
+    since: p10/01
+    description: "The states of a `lifecycles` item no path reaches, on `lifecycleState` (kn-dev spec p10/01 R9)."
+  - key: calendar
+    since: p10/20
+    description: "The key of the calendar a `CALENDAR_NOT_DEFINED` or `CALENDAR_NO_WORKING_DAY` answer is about (kn-dev spec p10/20 R7, R11)."
+  - key: date
+    since: p10/20
+    description: "The civil date (`YYYY-MM-DD`) a `CALENDAR_NOT_DEFINED` answer is about, or where a `CALENDAR_NO_WORKING_DAY` search started (kn-dev spec p10/20 R7, R11)."
+  - key: changes
+    since: p10/17
+    description: "The breaking changes of an `ANALYTICS_BREAKING_CHANGE`, each `{kind, view, column}` (kn-dev spec p10/17 R28)."
+  - key: lid
+    since: p10/02
+    description: "The client's `lid` of the operation an error of a `POST /api/operations` belongs to, when the operation has one (kn-dev spec p10/02 R13)."
   - key: offboarding
     since: p9/12
     description: "The id of the offboarding that froze an overlapping subtree (`ORG_NODE_OFFBOARDING` on an offboarding start, kn-dev spec p9/12 R23)."
@@ -2905,6 +3604,11 @@ findings:
     detail: "Validation rule '<key>' names <collection>, which this package does not create"
     since: p6/01
     description: "A packaged `validation-rules` row whose `collectionId` is not a collection the same package creates (kn-dev spec p6/01 C9): a module never adds a rule to core's, another module's or the tenant's collection. `meta.type`, `meta.key`, `meta.file` and `meta.collection`."
+  - code: API_ORIGIN_NOT_ALLOWED
+    kinds: [warning]
+    detail: "The tenant API's CORS does not allow this origin"
+    since: p10/15
+    description: "(kn-dev spec p10/15 R9) A web redirect origin of a connected app that the tenant's effective `edge.cors.allowed-origin-patterns` do not match, on `meta.warnings` of a single-record read of the `connected-apps` item, with the origin. Never a refusal: a native app's redirect is not a web origin. Listing the origin clears it."
   - code: ADOPTED
     kinds: [warning]
     detail: "The module adopts the tenant's '<type>' '<key>'"

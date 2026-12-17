@@ -1,0 +1,25 @@
+{
+  "collection": "erasure-reasons",
+  "records": [
+    {
+      "key": "subject-request",
+      "displayName": "Subject request",
+      "active": true
+    },
+    {
+      "key": "consent-withdrawn",
+      "displayName": "Consent withdrawn",
+      "active": true
+    },
+    {
+      "key": "regulator",
+      "displayName": "Regulator",
+      "active": true
+    },
+    {
+      "key": "other",
+      "displayName": "Other",
+      "active": true
+    }
+  ]
+}

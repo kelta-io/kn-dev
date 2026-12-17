@@ -4,6 +4,7 @@
 // a 401 there is bootstrap-error, never sign-in (Boot, finding 9).
 import type { ShellConfig } from '../boot/config.ts';
 import { shellPaths } from '../boot/tenant.ts';
+import { currentImpersonation, holdImpersonation } from './impersonation.ts';
 import { tenantIssuer } from './issuer.ts';
 import { rememberReturnPath } from './login.ts';
 import type { PageNavigation } from './navigation.ts';
@@ -13,6 +14,11 @@ import { readSession, removeSession } from './storage.ts';
 /** Structurally the `ApiSession` of `@kn/sdk` (interfaces.md). */
 export interface ApiSession {
   accessToken(): string | undefined;
+  /**
+   * The signed-in person's own token, whatever this tab acts as (kn-dev spec p10/14 R39, R44:
+   * opening and ending an impersonation take it, never the impersonation's own).
+   */
+  actorAccessToken?(): string | undefined;
   refresh(): Promise<boolean>;
   unauthorized(): void;
 }
@@ -39,8 +45,14 @@ export function createApiSession(config: ShellConfig, slug: string, deps: Sessio
   const issuer = tenantIssuer(config.issuerBase, slug);
   let ended = false;
   return {
-    accessToken: () => readSession(deps.localStorage, slug, issuer)?.accessToken,
+    // The token swap (kn-dev spec p10/14 R50): an impersonation this tab holds answers every call.
+    accessToken: () => currentImpersonation()?.token ?? readSession(deps.localStorage, slug, issuer)?.accessToken,
+    actorAccessToken: () => readSession(deps.localStorage, slug, issuer)?.accessToken,
     refresh: async () => {
+      // An impersonation has no refresh token and no extension (R41): its `401` ends it, not the person.
+      if (currentImpersonation() !== null) {
+        return false;
+      }
       const session = readSession(deps.localStorage, slug, issuer);
       if (session === null) {
         return false;
@@ -49,6 +61,12 @@ export function createApiSession(config: ShellConfig, slug: string, deps: Sessio
       return outcome.kind === 'refreshed' || outcome.kind === 'adopted';
     },
     unauthorized: () => {
+      if (currentImpersonation() !== null) {
+        // The impersonation ended (`exp`, ended elsewhere, a cascade): forget it. Whoever listens
+        // (`Workspace`) boots again as the person; their own session is untouched.
+        holdImpersonation(null);
+        return;
+      }
       if (ended) {
         return;
       }

@@ -772,3 +772,23 @@ service-grantable). `MANAGE_ORG_TREE` alone is refused.
   template's author at save.
 - **Composed calls.** A provision's node and seeds go through core-api's record entry as the
   caller (`Origin::Composed`); a composed call gets the node-admin exemption the HTTP route has.
+
+## Relationship reach (kn-dev spec p10/10)
+
+- **Extra nodes.** `org-assignment-nodes` (table `org_assignment_node`) adds nodes to one
+  assignment's reach: the bound node's subtree plus the subtree of each live extra node
+  (`expires_at` null or future, node not under a suspended node). `access: read` widens reads;
+  `access: write` widens reads and writes. RLS only: `kn_db::policy::extras_expression` is the one
+  text (policies, `NodePredicate::extras_on`, `core_query` reach conditions, `core_org_tree::reach`
+  and `placement` writes). The reach is read per request from the database, never carried in a
+  token; a write drops the user's principal entry (`kn.inval.principal.<userId>`).
+- **Policies.** Every `treeScope: node` table has `org_node_reach` (extras in USING and CHECK) plus
+  `org_node_reach_update` and `org_node_reach_delete` (migration 0302; user tables through
+  `DdlOp::ReplaceTreePolicies`). `org_assignment_node` has no extras branch of its own.
+- **Approvals only.** A `{reach, subject}` approver entry resolves a `reach-relations` item to users
+  and counts them as covering a node through `core_org_tree::hop::covering_with_extras`; a `runAs`
+  run keeps `hop::covering` (own assignment subtree only). A reach relation's collection is
+  `treeScope: tenant` (`reachRelationScope`), read in the caller's transaction, at most
+  `reach.resolve.max-rows` rows (`REACH_TOO_WIDE`), `activeWhen` evaluated in the application.
+- **Limit.** `org-assignment-nodes` is written by root-bound callers only (system collections below
+  the root are refused); `org_assignment` is read in the bound subtree only.

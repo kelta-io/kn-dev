@@ -16,6 +16,7 @@
 //!   and `kn: {workspace, notificationId, route, params}`: never a variable or record data.
 pub mod api;
 pub mod apns;
+pub mod fcm;
 pub mod payload;
 pub mod store;
 pub mod worker;
@@ -24,6 +25,9 @@ pub mod worker;
 pub const ENABLED: &str = "notify.push.enabled";
 /// The platform's Apple apps (a kn-edge setting definition, read through the `native.` prefix).
 pub const APPLE_APP_IDS: &str = "native.apple.app-ids";
+/// The workspace's own app ids a device may register for (kn-dev spec p10/15 R30 b): a key of its
+/// own, because the platform lists are also the platform client's redirect schemes.
+pub const OWN_APP_IDS: &str = "notify.push.app-ids";
 /// The permission a send needs.
 pub const SEND_PUSH: &str = "SEND_PUSH";
 /// The most devices one user may register in a tenant.
@@ -43,6 +47,31 @@ pub fn is_app_id(value: &str) -> bool {
         && bundle
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+}
+
+/// The platform's Android apps (a kn-edge setting definition, read through the `native.` prefix).
+pub const ANDROID_APP_IDS: &str = "native.android.app-ids";
+
+/// `true` when `value` is an Android application id (`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`, at
+/// most 255 bytes, spec p10/13 R39).
+pub fn is_android_app_id(value: &str) -> bool {
+    let mut segments = 0;
+    value.len() <= 255
+        && value.split('.').all(|segment| {
+            segments += 1;
+            let mut bytes = segment.bytes();
+            bytes.next().is_some_and(|b| b.is_ascii_lowercase())
+                && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        })
+        && segments >= 2
+}
+
+/// `true` when `value` is an FCM registration token (`^[A-Za-z0-9_:-]{20,4096}$`, R39).
+pub fn is_fcm_token(value: &str) -> bool {
+    (20..=4096).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':' | b'-'))
 }
 
 /// `true` when `value` is an APNs device token as the app sends it (lower-case hex, 64–200).
@@ -103,6 +132,18 @@ mod tests {
         ] {
             assert!(!is_app_id(bad), "{bad}");
         }
+        // R39: the Android grammar.
+        assert!(is_android_app_id("io.example.app_1"));
+        for bad in ["app", "Io.example", "io..x", "io.1x", "io.example."] {
+            assert!(!is_android_app_id(bad), "{bad}");
+        }
+        assert!(is_fcm_token(&format!(
+            "{}:{}",
+            "a".repeat(11),
+            "B-_".repeat(10)
+        )));
+        assert!(!is_fcm_token("short"));
+        assert!(!is_fcm_token(&"a b".repeat(10)));
         assert!(is_device_token(&"a0".repeat(32)));
         assert!(!is_device_token(&"A0".repeat(32)));
         assert!(!is_device_token("abc"));

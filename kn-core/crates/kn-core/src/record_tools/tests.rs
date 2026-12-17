@@ -185,7 +185,7 @@ fn a_resource_has_no_links() {
     assert_eq!(resource(&bare), json!({"type": "orders", "id": "1", "attributes": {}}));
 }
 
-/// C1: kn-core's five catalog entries carry kn-protocol's schemas, errors, timeouts and retry.
+/// C1: kn-core's six catalog entries carry kn-protocol's schemas, errors, timeouts and retry.
 #[test]
 fn the_catalog_entries_are_the_protocols() {
     let package: Value =
@@ -211,6 +211,22 @@ fn the_catalog_entries_are_the_protocols() {
             AGGREGATE,
             include_str!("../../../../schemas/flows/tools/record.aggregate.v1.schema.json"),
         ),
+        (
+            TRANSACTION,
+            include_str!("../../../../schemas/flows/tools/record.transaction.v1.schema.json"),
+        ),
+        (
+            posting::POST,
+            include_str!("../../../../schemas/flows/tools/ledger.post.v1.schema.json"),
+        ),
+        (
+            posting::REVERSE,
+            include_str!("../../../../schemas/flows/tools/ledger.reverse.v1.schema.json"),
+        ),
+        (
+            audit_record::KEY,
+            include_str!("../../../../schemas/flows/tools/audit.record.v1.schema.json"),
+        ),
     ];
     for (key, schema) in vendored {
         let schema: Value = serde_json::from_str(schema).unwrap();
@@ -228,13 +244,87 @@ fn the_catalog_entries_are_the_protocols() {
         assert_eq!(entry["maxTimeoutSeconds"], 60, "{key}");
         assert_eq!(
             entry["retry"],
-            json!([{"errorEquals": [BUSY], "maxRetries": 2}]),
+            if key.starts_with("ledger.") {
+                json!([{"errorEquals": [posting::LEDGER_BUSY], "maxRetries": 2}])
+            } else {
+                json!([{"errorEquals": [BUSY], "maxRetries": 2}])
+            },
             "{key}"
         );
         assert_eq!(entry["idempotent"], true, "{key}");
         assert!(entry.get("triggerTypes").is_none(), "{key}: every trigger type");
         for name in entry["errors"].as_array().unwrap() {
-            assert!(NAMES.contains(&name.as_str().unwrap()), "{key}: {name}");
+            let name = name.as_str().unwrap();
+            assert!(NAMES.contains(&name) || posting::NAMES.contains(&name), "{key}: {name}");
         }
+    }
+}
+
+/// Kn-dev spec p10/02 R25: a failed group is the first failure's flow error, and its `details`
+/// hold every failed operation, pointed into the tool's own `operations`.
+#[test]
+fn details_hold_every_error() {
+    use core_api::atomic::{self, Failed, Style};
+    let operations = atomic::parse_tool(
+        &json!({"operations": [
+            {"op": "add", "collection": "orders", "attributes": {"name": "a"}},
+            {"op": "add", "collection": "orders", "attributes": {"name": ""}},
+            {"op": "update", "collection": "orders", "id": "7", "attributes": {"qty": "x"}},
+        ]}),
+        100,
+    )
+    .unwrap();
+    let invalid = |pointer: &str| {
+        ApiError::from_objects(
+            axum::http::StatusCode::BAD_REQUEST,
+            vec![
+                kn_jsonapi::ErrorObject::new(axum::http::StatusCode::BAD_REQUEST, "required", "x")
+                    .with_source(kn_jsonapi::Source::Pointer(pointer.to_owned())),
+            ],
+        )
+    };
+    let failed = vec![
+        Failed {
+            index: 1,
+            error: invalid("/data/attributes/name"),
+        },
+        Failed {
+            index: 2,
+            error: invalid("/data/attributes/qty"),
+        },
+    ];
+    let error = atomic::failure(&operations, failed, Style::Tool).unwrap();
+    let flow = refusal(&error);
+    assert_eq!(flow.name, INVALID);
+    let pointers: Vec<_> = flow
+        .details
+        .iter()
+        .map(|detail| detail.pointer.clone().unwrap())
+        .collect();
+    assert_eq!(
+        pointers,
+        ["/operations/1/attributes/name", "/operations/2/attributes/qty"]
+    );
+}
+
+/// Kn-dev spec p10/03 R22: `money.convert`'s entry is its protocol schema, and its errors are its own.
+#[test]
+fn the_money_convert_entry_is_the_protocols() {
+    let package: Value =
+        serde_json::from_str(include_str!("../../../../metadata/system/records/flow-tools.json")).unwrap();
+    let entry = package["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["key"] == crate::money_tools::KEY)
+        .unwrap();
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../../schemas/flows/tools/money.convert.v1.schema.json"
+    ))
+    .unwrap();
+    assert_eq!(entry["inputSchema"], schema["$defs"]["input"]);
+    assert_eq!(entry["outputSchema"], schema["$defs"]["output"]);
+    for name in entry["errors"].as_array().unwrap() {
+        assert!(crate::money_tools::NAMES.contains(&name.as_str().unwrap()), "{name}");
     }
 }

@@ -207,8 +207,12 @@ fn admitted_to_apply(principal: &core_identity_data::me::Principal) -> bool {
     principal.user_type != "PORTAL" && principal.has(MANAGE_MODULES) && principal.has(CUSTOMIZE_APPLICATION)
 }
 
-fn parse_id(id: &str) -> Result<Uuid, ApiError> {
-    Uuid::try_parse(id).map_err(|_| versions::not_found(id))
+fn parse_install_id(state: &ModulesState, id: &str) -> Result<Uuid, ApiError> {
+    state
+        .records
+        .stored_id(TYPE, id)
+        .or_else(|| Uuid::try_parse(id).ok())
+        .ok_or_else(|| versions::not_found(id))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -244,7 +248,7 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
         .await?;
     let install = match &request.install {
         Some(id) => Some(
-            store::get(&mut tx, parse_id(id)?, false)
+            store::get(&mut tx, parse_install_id(state, id)?, false)
                 .await?
                 .ok_or_else(|| versions::not_found(id))?,
         ),
@@ -252,9 +256,14 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
     };
     let version = match &request.version {
         Some(id) => Some(
-            versions::visible(state, &mut tx, parse_id(id)?, true)
-                .await?
-                .ok_or_else(|| versions::not_found(id))?,
+            versions::visible(
+                state,
+                &mut tx,
+                Uuid::try_parse(id).map_err(|_| versions::not_found(id))?,
+                true,
+            )
+            .await?
+            .ok_or_else(|| versions::not_found(id))?,
         ),
         None => None,
     };
@@ -1193,6 +1202,7 @@ async fn refused(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: None,
+        credential: Default::default(),
     };
     let result: Result<(), ApiError> = async {
         let mut tx = state
@@ -1310,7 +1320,11 @@ async fn read_back(
         State(state.records.clone()),
         request_id.clone(),
         head,
-        Path((slug.to_owned(), collection.to_owned(), id.to_string())),
+        Path((
+            slug.to_owned(),
+            collection.to_owned(),
+            state.records.wire_id(collection, id),
+        )),
     )
     .await
 }
@@ -1853,6 +1867,7 @@ async fn apply_in(
         tenant_id: session.caller().tenant.id,
         user_id: actor_id,
         via: None,
+        credential: Default::default(),
     };
     let client = session.caller().client.clone();
     let target = audit_target(install_id, module_id, &version.version);
@@ -2152,6 +2167,7 @@ async fn set_settings(
             tenant_id: caller.tenant.id,
             user_id: caller.principal.user_id,
             via: None,
+            credential: Default::default(),
         };
         store::set_settings(&mut tx, id, &Value::Object(values.clone()), caller.principal.user_id).await?;
         let details = kn_audit::details::TenantModuleSettingsChanged {
@@ -2205,7 +2221,7 @@ async fn patch_route(
     if patch.enabled == Some(true) && caller.amr != Some(Amr::Oidc) {
         return Err(needs_session());
     }
-    let uuid = parse_id(&id)?;
+    let uuid = parse_install_id(&state, &id)?;
     let parts = parts(&state)?;
     if let (Some(values), Some(_)) = (&patch.settings, patch.enabled) {
         // With `enabled` in the request, the values are refused before the install changes.
@@ -2336,6 +2352,7 @@ async fn disable(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: None,
+        credential: Default::default(),
     };
     let details = TenantModuleDisabled {
         module_id: install.module_id.clone(),
@@ -2517,6 +2534,7 @@ async fn enable(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: None,
+        credential: Default::default(),
     };
     let details = TenantModuleEnabled {
         module_id: install.module_id.clone(),

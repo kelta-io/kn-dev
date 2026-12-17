@@ -489,6 +489,10 @@ fn opens_egress(
     stored: Option<&Map<String, Value>>,
     form: Option<&Map<String, Value>>,
 ) -> bool {
+    if node.kind == core_metadata::llm::MODELS {
+        // Kn-dev spec p10/12 R15: a model names a destination and the credential sent to it.
+        return core_metadata::llm::opens_destination(matches!(action, Action::Create | Action::Replace), stored, form);
+    }
     if node.kind != core_metadata::egress_hosts::COLLECTION {
         return false;
     }
@@ -768,6 +772,103 @@ fn unique_ops(table: &str, before: Option<&Map<String, Value>>, after: &Map<Stri
     removed.chain(added).collect()
 }
 
+/// Kn-dev spec p10/04 R6: a ledger collection's create (or replace, which drops the table and
+/// makes it again) shows its guards as DDL: the append-only triggers, the balance trigger and the
+/// two indexes `reconcile` installs.
+fn ledger_ops(
+    action: Action,
+    table: &str,
+    before: Option<&Map<String, Value>>,
+    after: &Map<String, Value>,
+) -> Vec<DdlOp> {
+    let ledger = |content: Option<&Map<String, Value>>| {
+        content
+            .and_then(|c| c.get("ledger"))
+            .and_then(core_model::Ledger::from_value)
+    };
+    let (old, new) = (ledger(before), ledger(Some(after)));
+    let Some(new) = new else {
+        return Vec::new();
+    };
+    if old.is_some() && !matches!(action, Action::Create | Action::Replace) {
+        return Vec::new();
+    }
+    let amount = column_name(&new.amount);
+    let mut balance_index: Vec<String> = new.key_fields().into_iter().map(column_name).collect();
+    balance_index.push(storage::money_currency_column(&amount));
+    balance_index.push(column_name(&new.effective_date));
+    vec![DdlOp::CreateLedgerGuards {
+        table: table.to_owned(),
+        currency_column: storage::money_currency_column(&amount),
+        amount_column: amount,
+        posting_key_column: column_name(core_model::ledger::POSTING_KEY),
+        entry_group_column: column_name(core_model::ledger::ENTRY_GROUP),
+        line_column: column_name(core_model::ledger::LINE),
+        balance_index,
+    }]
+}
+
+/// Kn-dev spec p2/48 R15: the range keys a collection change adds and drops, as the DDL of its
+/// line (`unique_ops`' sibling). The date type is read from the stored `from` field's item; a
+/// field the same plan creates reads as `DATE`, which only the line's name and table show.
+fn range_ops(
+    inputs: &Inputs<'_>,
+    table: &str,
+    before: Option<&Map<String, Value>>,
+    after: &Map<String, Value>,
+) -> Vec<DdlOp> {
+    let items =
+        |content: Option<&Map<String, Value>>| content.and_then(core_metadata::range_keys::items).unwrap_or_default();
+    let (old, new) = (items(before), items(Some(after)));
+    let kind = |from: &str| {
+        let stored = inputs
+            .snapshot
+            .items
+            .get(&NodeId::new(FIELDS, &format!("{table}.{from}")));
+        let storage = stored
+            .and_then(|item| text(&item.content, "fieldType"))
+            .or_else(|| stored.and_then(|item| text(&item.record, "fieldType")))
+            .and_then(|key| inputs.catalog.get(key))
+            .and_then(|entry| entry.storage_type);
+        match storage {
+            Some(core_catalogs::StorageType::Datetime) => kn_db::RangeKind::DateTime,
+            _ => kn_db::RangeKind::Date,
+        }
+    };
+    let parts = |item: &core_model::RangeItem| {
+        (
+            item.key.iter().map(|f| column_name(f)).collect::<Vec<_>>(),
+            column_name(&item.from),
+            column_name(&item.to),
+            kind(&item.from),
+            storage::unique_scope(item.scope),
+        )
+    };
+    let removed = old.iter().filter(|o| !new.contains(o)).map(|i| {
+        let (key, from, to, kind, scope) = parts(i);
+        DdlOp::DropRangeKey {
+            table: table.to_owned(),
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        }
+    });
+    let added = new.iter().filter(|n| !old.contains(n)).map(|i| {
+        let (key, from, to, kind, scope) = parts(i);
+        DdlOp::CreateRangeKey {
+            table: table.to_owned(),
+            key,
+            from,
+            to,
+            kind,
+            scope,
+        }
+    });
+    removed.chain(added).collect()
+}
+
 /// The DDL a step will run, from `core_storage::plan` (R18).
 fn ddl_of(
     inputs: &Inputs<'_>,
@@ -801,6 +902,8 @@ fn ddl_of(
         }
         if let Some(form) = form.filter(|_| action != Action::Delete) {
             ops.extend(unique_ops(name, stored.map(|s| &s.content), form));
+            ops.extend(range_ops(inputs, name, stored.map(|s| &s.content), form));
+            ops.extend(ledger_ops(action, name, stored.map(|s| &s.content), form));
         }
     } else if node.kind == FIELDS {
         let old = stored.map(|s| field_of_row(s, inputs));
@@ -832,6 +935,43 @@ fn ddl_of(
     ops
 }
 
+/// Kn-dev spec p10/17 R32: the DDL an `analytics-schemas` item's apply runs, each view and cursor
+/// index a line (as `unique_ops` and `range_ops` list a collection's keys): the schema, one view
+/// per declared view, one cursor index per collection read. The apply itself plans the columns.
+fn analytics_lines(node: &NodeId, action: Action, form: Option<&Map<String, Value>>) -> Vec<DdlLine> {
+    if node.kind != "analytics-schemas" || matches!(action, Action::Delete | Action::Orphan) {
+        return Vec::new();
+    }
+    let Some(form) = form else { return Vec::new() };
+    let line = |op: &str, table: Option<&str>| DdlLine {
+        op: op.to_owned(),
+        table: table.map(str::to_owned),
+        column: None,
+        count: None,
+    };
+    if text(form, "status") == Some("retired") {
+        return vec![line("AnalyticsDropSchema", None)];
+    }
+    let mut lines = vec![line("AnalyticsCreateSchema", None)];
+    let views: Vec<&Map<String, Value>> = form
+        .get("views")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .collect();
+    let mut collections = BTreeSet::new();
+    for view in &views {
+        lines.push(line("AnalyticsCreateView", text(view, "name")));
+        if let Some(collection) = text(view, "collection")
+            && collections.insert(collection)
+        {
+            lines.push(line("AnalyticsCreateCursorIndex", Some(collection)));
+        }
+    }
+    lines
+}
+
 fn ddl_line(op: &DdlOp) -> DdlLine {
     let debug = format!("{op:?}");
     let name = debug.split([' ', '(', '{']).next().unwrap_or_default().to_owned();
@@ -846,6 +986,8 @@ fn ddl_line(op: &DdlOp) -> DdlLine {
         | DdlOp::AddSystemColumn { table, .. }
         | DdlOp::CreateUniqueKey { table, .. }
         | DdlOp::DropUniqueKey { table, .. }
+        | DdlOp::CreateRangeKey { table, .. }
+        | DdlOp::DropRangeKey { table, .. }
         | DdlOp::AddOrgNodeColumn { table }
         | DdlOp::CreateNodeOrderIndex { table }
         | DdlOp::ReplaceTreePolicies { table, .. }
@@ -853,13 +995,17 @@ fn ddl_line(op: &DdlOp) -> DdlLine {
         | DdlOp::LockTableShare { table }
         | DdlOp::AddNodeMeter { table }
         | DdlOp::DropNodeMeter { table }
+        | DdlOp::CreateLedgerGuards { table, .. }
+        | DdlOp::DropLedgerGuards { table }
         | DdlOp::RebuildNodeMeter { table, .. } => (Some(table.clone()), None),
-        DdlOp::RebuildSeatMeters => (None, None),
+        DdlOp::RebuildSeatMeters | DdlOp::Analytics(_) => (None, None),
         DdlOp::AddColumn { table, column, .. }
         | DdlOp::DropColumn { table, column }
         | DdlOp::RenameColumn { table, column, .. }
         | DdlOp::AddReference { table, column, .. }
         | DdlOp::CreateIndex { table, column, .. }
+        | DdlOp::CreateExpressionIndex { table, column, .. }
+        | DdlOp::DropExpressionIndex { table, column, .. }
         | DdlOp::DropIndex { table, column, .. } => (Some(table.clone()), Some(column.clone())),
     };
     DdlLine {
@@ -1595,7 +1741,11 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
             blocked,
             blocked_by: None,
             shared_lock,
-            ddl: ops.iter().map(ddl_line).collect(),
+            ddl: ops
+                .iter()
+                .map(ddl_line)
+                .chain(analytics_lines(node, action, form))
+                .collect(),
             cascade,
             changes: changes(stored, form, &found),
         });

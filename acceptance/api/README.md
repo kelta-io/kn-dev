@@ -56,7 +56,12 @@ failures are stack findings:
 | `tests/components.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/09: the `components` catalog, read-only; every case `forSlice('p2/09')`; "the setup bundle exposes only catalogued keys" also needs p2/09a). No inventory row: slice p2/09 has none | p2/09 R1–R5, C1–C5 |
 | `tests/quota-enforcement.spec.ts` | Playwright `request` spec, slice p2/06 (`@p2-06`); every case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (the platform admin sets tenant A's limit to its usage, then puts it back) | p2/06 R6–R8, R15, C2–C4, C6, C10 |
 | `tests/audit-events.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/11; see Security audit log below) | p2/11 R1–R6, C1, C2, C5, C6, C8, C11, C14–C16, Q4 |
+| `tests/audit-chain.spec.ts` | Playwright `request` spec (kn-dev spec p10/19): the public keys, an online verification and an export | p10/19 R27, R34, R36 |
 | `tests/validation-rules.spec.ts` | Playwright `request` spec, kn-dev spec p2/26 (every case `forSlice('p2/26')`; `MEMBER_TOKEN` and tenant B cases) | p2/26 R1–R11, R13, C1–C4, C7, C8 |
+| `tests/seal-rules.spec.ts` | Playwright `request` spec, kn-dev spec p2/47 (every case `forSlice('p2/47')`; the override case uses `MEMBER_TOKEN` when set) | p2/47 R1–R10, R13, R15 |
+| `tests/lifecycles.spec.ts` | Playwright `request` spec, kn-dev spec p10/01 (every case `forSlice('p10/01')`) | p10/01 R1–R5, R9, R11, R12 |
+| `tests/record-transitions.spec.ts` | Playwright `request` spec, kn-dev spec p10/01 (every case `forSlice('p10/01')`) | p10/01 R14–R18, R25, R26, R28 |
+| `tests/atomic-operations.spec.ts` | Playwright `request` spec, kn-dev spec p10/02 (every case `forSlice('p10/02')`; the principal case uses `MEMBER_TOKEN` when set); written with the slice, not run on a stack yet | p10/02 R1–R10, R12–R20, R23, R24 |
 | `tests/rollups.spec.ts`, `tests/auto-number.spec.ts` | Playwright `request` specs, kn-dev spec p2/27 (every case `forSlice('p2/27')`; `MEMBER_TOKEN` and tenant B cases) | p2/27 R1–R12, C1–C10, C12, C14, the config graph edges (§9) |
 
 Spec 03's Kelta Next cases on the system collections join `tests/system-collections.spec.ts` when
@@ -75,7 +80,11 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/formulas.spec.ts` | `core.formula.formula-fields`, `core.metadata.extended-field-types` |
 | `tests/field-protection.spec.ts` | `core.authz.field-encryption`, `core.authz.server-only-fields` |
 | `tests/picklists.spec.ts` | `core.metadata.picklists`, `core.metadata.extended-field-types` |
-| `tests/validation-rules.spec.ts` | `core.metadata.validation-rules` |
+| `tests/validation-rules.spec.ts` | `core.metadata.validation-rules`, `core.formula.prior-value` |
+| `tests/seal-rules.spec.ts` | `core.metadata.seal-rules` |
+| `tests/lifecycles.spec.ts` | `core.metadata.lifecycles` |
+| `tests/record-transitions.spec.ts` | `core.api.record-transitions` |
+| `tests/atomic-operations.spec.ts` | `core.query.atomic-operations`, `core.api.idempotency-key` |
 | `tests/rollups.spec.ts` | `core.formula.rollup-summary`, `core.metadata.extended-field-types`, `core.metadata.derived-values` (the p8/16 C6 case) |
 | `tests/auto-number.spec.ts` | `core.formula.auto-number`, `core.metadata.extended-field-types` |
 | `tests/tenants.spec.ts` | `core.tenancy.tenants` |
@@ -109,10 +118,12 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/field-types.spec.ts` | `core.metadata.extended-field-types`, `shell.ui-portability` (the `rich_text` cases) |
 | `tests/unique-constraints.spec.ts` | `core.metadata.unique-constraints` |
 | `tests/field-type-records.spec.ts` | `core.metadata.extended-field-types`, `core.metadata.unique-constraints` |
+| `tests/range-keys.spec.ts` | `core.metadata.range-keys` |
 | `tests/pats.spec.ts` | `core.identity-data.pats` |
 | `tests/jsonapi-conformance.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.error-envelope` |
 | `tests/quota-enforcement.spec.ts` | `core.tenancy.governor-limits` |
 | `tests/audit-events.spec.ts` | `core.audit.security-audit-log`, `core.audit.login-history` |
+| `tests/audit-chain.spec.ts` | `core.audit.tamper-evidence`, `core.audit.verifiable-export` |
 | `tests/search.spec.ts` | `core.search.full-text`, `core.search.search-settings` |
 | `tests/push-devices.spec.ts` | `notify.push` |
 
@@ -561,6 +572,7 @@ instead of 05's own (spec 05 D8, spec 08 → Guards), as does p1/07's
 | `tests/field-types.spec.ts` | Playwright `request` spec | R9, C1–C9, D1 (Catalog entry, Value, Companion and Tenant field types contracts) |
 | `tests/unique-constraints.spec.ts` | Playwright `request` spec | R12–R16, C10–C12, D5 (Unique constraints contract) |
 | `tests/field-type-records.spec.ts` | Playwright `request` spec | R1–R8, R10, R11 (records with the new types and a composite key) |
+| `tests/range-keys.spec.ts` | Playwright `request` spec | p2/48 R1–R7, R9, R10 (range keys: the attribute, overlap, inverted and null-key rules) |
 
 Environment: `API_BASE_URL`, `API_TOKEN`, `KN_PHASE`, `KN_SLICES` and `READY_TIMEOUT_MS` as above;
 `MEMBER_TOKEN` (optional) for `unique-constraints.spec.ts › a member without

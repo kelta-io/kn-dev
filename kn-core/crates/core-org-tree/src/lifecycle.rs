@@ -77,7 +77,7 @@ pub const FROZEN: [&str; 9] = [
 
 /// The tables with an `org_node_id` column the trigger does not guard, each with its reason
 /// (R27). `freeze_trigger_covers_node_tables` fails on a table in neither list.
-pub const UNFROZEN: [(&str, &str); 19] = [
+pub const UNFROZEN: [(&str, &str); 34] = [
     (
         "flow_run",
         "work: none starts in a suspended subtree (06 R2), and work there may still end (06 R4, R17)",
@@ -113,6 +113,57 @@ pub const UNFROZEN: [(&str, &str); 19] = [
         "org_node_period_usage",
         "a meter (p9/11): counts a period's use at the node, written beside the tenant's total; a purge deletes its rows",
     ),
+    (
+        "analytics_key",
+        "analytics (p10/17): a tenant-level row at the root, which never freezes",
+    ),
+    (
+        "analytics_schema_applied",
+        "analytics (p10/17): a tenant-level row at the root, which never freezes",
+    ),
+    (
+        "analytics_schema_change",
+        "analytics (p10/17): a tenant-level row at the root, which never freezes",
+    ),
+    (
+        "audit_touch_window",
+        "audit (p10/19): the touch coalescing windows, a log's bookkeeping",
+    ),
+    (
+        "calculation_run",
+        "work: a calculation run ends where it started (p10/06)",
+    ),
+    ("calculation_subject", "work: a run's subjects end with it (p10/06)"),
+    (
+        "calculation_subject_input",
+        "work: a run's subject inputs end with it (p10/06)",
+    ),
+    (
+        "data_snapshot",
+        "derived: a frozen copy a run or a reader holds (p10/07)",
+    ),
+    ("data_snapshot_item", "derived: a snapshot's items (p10/07)"),
+    (
+        "defined_value_revalidation_result",
+        "work: a revalidation's results end with its job (p10/11)",
+    ),
+    (
+        "field_definition",
+        "configuration of a dynamic field, written through its collection, which a freeze refuses (p10/11)",
+    ),
+    (
+        "field_definition_set",
+        "configuration of a dynamic field, written through its collection, which a freeze refuses (p10/11)",
+    ),
+    ("llm_call", "log: a call's record ends where the call ran (p10/12)"),
+    (
+        "org_assignment_node",
+        "reach: an assignment's extra nodes follow its assignment, which the freeze guards (p10/10)",
+    ),
+    (
+        "record_transition",
+        "log: a transition's record, written with the record (p10/01)",
+    ),
     ("audit_queue.outbox", "events: the audit queue's outbox, as the outbox"),
     (
         "audit_queue.outbox_dead",
@@ -142,7 +193,7 @@ pub mod phase {
 
 /// R46: each kn-core table with an `org_node_id` column whose rows at S the purge deletes, with
 /// the phase that deletes them. R51's last probe reads every one.
-pub const PURGED: [(&str, &str); 18] = [
+pub const PURGED: [(&str, &str); 30] = [
     ("job_queue", phase::WORK),
     ("job_queue_dead", phase::WORK),
     ("outbox_dead", phase::WORK),
@@ -159,6 +210,18 @@ pub const PURGED: [(&str, &str); 18] = [
     ("setting_value", phase::OTHER),
     ("org_assignment", phase::ASSIGNMENTS),
     ("personal_access_token", phase::ASSIGNMENTS),
+    ("calculation_subject_input", phase::OTHER),
+    ("calculation_subject", phase::OTHER),
+    ("calculation_run", phase::OTHER),
+    ("data_snapshot_item", phase::OTHER),
+    ("data_snapshot", phase::OTHER),
+    ("defined_value_revalidation_result", phase::OTHER),
+    ("field_definition", phase::OTHER),
+    ("field_definition_set", phase::OTHER),
+    ("llm_call", phase::OTHER),
+    ("record_transition", phase::OTHER),
+    ("audit_touch_window", phase::OTHER),
+    ("org_assignment_node", phase::OTHER),
     ("org_node_usage", phase::NODES),
     ("org_node_period_usage", phase::NODES),
 ];
@@ -189,7 +252,7 @@ pub const BLOCKING: [(&str, &str); 5] = [
 ];
 
 /// R46, R52: the tables with an `org_node_id` column the purge keeps, each with its reason.
-pub const KEPT: [(&str, &str); 4] = [
+pub const KEPT: [(&str, &str); 7] = [
     (
         "org_node_offboarding",
         "the offboarding itself, kept forever with its counts (R29, R53)",
@@ -197,6 +260,18 @@ pub const KEPT: [(&str, &str); 4] = [
     (
         "outbox",
         "the purge's own `records.purged` and `org-node.purged` events, published and removed by the relay (rule 8)",
+    ),
+    (
+        "analytics_key",
+        "the analytics layer's tenant-level row, held at the root, which a purge never removes (p10/17)",
+    ),
+    (
+        "analytics_schema_applied",
+        "the analytics layer's tenant-level row, held at the root, which a purge never removes (p10/17)",
+    ),
+    (
+        "analytics_schema_change",
+        "the analytics layer's tenant-level row, held at the root, which a purge never removes (p10/17)",
     ),
     (
         "audit_queue.outbox",
@@ -210,7 +285,7 @@ pub const KEPT: [(&str, &str); 4] = [
 
 /// R46: the tables with a typed record-id column (`record_id` beside a collection column), and
 /// what the purge does with a row naming a record of S: the phase that deletes it, or why it stays.
-pub const RECORD_IDS: [(&str, &str); 9] = [
+pub const RECORD_IDS: [(&str, &str); 15] = [
     (
         "data_record_version",
         "deleted: R43 for a purged record, R44 for one deleted before",
@@ -236,6 +311,30 @@ pub const RECORD_IDS: [(&str, &str); 9] = [
     (
         "record_version",
         "configuration history: config records are never at a node (05 R12), so it names none of S",
+    ),
+    (
+        "audit_touch_window",
+        "deleted at S (R42): the row sits at the node of the record it names",
+    ),
+    (
+        "data_snapshot_item",
+        "deleted at S (R42): the row sits at the node of the record it names",
+    ),
+    (
+        "defined_value_revalidation_result",
+        "deleted at S (R42): the row sits at the node of the record it names",
+    ),
+    (
+        "record_transition",
+        "deleted at S (R42): the row sits at the node of the record it names",
+    ),
+    (
+        "erasure_request_item",
+        "kept: a request's plan names the ids of its records and no value, with the request (p10/08)",
+    ),
+    (
+        "record_tombstone",
+        "kept: ids and times only, no value, pruned by its own retention (p10/17 R16)",
     ),
     (
         "org_node_purged_record",

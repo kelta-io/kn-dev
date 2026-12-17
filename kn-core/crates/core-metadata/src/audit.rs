@@ -22,11 +22,14 @@ pub const LIMIT_DETAIL: &str = "Too many audited actions: try again later";
 /// `system`.
 pub fn audit_actor(actor: &Actor) -> (AuditActor, Option<PlatformActor>) {
     match actor {
-        // Kn-dev spec p5/01 C18: a delegated request names the module it came through.
-        Actor::User { user_id, via, .. } => (
-            via.map_or_else(|| AuditActor::user(*user_id), |via| AuditActor::user_via(*user_id, via)),
-            None,
-        ),
+        // Kn-dev spec p5/01 C18: a delegated request names the module it came through. Kn-dev
+        // spec p10/19 R1: the kind follows the verified credential.
+        Actor::User {
+            user_id,
+            via,
+            credential,
+            ..
+        } => (user_actor(*user_id, *via, *credential), None),
         Actor::PlatformAdmin {
             user_id,
             home_tenant_id,
@@ -39,6 +42,40 @@ pub fn audit_actor(actor: &Actor) -> (AuditActor, Option<PlatformActor>) {
         ),
         Actor::Guest { .. } => (AuditActor::anonymous(), None),
         Actor::Platform(_) => (AuditActor::system(), None),
+    }
+}
+
+/// A user's audit actor as the verified credential says (kn-dev spec p10/19 R1): `amr` `pat` is a
+/// `token`, `app` an `app`, `service` a `service`, `delegated` a `delegated` actor naming its
+/// install (an `agent` once the writer reads the install's kind, R3), anything else a `person`.
+/// A credential the assertion lists with no install (a corrupt `delegated`) stays a person: the
+/// install is the only thing a delegated actor adds.
+pub fn user_actor(user: uuid::Uuid, via: Option<uuid::Uuid>, credential: Option<crate::Amr>) -> AuditActor {
+    use crate::Amr;
+    use kn_audit::ActorKind;
+    // Kn-dev spec p10/14 R49: the actor is the target, `via` names the staff user.
+    if let (Some(staff), Some(Amr::Impersonation | Amr::ImpersonationReadOnly)) = (via, credential) {
+        return AuditActor::user_via_staff(user, staff);
+    }
+    let kind = match credential {
+        Some(Amr::Pat) => ActorKind::Token,
+        Some(Amr::App) => ActorKind::App,
+        Some(Amr::Service) => ActorKind::Service,
+        Some(Amr::Delegated) | Some(Amr::Oidc) | Some(Amr::Impersonation) | Some(Amr::ImpersonationReadOnly) | None => {
+            ActorKind::Person
+        }
+    };
+    match via {
+        Some(via) => {
+            let actor = AuditActor::user_via(user, via);
+            // A run a delegated request started keeps the credential's own kind (spec p5/01 C21).
+            if kind == ActorKind::Person || credential == Some(Amr::Delegated) {
+                actor
+            } else {
+                actor.with_kind(kind)
+            }
+        }
+        None => AuditActor::user(user).with_kind(kind),
     }
 }
 
@@ -122,4 +159,37 @@ pub fn queue<'a>(context: &HookContext<'a>) -> Result<&'a AuditQueue, WriteError
         .emitter
         .audit()
         .ok_or_else(|| WriteError::Internal("this write needs the audit queue".to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use kn_audit::{ActorKind, ViaKind};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::Amr;
+
+    /// Kn-dev spec p10/19 R3: a delegated actor names its install's principal, and the install's
+    /// module and kind (an `agent` reads as one) are what the writer attaches to it.
+    #[test]
+    fn via_carries_module_and_kind() {
+        let (user, principal) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let actor = user_actor(user, Some(principal), Some(Amr::Delegated));
+        assert_eq!(actor.kind, ActorKind::Delegated);
+        assert_eq!(actor.via.as_ref().map(|v| v.user_id), Some(principal));
+        let agent = actor.clone().through("kn-mcp", ViaKind::Agent);
+        assert_eq!(agent.kind, ActorKind::Agent);
+        let via = agent.via.unwrap();
+        assert_eq!(
+            (via.module.as_deref(), via.kind),
+            (Some("kn-mcp"), Some(ViaKind::Agent))
+        );
+        let integration = actor.through("acme-sync", ViaKind::Integration);
+        assert_eq!(integration.kind, ActorKind::Delegated);
+        // A PAT run a delegated request started keeps the token kind and its install.
+        let run = user_actor(user, Some(principal), Some(Amr::Pat));
+        assert_eq!((run.kind, run.via.is_some()), (ActorKind::Token, true));
+    }
 }

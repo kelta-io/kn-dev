@@ -25,7 +25,7 @@ describe('a user argument (kn-dev spec p5/21 C20, C21)', () => {
     const { rt, fake } = await world();
     expect(await cli(rt, ['users', 'invite', 'ada@example.com', '--tenant', 'beta'])).toBe(2);
     expect(fake.issued).toEqual([]);
-    const id = '0f9c2f50-0000-4000-8000-0000000000ff';
+    const id = 'usr_0TSGDS8uxt4S960m2jATst';
     expect(await cli(rt, ['users', 'invite', id, '--tenant', 'beta'])).toBe(0);
     expect(fake.issued[0]?.attributes).toEqual({ userId: id, tenantId: fake.tenants[0]?.id });
   });

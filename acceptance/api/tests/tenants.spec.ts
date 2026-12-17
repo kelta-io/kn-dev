@@ -49,11 +49,12 @@ import {
   type Client,
   type CreatedTenant,
 } from '../support/tenancy';
+import { wire } from '../../support/wire';
 
 gateOnTenancySlices();
 
 /** A UUID no row has: the 403 cases must answer before any lookup. */
-const NO_SUCH_ID = '00000000-0000-7000-8000-000000000000';
+const NO_SUCH_ID = wire('tnt', '00000000-0000-7000-8000-000000000000');
 
 const created: CreatedTenant[] = [];
 const madeUsers: string[] = [];

@@ -154,6 +154,25 @@ test.describe('P2.26 validation rules', forSlice('p2/26'), () => {
     expect((await call(request, member!, 'GET', '/api/validation-rules')).status).toBe(403);
   });
 
+  test('PRIORVALUE and ISCHANGED', forSlice('p2/47'), async ({ request }) => {
+    await addRule(request, collection, { name: 'never-down', errorConditionFormula: 'amount < PRIORVALUE(amount)', errorMessage: 'Amount only grows', errorField: 'amount' });
+    await addRule(request, collection, { name: 'frozen-note', errorConditionFormula: 'ISCHANGED(note) && NOT(ISBLANK(PRIORVALUE(note)))', errorMessage: 'A note is written once' });
+    // A create has no stored record: the prior value is blank and ISCHANGED is true for a value.
+    const item = await createRecord(request, tenantA, collection.name, { amount: 5, note: 'a' });
+    refused(await patchRecord(request, tenantA, collection.name, item.id, { amount: 4 }));
+    expect((await patchRecord(request, tenantA, collection.name, item.id, { amount: 6 })).status).toBe(200);
+    refused(await patchRecord(request, tenantA, collection.name, item.id, { note: 'b' }));
+    // The same value again is no change.
+    expect((await patchRecord(request, tenantA, collection.name, item.id, { note: 'a' })).status).toBe(200);
+    // Only a validation rule's formula takes them (spec p2/47 R16).
+    const field = await call(request, tenantA, 'POST', '/api/formula-checks', {
+      data: { type: 'formula-checks', attributes: { expression: 'ISCHANGED(amount)', returnType: 'BOOLEAN' },
+        relationships: { collectionId: { data: { type: 'collections', id: collection.id } } } },
+    });
+    expect(field.status, JSON.stringify(field.body)).toBe(201);
+    expect(JSON.stringify(field.body)).toContain('PRIOR_VALUE_UNAVAILABLE');
+  });
+
   test('a collection cannot pass its rule limit', async ({ request }) => {
     const setting = 'metadata.validation-rules.max-per-collection';
     const created = await call(request, tenantA, 'POST', '/api/admin/setting-values', {

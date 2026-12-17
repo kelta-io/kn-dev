@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 43 | 43 | 29 | 158 | 3 | 276 |
+| core | 67 | 44 | 29 | 195 | 4 | 339 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
-| kn-identity | 0 | 7 | 13 | 8 | 29 | 57 |
-| kn-notify | 0 | 3 | 0 | 5 | 4 | 12 |
+| kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
+| kn-notify | 0 | 8 | 0 | 7 | 4 | 19 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **52** | **53** | **42** | **179** | **37** | **363** |
+| **All** | **76** | **59** | **45** | **218** | **38** | **436** |
 
 ## What a non-root binding reaches today
 
-52 `reach` operations (on collections whose `treeScope` is not `root`: 10 of 74 system collections, and every user collection), 53 `self` operations and 42 `subtree-admin` operations.
+76 `reach` operations (on collections whose `treeScope` is not `root`: 28 of 116 system collections, and every user collection), 59 `self` operations and 45 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -55,6 +55,16 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/agent-views` | listAgentViews | self |  |
 | GET | `/{slug}/api/agent-views/{name}` | getAgentView | self |  |
 
+#### `openapi/core/analytics-grants.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/admin/analytics-grants` | listAnalyticsGrants | root-only |  |
+| POST | `/{slug}/api/admin/analytics-grants` | createAnalyticsGrant | root-only |  |
+| GET | `/{slug}/api/admin/analytics-grants/{id}` | getAnalyticsGrant | root-only |  |
+| PATCH | `/{slug}/api/admin/analytics-grants/{id}` | updateAnalyticsGrant | root-only |  |
+| DELETE | `/{slug}/api/admin/analytics-grants/{id}` | deleteAnalyticsGrant | root-only |  |
+
 #### `openapi/core/approvals.yaml`
 
 | Method | Path | Operation | Scope | Until |
@@ -66,6 +76,34 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `/{slug}/api/approval-requests` | createApprovalRequest | reach |  |
 | GET | `/{slug}/api/approval-requests/{id}` | getApprovalRequest | reach |  |
 | PATCH | `/{slug}/api/approval-requests/{id}` | updateApprovalRequest | reach |  |
+
+#### `openapi/core/audit-chain.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/admin/audit-exports` | adminListAuditExports | root-only |  |
+| POST | `/{slug}/api/admin/audit-exports` | adminStartAuditExport | root-only |  |
+| GET | `/{slug}/api/admin/audit-exports/{id}` | adminGetAuditExport | root-only |  |
+| DELETE | `/{slug}/api/admin/audit-exports/{id}` | adminEraseAuditExport | root-only |  |
+| GET | `/{slug}/api/admin/audit-exports/{id}/parts/{n}` | adminDownloadAuditExportPart | root-only |  |
+| GET | `/{slug}/api/admin/audit-signing-keys` | adminListAuditSigningKeys | root-only |  |
+| GET | `/{slug}/api/admin/audit-verifications` | adminListAuditVerifications | root-only |  |
+| POST | `/{slug}/api/admin/audit-verifications` | adminStartAuditVerification | root-only |  |
+| GET | `/{slug}/api/admin/audit-verifications/{id}` | adminGetAuditVerification | root-only |  |
+| GET | `/{slug}/api/audit-custom-types` | listAuditCustomTypes | root-only |  |
+| POST | `/{slug}/api/audit-custom-types` | createAuditCustomType | root-only |  |
+| GET | `/{slug}/api/audit-custom-types/{id}` | getAuditCustomType | root-only |  |
+| DELETE | `/{slug}/api/audit-custom-types/{id}` | deleteAuditCustomType | root-only |  |
+| GET | `/{slug}/api/audit-exports` | listAuditExports | root-only |  |
+| POST | `/{slug}/api/audit-exports` | startAuditExport | root-only |  |
+| GET | `/{slug}/api/audit-exports/{id}` | getAuditExport | root-only |  |
+| DELETE | `/{slug}/api/audit-exports/{id}` | eraseAuditExport | root-only |  |
+| GET | `/{slug}/api/audit-exports/{id}/parts/{n}` | downloadAuditExportPart | root-only |  |
+| POST | `/{slug}/api/audit-records` | createAuditRecord | root-only |  |
+| GET | `/{slug}/api/audit-signing-keys` | listAuditSigningKeys | root-only |  |
+| GET | `/{slug}/api/audit-verifications` | listAuditVerifications | root-only |  |
+| POST | `/{slug}/api/audit-verifications` | startAuditVerification | root-only |  |
+| GET | `/{slug}/api/audit-verifications/{id}` | getAuditVerification | root-only |  |
 
 #### `openapi/core/audit.yaml`
 
@@ -81,6 +119,24 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/bulk-jobs` | listBulkJobs | reach |  |
 | POST | `/{slug}/api/bulk-jobs` | createBulkJob | reach |  |
 | GET | `/{slug}/api/bulk-jobs/{id}/results` | listBulkJobResults | reach |  |
+
+#### `openapi/core/calculation-runs.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/calculation-runs` | listCalculationRuns | reach |  |
+| POST | `/{slug}/api/calculation-runs` | createCalculationRun | reach |  |
+| GET | `/{slug}/api/calculation-runs/{id}` | getCalculationRun | reach |  |
+| PATCH | `/{slug}/api/calculation-runs/{id}` | patchCalculationRun | reach |  |
+| DELETE | `/{slug}/api/calculation-runs/{id}` | deleteCalculationRun | reach |  |
+| POST | `/{slug}/api/calculation-runs/{id}/subject-retries` | retryCalculationSubjects | reach |  |
+| GET | `/{slug}/api/calculation-runs/{id}/subjects` | listCalculationSubjects | reach |  |
+
+#### `openapi/core/calendars.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/api/calendar-evaluations` | createCalendarEvaluation | reach |  |
 
 #### `openapi/core/collections.yaml`
 
@@ -136,6 +192,20 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/admin/config/types/{type}/items/{key}/packaged` | getPackagedConfigItem | root-only |  |
 | POST | `/{slug}/api/admin/tenants/{tenantId}/config/item-resets` | createTenantConfigItemReset | root-only |  |
 
+#### `openapi/core/connector-calls.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/api/connector-calls` | createConnectorCall | root-only |  |
+| POST | `/{slug}/api/connector-inbound` | createConnectorInbound | root-only |  |
+| POST | `/{slug}/api/connector-tests` | createConnectorTest | root-only |  |
+
+#### `openapi/core/connector-events.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/connector-events/{connector}` | deliverConnectorEvent | public |  |
+
 #### `openapi/core/credentials.yaml`
 
 | Method | Path | Operation | Scope | Until |
@@ -150,6 +220,43 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/credentials/{id}` | getCredential | root-only |  |
 | PATCH | `/{slug}/api/credentials/{id}` | updateCredential | root-only |  |
 | DELETE | `/{slug}/api/credentials/{id}` | deleteCredential | root-only |  |
+
+#### `openapi/core/data-keys.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/admin/data-key-actions` | listDataKeyActions | root-only |  |
+| POST | `/{slug}/api/admin/data-key-actions` | createDataKeyAction | root-only |  |
+| GET | `/{slug}/api/admin/data-key-actions/{id}` | getDataKeyAction | root-only |  |
+| GET | `/{slug}/api/admin/data-keys` | listDataKeys | root-only |  |
+| GET | `/{slug}/api/admin/data-keys/{id}` | getDataKey | root-only |  |
+
+#### `openapi/core/data-snapshots.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/data-snapshots` | listDataSnapshots | reach |  |
+| POST | `/{slug}/api/data-snapshots` | captureDataSnapshot | reach |  |
+| GET | `/{slug}/api/data-snapshots/{id}` | getDataSnapshot | reach |  |
+| PATCH | `/{slug}/api/data-snapshots/{id}` | patchDataSnapshot | reach |  |
+| DELETE | `/{slug}/api/data-snapshots/{id}` | deleteDataSnapshot | reach |  |
+| GET | `/{slug}/api/data-snapshots/{id}/_diff` | diffDataSnapshot | reach |  |
+| GET | `/{slug}/api/data-snapshots/{id}/_verify` | verifyDataSnapshot | reach |  |
+| GET | `/{slug}/api/data-snapshots/{id}/items` | listDataSnapshotItems | reach |  |
+
+#### `openapi/core/decisions.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/api/decision-table-evaluations` | createDecisionTableEvaluation | root-only |  |
+
+#### `openapi/core/defined-fields.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/api/defined-value-revalidations` | createDefinedValueRevalidation | reach |  |
+| POST | `/{slug}/api/field-definition-sets/{id}/_publish` | publishFieldDefinitionSet | reach |  |
+| GET | `/{slug}/api/{collection}/_defined-fields/{field}` | resolveDefinedFields | reach |  |
 
 #### `openapi/core/documents.yaml`
 
@@ -277,6 +384,12 @@ The operations each slice is to open. A slice that opens none of them retags eac
 |---|---|---|---|---|
 | POST | `/{slug}/api/oidc-provider-discoveries` | createOidcProviderDiscovery | root-only | p9/09 |
 
+#### `openapi/core/openapi.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/openapi.json` | getTenantOpenApi | self |  |
+
 #### `openapi/core/operation-plans.yaml`
 
 | Method | Path | Operation | Scope | Until |
@@ -285,6 +398,12 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `/{slug}/api/operation-plans` | createOperationPlan | self |  |
 | GET | `/{slug}/api/operation-plans/{id}` | getOperationPlan | self |  |
 | PATCH | `/{slug}/api/operation-plans/{id}` | withdrawOperationPlan | self |  |
+
+#### `openapi/core/operations.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/api/operations` | createAtomicOperations | reach |  |
 
 #### `openapi/core/org-admin.yaml`
 
@@ -403,6 +522,13 @@ The operations each slice is to open. A slice that opens none of them retags eac
 |---|---|---|---|---|
 | POST | `/{slug}/api/port-calls` | createPortCall | root-only |  |
 
+#### `openapi/core/record-transitions.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/record-transitions` | listRecordTransitions | reach |  |
+| POST | `/{slug}/api/record-transitions` | createRecordTransition | reach |  |
+
 #### `openapi/core/records.yaml`
 
 | Method | Path | Operation | Scope | Until |
@@ -411,6 +537,8 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `/{slug}/api/{collection}` | createRecord | reach |  |
 | GET | `/{slug}/api/{collection}/_aggregate` | aggregateRecords | reach |  |
 | GET | `/{slug}/api/{collection}/_history` | listCollectionVersions | root-only |  |
+| POST | `/{slug}/api/{collection}/_postings` | postLedgerEntries | reach |  |
+| POST | `/{slug}/api/{collection}/_reversals` | reverseLedgerGroup | reach |  |
 | GET | `/{slug}/api/{collection}/{id}` | getRecord | reach |  |
 | PATCH | `/{slug}/api/{collection}/{id}` | patchRecord | reach |  |
 | DELETE | `/{slug}/api/{collection}/{id}` | deleteRecord | reach |  |
@@ -624,6 +752,14 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | POST | `{issuer}/{slug}/portal-signups` | requestPortalSignup | public |  |
 | POST | `{issuer}/{slug}/sign-in-links` | requestSignInLink | public |  |
 
+#### `openapi/identity/impersonations.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `{issuer}/{slug}/impersonations` | listImpersonations | subtree-admin |  |
+| POST | `{issuer}/{slug}/impersonations` | openImpersonation | subtree-admin |  |
+| DELETE | `{issuer}/{slug}/impersonations/{id}` | endImpersonation | subtree-admin |  |
+
 #### `openapi/identity/mfa-factors.yaml`
 
 | Method | Path | Operation | Scope | Until |
@@ -666,6 +802,13 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 ### kn-notify
 
+#### `openapi/notify/deliveries.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/notify/deliveries` | listDeliveries | self |  |
+| GET | `/{slug}/api/notify/deliveries/{id}` | getDelivery | self |  |
+
 #### `openapi/notify/email-messages.yaml`
 
 | Method | Path | Operation | Scope | Until |
@@ -673,6 +816,21 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | GET | `/{slug}/api/notify/email-messages` | listEmailMessages | root-only |  |
 | POST | `/{slug}/api/notify/email-messages` | sendEmailMessage | root-only |  |
 | GET | `/{slug}/api/notify/email-messages/{id}` | getEmailMessage | root-only |  |
+
+#### `openapi/notify/inbox.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| GET | `/{slug}/api/notify/channel-usage` | listChannelUsage | root-only |  |
+| POST | `/{slug}/api/notify/destination-verifications` | startDestinationVerification | self |  |
+| PATCH | `/{slug}/api/notify/destination-verifications/{id}` | confirmDestinationVerification | self |  |
+| POST | `/{slug}/api/notify/inbox-reads` | markInboxRead | self |  |
+
+#### `openapi/notify/notifications.yaml`
+
+| Method | Path | Operation | Scope | Until |
+|---|---|---|---|---|
+| POST | `/{slug}/api/notify/notifications` | sendNotification | root-only |  |
 
 #### `openapi/notify/public-pages.yaml`
 
@@ -738,6 +896,7 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | Collection | treeScope | treeReads |
 |---|---|---|
 | activity-sources | root |  |
+| analytics-schemas | root |  |
 | apis | root |  |
 | approval-assignments | node | down |
 | approval-processes | root |  |
@@ -746,19 +905,40 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | auth-methods | root |  |
 | bulk-job-results | node | down |
 | bulk-jobs | node | down |
+| calculation-kinds | root |  |
+| calculation-runs | node | down |
+| calendar-days | root-write |  |
+| calendar-rules | root-write |  |
+| calendars | root-write |  |
+| channel-providers | root |  |
 | collections | root |  |
 | components | root |  |
 | config-applies | root |  |
 | config-git-pushes | root |  |
 | connected-apps | root |  |
+| connector-events | root |  |
+| connector-requests | root |  |
+| connectors | root |  |
 | credential-tests | root |  |
 | credential-types | root |  |
 | credentials | root |  |
+| currencies | root-write |  |
+| cutoff-rules | root-write |  |
+| data-snapshots | node | down |
+| decision-tables | root |  |
+| defined-value-revalidation-results | node | down |
 | document-assets | root |  |
 | document-templates | root |  |
 | egress-hosts | root |  |
 | email-suppressions | root |  |
+| erasure-reasons | root |  |
+| erasure-request-items | root |  |
+| erasure-requests | root |  |
+| erasure-rules | root |  |
+| erasure-tombstones | root |  |
 | event-types | root |  |
+| field-definition-sets | node | down |
+| field-definitions | node | down |
 | field-types | root |  |
 | fields | root |  |
 | flow-run-steps | node | down |
@@ -766,17 +946,31 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | flow-signals | node | down |
 | flow-tools | root |  |
 | flows | root |  |
+| fx-rates | root-write |  |
 | global-picklists | root |  |
 | job-runs | root |  |
 | job-types | root |  |
+| legal-holds | root |  |
+| lifecycles | root |  |
 | list-views | root-write |  |
+| llm-calls | node | down |
+| llm-models | root |  |
+| llm-prompts | root |  |
+| llm-protocols | root |  |
+| llm-recordings | root |  |
 | member-quotas | root |  |
 | message-templates | root |  |
 | metrics | root |  |
 | module-tasks | root |  |
 | node-entitlements | root |  |
 | node-quotas | root |  |
+| notification-categories | root |  |
+| notification-channels | root |  |
+| notification-destinations | root-write |  |
+| notification-preferences | root-write |  |
+| notifications | root-write |  |
 | oidc-providers | root |  |
+| org-assignment-nodes | node | down |
 | org-assignments | node | down |
 | org-node-domain-checks | root |  |
 | org-node-domains | root |  |
@@ -787,14 +981,20 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | org-node-tombstones | root |  |
 | org-node-types | root |  |
 | org-nodes | root |  |
+| period-schedules | root-write |  |
 | permissions | root |  |
 | profile-field-permissions | root |  |
 | profile-object-permissions | root |  |
 | profile-system-permissions | root |  |
 | profiles | root |  |
+| reach-relations | root |  |
+| record-transitions | node | down |
+| retention-policies | root |  |
 | sandboxes | root |  |
 | scheduled-jobs | root |  |
+| seal-rules | root |  |
 | setting-values | root |  |
+| snapshot-specs | root |  |
 | tenant-module-applies | root |  |
 | tenant-module-dead-letters | root |  |
 | tenant-modules | root |  |

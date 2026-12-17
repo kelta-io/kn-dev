@@ -310,7 +310,9 @@ async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Erro
                  'jwksUri', p.jwks_uri, 'tokenEndpointAuthMethod', p.token_endpoint_auth_method, \
                  'idTokenSigningAlgs', p.id_token_signing_algs, \
                  'issParameterSupported', p.iss_parameter_supported, \
-                 'provisioning', p.provisioning) \
+                 'provisioning', p.provisioning, 'activatePending', p.activate_pending, \
+                 'acrValues', p.acr_values, 'backchannelLogout', p.backchannel_logout, \
+                 'sessionMaxAgeSeconds', p.session_max_age_seconds) \
                  || CASE WHEN p.org_node_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object( \
                      'emailDomains', COALESCE((SELECT jsonb_agg(d.domain ORDER BY d.domain) FROM ( \
                          SELECT e.domain FROM org_node_email_domain e \

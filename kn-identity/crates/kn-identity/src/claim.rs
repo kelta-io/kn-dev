@@ -269,24 +269,25 @@ pub const TYPE: &str = "claim-links";
 #[allow(clippy::result_large_err)]
 pub fn parse_body(body: &str) -> Result<MintBody, ErrorObject> {
     let attributes = create_attributes(body, TYPE)?;
-    let uuid = |name: &str| match attributes.get(name) {
+    let uuid = |name: &str, prefix: &str| match attributes.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value
             .as_str()
-            .and_then(|v| Uuid::parse_str(v).ok())
+            .and_then(|v| crate::wire::stored(prefix, v))
             .map(Some)
             .ok_or_else(|| {
                 field_error(
                     "type",
-                    "Invalid type, expected UUID",
+                    "Invalid id, expected a wire id",
                     &format!("/data/attributes/{name}"),
                 )
             }),
     };
-    let user_id = uuid("userId")?.ok_or_else(|| field_error("required", REQUIRED, "/data/attributes/userId"))?;
+    let user_id = uuid("userId", crate::wire::USER)?
+        .ok_or_else(|| field_error("required", REQUIRED, "/data/attributes/userId"))?;
     Ok(MintBody {
         user_id,
-        tenant_id: uuid("tenantId")?,
+        tenant_id: uuid("tenantId", crate::wire::TENANT)?,
     })
 }
 
@@ -395,9 +396,12 @@ async fn mint_answer(state: &Identity, ctx: &crate::web::TenantCtx, body: &str, 
         Err(error) => return answers.object(error.object()),
     };
     let link = url(&issuer, &minted.token);
-    let resource = Resource::new(TYPE, minted.id.to_string())
-        .attribute("tenantId", request.tenant_id.unwrap_or(ctx.id()).to_string())
-        .attribute("userId", request.user_id.to_string())
+    let resource = Resource::new(TYPE, crate::wire::wire(crate::wire::CLAIM_LINK, minted.id))
+        .attribute(
+            "tenantId",
+            crate::wire::wire(crate::wire::TENANT, request.tenant_id.unwrap_or(ctx.id())),
+        )
+        .attribute("userId", crate::wire::wire(crate::wire::USER, request.user_id))
         .attribute("url", link.expose().as_str())
         .attribute("expiresAt", minted.expires_at.to_string());
     api_created(answers.request_id, answers.path, resource)
@@ -968,7 +972,9 @@ mod tests {
     #[test]
     fn mint_body() {
         let user = Uuid::now_v7();
-        let body = serde_json::json!({"data": {"type": "claim-links", "attributes": {"userId": user}}}).to_string();
+        let wire_user = crate::wire::wire(crate::wire::USER, user);
+        let body =
+            serde_json::json!({"data": {"type": "claim-links", "attributes": {"userId": wire_user}}}).to_string();
         assert_eq!(
             parse_body(&body).unwrap(),
             MintBody {
@@ -992,7 +998,7 @@ mod tests {
         );
         assert_eq!(
             refused(&format!(
-                r#"{{"data":{{"type":"claim-links","id":"x","attributes":{{"userId":"{user}"}}}}}}"#
+                r#"{{"data":{{"type":"claim-links","id":"x","attributes":{{"userId":"{wire_user}"}}}}}}"#
             )),
             (403, "CLIENT_ID_UNSUPPORTED".to_owned(), at("/data/id"))
         );
@@ -1003,7 +1009,7 @@ mod tests {
         );
         assert_eq!(
             refused(&format!(
-                r#"{{"data":{{"type":"claim-links","attributes":{{"userId":"{user}","tenantId":"no"}}}}}}"#
+                r#"{{"data":{{"type":"claim-links","attributes":{{"userId":"{wire_user}","tenantId":"no"}}}}}}"#
             )),
             (400, "type".to_owned(), at("/data/attributes/tenantId"))
         );

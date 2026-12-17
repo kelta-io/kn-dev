@@ -328,6 +328,7 @@ struct SignedInScreen: View {
                 if let url = session.apiTokensURL {
                     Button("shell.menu.apiTokens") { openURL(url) }.accessibilityIdentifier("user-menu-\(key)")
                 }
+            case "shell.impersonate": EmptyView() // web shell only (spec p10/14 R39)
             default: EmptyView()
             }
         case .group:

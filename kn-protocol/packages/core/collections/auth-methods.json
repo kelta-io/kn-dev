@@ -3,6 +3,7 @@
   "displayName": "Sign-in methods",
   "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types and profiles, and the MFA rule each applies (kn-dev spec p5/02, p5/06). Only served kinds, user types and MFA rules can be saved; at least one usable INTERNAL method that a MANAGE_USERS user can reach is kept at every commit.",
   "table": "auth_method",
+  "idPrefix": "ame",
   "fieldGrants": false,
   "naturalKey": [
     "name"

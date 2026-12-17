@@ -46,6 +46,7 @@ fn members(state_type: &str) -> &'static [&'static str] {
             "resultSelector",
             "resultPath",
             "timeoutSeconds",
+            "await",
             "retry",
             "catch",
             "next",

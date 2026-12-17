@@ -58,6 +58,19 @@ pub const DELEGATED_ACTOR_INACTIVE: &str = "actor-inactive";
 pub const DELEGATED_SUBJECT_INACTIVE: &str = "subject-inactive";
 /// `act` or `source` is malformed.
 pub const DELEGATED_MALFORMED: &str = "malformed";
+/// `kn_edge_impersonation_refused_total{reason}` (kn-dev spec p10/14 R58): impersonation tokens
+/// refused: [`IMPERSONATION_READ_ONLY`], [`IMPERSONATION_ACTOR_INACTIVE`],
+/// [`IMPERSONATION_TARGET_INACTIVE`] or [`IMPERSONATION_MALFORMED`]. No tenant, user or actor
+/// label.
+pub const IMPERSONATION_REFUSED: &str = "kn_edge_impersonation_refused_total";
+/// A write on a `read-only` token.
+pub const IMPERSONATION_READ_ONLY: &str = "read-only";
+/// `act.sub` is not an `ACTIVE` `INTERNAL` principal, or the token predates its status change.
+pub const IMPERSONATION_ACTOR_INACTIVE: &str = "actor-inactive";
+/// `sub` is not an `ACTIVE` `INTERNAL` or `PORTAL` principal, or the token predates its change.
+pub const IMPERSONATION_TARGET_INACTIVE: &str = "target-inactive";
+/// `act` or `mode` is malformed.
+pub const IMPERSONATION_MALFORMED: &str = "malformed";
 /// `kn_edge_pat_last_used_dropped_total`: last-used items of a failed batch.
 pub const PAT_LAST_USED_DROPPED: &str = "kn_edge_pat_last_used_dropped_total";
 /// `kn_edge_quota_usage_dropped_total`: API calls of a failed usage batch (kn-dev spec p2/06).
@@ -101,6 +114,7 @@ pub struct Metrics {
     pat_lookups: Counter<u64>,
     pat_refused: Counter<u64>,
     delegated_refused: Counter<u64>,
+    impersonation_refused: Counter<u64>,
     pat_last_used_dropped: Counter<u64>,
     quota_usage_dropped: Counter<u64>,
     audit_dropped: Counter<u64>,
@@ -136,6 +150,7 @@ impl Metrics {
             pat_lookups: meter.u64_counter(PAT_LOOKUPS).build(),
             pat_refused: meter.u64_counter(PAT_REFUSED).build(),
             delegated_refused: meter.u64_counter(DELEGATED_REFUSED).build(),
+            impersonation_refused: meter.u64_counter(IMPERSONATION_REFUSED).build(),
             pat_last_used_dropped: meter.u64_counter(PAT_LAST_USED_DROPPED).build(),
             quota_usage_dropped: meter.u64_counter(QUOTA_USAGE_DROPPED).build(),
             audit_dropped: meter.u64_counter(AUDIT_DROPPED).build(),
@@ -231,6 +246,11 @@ impl Metrics {
         self.delegated_refused.add(1, &[KeyValue::new("reason", reason)]);
     }
 
+    /// An impersonation token refused (kn-dev spec p10/14 R58).
+    pub fn impersonation_refused(&self, reason: &'static str) {
+        self.impersonation_refused.add(1, &[KeyValue::new("reason", reason)]);
+    }
+
     /// Last-used items dropped with a failed batch.
     pub fn pat_last_used_dropped(&self, items: u64) {
         self.pat_last_used_dropped.add(items, &[]);
@@ -304,6 +324,7 @@ mod tests {
             PAT_LOOKUPS,
             PAT_REFUSED,
             DELEGATED_REFUSED,
+            IMPERSONATION_REFUSED,
             PAT_LAST_USED_DROPPED,
             QUOTA_USAGE_DROPPED,
             AUDIT_DROPPED,

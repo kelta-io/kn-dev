@@ -51,7 +51,7 @@ import {
   tenantA,
   tenantB,
   uniqueName,
-  UUID,
+  WIRE_ID,
   withToken,
   type ApiResult,
   type Client,
@@ -549,7 +549,7 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
       const read = await call(request, tenantA, 'GET', `/api/${collection.name}/${id}`);
       expect(resourceOf(read).attributes.extra).toBe(round);
       expect(read.headers.etag).toMatch(ETAG);
-      expect(resourceOf(read).id).toMatch(UUID);
+      expect(resourceOf(read).id).toMatch(WIRE_ID);
     }
   });
 });

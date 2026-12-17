@@ -6,6 +6,11 @@
       "treeScope": "root"
     },
     {
+      "name": "analytics-schemas",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "apis",
       "treeReads": null,
       "treeScope": "root"
@@ -46,6 +51,36 @@
       "treeScope": "node"
     },
     {
+      "name": "calculation-kinds",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "calculation-runs",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "calendar-days",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "calendar-rules",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "calendars",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "channel-providers",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "collections",
       "treeReads": null,
       "treeScope": "root"
@@ -71,6 +106,21 @@
       "treeScope": "root"
     },
     {
+      "name": "connector-events",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "connector-requests",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "connectors",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "credential-tests",
       "treeReads": null,
       "treeScope": "root"
@@ -84,6 +134,31 @@
       "name": "credentials",
       "treeReads": null,
       "treeScope": "root"
+    },
+    {
+      "name": "currencies",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "cutoff-rules",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "data-snapshots",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "decision-tables",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "defined-value-revalidation-results",
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "document-assets",
@@ -106,9 +181,44 @@
       "treeScope": "root"
     },
     {
+      "name": "erasure-reasons",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "erasure-request-items",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "erasure-requests",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "erasure-rules",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "erasure-tombstones",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "event-types",
       "treeReads": null,
       "treeScope": "root"
+    },
+    {
+      "name": "field-definition-sets",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "field-definitions",
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "field-types",
@@ -146,6 +256,11 @@
       "treeScope": "root"
     },
     {
+      "name": "fx-rates",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
       "name": "global-picklists",
       "treeReads": null,
       "treeScope": "root"
@@ -161,9 +276,44 @@
       "treeScope": "root"
     },
     {
+      "name": "legal-holds",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "lifecycles",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "list-views",
       "treeReads": null,
       "treeScope": "root-write"
+    },
+    {
+      "name": "llm-calls",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "llm-models",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "llm-prompts",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "llm-protocols",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "llm-recordings",
+      "treeReads": null,
+      "treeScope": "root"
     },
     {
       "name": "member-quotas",
@@ -196,9 +346,39 @@
       "treeScope": "root"
     },
     {
+      "name": "notification-categories",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "notification-channels",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "notification-destinations",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "notification-preferences",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
+      "name": "notifications",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
       "name": "oidc-providers",
       "treeReads": null,
       "treeScope": "root"
+    },
+    {
+      "name": "org-assignment-nodes",
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "name": "org-assignments",
@@ -251,6 +431,11 @@
       "treeScope": "root"
     },
     {
+      "name": "period-schedules",
+      "treeReads": null,
+      "treeScope": "root-write"
+    },
+    {
       "name": "permissions",
       "treeReads": null,
       "treeScope": "root"
@@ -276,6 +461,21 @@
       "treeScope": "root"
     },
     {
+      "name": "reach-relations",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "record-transitions",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "retention-policies",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "sandboxes",
       "treeReads": null,
       "treeScope": "root"
@@ -286,7 +486,17 @@
       "treeScope": "root"
     },
     {
+      "name": "seal-rules",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "setting-values",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
+      "name": "snapshot-specs",
       "treeReads": null,
       "treeScope": "root"
     },

@@ -2,6 +2,7 @@
 //! a caller, each with `KN_INTERNAL_TOKEN` and bounded by `identity.core-call.timeout-ms`
 //! (rule 8). kn-identity reads and writes no core table.
 
+pub mod impersonation;
 pub mod plans;
 pub mod provisioning;
 pub mod security;
@@ -19,7 +20,7 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 24] = [
+pub const ROUTES: [(&str, &str); 25] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -38,6 +39,7 @@ pub const ROUTES: [(&str, &str); 24] = [
     ("GET", MODULE_CALL_JWKS),
     ("POST", OIDC_CLIENT_READS),
     ("POST", provisioning::FEDERATED_USERS),
+    ("POST", impersonation::IMPERSONATION_CHECKS),
     ("GET", OAUTH_RESOURCES),
     ("POST", plans::RESERVATIONS),
     ("POST", plans::OUTCOMES),
@@ -346,6 +348,16 @@ pub struct ConnectedApp {
     pub signup_profile: String,
     /// The app's login initiation URI (OIDC third-party initiated login), where an invite lands.
     pub initiate_login_uri: Option<String>,
+    /// The tenant builds and runs the app (kn-dev spec p10/15 R1): no consent, device sessions.
+    pub first_party: bool,
+    /// The app's code and refresh use a DPoP proof of one device key (R2).
+    pub require_dpop: bool,
+    /// The app's grant records the browser session it came from (R3).
+    pub browser_session_bound: bool,
+    /// The app's refresh idle limit in seconds, shortening the tenant's (R5).
+    pub refresh_idle_timeout_seconds: Option<u64>,
+    /// The app's refresh family age limit in seconds, shortening the tenant's (R5).
+    pub refresh_max_age_seconds: Option<u64>,
 }
 
 impl ConnectedApp {
@@ -358,6 +370,12 @@ impl ConnectedApp {
     /// `signInLinks` (kn-dev spec p5/11 → The connected app).
     pub fn is_portal(&self) -> bool {
         self.active && self.sign_in_links && self.allows_grant("authorization_code")
+    }
+
+    /// Whether the app is an active public app with the code flow: a browser app on its own
+    /// origin may call the token endpoints (kn-dev spec p10/15 R8).
+    pub fn is_public_code(&self) -> bool {
+        self.active && self.client_type == crate::clients::ClientType::Public && self.allows_grant("authorization_code")
     }
 
     /// Whether the app is an active portal app that offers self-signup.
@@ -826,6 +844,19 @@ pub trait CoreApi: Send + Sync + 'static {
             ))
         })
     }
+    /// `POST /internal/tenants/{tenantId}/impersonation-checks` (kn-dev spec p10/14 R40): core's
+    /// one decision of a staff impersonation. A core without it fails closed.
+    fn impersonation_check<'a>(
+        &'a self,
+        _tenant: Uuid,
+        _request: &'a impersonation::Check,
+    ) -> BoxFuture<'a, Result<impersonation::Allowed, impersonation::CheckError>> {
+        Box::pin(async {
+            Err(impersonation::CheckError::Unavailable(
+                "no impersonation-checks route".to_owned(),
+            ))
+        })
+    }
 }
 
 /// Core over HTTP.
@@ -1270,6 +1301,13 @@ impl CoreApi for HttpCore {
     ) -> BoxFuture<'a, Result<provisioning::Provisioned, provisioning::ProvisionError>> {
         Box::pin(provisioning::provision(self, tenant, request))
     }
+    fn impersonation_check<'a>(
+        &'a self,
+        tenant: Uuid,
+        request: &'a impersonation::Check,
+    ) -> BoxFuture<'a, Result<impersonation::Allowed, impersonation::CheckError>> {
+        Box::pin(impersonation::check(self, tenant, request))
+    }
 }
 
 #[cfg(test)]
@@ -1299,6 +1337,12 @@ mod tests {
             .push((method, path.clone(), String::from_utf8_lossy(&body).into_owned()));
         let answer = if path == "/internal/tenants" {
             r#"{"tenants":[]}"#.to_owned()
+        } else if path.ends_with("/impersonation-checks") {
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            format!(
+                r#"{{"allow":true,"target":{{"userId":{},"userType":"INTERNAL","orgNode":"00000000-0000-7000-8000-000000000004","assignment":"00000000-0000-7000-8000-000000000005","profileId":"00000000-0000-7000-8000-000000000006","profileName":"Agent"}},"mode":"read-only"}}"#,
+                body["target"]["userId"]
+            )
         } else if path.starts_with("/internal/tenants/") && !path.ends_with("/federated-users") {
             r#"{"id":"00000000-0000-7000-8000-000000000001","slug":"a","name":"Tenant A","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
         } else if path.starts_with("/internal/principals/") {
@@ -1317,7 +1361,7 @@ mod tests {
             let app = parts.next().unwrap_or_default().to_owned();
             let tenant = parts.next().unwrap_or_default().to_owned();
             format!(
-                r#"{{"tenantId":"{tenant}","appId":"{app}","clientId":"kca_01jcx5m8q2r7t9v3w6y8z0a4bc","name":"a","displayName":null,"requireConsent":true,"type":"confidential","grantTypes":["client_credentials"],"redirectUris":[],"scopes":["api"],"accessTokenTtlSeconds":900,"active":true,"principalId":null,"updatedAt":"2026-01-01T00:00:00Z","callerCovers":true,"signInLinks":false,"selfSignup":false,"signupProfileId":"{app}","signupProfile":"Portal User","initiateLoginUri":null}}"#
+                r#"{{"tenantId":"{tenant}","appId":"{app}","clientId":"kca_01jcx5m8q2r7t9v3w6y8z0a4bc","name":"a","displayName":null,"requireConsent":true,"type":"confidential","grantTypes":["client_credentials"],"redirectUris":[],"scopes":["api"],"accessTokenTtlSeconds":900,"active":true,"principalId":null,"updatedAt":"2026-01-01T00:00:00Z","callerCovers":true,"signInLinks":false,"selfSignup":false,"signupProfileId":"{app}","signupProfile":"Portal User","initiateLoginUri":null,"firstParty":false,"requireDpop":false,"browserSessionBound":false,"refreshIdleTimeoutSeconds":null,"refreshMaxAgeSeconds":null}}"#
             )
         } else if path == OIDC_CLIENT_READS {
             r#"{"credential":"00000000-0000-7000-8000-000000000009","credentialType":"oidc-client","properties":{"issuer":"https://idp.test","clientId":"kelta"},"secret":{"clientSecret":"s3cret-value"}}"#.to_owned()
@@ -1356,6 +1400,7 @@ mod tests {
                         (true, _) => "{userId}",
                         (false, 3) if path.starts_with("/internal/users/") => "{userId}",
                         (false, 3) if path.ends_with("/federated-users") => "{tenantId}",
+                        (false, 3) if path.ends_with("/impersonation-checks") => "{tenantId}",
                         (false, 3) if path.starts_with("/internal/oauth-resources/") => "{tenantId}",
                         (false, 3) if path.starts_with("/internal/org-") => "{tenantId}",
                         _ => "{id}",
@@ -1439,6 +1484,19 @@ mod tests {
         };
         let provisioned = core.provision_federated_user(t, &request).await.unwrap();
         assert_eq!(provisioned.outcome, provisioning::Outcome::Created);
+        let check = impersonation::Check {
+            actor: impersonation::Actor {
+                user_id: u,
+                node: t,
+                assignment: t,
+            },
+            target: impersonation::Target {
+                user_id: Uuid::now_v7(),
+                assignment: None,
+            },
+            mode: "read-only",
+        };
+        assert!(core.impersonation_check(t, &check).await.unwrap().allow);
         let reservation = plans::Reservation {
             tenant_id: t,
             actor: u,

@@ -25,6 +25,9 @@ pub enum Transition {
     MfaReset(Timestamp),
     /// The second factor locked at the first time, until the second (C7, C12).
     MfaLocked(Timestamp, Timestamp),
+    /// A staff impersonation of the user opened at the first time, ending at the second, in the
+    /// mode (`read-only` or `read-write`) (kn-dev spec p10/14 R52).
+    ImpersonationOpened(Timestamp, Timestamp, &'static str),
 }
 /// Inserts one sealed immutable intent and ID-only wake in the SAME transaction as the actual
 /// password/lock transition. Call only after determining the SQL transition really occurred.
@@ -43,7 +46,12 @@ pub async fn enqueue(
     let Some(recipient) = current.recipient() else {
         return Err(store::Error::Invalid);
     };
+    let mut notice_mode = None;
     let (purpose, key, at, until) = match transition {
+        Transition::ImpersonationOpened(at, until, mode) => {
+            notice_mode = Some(mode);
+            (Purpose::ImpersonationNotice, "openedAt", at, Some(until.to_string()))
+        }
         Transition::PasswordChanged(at) => (Purpose::PasswordChanged, "changedAt", at, None),
         Transition::AccountLocked(at) => (Purpose::AccountLocked, "unlockAt", at, None),
         Transition::AccountUnlocked(at) => (Purpose::AccountUnlocked, "unlockedAt", at, None),
@@ -57,7 +65,12 @@ pub async fn enqueue(
     let timestamp = at.to_string();
     let mut variables = BTreeMap::from([(key, timestamp.as_str())]);
     if let Some(until) = until.as_deref() {
-        variables.insert("lockedUntil", until);
+        if let Some(mode) = notice_mode {
+            variables.insert("until", until);
+            variables.insert("mode", mode);
+        } else {
+            variables.insert("lockedUntil", until);
+        }
     }
     if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
         variables.insert("firstName", name);

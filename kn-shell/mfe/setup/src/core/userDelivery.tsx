@@ -10,6 +10,7 @@ type Command = 'user-invitations' | 'admin-password-resets' | 'email-verificatio
 type Outcome = 'confirm' | 'pending' | 'queued' | 'failed';
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+// biome-ignore lint/plugin: a delivery command's id is kn-identity's own resource id, read as stored (spec p10/09 R40 follow-up).
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]): boolean =>

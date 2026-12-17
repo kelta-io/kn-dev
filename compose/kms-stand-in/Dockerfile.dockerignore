@@ -1,0 +1,3 @@
+# The build context of compose/kms-stand-in/Dockerfile is the repo root (spec ops/monorepo D10): admit this directory only.
+*
+!compose/kms-stand-in/server.mjs

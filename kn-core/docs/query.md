@@ -187,6 +187,23 @@ and the page agree.
 Every database runs collation and ctype `C` (`kn_db::migrate` refuses another): text sorts and
 compares by byte, upper case before lower case, accented letters after ASCII.
 
+### Declared keys of a defined-values field (kn-dev spec p10/11 R34)
+
+A `DEFINED_VALUES` field names up to 8 `filterKeys` in its config, each with a type. For each,
+`filter[<f>.<key>][<op>]` and `sort=<f>.<key>` work with the operators of that type
+(`core_query::grammar::defined_member`), compiled to `((<f>) #>> '{values,<key>}')` with the
+type's cast: `bigint`, `numeric`, `double precision`, `boolean`, and for text, a date and an
+instant plain text (a cast to `date` is not immutable, so an index cannot hold it; ISO dates order
+as text). The same expression is the field's expression index (`kn_db::DdlOp::CreateExpressionIndex`,
+made with the field by `core_storage::plan::field_objects`, found by reconcile). A key outside
+`filterKeys` is `400 INVALID_QUERY`; a key the caller may not read is hidden like a hidden field
+(`grammar::hidden_names`). Cursor pages order by `createdAt` and `id` only, so a sort on a key
+takes number pages. An in-memory evaluation (realtime) reads the key from the image's `values`.
+
+## Wire ids in the grammar (kn-dev spec p10/09 R23)
+
+`filter[id]`, a reference field's filter and a hierarchy operator's start take the wire id of the field's own or target collection (`<prefix>_<22 characters>`). `core_query::grammar::IdRule` decodes it; a value of another prefix, a bare UUID or a malformed one is `400 INVALID_QUERY` with `meta.reason` and `meta.expectedPrefix`. A plain `UUID` field keeps bare UUIDs (R16).
+
 ## Documents
 
 A record is a JSON:API resource (`core_metadata::resource`, spec p2/40): every served field but
@@ -316,6 +333,23 @@ One `SELECT … GROUP BY` per request, every value bound: each group is one `jso
 `links.self` is the canonical request (parameters sorted by name, field lists as sent); its id
 is the first 16 bytes of the SHA-256 of that link, in hex; `relationships.collection` names the
 `collections` record. A repeated field in a list counts once.
+
+**Money** (kn-dev spec p10/03 R25, R28): `sumOf`, `minOf` and `maxOf` of `<field>.amount` answer a money
+object `{amount, currency}` per group, from the exact `bigint` sum; the currency is the group key's
+`<field>.currency`, a fixed field's code, or the request's pin (`filter[<field>.currency][eq]`), and an
+open one is `400 INVALID_QUERY` with `meta.code moneyCurrencyOpen`. `avgOf` is rounded once to the
+currency's exponent by the setting `query.aggregate.money-rounding` (seeded `HALF_EVEN`). `groupBy=<field>`
+and `groupBy=<field>.amount` are `400 INVALID_QUERY`. The `record.aggregate` flow tool takes the same rules.
+
+### Ledgers (kn-dev spec p10/04 R20-R23)
+
+A ledger's balances are `_aggregate`: `groupBy=account,<dimension>,amount.currency&sumOf=amount.amount`
+with `filter[effectiveDate][lte]=<asOf>` (`core_query::aggregate`). A list of a ledger takes
+`runningBalance=<currency>` (`core_query::running`, `running.rs`): each entry also carries
+`meta.runningBalance`, the sum of the amounts of the entries the filter matches up to and including it
+in the fixed order `(effectiveDate, postedAt, entryGroup, line)`; it is one sea-query window over the
+filtered set, bounded by `ledger.running-balance.max-rows` (`400 ledgerRunningTooLarge`), and needs the
+currency and the account pinned (`400 ledgerRunningScope`). It is a read of the caller's reach.
 
 ### Time buckets (kn-dev spec p2/43 R1–R8)
 
@@ -636,3 +670,29 @@ own; at the root `used` is the live tenant total and `direct` is that less every
 counter. A capped non-root node's quota meter adds `limit` and `limitSource` (`override`,
 `entitlement` or `default`).
 
+
+## Lookups over dated reference data (kn-dev spec p10/05, `core-metadata/src/lookups.rs`)
+
+`LOOKUP(table, field, asOf, key, value, ...)` and `LOOKUPREQUIRED` read one row of a collection with a
+range key (dated) or a unique constraint (undated) whose scope is the tenant's or the root's write.
+Compiling resolves the call against the tenant's `LookupTables` (from `Collection.host_data`) and
+refuses a node-scoped table, a key set that matches no constraint and an unreadable result field
+(`LOOKUP_TABLE_SCOPE`, `LOOKUP_KEY_MISMATCH`, `LOOKUP_NO_UNIQUE_KEY`, `LOOKUP_FIELD_TYPE`). The engine is
+synchronous: a hosted evaluation answers `Pending` and notes the call, the async caller reads it under
+its own `TenantTx` (`lookups::run`) and evaluates again, up to eight passes. A read is one statement
+with `LIMIT 2` (a second row is `LOOKUP_AMBIGUOUS`, a defect of the constraint) under a savepoint and
+the `formulas.lookup.timeout-ms` statement timeout (`LOOKUP_TIMEOUT`); the dated predicate is the
+expression the exclusion constraint's gist index was built with, so it is an index scan. Within one
+response the calls are deduplicated by tuple and capped by `formulas.lookup.max-per-request`; the
+rest answer `LOOKUP_LIMIT`. `core_api::formulas::Projection::warm` runs the loop once per read
+response so the sync rendering that follows holds every answer. The surfaces that may read reference
+data are formula fields, validation rules, approval conditions and derive expressions; applicableWhen,
+lifecycles, seals, triggers and value display compile pure. `lookup_refs` makes a table, a result or
+key field and a decision table a `409 IN_USE` on delete while a formula names it.
+
+### Wire ids in search, aggregates and history (kn-dev spec p10/09 R18, R19)
+
+`_search` hits and `_aggregate` groups on `id` or a reference field serve wire ids; a version's
+`id` is `rvn_…` and its `snapshot` and a diff's values serve the references of the collection's
+current definition as wire ids. Bulk job results and CSV exports write wire ids: never lower-case
+one (R3), and a spreadsheet function that compares text case-insensitively can confuse two ids.

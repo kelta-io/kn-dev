@@ -123,7 +123,11 @@ async fn act(
     raw: &str,
     act: Act,
 ) -> Result<Option<Uuid>, ApiError> {
-    let id = Uuid::try_parse(raw).map_err(|_| not_found(raw))?;
+    let id = state
+        .records
+        .stored_id(DEAD_LETTERS, raw)
+        .or_else(|| Uuid::try_parse(raw).ok())
+        .ok_or_else(|| not_found(raw))?;
     let mut tx = state
         .db()
         .begin_tenant(
@@ -159,6 +163,7 @@ async fn act(
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
         via: None,
+        credential: Default::default(),
     };
     let details = Details {
         module_id: install.module_id.clone(),

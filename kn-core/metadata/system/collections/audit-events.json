@@ -3,10 +3,12 @@
   "displayName": "Audit events",
   "description": "The tenant's security audit log (spec p2/11). Inserted by the audit writer, never updated.",
   "table": "audit_event",
+  "idPrefix": "aev",
   "readOnly": true,
   "kind": "log",
   "readPermission": [
-    "MANAGE_USERS"
+    "MANAGE_USERS",
+    "VIEW_AUDIT"
   ],
   "agent": {
     "read": true,
@@ -56,6 +58,55 @@
         "maxLength": 20
       },
       "description": "user, platform-admin, operator, system or anonymous."
+    },
+    {
+      "name": "actorKind",
+      "type": "STRING",
+      "required": false,
+      "description": "How the actor acted (spec p10/19 R1): person, token, app, service, delegated, agent, platform-admin, operator, system or anonymous.",
+      "validation": {
+        "maxLength": 20
+      }
+    },
+    {
+      "name": "actorViaModule",
+      "type": "STRING",
+      "required": false,
+      "description": "The module install an actor acted through (R3).",
+      "validation": {
+        "maxLength": 63
+      }
+    },
+    {
+      "name": "actorViaKind",
+      "type": "STRING",
+      "required": false,
+      "description": "The install's kind: integration or agent (R3).",
+      "validation": {
+        "maxLength": 20
+      }
+    },
+    {
+      "name": "retentionClass",
+      "type": "STRING",
+      "required": false,
+      "description": "The chain and retention window of the row (R22a).",
+      "validation": {
+        "maxLength": 32
+      }
+    },
+    {
+      "name": "blockNo",
+      "type": "LONG",
+      "required": false,
+      "description": "The block the row was sealed into; null until sealed (R25)."
+    },
+    {
+      "name": "redacted",
+      "type": "BOOLEAN",
+      "column": "redacted_any",
+      "required": false,
+      "description": "Whether a personal member of the row (login, address, user agent, name, or a marked details path) was redacted for an erasure; the row still verifies (R41)."
     },
     {
       "name": "actor",

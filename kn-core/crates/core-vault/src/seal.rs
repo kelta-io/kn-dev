@@ -4,14 +4,14 @@
 //! ```text
 //! offset  size  field
 //! 0       2     ASCII "KV"
-//! 2       1     version = 1
-//! 3       8     kid
-//! 11      12    nonce
-//! 23      n     ciphertext, n ≥ 0
-//! 23+n    16    tag
+//! 2       1     version = 2 (spec p10/18 R7)
+//! 3       16    DEK id
+//! 19      12    nonce
+//! 31      n     ciphertext, n ≥ 0
+//! 31+n    16    tag
 //! ```
 //!
-//! The AAD, exactly: ASCII `KN-VAULT` ‖ `00`, the envelope version, the kid, the scope byte (`0`
+//! The AAD, exactly: ASCII `KN-VAULT` ‖ `00`, the envelope version, the DEK id, the scope byte (`0`
 //! tenant, `1` platform), the tenant UUID (16 zero bytes for the platform), the credential UUID,
 //! the type key's length (u8) ‖ the type key, the SHA-256 of the RFC 8785 form of the normalized
 //! binding properties, and the codec version (`1`). So a copied envelope, another credential's
@@ -22,7 +22,7 @@
 use std::collections::BTreeMap;
 
 use core_protection::vault::TAG_LEN;
-use core_protection::{FieldKeys, KeyId, OpenFailure, VaultScope};
+use core_protection::{DekId, FieldKeys, KeyError, OpenFailure, VaultScope};
 use kn_config::Secret;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -32,16 +32,16 @@ use crate::SecretValue;
 
 const MAGIC: &[u8; 2] = b"KV";
 /// The envelope version.
-pub const ENVELOPE_VERSION: u8 = 1;
+pub const ENVELOPE_VERSION: u8 = 2;
 /// The plaintext codec version.
 pub const CODEC_VERSION: u8 = 1;
 const NONCE: usize = 12;
-const HEADER: usize = 2 + 1 + 8 + NONCE;
+const HEADER: usize = 2 + 1 + 16 + NONCE;
 const MIN: usize = HEADER + TAG_LEN;
 /// The largest plaintext any envelope holds: `vault.secret.max-bytes`' maximum.
 pub const MAX_PLAINTEXT: usize = 65536;
 const MAX: usize = MIN + MAX_PLAINTEXT;
-const KID_RANGE: std::ops::Range<usize> = 3..11;
+const DEK_RANGE: std::ops::Range<usize> = 3..19;
 
 /// The SHA-256 of the RFC 8785 form of a credential's normalized binding properties (C7).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -123,13 +123,13 @@ pub struct Slot<'a> {
 }
 
 impl Slot<'_> {
-    /// The AAD under `kid`; `None` for a type key longer than 255 bytes.
-    pub fn aad(&self, kid: KeyId) -> Option<Vec<u8>> {
+    /// The AAD under DEK `dek`; `None` for a type key longer than 255 bytes.
+    pub fn aad(&self, dek: DekId) -> Option<Vec<u8>> {
         let length = u8::try_from(self.credential_type.len()).ok()?;
-        let mut aad = Vec::with_capacity(9 + 1 + 8 + 1 + 16 + 16 + 1 + self.credential_type.len() + 32 + 1);
+        let mut aad = Vec::with_capacity(9 + 1 + 16 + 1 + 16 + 16 + 1 + self.credential_type.len() + 32 + 1);
         aad.extend_from_slice(b"KN-VAULT\0");
         aad.push(ENVELOPE_VERSION);
-        aad.extend_from_slice(&kid.0);
+        aad.extend_from_slice(&dek.bytes());
         aad.push(self.scope.code());
         aad.extend_from_slice(&self.scope.tenant_bytes());
         aad.extend_from_slice(self.credential.as_bytes());
@@ -141,19 +141,19 @@ impl Slot<'_> {
     }
 }
 
-/// A sealed secret: the envelope and the key id it names (the `kid` column).
+/// A sealed secret: the envelope and the DEK id it names (the `kid` column).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Sealed {
     /// The `KV` envelope.
     pub envelope: Vec<u8>,
-    /// The ring key that sealed it.
-    pub kid: KeyId,
+    /// The DEK that sealed it.
+    pub dek: DekId,
 }
 
 impl std::fmt::Debug for Sealed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Sealed")
-            .field("kid", &self.kid)
+            .field("dek", &self.dek)
             .field("bytes", &self.envelope.len())
             .finish()
     }
@@ -174,6 +174,22 @@ pub enum SealError {
     /// The AEAD or the random source failed.
     #[error("the cipher failed")]
     Cipher,
+    /// No `ACTIVE` DEK is held and the provider did not answer (spec p10/18 R10).
+    #[error("the key is unavailable")]
+    KeyUnavailable,
+    /// The owner's key is revoked or destroyed (spec p10/18 R10).
+    #[error("the key is revoked")]
+    KeyRevoked,
+}
+
+impl SealError {
+    fn of_key(error: KeyError) -> Self {
+        match error {
+            KeyError::Revoked | KeyError::Destroyed => Self::KeyRevoked,
+            KeyError::Unavailable => Self::KeyUnavailable,
+            KeyError::Unknown | KeyError::Invalid => Self::Cipher,
+        }
+    }
 }
 
 /// The plaintext of `secret` (codec 1): its RFC 8785 form, when it is an object of strings and
@@ -194,14 +210,40 @@ pub fn encode(secret: &SecretValue, max_bytes: usize) -> Result<Secret<Vec<u8>>,
 
 /// `secret` sealed for `slot` with the ring's current key and a fresh nonce. `max_bytes` is
 /// `vault.secret.max-bytes`.
-pub fn seal(keys: &FieldKeys, slot: &Slot<'_>, secret: &SecretValue, max_bytes: usize) -> Result<Sealed, SealError> {
+pub async fn seal(
+    keys: &FieldKeys,
+    slot: &Slot<'_>,
+    secret: &SecretValue,
+    max_bytes: usize,
+) -> Result<Sealed, SealError> {
+    if u8::try_from(slot.credential_type.len()).is_err() {
+        return Err(SealError::TypeKey);
+    }
+    keys.ensure_seal(slot.scope.owner(), core_protection::PURPOSE_VAULT)
+        .await
+        .map_err(SealError::of_key)?;
+    seal_cached(keys, slot, secret, max_bytes)
+}
+
+/// [`seal`] with the scope's DEK already in the cache (a caller that ran
+/// [`FieldKeys::ensure_seal`] before opening its transaction, spec p10/18 R16).
+pub fn seal_cached(
+    keys: &FieldKeys,
+    slot: &Slot<'_>,
+    secret: &SecretValue,
+    max_bytes: usize,
+) -> Result<Sealed, SealError> {
     let plaintext = encode(secret, max_bytes)?;
     if u8::try_from(slot.credential_type.len()).is_err() {
         return Err(SealError::TypeKey);
     }
     let sealed = keys
-        .vault_seal(slot.scope, |kid| slot.aad(kid).unwrap_or_default(), plaintext.expose())
-        .map_err(|_| SealError::Cipher)?;
+        .vault_seal(slot.scope, |dek| slot.aad(dek).unwrap_or_default(), plaintext.expose())
+        .map_err(|failure| match failure {
+            core_protection::SealFailure::KeyUnavailable => SealError::KeyUnavailable,
+            core_protection::SealFailure::KeyRevoked => SealError::KeyRevoked,
+            _ => SealError::Cipher,
+        })?;
     Ok(envelope_of(sealed))
 }
 
@@ -217,7 +259,7 @@ pub(crate) fn seal_with_nonce(
     let sealed = keys
         .vault_seal_with_nonce(
             slot.scope,
-            |kid| slot.aad(kid).unwrap_or_default(),
+            |dek| slot.aad(dek).unwrap_or_default(),
             plaintext.expose(),
             nonce,
         )
@@ -229,32 +271,42 @@ fn envelope_of(sealed: core_protection::VaultSealed) -> Sealed {
     let mut envelope = Vec::with_capacity(HEADER + sealed.sealed.len());
     envelope.extend_from_slice(MAGIC);
     envelope.push(ENVELOPE_VERSION);
-    envelope.extend_from_slice(&sealed.kid.0);
+    envelope.extend_from_slice(&sealed.dek.bytes());
     envelope.extend_from_slice(&sealed.nonce);
     envelope.extend_from_slice(&sealed.sealed);
     Sealed {
         envelope,
-        kid: sealed.kid,
+        dek: sealed.dek,
     }
 }
 
-/// The key id an envelope claims, if it is long enough to carry one (`kn protection status`).
-pub fn claimed_kid(envelope: &[u8]) -> Option<KeyId> {
-    envelope.get(KID_RANGE).and_then(|kid| kid.try_into().ok()).map(KeyId)
+/// The DEK id an envelope claims, if it is a version-2 envelope long enough to carry one
+/// (`kn protection status`).
+pub fn claimed_dek(envelope: &[u8]) -> Option<DekId> {
+    if !envelope.starts_with(MAGIC) || envelope.get(2) != Some(&ENVELOPE_VERSION) {
+        return None;
+    }
+    envelope.get(DEK_RANGE).and_then(DekId::from_slice)
 }
 
 /// The secret in `envelope`, which must have been sealed for `slot`: `malformed` (length, magic,
-/// version or a plaintext codec 1 refuses), `unknown-key` (a kid outside the ring) or `tag`.
-pub fn open(keys: &FieldKeys, slot: &Slot<'_>, envelope: &[u8]) -> Result<SecretValue, OpenFailure> {
+/// version or a plaintext codec 1 refuses), `unknown-key` (a DEK id with no row), `key-unavailable`,
+/// `key-revoked`, `key-destroyed` or `tag`. It makes the DEK available first (spec p10/18 R16).
+pub async fn open(keys: &FieldKeys, slot: &Slot<'_>, envelope: &[u8]) -> Result<SecretValue, OpenFailure> {
+    if let Some(dek) = claimed_dek(envelope) {
+        keys.ensure_open(slot.scope.owner(), dek).await?;
+    }
+    open_cached(keys, slot, envelope)
+}
+
+/// [`open`] with the DEK already in the cache ([`FieldKeys::ensure_open`]).
+pub fn open_cached(keys: &FieldKeys, slot: &Slot<'_>, envelope: &[u8]) -> Result<SecretValue, OpenFailure> {
     if !(MIN..=MAX).contains(&envelope.len()) || !envelope.starts_with(MAGIC) || envelope[2] != ENVELOPE_VERSION {
         return Err(OpenFailure::Malformed);
     }
-    let kid = claimed_kid(envelope).ok_or(OpenFailure::Malformed)?;
-    if !keys.knows(kid) {
-        return Err(OpenFailure::UnknownKey);
-    }
-    let aad = slot.aad(kid).ok_or(OpenFailure::Malformed)?;
-    let plaintext = keys.vault_open(slot.scope, kid, &envelope[11..HEADER], &aad, &envelope[HEADER..])?;
+    let dek = claimed_dek(envelope).ok_or(OpenFailure::Malformed)?;
+    let aad = slot.aad(dek).ok_or(OpenFailure::Malformed)?;
+    let plaintext = keys.vault_open(slot.scope, dek, &envelope[19..HEADER], &aad, &envelope[HEADER..])?;
     let value: Value = serde_json::from_slice(plaintext.expose()).map_err(|_| OpenFailure::Malformed)?;
     match &value {
         Value::Object(members) if members.values().all(Value::is_string) => Ok(Secret::new(value)),
@@ -265,20 +317,20 @@ pub fn open(keys: &FieldKeys, slot: &Slot<'_>, envelope: &[u8]) -> Result<Secret
 /// [`open`] for a verify-only capability (spec p3/14 C5): the plaintext, codec 1's JCS bytes, in a
 /// buffer zeroized when dropped, never parsed into a [`serde_json::Value`]. Crate-private: only
 /// [`crate::capabilities`] reads it, and no public function returns it.
-pub(crate) fn open_zeroizing(
+pub(crate) async fn open_zeroizing(
     keys: &FieldKeys,
     slot: &Slot<'_>,
     envelope: &[u8],
 ) -> Result<Secret<zeroize::Zeroizing<Vec<u8>>>, OpenFailure> {
+    if let Some(dek) = claimed_dek(envelope) {
+        keys.ensure_open(slot.scope.owner(), dek).await?;
+    }
     if !(MIN..=MAX).contains(&envelope.len()) || !envelope.starts_with(MAGIC) || envelope[2] != ENVELOPE_VERSION {
         return Err(OpenFailure::Malformed);
     }
-    let kid = claimed_kid(envelope).ok_or(OpenFailure::Malformed)?;
-    if !keys.knows(kid) {
-        return Err(OpenFailure::UnknownKey);
-    }
-    let aad = slot.aad(kid).ok_or(OpenFailure::Malformed)?;
-    keys.vault_open_zeroizing(slot.scope, kid, &envelope[11..HEADER], &aad, &envelope[HEADER..])
+    let dek = claimed_dek(envelope).ok_or(OpenFailure::Malformed)?;
+    let aad = slot.aad(dek).ok_or(OpenFailure::Malformed)?;
+    keys.vault_open_zeroizing(slot.scope, dek, &envelope[19..HEADER], &aad, &envelope[HEADER..])
 }
 
 /// The RFC 8785 (JCS) form of `value`: members sorted by their UTF-16 code units, no whitespace,

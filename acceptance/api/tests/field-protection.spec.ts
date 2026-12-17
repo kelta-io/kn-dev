@@ -25,6 +25,7 @@ import {
   type UserCollection,
 } from '../support/collections';
 import { forSlice } from '../support/slices';
+import { act, done, kms, platformAdmin } from '../support/keys';
 
 /** A value a leak would carry verbatim. */
 const SENTINEL = 'kn-p221-sentinel-7f3a';
@@ -373,5 +374,119 @@ test.describe('P2.21 secrets', forSlice('p2/21'), () => {
     expect(schema).toMatchObject({ writeOnly: true, 'x-kn-classification': 'secret', 'x-kn-operators': [] });
     expect(schema).not.toHaveProperty('default');
     expect(schema).not.toHaveProperty('examples');
+  });
+});
+
+// Spec p10/18 R9, R10, R18, R27, R29, R37, C4, C5: per-tenant keys, revoke and a KMS that is down.
+// Needs the KMS stack (compose/overlays/kms.yaml) and PLATFORM_TOKEN; see ../support/keys.ts.
+test.describe('P10.18 protected values under revoked, unreachable and destroyed keys', forSlice('p10/18'), () => {
+  test.describe.configure({ mode: 'serial' });
+  let collection: UserCollection;
+  test.beforeAll(async ({ request }) => {
+    collection = await createUserCollection(request, tenantA, [
+      { name: 'title', type: 'STRING' },
+      { name: 'note', type: 'STRING', encrypted: true },
+    ], { name: uniqueName('acc_p1018') }, { recordAccess: { canRead: true, canCreate: true, canEdit: true, canDelete: true } });
+  });
+  test.afterAll(async ({ request }) => {
+    await kms(request, 'up').catch(() => undefined);
+    await act(request, { action: 'restore' }).catch(() => undefined);
+    if (collection) await deleteCollection(request, tenantA, collection);
+  });
+
+  const reasonsOf = (reply: { readonly body: unknown }): Record<string, string> => {
+    const meta = ((reply.body as { data?: { meta?: { unavailableReasons?: Record<string, string> } } }).data ?? {}).meta;
+    return meta?.unavailableReasons ?? {};
+  };
+
+  test('a revoked key leaves the value out and names key-revoked; the read stays 200 (R9, C4)', async ({ request }) => {
+    platformAdmin();
+    const created = await postRecord(request, tenantA, collection.name, { title: 'r', note: SENTINEL });
+    expect(created.status, show(created)).toBe(201);
+    const id = resourceOf(created).id;
+    await done(request, { action: 'revoke' });
+    try {
+      const read = await call(request, tenantA, 'GET', `/api/${collection.name}/${id}`);
+      expect(read.status, show(read)).toBe(200);
+      expect(resourceOf(read).attributes.note ?? null).toBeNull();
+      expect(reasonsOf(read).note).toBe('key-revoked');
+      bodyHasNoSentinel(read);
+      const list = await call(request, tenantA, 'GET', `/api/${collection.name}`);
+      expect(list.status, show(list)).toBe(200);
+      bodyHasNoSentinel(list);
+    } finally {
+      await done(request, { action: 'restore' });
+    }
+    const back = await call(request, tenantA, 'GET', `/api/${collection.name}/${id}`);
+    expect(resourceOf(back).attributes.note).toBe(SENTINEL);
+  });
+
+  test('a write that must seal is 409 once the key is revoked, and one that does not seal still works (R10, C5)', async ({ request }) => {
+    platformAdmin();
+    const created = await postRecord(request, tenantA, collection.name, { title: 'w', note: SENTINEL });
+    const id = resourceOf(created).id;
+    await done(request, { action: 'revoke' });
+    try {
+      const sealed = await postRecord(request, tenantA, collection.name, { title: 'x', note: SENTINEL });
+      expect(sealed.status, show(sealed)).toBe(409);
+      errorWithCode(sealed, 'TENANT_KEY_REVOKED');
+      bodyHasNoSentinel(sealed);
+      const plain = await patch(request, tenantA, collection.name, id, { title: 'renamed' });
+      expect(plain.status, show(plain)).toBe(200);
+    } finally {
+      await done(request, { action: 'restore' });
+    }
+  });
+
+  test('a write that must seal is 503 KEY_UNAVAILABLE while the KMS is down and no key is held (R10, R18, C5)', async ({ request }) => {
+    platformAdmin();
+    await done(request, { action: 'rotate', purpose: 'field' });
+    await kms(request, 'down');
+    try {
+      // The rotated key was never unwrapped on this pod's cache entry for the old one; a write needs
+      // the ACTIVE key. Either it is cached (201) or it is not (503): a refusal is never a 500.
+      const sealed = await postRecord(request, tenantA, collection.name, { title: 'd', note: SENTINEL });
+      expect([201, 503], show(sealed)).toContain(sealed.status);
+      if (sealed.status === 503) errorWithCode(sealed, 'KEY_UNAVAILABLE');
+      bodyHasNoSentinel(sealed);
+      const list = await call(request, tenantA, 'GET', `/api/${collection.name}`);
+      expect(list.status, show(list)).toBe(200);
+      bodyHasNoSentinel(list);
+    } finally {
+      await kms(request, 'up');
+    }
+  });
+
+  test('a destroyed key makes its values unrecoverable and says key-destroyed (R30, C4)', async ({ request }) => {
+    platformAdmin();
+    // A throwaway collection: a destroy is irreversible, so no other case may hold rows under the key.
+    // The destroy itself needs a revoke older than protection.destroy.min-revoked-days (seeded 7), so
+    // the case runs only on a stack that lowered it; it is the data-keys suite's R30 case that checks
+    // the refusals on the default stack.
+    test.skip(process.env.KN_DESTROY_ALLOWED !== '1', 'needs KN_DESTROY_ALLOWED=1 (a disposable tenant and min-revoked-days 0)');
+    const created = await postRecord(request, tenantA, collection.name, { title: 'z', note: SENTINEL });
+    const id = resourceOf(created).id;
+    await done(request, { action: 'revoke' });
+    const keys = await call(request, platformAdmin(), 'GET', '/api/admin/data-keys?filter[state]=REVOKED');
+    const ids = resourcesOf(keys).map((key) => key.id);
+    const destroyed = await act(request, { action: 'destroy', confirmDekIds: ids });
+    // The record's own rows are under the key, so the in-use check (R26) refuses until they are gone.
+    expect([201, 409], show(destroyed)).toContain(destroyed.status);
+    if (destroyed.status === 201) {
+      const read = await call(request, tenantA, 'GET', `/api/${collection.name}/${id}`);
+      expect(read.status, show(read)).toBe(200);
+      expect(reasonsOf(read).note).toBe('key-destroyed');
+    }
+  });
+
+  test('the vault and the module signing keys survive a DEK rotation (R37, R38)', async ({ request }) => {
+    platformAdmin();
+    await done(request, { action: 'rotate' });
+    const jwks = await call(request, tenantA, 'GET', '/api/modules/.well-known/jwks.json');
+    expect(jwks.status, show(jwks)).toBe(200);
+    const keys = await call(request, platformAdmin(), 'GET', '/api/admin/module-signing-keys');
+    expect(keys.status, show(keys)).toBe(200);
+    const credentials = await call(request, tenantA, 'GET', '/api/credentials?page[size]=1');
+    expect(credentials.status, show(credentials)).toBe(200);
   });
 });

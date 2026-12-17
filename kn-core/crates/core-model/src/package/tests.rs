@@ -460,9 +460,9 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        26,
-        "core's catalog: 25 grantable entries (spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
-         p9/11 R25: VIEW_NODE_USAGE; p9/12 R22: OFFBOARD_ORG_NODES) and MANAGE_TENANTS"
+        44,
+        "core's catalog: 38 grantable entries (spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; spec p10/13 R43: VIEW_NOTIFICATION_LOG; spec p10/16 R42: MANAGE_CONNECTORS, CALL_CONNECTORS, VIEW_CONNECTOR_LOG; spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
+         p9/11 R25: VIEW_NODE_USAGE; p9/12 R22: OFFBOARD_ORG_NODES; p2/47 R9: OVERRIDE_SEAL; p10/03 R13: MANAGE_FX_RATES; p10/20 R20: MANAGE_CALENDARS; p10/07 R3: MANAGE_SNAPSHOTS; p10/06 R22: RUN_CALCULATIONS; p10/19 R21: VIEW_AUDIT, WRITE_AUDIT; p10/17 R26: VIEW_ANALYTICS and MANAGE_ANALYTICS; p10/12 R2: MANAGE_LLM_MODELS) and MANAGE_TENANTS"
     );
 }
 
@@ -528,8 +528,11 @@ fn no_ordinary_profile_holds_a_setup_grade_permission() {
         "BULK_RECORD_JOBS",
         "DELETE_DOCUMENTS",
         "GENERATE_DOCUMENTS",
+        "MANAGE_FX_RATES",
         "MANAGE_LISTVIEWS",
+        "VIEW_CONNECTOR_LOG",
         "VIEW_CREDENTIALS",
+        "VIEW_NOTIFICATION_LOG",
         "VIEW_NODE_USAGE",
     ]
     .map(str::to_owned)
@@ -537,7 +540,7 @@ fn no_ordinary_profile_holds_a_setup_grade_permission() {
     assert_eq!(
         grade,
         &known - &ordinary,
-        "every catalog entry but the seven is setup-grade"
+        "every catalog entry but the eight is setup-grade"
     );
     assert!(crate::registry::no_ordinary_profile_holds_a_setup_grade_permission(&core).is_empty());
 
@@ -595,6 +598,7 @@ fn every_phase1_field_type_has_a_catalog_renderer() {
         ("ROLLUP_SUMMARY", "number"),
         ("ROLLUP_SUMMARY_DATE", "date"),
         ("ROLLUP_SUMMARY_DATETIME", "datetime"),
+        ("ROLLUP_SUMMARY_MONEY", "money"),
         ("AUTO_NUMBER", "text"),
         ("PICKLIST", "picklist"),
         ("MULTI_PICKLIST", "multi_picklist"),
@@ -610,7 +614,8 @@ fn every_phase1_field_type_has_a_catalog_renderer() {
         ("LOOKUP", "reference"),
         ("MASTER_DETAIL", "reference"),
         // Spec p2/05 D12.
-        ("CURRENCY", "currency"),
+        ("MONEY", "money"),
+        ("RATE", "number"),
         ("PERCENT", "percent"),
         ("PHONE", "phone"),
         ("EMAIL", "email"),
@@ -621,6 +626,8 @@ fn every_phase1_field_type_has_a_catalog_renderer() {
         // Kn-dev spec p4/13 C4.
         ("ENTITLEMENTS", "json"),
         ("GEOLOCATION", "geolocation"),
+        // Kn-dev spec p10/11 R9.
+        ("DEFINED_VALUES", "json"),
     ];
     let package = core().unwrap();
     let records = &package.records_of("field-types").unwrap().records;

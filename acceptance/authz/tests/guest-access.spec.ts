@@ -8,6 +8,7 @@ import {
   GUEST_CALLS, anonymous, cleanUp, grantGuest, guestProfile, ownedCollection, setGuestBudget, setGuestBudgets, setOwnerScope,
 } from '../support/owner';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const MISSING_CREDENTIAL = 'Missing Authorization header';
 
@@ -259,7 +260,7 @@ test.describe('guest access draft', forSlice('p2/25'), () => {
       const field = await post(request, admin, 'fields', { collectionId: form.id, name: 'ref', displayName: 'ref', fieldType: 'LOOKUP', referenceTarget: hidden.name });
       expect(field.status, show(field)).toBe(201);
       const real = resourceOf(await post(request, admin, hidden.name, { title: 'exists' })).id;
-      const absent = '00000000-0000-7000-8000-000000000001';
+      const absent = wire('rec', '00000000-0000-7000-8000-000000000001');
       await withGrant(request, form, { canCreate: true }, async () => {
         const send = (id: string) => call(request, anonymous, 'POST', `/api/${form.name}`, {
           data: { type: form.name, attributes: { title: 'x' }, relationships: { ref: { data: { type: hidden.name, id } } } },

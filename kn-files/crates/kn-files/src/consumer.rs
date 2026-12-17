@@ -98,7 +98,12 @@ struct Payload {
 struct ErasedPayload {
     collection: String,
     ids: Vec<Uuid>,
-    offboarding: Uuid,
+    /// An offboarding's event names it; an erasure's (kn-dev spec p10/08 R15) does not.
+    #[serde(default)]
+    offboarding: Option<Uuid>,
+    /// Whether the attachments go (p10/08 R15); absent means they do.
+    #[serde(default)]
+    attachments: Option<bool>,
 }
 
 /// A record delete: the tenant, collection and record its subject, header and envelope all name.
@@ -121,8 +126,10 @@ pub struct Erased {
     pub collection: String,
     /// The record ids, 1 to [`MAX_ERASED_IDS`].
     pub records: Vec<String>,
-    /// The offboarding that erased them.
-    pub offboarding: Uuid,
+    /// The offboarding that erased them, for an offboarding's event.
+    pub offboarding: Option<Uuid>,
+    /// Whether their attachments go (kn-dev spec p10/08 R15): `false` leaves them in place.
+    pub attachments: bool,
 }
 
 /// What a message is: a delete, an erasure, another change, or one that names no tenant
@@ -211,6 +218,7 @@ fn erased(message: &WorkMessage, rest: &str) -> Option<Received> {
         collection: payload.collection,
         records,
         offboarding: payload.offboarding,
+        attachments: payload.attachments.unwrap_or(true),
     }))
 }
 
@@ -239,6 +247,9 @@ impl RecordDeletes {
             Received::Deleted(deleted) => {
                 (deleted.tenant, deleted.collection, vec![deleted.record])
             }
+            // Kn-dev spec p10/08 R15: an erasure that keeps the attachments leaves them readable
+            // through the record's own access.
+            Received::Erased(erased) if !erased.attachments => return Ok(Vec::new()),
             Received::Erased(erased) => (erased.tenant, erased.collection, erased.records),
             Received::Other | Received::Malformed => return Ok(Vec::new()),
         };
@@ -394,7 +405,8 @@ mod tests {
         assert_eq!(found.tenant.as_uuid(), tenant);
         assert_eq!(found.collection, "cases");
         assert_eq!(found.records, expected);
-        assert_eq!(found.offboarding, Uuid::nil());
+        assert_eq!(found.offboarding, Some(Uuid::nil()));
+        assert!(found.attachments);
     }
 
     /// p9/12 R47: the subject's, the header's and the envelope's tenant must agree.

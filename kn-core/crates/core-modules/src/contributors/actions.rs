@@ -39,6 +39,9 @@ pub struct Action {
     pub permission: Option<String>,
     /// Kn-dev spec p5/16 C1: a user holding `permission` may call it outside any flow.
     pub direct: bool,
+    /// Kn-dev spec p10/06 R2: a calculation may use it as its engine (`pure: true`): the same
+    /// answer for the same input, no permission, no effect.
+    pub pure_call: bool,
 }
 
 impl Action {
@@ -89,6 +92,7 @@ pub fn declared(manifest: &Value) -> Vec<Action> {
                 max_duration_seconds: entry.pointer("/async/maxDurationSeconds").and_then(Value::as_u64),
                 permission: entry.get("permission").and_then(Value::as_str).map(str::to_owned),
                 direct: entry.get("direct").and_then(Value::as_bool) == Some(true),
+                pure_call: entry.get("pure").and_then(Value::as_bool) == Some(true),
             })
         })
         .collect()

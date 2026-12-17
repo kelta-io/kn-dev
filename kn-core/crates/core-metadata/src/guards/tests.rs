@@ -21,15 +21,15 @@ use crate::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook
 use crate::store::{Record, Tx};
 use crate::testing::{Fixture, TEST_FILES, begin, count, registry_of};
 
-const LINKS: &str = r#"{"name": "links", "displayName": "Links", "table": "link", "naturalKey": ["name"],
+const LINKS: &str = r#"{"name": "links", "displayName": "Links", "table": "link", "idPrefix": "xlk", "naturalKey": ["name"],
   "fields": [{"name": "name", "type": "STRING", "required": true},
              {"name": "next", "type": "STRING", "required": true, "reference": {"collection": "links"}},
              {"name": "back", "type": "STRING", "reference": {"collection": "links"}}]}"#;
-const LABELS: &str = r#"{"name": "labels", "displayName": "Labels", "table": "label", "naturalKey": ["scope", "name"],
+const LABELS: &str = r#"{"name": "labels", "displayName": "Labels", "table": "label", "idPrefix": "xlb", "naturalKey": ["scope", "name"],
   "fields": [{"name": "scope", "type": "STRING", "required": true},
              {"name": "name", "type": "STRING", "required": true},
              {"name": "toolId", "type": "LOOKUP", "reference": {"collection": "tools"}}]}"#;
-const PARTS: &str = r#"{"name": "parts", "displayName": "Parts", "table": "part", "naturalKey": ["toolId", "name"],
+const PARTS: &str = r#"{"name": "parts", "displayName": "Parts", "table": "part", "idPrefix": "xpt", "naturalKey": ["toolId", "name"],
   "fields": [{"name": "toolId", "type": "MASTER_DETAIL", "required": true, "reference": {"collection": "tools"}},
              {"name": "name", "type": "STRING", "required": true}]}"#;
 
@@ -402,7 +402,7 @@ async fn optional_cycle_is_deferred(pool: PgPoolOptions, connect: PgConnectOptio
 }
 
 /// Kn-dev spec p3/05 C12: a config type that names a `github-token` credential by key.
-const DEPLOY_KEYS: &str = r#"{"name": "deploy-keys", "displayName": "Deploy keys", "table": "deploy_key",
+const DEPLOY_KEYS: &str = r#"{"name": "deploy-keys", "displayName": "Deploy keys", "table": "deploy_key", "idPrefix": "dpk",
   "naturalKey": ["name"],
   "fields": [{"name": "name", "type": "STRING", "required": true},
              {"name": "credential", "type": "STRING",

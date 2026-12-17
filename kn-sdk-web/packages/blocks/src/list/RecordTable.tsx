@@ -78,7 +78,7 @@ export function groupTestId(key: string | null): string {
 }
 
 const NO_EXTRA_COLUMNS: readonly ExtraColumn[] = [];
-const NUMERIC: ReadonlySet<string> = new Set(['integer', 'number', 'currency', 'percent']);
+const NUMERIC: ReadonlySet<string> = new Set(['integer', 'number', 'percent']);
 
 export function RecordTable({
   collection,

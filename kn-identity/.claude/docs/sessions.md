@@ -220,3 +220,7 @@ anything in it failed), one `tenant`/`ok` per `reloaded` tenant part with no fai
 | (review finding 5) purges only under the lock | `store::kv::tests::session_is_never_removed_without_the_user_lock`, `it::sessions::dead_session_is_purged_under_the_user_lock` |
 | `identity_pages::tests::new_pages_send_the_security_headers` | `pages::tests` |
 | `identity_settings::tests::post_logout_uris_are_validated`, `client_schema_post_logout_fields` | `clients::tests` |
+
+## Provider `sid` (kn-dev spec p10/14)
+
+A federated session records the provider's `sid` (capped length) so a back-channel logout token can name it; a session without one is reached only by `sub`. Impersonation tokens are grants, not sessions: see `impersonation.md`.

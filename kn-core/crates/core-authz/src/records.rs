@@ -111,6 +111,7 @@ impl Identity {
                 id: actor,
                 platform_admin: false,
                 via,
+                staff: None,
                 binding: None,
                 run: true,
             }),
@@ -158,8 +159,9 @@ impl Identity {
         self.resource.as_deref()
     }
 
-    /// The assertion's `capp` (kn-dev spec p6/09 C2): the client id of the connected app whose
-    /// token made the request, signed only on a `credential-source` route; `None` otherwise.
+    /// The assertion's `capp` (kn-dev spec p6/09 C2, p10/15 R15): the client id of the connected
+    /// app whose token made the request, signed on every route for an `app` token; `None`
+    /// otherwise.
     pub fn assertion_app(&self) -> Option<&str> {
         self.app.as_deref()
     }
@@ -191,6 +193,8 @@ struct User {
     platform_admin: bool,
     /// The verified `act` claim of a delegated assertion (kn-dev spec p5/01 C11).
     via: Option<Uuid>,
+    /// The staff user and `ro` of an `amr` `impersonation` assertion (kn-dev spec p10/14 R45).
+    staff: Option<core_identity_data::me::Staff>,
     /// The assertion's `nid` and `aid` (kn-dev spec p9/02 R26); `None` for a run, which reads
     /// its actor at the root.
     binding: Option<kn_service::assertion::Binding>,
@@ -225,10 +229,18 @@ pub enum RecordCaller {
 pub struct RecordGate {
     auth: Authenticator,
     db: Db,
+    apps: Option<Arc<dyn AppRealtime>>,
     authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
     settings: Option<kn_settings::Settings>,
     preparation: Option<Arc<kn_db::SecurityPreparationAuthority>>,
     views: Option<Arc<crate::views::Views>>,
+}
+
+/// Core's own view of the connected apps that may open the realtime socket (kn-dev spec p10/15
+/// R13), changed only in its `ConfigChanged` handler (rule 3).
+pub trait AppRealtime: Send + Sync {
+    /// Whether `client_id` is an active connected app of `tenant` with `realtime: true`.
+    fn admits(&self, tenant: kn_db::TenantId, client_id: &str) -> bool;
 }
 
 impl std::fmt::Debug for RecordGate {
@@ -243,11 +255,20 @@ impl RecordGate {
         Self {
             auth,
             db,
+            apps: None,
             authorization: None,
             settings: None,
             preparation: None,
             views: None,
         }
+    }
+
+    /// The registry of apps that may open the realtime socket (kn-dev spec p10/15 R13). Without
+    /// one no `app` caller opens it.
+    #[must_use]
+    pub fn with_apps(mut self, apps: Arc<dyn AppRealtime>) -> Self {
+        self.apps = Some(apps);
+        self
     }
 
     /// P5 (spec p2/24 §4): every authenticated request decides on a bundle at least as new as
@@ -833,13 +854,24 @@ impl Gate for RecordGate {
                     read = None;
                 }
             }
+            // Kn-dev spec p10/19 R1: the audit actor's kind follows the verified credential.
+            if let Some(principal) = &mut read {
+                principal.credential = identity.amr.map(kn_service::assertion::Amr::as_str);
+                // Kn-dev spec p10/14 R48: the request is the target's; the staff user rides along.
+                principal.staff = user.staff;
+            }
             match (read, user.via) {
                 (Some(principal), None) if principal.status == ACTIVE => Ok(RecordCaller::User(Box::new(principal))),
                 // Kn-dev spec p5/01 C11: the delegated principal is built once, here.
                 (Some(principal), Some(via)) if principal.status == ACTIVE => principal::delegate(tx, principal, via)
                     .await
                     .map_err(|e| ApiError::internal(&e))?
-                    .map(|principal| RecordCaller::User(Box::new(principal)))
+                    .map(|principal| {
+                        RecordCaller::User(Box::new(Principal {
+                            credential: identity.amr.map(kn_service::assertion::Amr::as_str),
+                            ..principal
+                        }))
+                    })
                     .ok_or_else(|| ApiError::forbidden("act for", "this install")),
                 _ => Err(ApiError::unauthorized()),
             }
@@ -883,6 +915,8 @@ impl Gate for RecordGate {
                     )
                 });
             let scope = crate::read_scope::with_reach(tx, collection, scope, max).await?;
+            // Kn-dev spec p10/11 R25: the defined keys the caller may not read.
+            let scope = crate::defined_read::with_denials(tx, caller, collection, scope).await?;
             // Kn-dev spec p9/07 R10, R14, R16, R17: a node admin's reach over the org tree.
             let at = (!tx.is_root()).then(|| (tx.tenant().as_uuid(), tx.node()));
             crate::read_scope::node_admin(at, caller, collection, operation, scope)
@@ -907,7 +941,20 @@ impl Gate for RecordGate {
     }
 
     fn record_scope_of(&self, name: &str) -> Option<core_api::record_scope::RecordPair> {
-        (name == crate::run_scope::FLOW_RUNS).then_some(crate::run_scope::PAIR)
+        match name {
+            crate::run_scope::FLOW_RUNS => Some(crate::run_scope::PAIR),
+            core_model::RECORD_TRANSITIONS => Some(crate::transition_scope::PAIR),
+            _ => None,
+        }
+    }
+
+    fn subject_of<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a Collection,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<(String, Uuid)>, ApiError>> {
+        Box::pin(crate::transition_scope::subject_of(tx, collection, id))
     }
 
     fn record_scope<'a>(
@@ -917,7 +964,11 @@ impl Gate for RecordGate {
         collection: &'a Collection,
         through: &'a core_api::record_scope::Through<'a>,
     ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
-        // Kn-dev spec p3/12 C6: the access stage's record scope of flow runs.
+        // Kn-dev spec p3/12 C6: the access stage's record scope of flow runs; kn-dev spec p10/01
+        // R28: the scope of a record's transitions.
+        if collection.name() == core_model::RECORD_TRANSITIONS {
+            return Box::pin(async move { crate::read_scope::transition_record_scope(caller, collection, through) });
+        }
         Box::pin(crate::read_scope::run_record_scope(caller, tx, collection, through))
     }
 
@@ -1038,6 +1089,27 @@ impl Gate for RecordGate {
         identity.credential.clone()
     }
 
+    fn admit_socket(&self, identity: &Identity) -> Result<(), ApiError> {
+        match identity.amr {
+            Some(kn_service::assertion::Amr::Oidc) => Ok(()),
+            // Kn-dev spec p10/15 R13: an app's token opens the socket only when its app is active
+            // and has `realtime`; the assertion's `capp` names it.
+            Some(kn_service::assertion::Amr::App)
+                if identity
+                    .app
+                    .as_deref()
+                    .is_some_and(|client| self.apps.as_ref().is_some_and(|a| a.admits(identity.tenant.id, client))) =>
+            {
+                Ok(())
+            }
+            _ => Err(ApiError::new(
+                axum::http::StatusCode::FORBIDDEN,
+                "FORBIDDEN",
+                "This credential may not open the realtime socket",
+            )),
+        }
+    }
+
     fn refresh_identity<'a>(&'a self, identity: &'a Identity) -> BoxFuture<'a, Result<Option<Identity>, ApiError>> {
         Box::pin(async move {
             let mut refreshed = identity.clone();
@@ -1070,6 +1142,42 @@ impl Gate for RecordGate {
         !prepares(collection) && !ui_input(collection) && !guards_metadata(collection)
     }
 
+    fn group_write_refused(
+        &self,
+        identity: &Identity,
+        collection: &str,
+        operation: core_api::records::Operation,
+    ) -> Result<(), ApiError> {
+        // Kn-dev spec p10/02 R8: the refusals `begin_write` makes before it takes a transaction,
+        // for a write that runs in the request's own.
+        if identity.run {
+            return Err(ApiError::forbidden(operation.action(), collection));
+        }
+        if identity.is_delegated() && crate::agent_tier::plan_collection(collection) {
+            let planned = match operation {
+                core_api::records::Operation::Create => Some("createRecord"),
+                core_api::records::Operation::Update => Some("patchRecord"),
+                core_api::records::Operation::Delete => Some("deleteRecord"),
+                core_api::records::Operation::Read => None,
+            };
+            return Err(crate::agent_tier::collection_needs_approval(collection, planned));
+        }
+        if identity.is_delegated() && (prepares(collection) || crate::delegated::record_route_refuses(collection)) {
+            return Err(ApiError::forbidden(operation.action(), collection));
+        }
+        Ok(())
+    }
+
+    fn principal(&self, identity: &Identity) -> Option<String> {
+        // Kn-dev spec p10/02 R16: an idempotency key belongs to the user and the install a
+        // delegated request acts through.
+        let user = identity.user?.id;
+        Some(match identity.via() {
+            Some(via) => format!("{user}:{via}"),
+            None => user.to_string(),
+        })
+    }
+
     fn current(&self, identity: &Identity, collection: &Collection) -> bool {
         self.authorization.as_ref().is_none_or(|authorization| {
             identity.user.is_some() && authorization.current(identity.tenant.id, collection)
@@ -1089,6 +1197,8 @@ impl Gate for RecordGate {
             kn_service::assertion::Amr::Delegated => None,
             // An app acting for a user is held like a PAT (kn-dev spec p5/08 C17).
             kn_service::assertion::Amr::App => Some(core_events::invitations::Initiator::Pat { tenant_id, user_id }),
+            // A staff impersonation mints no invitation (kn-dev spec p10/14 R47).
+            kn_service::assertion::Amr::Impersonation => None,
         }
     }
 
@@ -1208,12 +1318,80 @@ impl Gate for RecordGate {
         })
     }
 
+    /// Kn-dev spec p10/19 R12: the record-read touch of a get by a profile marked
+    /// `reads-and-writes`, coalesced per `audit.touch.read-window-seconds`.
+    fn record_read<'a>(
+        &'a self,
+        identity: &'a Identity,
+        pipeline: &'a core_metadata::Pipeline,
+        rows: core_api::records::NodeRows,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            let (Some(touch), Some(actor)) = (rows.touch, rows.actor.as_ref()) else {
+                return Ok(());
+            };
+            if identity.run {
+                return Ok(());
+            }
+            let tenant = identity.tenant.id;
+            let (min, max, default) = core_metadata::touch::READ_WINDOW_BOUNDS;
+            let seconds = match &self.settings {
+                Some(settings) => settings
+                    .tenant(tenant)
+                    .await
+                    .map_err(|e| ApiError::busy(&e.to_string()))?
+                    .u64_or(core_metadata::touch::READ_WINDOW, default),
+                None => default,
+            }
+            .clamp(min, max);
+            let emitter = pipeline.emitter();
+            // Fails closed: a touch that is due and no audit log to take it is a `503`.
+            let Some(queue) = emitter.audit() else {
+                return Err(ApiError::busy("the audit log is not wired"));
+            };
+            let mut tx = self
+                .db
+                .begin_tenant(&identity.tenant.scope(), self.binding(identity))
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?;
+            let pending = match core_metadata::touch::record_read(
+                queue,
+                &mut tx,
+                actor,
+                touch,
+                &rows.collection,
+                rows.correlation.as_deref(),
+                rows.client.as_ref(),
+                seconds,
+            )
+            .await
+            {
+                Ok(pending) => pending,
+                Err(error) => {
+                    let _ = tx.rollback().await;
+                    return Err(ApiError::from(error));
+                }
+            };
+            emitter
+                .outbox()
+                .commit(tx, pending)
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?;
+            Ok(())
+        })
+    }
+
     fn actor(&self, caller: &RecordCaller) -> Option<Actor> {
         match caller {
             RecordCaller::User(principal) => Some(Actor::User {
                 tenant_id: principal.tenant_id,
                 user_id: principal.user_id,
-                via: principal.via(),
+                // Kn-dev spec p10/14 R48: `changedVia` is the staff user on an impersonation.
+                via: principal.via().or(principal.staff.map(|staff| staff.actor)),
+                credential: match principal.staff {
+                    Some(staff) if staff.read_only => Some(core_metadata::Amr::ImpersonationReadOnly),
+                    _ => principal.credential.and_then(core_metadata::Amr::of_name),
+                },
             }),
             RecordCaller::Guest { tenant } => Some(Actor::Guest { tenant_id: *tenant }),
             RecordCaller::Anonymous => None,
@@ -1550,6 +1728,7 @@ impl core_metadata::UserAuthorization for VerifiedUser {
             Some(kn_service::assertion::Amr::Service) => core_metadata::Amr::Service,
             Some(kn_service::assertion::Amr::Delegated) => core_metadata::Amr::Delegated,
             Some(kn_service::assertion::Amr::App) => core_metadata::Amr::App,
+            Some(kn_service::assertion::Amr::Impersonation) => core_metadata::Amr::Impersonation,
             Some(kn_service::assertion::Amr::Pat) | None => core_metadata::Amr::Pat,
         }
     }
@@ -2060,7 +2239,16 @@ impl AccessHook for CedarPermission {
                         return Err(deny("not-tenant-tx"));
                     };
                     let input = context.pipeline.input_only(crate::flow_launch::FLOW_RUNS);
-                    crate::flow_launch::decide(tenant_tx, principal, &reach, body, input, cap).await?;
+                    crate::flow_launch::decide(
+                        tenant_tx,
+                        principal,
+                        &reach,
+                        body,
+                        input,
+                        &context.collection.prefixes,
+                        cap,
+                    )
+                    .await?;
                     // The run's own hooks go on; a launch names no reference a member hangs on.
                     return Ok(());
                 }
@@ -2090,6 +2278,7 @@ impl RecordGate {
         // as many concurrent requests as the pool has connections would each wait for a
         // second until the acquire timeout.
         let via = crate::caller::delegated_via(&assertion).map_err(refusal)?;
+        let staff = crate::caller::impersonation_staff(&assertion).map_err(refusal)?;
         let user = match assertion.subject {
             Some(id) => {
                 // Kn-dev spec p9/02 R26: `sub` comes with `nid` and `aid`, and the grant
@@ -2099,11 +2288,13 @@ impl RecordGate {
                     id,
                     // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
                     platform_admin: via.is_none()
+                        && staff.is_none()
                         && binding.is_root(tenant.id.as_uuid())
                         && principal::grant_held(&self.db, tenant.id, id)
                             .await
                             .map_err(|e| ApiError::busy(&e.to_string()))?,
                     via,
+                    staff,
                     binding: Some(binding),
                     run: false,
                 })

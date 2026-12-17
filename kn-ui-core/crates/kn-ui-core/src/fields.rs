@@ -29,7 +29,7 @@ pub(crate) const RENDERERS: [&str; 18] = [
     "datetime",
     "json",
     "reference",
-    "currency",
+    "money",
     "percent",
     "phone",
     "email",
@@ -38,8 +38,99 @@ pub(crate) const RENDERERS: [&str; 18] = [
     "geolocation",
 ];
 
-/// The part of a `currency` control holding the amount; a companion suffix never starts with `$`.
-pub(crate) const AMOUNT: &str = "$amount";
+/// The part of a `money` control holding the amount (spec p10/03 R33): the control is the one
+/// object `{amount, currency}` of the wire value, both parts text.
+pub(crate) const AMOUNT: &str = "amount";
+/// The part of a `money` control holding the currency's code.
+pub(crate) const CURRENCY: &str = "currency";
+
+/// A `money` field's currency rule (`money.currency`, spec p10/03 R2): the fixed code, or the
+/// codes a variable field allows (empty: every active currency).
+pub(crate) struct MoneyRule {
+    pub(crate) fixed: Option<String>,
+    pub(crate) allowed: Vec<String>,
+}
+
+pub(crate) fn money_rule(field: &Value) -> MoneyRule {
+    let currency = &field["money"]["currency"];
+    let fixed = (str_of(currency, "mode") == Some("fixed"))
+        .then(|| str_of(currency, "code").map(str::to_owned))
+        .flatten();
+    let allowed = currency["allowed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|code| code.as_str().map(str::to_owned))
+        .collect();
+    MoneyRule { fixed, allowed }
+}
+
+/// The served `currencies` rows (`code`, `exponent`, `name`, `symbol`, `active`) the manifest
+/// carries (spec p10/03 R35).
+pub(crate) fn currency_rows<'a>(env: &'a Env<'_>) -> &'a [Value] {
+    env.manifest
+        .get("currencies")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// A currency's exponent (digits after the point), from the served rows.
+pub(crate) fn exponent_of(env: &Env<'_>, code: &str) -> Option<u64> {
+    currency_rows(env)
+        .iter()
+        .find(|row| str_of(row, "code") == Some(code))
+        .and_then(|row| row.get("exponent")?.as_u64())
+}
+
+/// The digits after the point of an amount's text (`"12.50"` is 2, `"1200"` is 0).
+pub(crate) fn fraction_digits(amount: &str) -> usize {
+    amount
+        .split_once('.')
+        .map_or(0, |(_, fraction)| fraction.len())
+}
+
+/// A money value's `(amount, currency)` when it is the wire object with both.
+pub(crate) fn money_parts(value: &Value) -> Option<(&str, &str)> {
+    Some((
+        value.get("amount")?.as_str()?,
+        value.get("currency")?.as_str()?,
+    ))
+}
+
+/// `amount` with exactly `exponent` fraction digits, or `None` when a non-zero digit lies beyond
+/// them (spec p10/03 R6: exact, never rounded). Extra zero digits are dropped.
+pub(crate) fn amount_at(amount: &str, exponent: usize) -> Option<String> {
+    let (whole, fraction) = amount.split_once('.').unwrap_or((amount, ""));
+    if fraction.len() > exponent && fraction[exponent..].bytes().any(|b| b != b'0') {
+        return None;
+    }
+    let mut fraction: String = fraction.chars().take(exponent).collect();
+    while fraction.len() < exponent {
+        fraction.push('0');
+    }
+    let text = if exponent == 0 {
+        whole.to_owned()
+    } else {
+        format!("{whole}.{fraction}")
+    };
+    // `-0` is `0`.
+    let zero = text.bytes().all(|b| matches!(b, b'0' | b'.' | b'-'));
+    Some(if zero {
+        text.trim_start_matches('-').to_owned()
+    } else {
+        text
+    })
+}
+
+/// Whether `text` is `^-?[0-9]+(\.[0-9]+)?$`, the wire amount's form.
+pub(crate) fn is_amount(text: &str) -> bool {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let (whole, fraction) = digits
+        .split_once('.')
+        .map_or((digits, None), |(w, f)| (w, Some(f)));
+    let all = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    all(whole) && fraction.is_none_or(all)
+}
 
 pub(crate) fn fields_of(schema: &Value) -> &[Value] {
     schema["fields"].as_array().map_or(&[], Vec::as_slice)
@@ -427,12 +518,12 @@ fn number_text(value: f64) -> String {
 
 /// A field's JSON value as its control's value: text for most renderers, a boolean for
 /// `checkbox`, an id or null for `reference`, a list for `multi_picklist`, parts (an object of
-/// texts) for `currency` (`$amount` and each companion) and `geolocation`. A `datetime` is the
+/// texts) for `money` (`amount` and `currency`) and `geolocation`. A `datetime` is the
 /// local `YYYY-MM-DDTHH:mm` in `zone`.
 pub(crate) fn to_control_value(
     renderer: &str,
     value: &Value,
-    companions: &Map<String, Value>,
+    _companions: &Map<String, Value>,
     zone: &str,
 ) -> Value {
     match renderer {
@@ -445,13 +536,13 @@ pub(crate) fn to_control_value(
                 .cloned()
                 .collect(),
         ),
-        "currency" => {
-            let mut parts = Map::new();
-            parts.insert(AMOUNT.to_owned(), Value::from(as_text(Some(value))));
-            for (suffix, companion) in companions {
-                parts.insert(suffix.clone(), Value::from(as_text(Some(companion))));
-            }
-            Value::Object(parts)
+        "money" => {
+            // The wire object's parts, each as text; a null is two empty texts.
+            let part = |name: &str| as_text(value.get(name));
+            object([
+                (AMOUNT, Value::from(part(AMOUNT))),
+                (CURRENCY, Value::from(part(CURRENCY))),
+            ])
         }
         "geolocation" => {
             let point = geo_point(value);
@@ -583,6 +674,140 @@ fn number_of(field: &Value, name: &str) -> Option<f64> {
     field.get(name).and_then(Value::as_f64)
 }
 
+/// The currency a `money` control shows: a fixed field's code, else the typed one when it is a
+/// code.
+pub(crate) fn money_code(field: &Value, control: &Value) -> Option<String> {
+    money_rule(field).fixed.or_else(|| {
+        let typed = control.get(CURRENCY)?.as_str()?.trim();
+        (!typed.is_empty()).then(|| typed.to_owned())
+    })
+}
+
+/// A `money` control's amount step and digits from the currency's exponent: `{step, digits}`,
+/// `null` while no currency (or no served row) names one.
+pub(crate) fn money_amount(env: &Env<'_>, field: &Value, control: &Value) -> Value {
+    let Some(exponent) = money_code(field, control).and_then(|code| exponent_of(env, &code)) else {
+        return Value::Null;
+    };
+    let step = if exponent == 0 {
+        "1".to_owned()
+    } else {
+        format!("0.{}1", "0".repeat(exponent as usize - 1))
+    };
+    object([
+        ("step", Value::from(step)),
+        ("digits", Value::from(exponent)),
+    ])
+}
+
+/// The currency picker of a `money` control (spec p10/03 R33): a fixed field shows its code, not
+/// editable; a variable one the active served currencies, narrowed by `money.currency.allowed`.
+pub(crate) fn money_picker(env: &Env<'_>, field: &Value) -> Value {
+    let rule = money_rule(field);
+    let rows = currency_rows(env).iter().filter(|row| match &rule.fixed {
+        Some(code) => str_of(row, "code") == Some(code),
+        None => {
+            row["active"] != Value::Bool(false)
+                && (rule.allowed.is_empty()
+                    || str_of(row, "code").is_some_and(|c| rule.allowed.iter().any(|a| a == c)))
+        }
+    });
+    let mut currencies: Vec<Value> = rows
+        .map(|row| {
+            object([
+                ("code", row.get("code").cloned().unwrap_or(Value::Null)),
+                ("symbol", row.get("symbol").cloned().unwrap_or(Value::Null)),
+                ("name", row.get("name").cloned().unwrap_or(Value::Null)),
+                (
+                    "exponent",
+                    row.get("exponent").cloned().unwrap_or(Value::Null),
+                ),
+            ])
+        })
+        .collect();
+    if let Some(code) = &rule.fixed
+        && currencies.is_empty()
+    {
+        currencies.push(object([("code", Value::from(code.clone()))]));
+    }
+    object([
+        ("fixed", Value::Bool(rule.fixed.is_some())),
+        ("editable", Value::Bool(rule.fixed.is_none())),
+        ("currencies", Value::Array(currencies)),
+    ])
+}
+
+/// A typed `money` value that keeps to the currency's exponent: an amount with a digit beyond
+/// it is refused as typed (the previous amount stays), never rounded (spec p10/03 R33).
+pub(crate) fn money_typed(env: &Env<'_>, field: &Value, previous: &Value, next: Value) -> Value {
+    let Some(code) = money_code(field, &next) else {
+        return next;
+    };
+    let typed = next.get(AMOUNT).and_then(Value::as_str).unwrap_or_default();
+    match exponent_of(env, &code) {
+        Some(exponent)
+            if fraction_digits(typed) > exponent as usize
+                || (exponent == 0 && typed.contains('.')) =>
+        {
+            let mut kept = next.clone();
+            kept[AMOUNT] = Value::from(as_text(previous.get(AMOUNT)));
+            kept
+        }
+        _ => next,
+    }
+}
+
+/// The client check's failure builder: a message key and its values.
+type Failer<'a> = dyn Fn(&str, &[(&str, Value)]) -> Converted + 'a;
+
+/// A `money` control's value as the wire object `{amount, currency}` (spec p10/03 R33): the
+/// amount text is the form's digits only up to the currency's exponent (a non-zero digit beyond
+/// it is refused, never rounded) and prints with exactly them. A fixed field takes its code; the
+/// server's checks (R6) stay authoritative.
+fn money_from_control(
+    env: &Env<'_>,
+    field: &Value,
+    required: bool,
+    amount: &str,
+    typed: &str,
+    fail: &Failer<'_>,
+) -> Converted {
+    let rule = money_rule(field);
+    if amount.is_empty() {
+        return if required {
+            fail("blocks.check.required", &[])
+        } else {
+            ok(Value::Null)
+        };
+    }
+    if !is_amount(amount) {
+        return fail("blocks.check.number", &[]);
+    }
+    let code = rule.fixed.clone().unwrap_or_else(|| typed.to_owned());
+    if !(code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase())) {
+        return fail("blocks.check.currencyCode", &[]);
+    }
+    if rule.fixed.is_none() && !rule.allowed.is_empty() && !rule.allowed.contains(&code) {
+        return fail("blocks.check.currencyCode", &[]);
+    }
+    let amount = match exponent_of(env, &code) {
+        Some(exponent) => match amount_at(amount, exponent as usize) {
+            Some(exact) => exact,
+            None => {
+                return fail(
+                    "blocks.check.moneyScale",
+                    &[("digits", Value::from(exponent))],
+                );
+            }
+        },
+        None => amount.to_owned(),
+    };
+    ok(object([
+        (AMOUNT, Value::from(amount)),
+        (CURRENCY, Value::from(code)),
+    ]))
+}
+
 /// A control's value as the field's JSON value, with the client checks of the field definition
 /// (required, length, pattern, range). The server stays the judge.
 pub(crate) fn from_control_value(
@@ -644,45 +869,8 @@ pub(crate) fn from_control_value(
                 .unwrap_or_default()
                 .trim()
         };
-        if renderer == "currency" {
-            let mut companions = Map::new();
-            for (name, raw) in parts {
-                if name == AMOUNT {
-                    continue;
-                }
-                let code = raw.as_str().unwrap_or_default().trim();
-                if !code.is_empty()
-                    && !(code.len() == 3 && code.bytes().all(|b| b.is_ascii_uppercase()))
-                {
-                    return fail("blocks.check.currencyCode", &[]);
-                }
-                companions.insert(
-                    companion_attribute(field, name),
-                    if code.is_empty() {
-                        Value::Null
-                    } else {
-                        Value::from(code)
-                    },
-                );
-            }
-            let amount = part(AMOUNT);
-            if amount.is_empty() {
-                return if required {
-                    fail("blocks.check.required", &[])
-                } else {
-                    Converted::Ok {
-                        value: Value::Null,
-                        companions,
-                    }
-                };
-            }
-            let Some(number) = js_number_of(amount) else {
-                return fail("blocks.check.number", &[]);
-            };
-            return range(number).unwrap_or(Converted::Ok {
-                value: decimal(amount, number),
-                companions,
-            });
+        if renderer == "money" {
+            return money_from_control(env, field, required, part(AMOUNT), part(CURRENCY), &fail);
         }
         let (latitude, longitude) = (part("latitude"), part("longitude"));
         if latitude.is_empty() && longitude.is_empty() {
@@ -750,7 +938,7 @@ pub(crate) fn from_control_value(
     }
     let text = as_text(Some(control));
     match renderer {
-        "integer" | "number" | "percent" | "currency" => {
+        "integer" | "number" | "percent" => {
             let Some(number) = js_number_of(&text) else {
                 return fail("blocks.check.number", &[]);
             };
@@ -830,5 +1018,22 @@ mod tests {
         assert!(!matches_pattern("[A-Z]{2}\\d+", "ab12"));
         assert!(matches_pattern("(?=x)y", "anything"));
         assert!(matches_pattern("\\p{L}+", "héllo"));
+    }
+
+    /// Spec p10/03 R33, R6: an amount keeps to the exponent exactly; extra zeros are the same
+    /// value, any other digit beyond is refused; `-0` is `0`.
+    #[test]
+    fn a_money_amount_keeps_to_its_exponent() {
+        assert_eq!(amount_at("12.5", 2).as_deref(), Some("12.50"));
+        assert_eq!(amount_at("12.500", 2).as_deref(), Some("12.50"));
+        assert_eq!(amount_at("5.0", 0).as_deref(), Some("5"));
+        assert_eq!(amount_at("1.234", 3).as_deref(), Some("1.234"));
+        assert_eq!(amount_at("0.5", 0), None);
+        assert_eq!(amount_at("1.234", 2), None);
+        assert_eq!(amount_at("-0.00", 2).as_deref(), Some("0.00"));
+        assert!(is_amount("-12.50") && is_amount("7"));
+        assert!(!is_amount("1e3") && !is_amount("+1") && !is_amount("1.") && !is_amount(""));
+        assert_eq!(fraction_digits("12.50"), 2);
+        assert_eq!(fraction_digits("1200"), 0);
     }
 }

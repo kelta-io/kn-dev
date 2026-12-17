@@ -1,0 +1,13 @@
+language js;
+
+// Kn-dev spec p10/09 R6: no ad hoc id parsing. A regular expression that reads a UUID's shape is
+// an id codec; ids go through `@kn/sdk`'s `ids.ts` (`isWireId`, `decodeWireId`). A claim or a
+// client-chosen id that really is a UUID is listed in biome.json's overrides with its reason.
+`$re` where {
+  $re <: r"/.*\[0-9a-fA?-?F?\]\{8\}.*",
+  register_diagnostic(
+    span = $re,
+    message = "A UUID regular expression is an ad hoc id codec: use isWireId/decodeWireId from @kn/sdk (spec p10/09 R6).",
+    severity = "error"
+  )
+}

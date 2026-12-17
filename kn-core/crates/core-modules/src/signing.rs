@@ -262,6 +262,7 @@ impl Rings {
         if self.inner.registry.get().is_some() {
             return Ok(());
         }
+        self.warm_keys().await;
         for purpose in Purpose::ALL {
             let mut tx = self.inner.db.begin_platform(FILL_TX).await?;
             let added = keys::fill(&mut tx, &self.inner.keys, purpose).await?;
@@ -281,7 +282,19 @@ impl Rings {
         Ok(())
     }
 
+    /// Fills the key cache with the platform's vault keys before a transaction seals or opens a
+    /// ring's envelope (kn-dev spec p10/18 R16): the seal and open paths read the cache only. A
+    /// failure is left to the seal or open that needs the key, which names it.
+    async fn warm_keys(&self) {
+        let keys = &self.inner.keys;
+        let _ = keys
+            .ensure_seal(core_protection::Owner::Platform, core_protection::PURPOSE_VAULT)
+            .await;
+        let _ = keys.ensure_owner(core_protection::Owner::Platform).await;
+    }
+
     async fn read_all(&self) -> Result<Loaded, LoadError> {
+        self.warm_keys().await;
         let mut tx = self.inner.db.begin_platform(LOAD_TX).await?;
         let loaded = read(&mut tx, &self.inner.keys).await?;
         tx.commit().await?;

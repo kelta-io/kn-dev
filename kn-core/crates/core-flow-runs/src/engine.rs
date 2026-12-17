@@ -34,7 +34,8 @@ use uuid::Uuid;
 use crate::module_tasks;
 use crate::store::{self, Child, End, NewRun, Parked, Position, Run, Step};
 use crate::tools::{
-    ApiAnswer, ApiCall, ApiEntry, ModuleAnswer, ModuleEntry, ModuleTool, StepTool, Tool, ToolCall, Tools,
+    ApiAnswer, ApiCall, ApiEntry, ConnectorAnswer, ConnectorEntry, ConnectorTool, ModuleAnswer, ModuleEntry,
+    ModuleTool, StepTool, Tool, ToolCall, Tools,
 };
 use crate::{INVOKE, RunLimits, STEP_KIND};
 
@@ -46,6 +47,10 @@ const MODULE: &str = "module";
 
 /// The tool kind of an API's operation, which kn-core's API caller sends (kn-dev spec p6/10 C3).
 const API_OPERATION: &str = "api-operation";
+/// The `flow-tools` kind of a connector operation (kn-dev spec p10/16 R25).
+const CONNECTOR_OPERATION: &str = "connector-operation";
+/// The signal a connector request's terminal status sends to the run that waits on it (R26).
+pub const CONNECTOR_RESULT: &str = "connector-result";
 /// The most definitions the engine keeps (flow versions never change, C3).
 const DEFINITIONS_KEPT: usize = 512;
 
@@ -251,6 +256,8 @@ enum Called {
     Module(Arc<dyn ModuleTool>, Box<ModuleEntry>),
     /// An API's operation, prepared in the step's transaction (kn-dev spec p6/10 C7).
     Api(Box<dyn ApiCall>),
+    /// A connector's operation (kn-dev spec p10/16 R25).
+    Connector(Arc<dyn ConnectorTool>, Box<ConnectorEntry>),
 }
 
 impl Called {
@@ -682,7 +689,7 @@ impl Inner {
                 if let Some(payload) =
                     store::take_pending(tx, ctx.run.root(), name, key.as_deref(), ctx.step_id).await?
                 {
-                    let action = interpret::resumed(&ctx.state, &ctx.raw, Some(payload), &ctx.limits.state);
+                    let action = resumed_action(ctx, Some(payload));
                     return self.act(tx, ctx, action).await;
                 }
                 let until = timeout_seconds
@@ -735,7 +742,7 @@ impl Inner {
         let Some(ctx) = self.ctx(tx, run, sequence, limits).await? else {
             return Ok(());
         };
-        let action = interpret::resumed(&ctx.state, &ctx.raw, payload, &ctx.limits.state);
+        let action = resumed_action(&ctx, payload);
         self.act(tx, &ctx, action).await
     }
 
@@ -911,6 +918,15 @@ impl Inner {
             error: error_json.as_ref(),
             resume,
         };
+        // Kn-dev spec p10/16 R26: a run that ends while it waits for connector results cancels
+        // their `PENDING` requests (before its waits are cleared).
+        let awaited = store::awaited_requests(tx, run.id, CONNECTOR_RESULT).await?;
+        if !awaited.is_empty()
+            && let Some(runtime) = self.tools.connector()
+            && let Err(why) = runtime.cancel(tx, &awaited).await
+        {
+            tracing::warn!(error = %why, run = %run.id, "a connector request could not be cancelled with its run");
+        }
         if !store::finish(tx, run.id, end).await? {
             return Ok(());
         }
@@ -976,6 +992,9 @@ impl Inner {
         }
         if tool.kind == API_OPERATION {
             return self.api_task(tx, job, ctx, key, &tool, parameters).await;
+        }
+        if tool.kind == CONNECTOR_OPERATION {
+            return self.connector_task(tx, job, ctx, key, &tool, parameters).await;
         }
         let step_tool = self.tools.get_step(key);
         let listed = || -> Vec<String> {
@@ -1112,6 +1131,45 @@ impl Inner {
         let call_id = store::begin_attempt(tx, ctx.run.id, ctx.step_id).await?;
         Ok(Stepped::Call(InlineCall {
             tool: Called::Api(prepared),
+            parameters,
+            step_id: ctx.step_id,
+            call_id,
+            timeout,
+            token: ctx.run.wake.unwrap_or_default(),
+        }))
+    }
+
+    /// A `connector-operation` task (kn-dev spec p10/16 R25, R26): the connector runtime makes the
+    /// call outside the step's transaction; with `await: true` a `PENDING` request parks the step
+    /// as a wait for the signal `connector-result`.
+    async fn connector_task(
+        &self,
+        tx: &mut TenantTx<'_>,
+        job: &Job,
+        ctx: &Ctx,
+        key: &str,
+        tool: &store::ToolRow,
+        parameters: Value,
+    ) -> Result<Stepped, JobError> {
+        let Some(runtime) = self.tools.connector() else {
+            let error = FlowError::new(errors::TASK_FAILED, format!("no engine runs the tool {key} yet"));
+            self.route(tx, ctx, error).await?;
+            return Ok(Stepped::Done);
+        };
+        let entry = ConnectorEntry {
+            key: key.to_owned(),
+            connector: tool.connector.clone().unwrap_or_default(),
+            operation: tool.operation.clone().unwrap_or_default(),
+            timeout_seconds: ctx.state.get("timeoutSeconds").and_then(Value::as_u64),
+            key_attempt: u32::try_from(ctx.run.key_attempt).unwrap_or(1).max(1),
+            await_result: ctx.state.get("await").and_then(Value::as_bool).unwrap_or(false),
+        };
+        let budget = job.policy.timeout.saturating_sub(Duration::from_secs(30));
+        let seconds = entry.timeout_seconds.unwrap_or(DEFAULT_TASK_TIMEOUT);
+        let timeout = Duration::from_secs(seconds.max(1)).min(budget.max(Duration::from_secs(1)));
+        let call_id = store::begin_attempt(tx, ctx.run.id, ctx.step_id).await?;
+        Ok(Stepped::Call(InlineCall {
+            tool: Called::Connector(runtime, Box::new(entry)),
             parameters,
             step_id: ctx.step_id,
             call_id,
@@ -1257,7 +1315,7 @@ impl Inner {
         let until = tokio::time::Instant::now() + call.timeout;
         // Kn-dev spec p4/04 C4, C6: a module call's id is the attempt's, so a retry is a new call.
         let call_id = match &call.tool {
-            Called::Tool(_) | Called::Api(_) => call.call_id,
+            Called::Tool(_) | Called::Api(_) | Called::Connector(..) => call.call_id,
             Called::Module(_, entry) => module_tasks::attempt_call_id(call.call_id, entry.attempt),
         };
         let tool_call = ToolCall {
@@ -1284,6 +1342,8 @@ impl Inner {
         let module = matches!(call.tool, Called::Module(..));
         // Kn-dev spec p6/10 C13: an API call the tenant's budget deferred, and when it runs again.
         let mut deferred: Option<Duration> = None;
+        // Kn-dev spec p10/16 R26: the request the step waits for, and its wait's timeout.
+        let mut awaiting: Option<(String, Option<u64>)> = None;
         // `Ok(None)` is a module's `202`: the step waits for its task.
         let result: Result<Option<Value>, FlowError> = match call.tool {
             Called::Tool(tool) => tokio::time::timeout_at(until, tool.call(tool_call))
@@ -1307,6 +1367,20 @@ impl Inner {
                     Ok(None)
                 }
             },
+            Called::Connector(runtime, entry) => {
+                match tokio::time::timeout_at(until, runtime.call(&entry, tool_call)).await {
+                    Err(_) => Err(timed_out()),
+                    Ok(Err(error)) => Err(error),
+                    Ok(Ok(ConnectorAnswer::Output(output))) => Ok(Some(output)),
+                    Ok(Ok(ConnectorAnswer::Awaiting {
+                        request_id,
+                        timeout_seconds,
+                    })) => {
+                        awaiting = Some((request_id, timeout_seconds));
+                        Ok(None)
+                    }
+                }
+            }
         };
         let limits = RunLimits::of(&self.settings, job.tenant.id()).await;
         let mut tx = self.db.begin_tenant(&job.tenant, job.binding()).await?;
@@ -1338,6 +1412,16 @@ impl Inner {
         }
         let sequence = run.step_count;
         if let Some(ctx) = self.ctx(&mut tx, run, sequence, limits).await? {
+            if let Some((request, timeout_seconds)) = awaiting {
+                // R26: the wait takes a result delivered before it started, at once.
+                let wait = Wait::Signal {
+                    name: CONNECTOR_RESULT.to_owned(),
+                    key: Some(request),
+                    timeout_seconds,
+                };
+                Box::pin(self.park(&mut tx, &ctx, wait)).await?;
+                return self.done(job, tx).await;
+            }
             match settle_call(result, task) {
                 CallEnd::Complete { value, cancel } => {
                     if let Some(task) = cancel {
@@ -1810,6 +1894,17 @@ fn settle_call(result: Result<Option<Value>, FlowError>, task: Option<module_tas
             Err(error) => CallEnd::Raise { error, cancel: None },
         },
         (Err(error), _) => CallEnd::Raise { error, cancel: pending },
+    }
+}
+
+/// The action of a wait that ended with `payload`. A task that waited for a connector's result
+/// (kn-dev spec p10/16 R26) completes with the payload as its result, so `resultSelector` and
+/// `resultPath` apply; a wait state writes it at its `resultPath`.
+fn resumed_action(ctx: &Ctx, payload: Option<Value>) -> Action {
+    let task = ctx.state.get("type").and_then(Value::as_str) == Some("task");
+    match payload {
+        Some(payload) if task => interpret::complete(&ctx.state, &ctx.raw, payload, &ctx.limits.state),
+        payload => interpret::resumed(&ctx.state, &ctx.raw, payload, &ctx.limits.state),
     }
 }
 

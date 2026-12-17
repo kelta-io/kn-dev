@@ -8,6 +8,12 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
+import {
+  currentImpersonation,
+  endImpersonation,
+  startImpersonation,
+  subscribeImpersonation,
+} from '../auth/impersonation.ts';
 import { createIssuerClient } from '../auth/issuerClient.ts';
 import { reauthenticate } from '../auth/login.ts';
 import { signOut } from '../auth/logout.ts';
@@ -23,6 +29,7 @@ import type { BootState } from '../boot/machine.ts';
 import { forgetSafeMode, withSafeModeParam } from '../boot/safeMode.ts';
 import { workspaceRoot } from '../boot/tenant.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
+import { ImpersonationBanner } from '../chrome/ImpersonationBanner.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
 import { SafeModeBanner } from '../chrome/safeMode.tsx';
 import { type createMessageCatalog, messageResolver } from '../i18n/messages.ts';
@@ -66,10 +73,13 @@ export function Workspace({
   state,
   deps,
   catalog,
+  reboot,
 }: {
   readonly state: ReadyState;
   readonly deps: AppDeps;
   readonly catalog: MessageCatalog;
+  /** Boots again in place (the page is not reloaded, so the tab's memory stays). */
+  readonly reboot?: () => void;
 }): ReactNode {
   const { config, workspace, session } = state;
   const slug = workspace.slug;
@@ -100,6 +110,20 @@ export function Workspace({
   );
   const queryClient = useMemo(() => createQueryClient(), []);
 
+  // Kn-dev spec p10/14 R50: starting or ending an impersonation changes who this tab is, so the
+  // shell boots again in place (a page load would lose the token, which lives in this tab's memory
+  // only). The same follows an impersonation that ended on its own (`createApiSession`'s 401).
+  const acting = loads.principal.impersonation !== undefined;
+  useEffect(
+    () =>
+      subscribeImpersonation(() => {
+        if ((currentImpersonation() !== null) !== acting) {
+          reboot?.();
+        }
+      }),
+    [acting, reboot],
+  );
+
   const watcher = useMemo(
     () =>
       new ManifestWatcher({
@@ -127,6 +151,17 @@ export function Workspace({
     };
   }, [watcher]);
 
+  const issuer = useMemo(
+    () =>
+      createIssuerClient(config, slug, {
+        fetch: deps.fetch,
+        timeoutMs: deps.timeoutMs,
+        accessToken: () => session.accessToken(),
+        actorAccessToken: () => session.actorAccessToken?.() ?? session.accessToken(),
+      }),
+    [config, slug, deps, session],
+  );
+
   const shell = useMemo<ShellValue>(
     () => ({
       config,
@@ -140,11 +175,7 @@ export function Workspace({
       menus: loads.menus,
       favorites: loads.favorites,
       slotAssignments: loads.slotAssignments,
-      issuer: createIssuerClient(config, slug, {
-        fetch: deps.fetch,
-        timeoutMs: deps.timeoutMs,
-        accessToken: () => session.accessToken(),
-      }),
+      issuer,
       apiFor: deps.apiFor,
       localStorage: deps.localStorage,
       navigation: deps.navigation,
@@ -170,8 +201,10 @@ export function Workspace({
       reauthenticate: () => void reauthenticate(config, slug, `${deps.location.pathname}${deps.location.search}`, deps),
       switchAssignment: (assignmentId) =>
         switchAssignment(config, slug, assignmentId, { ...sessionDeps, tokenChanges: tokenFeed }),
+      startImpersonation: (request, targetName) => startImpersonation(issuer, request, targetName),
+      endImpersonation: () => endImpersonation(issuer),
     }),
-    [config, workspace, loads, slug, deps, session, catalog, sessionDeps, tokenFeed],
+    [config, workspace, loads, slug, deps, catalog, sessionDeps, tokenFeed, issuer],
   );
 
   // One loader per workspace: its manifests and modules are kept for the page's life (spec p2/09a).
@@ -213,12 +246,13 @@ export function Workspace({
               <RealtimeProvider
                 slug={slug}
                 url={realtimeUrl(deps.origin, slug)}
-                enabled={holds(shell.permissions, API_ACCESS)}
+                enabled={holds(shell.permissions, API_ACCESS) && !acting}
                 token={session}
                 tokenChanges={tokenFeed.subscribe}
                 manifest={watcher}
               >
                 <ManifestContext.Provider value={watcher}>
+                  <ImpersonationBanner />
                   {shell.safeMode ? <SafeModeBanner /> : null}
                   <RouterProvider router={router} />
                 </ManifestContext.Provider>

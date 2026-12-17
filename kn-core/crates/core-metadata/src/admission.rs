@@ -61,6 +61,9 @@ pub struct WriteAdmission {
     deleted: BTreeSet<String>,
     /// The caller's owner decisions on this collection.
     owner: OwnerAdmission,
+    /// The system permissions the caller's profile holds (kn-dev spec p2/47 C3): the one fact a
+    /// seal rule's `overrideBy` asks. Never `dataActions`, never `MODIFY_ALL_DATA`'s reach.
+    held: BTreeSet<String>,
 }
 
 /// What [`WriteAdmission::new`] takes.
@@ -80,6 +83,8 @@ pub struct AdmissionFacts {
     pub delete_closed: bool,
     /// The owner decisions.
     pub owner: OwnerAdmission,
+    /// The system permission names the caller's profile holds (kn-dev spec p2/47 C3).
+    pub held: BTreeSet<String>,
 }
 
 /// The write a name pass judges.
@@ -107,6 +112,7 @@ impl WriteAdmission {
             exempt: BTreeSet::new(),
             deleted: BTreeSet::new(),
             owner: facts.owner,
+            held: facts.held,
         }
     }
 
@@ -132,6 +138,11 @@ impl WriteAdmission {
     /// exemption admits the clear, not the error (spec p2/25 → Cascades).
     pub fn hides_errors_at(&self, name: &str) -> bool {
         self.restricted.contains(name)
+    }
+
+    /// Whether the caller's profile holds the system permission `name` (kn-dev spec p2/47 C3).
+    pub fn holds(&self, name: &str) -> bool {
+        self.held.contains(name)
     }
 
     /// The caller's owner decisions.
@@ -316,6 +327,23 @@ mod tests {
             read: true,
             ..AdmissionFacts::default()
         })
+    }
+
+    /// Kn-dev spec p2/47 C3: the held permissions are a fact of the admission, and a cascade's
+    /// entry keeps them.
+    #[test]
+    fn held_permissions_are_a_fact() {
+        let held = WriteAdmission::from_access_stage(AdmissionFacts {
+            held: BTreeSet::from(["OVERRIDE_SEAL".to_owned()]),
+            read: true,
+            ..AdmissionFacts::default()
+        });
+        assert!(held.holds("OVERRIDE_SEAL"));
+        assert!(!held.holds("MODIFY_ALL_DATA"));
+        assert!(!WriteAdmission::open().holds("OVERRIDE_SEAL"));
+        let admissions = Admissions::from_access_stage(None, None).with("child", held);
+        let cascaded = admissions.with_cascade("child", &[], &[]).unwrap();
+        assert!(cascaded.entry("child").unwrap().holds("OVERRIDE_SEAL"));
     }
 
     #[test]

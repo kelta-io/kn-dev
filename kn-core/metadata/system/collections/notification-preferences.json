@@ -1,0 +1,81 @@
+{
+  "name": "notification-preferences",
+  "displayName": "Notification preferences",
+  "description": "A user's opt-in or opt-out per category or template key and channel, and their quiet hours (kn-dev spec p10/13 R19, R22). A user reads and writes only their own rows.",
+  "table": "notification_preference",
+  "idPrefix": "npr",
+  "kind": "data",
+  "naturalKey": [
+    "user",
+    "event",
+    "channel"
+  ],
+  "naturalKeySeparator": "|",
+  "fieldGrants": false,
+  "displayField": "event",
+  "immutableFields": [
+    "user"
+  ],
+  "owner": {
+    "field": "user",
+    "scope": "ALL"
+  },
+  "personalField": "user",
+  "treeScope": "root-write",
+  "nativeWrite": {
+    "module": "kn-notify",
+    "fields": [
+      "enabled"
+    ]
+  },
+  "agent": {
+    "read": true,
+    "write": "never",
+    "reason": "refused",
+    "detail": "A person's own preferences: the person writes them."
+  },
+  "fields": [
+    {
+      "name": "user",
+      "type": "LOOKUP",
+      "column": "user_id",
+      "required": true,
+      "reference": {
+        "collection": "users",
+        "onDelete": "cascade"
+      },
+      "description": "The owner."
+    },
+    {
+      "name": "event",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "A category key or a template key, or quiet-hours."
+    },
+    {
+      "name": "channel",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 31,
+        "pattern": "^([a-z][a-z0-9-]{0,30}|\\*)$"
+      },
+      "description": "A channel key, or * for quiet hours."
+    },
+    {
+      "name": "enabled",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "Whether the event is on for the channel."
+    },
+    {
+      "name": "window",
+      "type": "JSON",
+      "description": "Quiet hours only: {start, end, timezone} (R22)."
+    }
+  ]
+}

@@ -378,7 +378,12 @@ async fn record_required_and_guarded(pool: PgPoolOptions, connect: PgConnectOpti
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(code(&body), "reference", "{body}");
     let unknown = Uuid::now_v7().to_string();
-    let missing = World::body(&w.send, Some((QUOTES, &unknown)), json!({"input": {}}));
+    let quote_prefix = crate::testing::test_prefix(QUOTES);
+    let ledger_prefix = crate::testing::test_prefix(LEDGER);
+    let prefixes = core_model::Prefixes::of([(QUOTES, quote_prefix.as_str()), (LEDGER, ledger_prefix.as_str())]);
+    let missing_quote = prefixes.wire(QUOTES, &unknown);
+    let missing_ledger = prefixes.wire(LEDGER, &unknown);
+    let missing = World::body(&w.send, Some((QUOTES, &missing_quote)), json!({"input": {}}));
     let (status, body) = w.launch_with(Some(w.rep), missing).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     // A flow on a collection the rep cannot read: the record is one `404` too.
@@ -388,7 +393,7 @@ async fn record_required_and_guarded(pool: PgPoolOptions, connect: PgConnectOpti
     let unreadable = World::body(&flow, Some((LEDGER, &w.ledger)), json!({"input": {}}));
     let (status, answer) = w.launch_with(Some(w.rep), unreadable).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
-    let missing = World::body(&flow, Some((LEDGER, &unknown)), json!({"input": {}}));
+    let missing = World::body(&flow, Some((LEDGER, &missing_ledger)), json!({"input": {}}));
     let (status, other) = w.launch_with(Some(w.rep), missing).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{other}");
     assert_eq!(code(&answer), code(&other));

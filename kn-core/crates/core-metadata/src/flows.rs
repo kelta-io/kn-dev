@@ -586,6 +586,39 @@ impl Rules {
         Ok((errors, trigger_type, signals))
     }
 
+    /// Kn-dev spec p10/12 R9: a literal prompt of an `llm.complete` task names a version that
+    /// exists and is not retired, read in the save's transaction.
+    async fn prompts(
+        context: &HookContext<'_>,
+        tx: &mut Tx<'_, '_>,
+        definition: &Value,
+    ) -> Result<Vec<Problem>, WriteError> {
+        let literal = crate::llm::literal_prompts(definition);
+        let Some(catalog) = context.registry.get(crate::llm::PROMPTS) else {
+            return Ok(Vec::new());
+        };
+        let mut problems = Vec::new();
+        for prompt in literal {
+            let rows = store::find_by(tx, catalog, "name", &json!(prompt.name)).await?;
+            let usable = rows.iter().any(|row| {
+                text(row, "status") != Some("RETIRED")
+                    && prompt
+                        .version
+                        .is_none_or(|v| row.get("version").and_then(Value::as_i64) == Some(v))
+                    && (prompt.version.is_some() || text(row, "status") == Some("PUBLISHED"))
+            });
+            if !usable {
+                problems.push(Problem {
+                    code: "promptUnknown",
+                    pointer: prompt.pointer,
+                    message: format!("No usable prompt version '{}' exists", prompt.name),
+                    meta: serde_json::Map::new(),
+                });
+            }
+        }
+        Ok(problems)
+    }
+
     /// Kn-dev spec p3/10 C7, C8: the problems of `definition`'s literal templates, read in the
     /// save's transaction. A tenant without `message-templates` has no template to check.
     async fn templates(
@@ -709,6 +742,9 @@ impl ValidatorHook for Rules {
             if problems.is_empty() {
                 problems = self.templates(&context, tx, definition, &flow.tools).await?;
             }
+            if problems.is_empty() {
+                problems = Self::prompts(&context, tx, definition).await?;
+            }
             if problems.is_empty() && after.get("active").and_then(Value::as_bool) == Some(true) {
                 problems = core_flows::not_runnable(definition, &flow);
             }
@@ -779,6 +815,11 @@ impl ValidatorHook for Rules {
                     message_templates::COLLECTION,
                     &["key", "locale", "variables"],
                 ));
+                reads.extend(StoredRead::each(
+                    trigger,
+                    crate::llm::PROMPTS,
+                    &["name", "version", "status"],
+                ));
                 reads
             })
             .collect()
@@ -792,8 +833,13 @@ pub struct ToolRules;
 /// Whether `actor` may write a tool of `kind`: a package writer any but a derived one, everyone
 /// else subflow tools.
 fn may_write(context: &HookContext<'_>, kind: Option<&str>) -> bool {
-    kind != Some(crate::apis::TOOL_KIND)
-        && (matches!(context.actor, crate::actor::Actor::Platform(_)) || kind == Some(SUBFLOW))
+    !is_derived(kind) && (matches!(context.actor, crate::actor::Actor::Platform(_)) || kind == Some(SUBFLOW))
+}
+
+/// Whether `kind` is a derived row's: an `api-operation` (spec p6/10 C3) or a `connector-operation`
+/// (spec p10/16 R25).
+pub fn is_derived(kind: Option<&str>) -> bool {
+    matches!(kind, Some(crate::apis::TOOL_KIND | crate::connectors::TOOL_KIND))
 }
 
 /// Kn-dev spec p6/10 C3: a derived `api-operation` row changes only through its `apis` item's
@@ -801,7 +847,7 @@ fn may_write(context: &HookContext<'_>, kind: Option<&str>) -> bool {
 /// other writer, every apply included, is `403 derivedRow`.
 fn derived_problem(context: &HookContext<'_>, kind: Option<&str>, delete: bool) -> Option<WriteError> {
     use crate::actor::{Actor, PlatformWriter};
-    if kind != Some(crate::apis::TOOL_KIND) {
+    if !is_derived(kind) {
         return None;
     }
     let deriving = *context.actor == Actor::Platform(PlatformWriter::API_TOOLS);
@@ -826,7 +872,9 @@ fn owner_problem(kind: Option<&str>, owner: Option<&str>) -> Option<FieldError> 
         ),
         Some(SUBFLOW) => (owner.is_none(), "A subflow tool has no owner"),
         // Kn-dev spec p6/10 C3: core runs every api tool.
-        Some(crate::apis::TOOL_KIND) => (owner == Some(CORE_OWNER), "An api tool's owner is core"),
+        Some(crate::apis::TOOL_KIND | crate::connectors::TOOL_KIND) => {
+            (owner == Some(CORE_OWNER), "A derived tool's owner is core")
+        }
         // Kn-dev spec p4/04 C1: a module action's row is owned by its module.
         Some("module") => (
             owner
@@ -842,14 +890,16 @@ fn owner_problem(kind: Option<&str>, owner: Option<&str>) -> Option<FieldError> 
 /// Kn-dev spec p6/10 C3: `api.` keys are the derived rows'; no package or tenant row takes one
 /// (`toolKeyReserved`), so no key collides.
 pub fn derived_key_problem(kind: Option<&str>, creating: bool, key: &str) -> Option<FieldError> {
-    let reserved = kind != Some(crate::apis::TOOL_KIND) && creating && key.starts_with(crate::apis::TOOL_PREFIX);
-    reserved.then(|| {
+    let api = kind != Some(crate::apis::TOOL_KIND) && key.starts_with(crate::apis::TOOL_PREFIX);
+    let connector = kind != Some(crate::connectors::TOOL_KIND) && key.starts_with(crate::connectors::TOOL_PREFIX);
+    (creating && (api || connector)).then(|| {
         FieldError::new(
             "key",
             TOOL_KEY_RESERVED,
             format!(
-                "Tool keys starting '{}' are derived from APIs",
-                crate::apis::TOOL_PREFIX
+                "Tool keys starting '{}' or '{}' are derived from APIs and connectors",
+                crate::apis::TOOL_PREFIX,
+                crate::connectors::TOOL_PREFIX
             ),
         )
     })
@@ -875,7 +925,7 @@ impl ValidatorHook for ToolRules {
             {
                 return Err(refused);
             }
-            let derived = kind == Some(crate::apis::TOOL_KIND);
+            let derived = is_derived(kind);
             if !derived
                 && (!may_write(&context, kind) || before.is_some_and(|row| !may_write(&context, text(row, "kind"))))
             {
@@ -885,17 +935,27 @@ impl ValidatorHook for ToolRules {
             let mut errors: Vec<FieldError> = owner_problem(kind, text(after, "owner")).into_iter().collect();
             let key = text(after, "key").unwrap_or_default();
             errors.extend(derived_key_problem(kind, before.is_none(), key));
-            for field in [crate::apis::TOOL_API, crate::apis::TOOL_OPERATION] {
-                match (derived, present(after, field)) {
+            let connector_row = kind == Some(crate::connectors::TOOL_KIND);
+            for field in [
+                crate::apis::TOOL_API,
+                crate::connectors::TOOL_CONNECTOR,
+                crate::apis::TOOL_OPERATION,
+            ] {
+                let wanted = match field {
+                    crate::apis::TOOL_API => kind == Some(crate::apis::TOOL_KIND),
+                    crate::connectors::TOOL_CONNECTOR => connector_row,
+                    _ => derived,
+                };
+                match (wanted, present(after, field)) {
                     (true, false) => errors.push(FieldError::new(
                         field,
                         "required",
-                        "An api tool names its API and operation",
+                        "A derived tool names its API or connector and its operation",
                     )),
                     (false, true) => errors.push(FieldError::new(
                         field,
                         "reserved",
-                        "Only an api tool names an API and operation",
+                        "Only a derived tool names an API or connector and its operation",
                     )),
                     _ => {}
                 }
@@ -964,6 +1024,7 @@ impl ValidatorHook for ToolRules {
                         "outputSchema",
                         "flow",
                         "api",
+                        "connector",
                         "operation",
                     ],
                 );
@@ -986,7 +1047,7 @@ impl DeleteGuard for ToolRules {
             let kind = text(record, "kind");
             if let Some(refused) = derived_problem(&context, kind, true) {
                 Err(refused)
-            } else if kind == Some(crate::apis::TOOL_KIND) || may_write(&context, kind) {
+            } else if is_derived(kind) || may_write(&context, kind) {
                 Ok(())
             } else {
                 Err(packaged_only())

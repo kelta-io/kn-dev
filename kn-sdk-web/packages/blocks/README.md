@@ -70,7 +70,7 @@ A field's look is data: its type's `field-types` entry names it.
 | `datetime` | date-time input (browser time zone) | locale date and time |
 | `json` | monospace textarea | formatted JSON |
 | `reference` | combobox over the target | the target's display value, linked by `navigation.recordRoute` |
-| `currency` | amount (step 0.01) and a 3-letter code per companion | 2 decimals; with a code, the locale's currency format |
+| `money` | amount (digits and step from the currency's exponent) and a currency picker (a fixed field shows its code) over the one `{amount, currency}` object | the amount in the value's own currency, the digits of its own fraction |
 | `percent` | decimal input | 2 decimals and `%` |
 | `phone` | `tel` input | `tel:` link |
 | `email` | `email` input | `mailto:` link |
@@ -79,9 +79,8 @@ A field's look is data: its type's `field-types` entry names it.
 | `geolocation` | latitude (−90 to 90) and longitude (−180 to 180) | `lat, lng` with a pin; on a record's detail, a static map (below) |
 
 **Companions** (spec p2/05): an entry's `companions` are attributes served beside the field as
-`<field>_<suffix>`. The `currency` control binds its code input to them and `FieldValue` reads
-the code from them (pass the record's `attributes`), by the entry's suffix, never by the type
-key. `fromControlValue` returns them in `companions`; the forms write them with the field.
+`<field>_<suffix>`; `fromControlValue` returns them in `companions` and the forms write them with the
+field. A `money` value has none: it is the one object `{amount, currency}` (spec p10/03 R4).
 
 **Rich text** is read by an inert tokenizer (`html.ts`), never by `DOMParser` or `innerHTML`:
 both are Trusted Types sinks the shell refuses.
@@ -141,9 +140,11 @@ The parent must validate the prospective collection through its normal atomic sa
 does not fabricate an existing collection or provision hidden metadata.
 
 DECIMAL storage values keep their exact decimal wire strings through amount and companion edits;
+a `money` amount is always a string with exactly the currency's exponent in digits (`useCurrencies`
+reads the served rows; the control refuses a digit beyond it as typed);
 `useRenderers().storageTypeOf` reads the catalog rather than inferring storage from a renderer or
 a logical field-type key. Decimal controls use a text input with a decimal keyboard so the browser
-does not round the typed coefficient. FLOAT-backed controls continue to send numbers. Currency
+does not round the typed coefficient. FLOAT-backed controls continue to send numbers. Money
 formatting passes decimal strings directly to modern Intl; an engine lacking exact string support
 shows the exact source amount with its currency code instead of rounding it. Number and percent
 formatters use the same exact-string path for tenant DECIMAL types. Editing an unrelated field omits the amount.

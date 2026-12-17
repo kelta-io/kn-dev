@@ -405,6 +405,7 @@ where
         let inner = &self.inner;
         let identity = inner.gate.identify(head).await?;
         let (credential, jti, user) = socket_holder(&inner.gate, &identity)?;
+        inner.gate.admit_socket(&identity)?;
         let decided = read_decisions(&inner.gate, &inner.engine, &inner.db, &identity, &[], API_ACCESS).await?;
         if !decided.holds {
             return Err(ApiError::new(
@@ -887,7 +888,8 @@ where
         let text = protocol::record_changed(
             collection,
             event.change.as_str(),
-            &event.record_id,
+            // Kn-dev spec p10/09 R36: a frame carries the record's wire id.
+            &inner.engine.wire_id(tenant, collection, &event.record_id),
             &protocol::timestamp(event.timestamp),
         );
         let images = Images {

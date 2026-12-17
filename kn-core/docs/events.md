@@ -29,6 +29,8 @@ id), `userId` (the acting principal, `null` when none acts), `timestamp` (RFC 33
 `data` and `previousData` removed, `payloadOmitted: true`; consumers re-read the record. Any
 other event over the limit, or a slim one still over it, fails the write (`500 INTERNAL_ERROR`).
 
+A ledger entry (kn-dev spec p10/04 R19) emits `record.created` in its posting's transaction, entries of a group in `line` order; a replay emits nothing and no other ledger event type exists. A `MONEY` value is the object `{amount, currency}` in `data`, `previousData` and `changedFields` (one entry, a change of currency alone included; kn-dev spec p10/03 R31).
+
 A rollup write (spec p2/27) emits `record.updated` for the parent, in the child's transaction, and
 only when the value changed. It makes no record version, and `updatedAt` stays.
 
@@ -56,7 +58,7 @@ max age, when shorter) is refused.
 <!-- generated: streams (crates/kn-core/tests/events_doc.rs) -->
 | Stream | Subjects | Tenancy per pattern | Max age | Duplicate window | Settings |
 |---|---|---|---|---|---|
-| `KELTA_RECORDS` | `kelta.record.changed.>`, `kelta.record.purged.>`, `kelta.record.erased.>` | `kelta.record.changed.>`: tenant; `kelta.record.purged.>`: tenant; `kelta.record.erased.>`: tenant | 24 h | 2 min | `events.stream.kelta-records.max-age-ms`, `events.stream.kelta-records.duplicate-window-ms` |
+| `KELTA_RECORDS` | `kelta.record.changed.>`, `kelta.record.purged.>`, `kelta.record.erased.>`, `kelta.record.transitioned.>` | `kelta.record.changed.>`: tenant; `kelta.record.purged.>`: tenant; `kelta.record.erased.>`: tenant; `kelta.record.transitioned.>`: tenant | 24 h | 2 min | `events.stream.kelta-records.max-age-ms`, `events.stream.kelta-records.duplicate-window-ms` |
 | `KN_CONFIG` | `kn.config.>` | `kn.config.*.changed.*`: tenant; `kn.config.*.changed`: platform; `kn.config.reload`: tenant or platform | 24 h | 2 min | `events.stream.kn-config.max-age-ms`, `events.stream.kn-config.duplicate-window-ms` |
 | `KN_INVAL` | `kn.inval.>` | `kn.inval.>`: tenant or platform | 5 min | 2 min | `events.stream.kn-inval.max-age-ms`, `events.stream.kn-inval.duplicate-window-ms` |
 | `KELTA_EVENTS` | `kelta.event.>` | `kelta.event.>`: tenant | 24 h | 2 min | `events.stream.kelta-events.max-age-ms`, `events.stream.kelta-events.duplicate-window-ms` |
@@ -145,6 +147,24 @@ flowing.
 
 Runbook: [`runbooks/audit-capacity.md`](runbooks/audit-capacity.md).
 
+### Definition sets (kn-dev spec p10/11 R29)
+
+`field-definition-set.created`, `.published`, `.retired` and `field-definition.created`, `.updated`,
+`.deleted` (ordinary lane, `config`): the audit hook `field-definition-audit`
+(`core_metadata::defined_sets::Audit`) enqueues each in the write's transaction. Details name the
+set's field id, selector and version (none until published); an item's also name the set and the key.
+No value. A published set and its items never change, so the trail of a definition is its sets.
+
+### Audit store (kn-dev spec p10/19)
+
+Every audit row stores `actor.kind` (`person`, `token`, `app`, `service`, `delegated`, `agent`,
+`platform-admin`, `operator`, `system`, `anonymous`) and, for a module install acting for a user,
+`actor.via.module` and `via.kind`. Rows are sealed into signed blocks by `core.audit.seal`, and each
+sealed block enqueues the non-audit event `audit.block-sealed` on `KELTA_EVENTS`
+(`kelta.event.<tenantId>.audit.block-sealed`; payload `{class, blockNo, blockHash, root, leafCount,
+sealedAt, signerKid}`, no row data). A module's `events` subscription is the route to an external
+anchor. See [`audit.md`](audit.md).
+
 ## Operating
 
 The relay runs in every `serve` process (`events.outbox.relay.*`). Runbook:
@@ -152,3 +172,21 @@ The relay runs in every `serve` process (`events.outbox.relay.*`). Runbook:
 `kn.outbox.oldest_age_seconds`, `kn.outbox.lag_seconds`, `kn.outbox.published`,
 `kn.outbox.duplicates`, `kn.outbox.transient_errors`, `kn.outbox.dead_letters`,
 `kn.outbox.dead_rows`, and the `kn.events.consumer.*` instruments.
+
+### Key events (kn-dev spec p10/18)
+
+Audit entries `data-key.created`, `.rotated`, `.revoked`, `.restored`, `.destroyed`, `.rewrapped`
+and `.provider-denied` (tenant stream) and the platform entries `key-provider.unavailable` and
+`.recovered` carry ids, purposes and KEK references only, never key bytes. A state change also
+broadcasts `kn.inval.data-key.<tenantId|platform>` on `KN_INVAL`
+(`CacheInvalidated {cache: "data-key", key: <owner>}`) so every pod drops the owner's cached keys.
+Emitted today: all but the provider-denied, unavailable and recovered entries (catalog only).
+
+## Wire ids in outward events (kn-dev spec p10/09 R35, R36)
+
+NATS payloads between kn services stay UUIDs. The publishers that send a tenant's client or module
+something convert at the boundary: a module delivery's `event.id` (`evt_…`), `userId` (`usr_…`),
+`orgNodeId` (`org_…`) and a record's id; a realtime `record.changed` frame's `recordId`
+(`Engine::wire_id`, the registries as they are now); a flow run's `$.trigger.eventId` and
+`$.record.id`. `core_model::prefixes::REGISTER` is `kn-protocol/ids.yaml` (a unit test keeps them
+equal). Not converted yet: the public webhook sender and `events`-type queries.

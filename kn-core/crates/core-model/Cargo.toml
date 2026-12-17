@@ -15,6 +15,7 @@ workspace = true
 core-catalogs.workspace = true
 fancy-regex.workspace = true
 kn-config.workspace = true
+kn-wire-id.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

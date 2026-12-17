@@ -273,6 +273,58 @@ pub fn render(
     })
 }
 
+/// The context of a channel part: caller variables plus `tenant` (with its brand) and an empty
+/// `recipient` (kn-dev spec p10/13 R10, R12: a text, a push, an inbox row or a chat line carries
+/// no address, and a channel with no logo uses `tenant.brand.name` only).
+pub struct PartContext<'a> {
+    /// Committed tenant display name.
+    pub tenant_name: &'a str,
+    /// Committed tenant slug.
+    pub tenant_slug: &'a str,
+    /// The tenant's checked brand.
+    pub tenant_brand: &'a Brand,
+    /// `tenant.appUrl`.
+    pub tenant_app_url: &'a str,
+    /// Already schema/byte validated caller variables.
+    pub variables: &'a Value,
+}
+
+/// Renders one channel part (`sms` `text`, `push` `title`, ...) as text: no HTML escaping, within
+/// `max_bytes` and `fuel`. The failed part is the caller's to name (R25).
+pub fn render_channel_part(
+    source: &str,
+    context: &PartContext<'_>,
+    limits: Limits,
+) -> Result<Secret<String>, Error> {
+    if limits.fuel == 0 || limits.max_bytes == 0 {
+        return Err(Error::Limits);
+    }
+    let Some(mut variables) = context.variables.as_object().cloned() else {
+        return Err(Error::Variables);
+    };
+    if variables.contains_key("tenant") || variables.contains_key("recipient") {
+        return Err(Error::Reserved);
+    }
+    variables.insert(
+        "tenant".into(),
+        json!({
+            "name": context.tenant_name,
+            "slug": context.tenant_slug,
+            "appUrl": context.tenant_app_url,
+            "brand": {"name": context.tenant_brand.name, "logoUrl": null, "primaryColor": null},
+        }),
+    );
+    variables.insert("recipient".into(), json!({}));
+    let mut remaining = limits.max_bytes;
+    part(
+        source,
+        Part::Text,
+        &Value::Object(variables),
+        limits.fuel,
+        &mut remaining,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -467,6 +519,9 @@ mod tests {
             "lockedUntil": "2030-01-01T00:00:00Z",
             "nodeName": "Northwind",
             "signInUrl": "https://acme.example.com/sign-in",
+            "openedAt": "2030-01-01T00:00:00Z",
+            "until": "2030-01-01T01:00:00Z",
+            "mode": "read-only",
         });
         let (html, text) = packaged(key);
         render(
@@ -487,7 +542,7 @@ mod tests {
         )
         .unwrap()
     }
-    const IDENTITY: [&str; 14] = [
+    const IDENTITY: [&str; 15] = [
         "user.invite",
         "user.password_reset",
         "user.password_changed",
@@ -502,6 +557,7 @@ mod tests {
         "user.mfa_reset",
         "user.mfa_locked",
         "user.access_granted",
+        "user.impersonation_notice",
     ];
     /// kn-dev spec p6/07 C16: the UI base URL first, else the public one, then the slug.
     #[test]
@@ -641,6 +697,47 @@ mod tests {
                 "{key}"
             );
             assert_eq!(branded.text.unwrap().expose(), plain.text.unwrap().expose());
+        }
+    }
+    /// Kn-dev spec p10/14 R52: the notice says what the staff user could do, in both modes, and
+    /// names no actor and no reason (it is given neither).
+    #[test]
+    fn impersonation_notice_states_the_mode() {
+        let (html, text) = packaged("user.impersonation_notice");
+        let recipient = Secret::new("ada@example.com".to_owned());
+        for (mode, said, other) in [
+            ("read-only", "view only", "view and change"),
+            ("read-write", "view and change", "view only"),
+        ] {
+            let variables = json!({
+                "openedAt": "2030-01-01T00:00:00Z",
+                "until": "2030-01-01T01:00:00Z",
+                "mode": mode,
+            });
+            let rendered = render(
+                Sources {
+                    subject: "x",
+                    html: &html,
+                    text: text.as_deref(),
+                },
+                Context {
+                    tenant_name: "Acme",
+                    tenant_slug: "acme",
+                    tenant_brand: &Brand::default(),
+                    tenant_app_url: "",
+                    recipient: &recipient,
+                    variables: &variables,
+                },
+                limits(),
+            )
+            .unwrap();
+            let body = rendered.text.unwrap();
+            let body = body.expose();
+            assert!(
+                body.contains(said) && !body.contains(other),
+                "{mode}: {body}"
+            );
+            assert!(body.contains("2030-01-01T00:00:00Z") && body.contains("2030-01-01T01:00:00Z"));
         }
     }
     /// Kn-dev spec p9/08 R18: the brand's name at the message's node is `tenant.brand.name`,

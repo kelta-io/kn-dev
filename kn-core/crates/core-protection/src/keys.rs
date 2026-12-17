@@ -1,19 +1,17 @@
-//! The ring (spec p2/21, Annex A and C): the current key seals and opens, each previous key only
-//! opens. `open` picks by key id, never by trial. A key id is an HKDF output of the master, so it
-//! is safe to store, nothing assigns it, and it cannot be mislabelled.
+//! The ring (spec p2/21 Annex A and C, spec p10/18 R12): `KELTA_ENCRYPTION_KEY` and its previous
+//! keys are the `local` provider's masters. A master wraps key-encryption keys, never values. A
+//! key id is an HKDF output of the master, so it is safe to store, nothing assigns it, and it
+//! cannot be mislabelled.
 
 use std::fmt;
 
 use aws_lc_rs::hkdf;
 use base64::Engine as _;
 use kn_config::Secret;
-use uuid::Uuid;
 
 /// The most entries of `KELTA_ENCRYPTION_KEY_PREVIOUS`.
 pub const MAX_PREVIOUS: usize = 4;
 
-const TENANT_KEY_SALT: &[u8] = b"kn-core/field-protection/v1";
-const TENANT_KEY_INFO: &[u8] = b"aes-256-gcm\0";
 const KEY_ID_SALT: &[u8] = b"kn-core/field-protection/key-id/v1";
 const KEY_ID_INFO: &[u8] = b"key-id";
 /// kn-notify's unsubscribe token key (kn-dev spec p5/13 C7; spec p2/21 Annex A's domain table).
@@ -68,7 +66,7 @@ impl hkdf::KeyType for Length {
 
 /// HKDF-SHA256 of `master` into `out`; `false` when it failed. HKDF fails only past 255 times the
 /// hash length, and every length here is fixed at 8 or 32.
-fn hkdf_into(master: &[u8; 32], salt: &[u8], info: &[&[u8]], out: &mut [u8]) -> bool {
+pub(crate) fn hkdf_into(master: &[u8; 32], salt: &[u8], info: &[&[u8]], out: &mut [u8]) -> bool {
     let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, salt);
     let prk = salt.extract(master);
     match prk.expand(info, Length(out.len())) {
@@ -81,9 +79,6 @@ struct Entry {
     id: KeyId,
     master: Secret<[u8; 32]>,
 }
-
-/// One tenant's AES-256-GCM key.
-pub(crate) type TenantKey = Secret<[u8; 32]>;
 
 /// Why a ring cannot be built. It names a position, never a value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -123,22 +118,22 @@ pub fn parse_previous(text: &str) -> Result<Vec<[u8; 32]>, KeyRingError> {
         .collect()
 }
 
-/// The field keys of a process: built once at startup, handed to the pipeline and the engine.
-pub struct FieldKeys {
+/// The masters of a process: the current one wraps, each previous one only unwraps.
+pub struct Ring {
     current: Entry,
     previous: Vec<Entry>,
 }
 
-impl fmt::Debug for FieldKeys {
+impl fmt::Debug for Ring {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FieldKeys")
+        f.debug_struct("Ring")
             .field("current", &self.current.id)
             .field("previous", &self.previous.iter().map(|e| e.id).collect::<Vec<_>>())
             .finish()
     }
 }
 
-impl FieldKeys {
+impl Ring {
     /// A ring of `current` and `previous` (Annex C): at most [`MAX_PREVIOUS`], no duplicate, no
     /// entry equal to the current key.
     pub fn new(current: [u8; 32], previous: Vec<[u8; 32]>) -> Result<Self, KeyRingError> {
@@ -173,6 +168,11 @@ impl FieldKeys {
         self.entry(id).is_some()
     }
 
+    /// The master `id` names, for the `local` provider's KEK derivation only.
+    pub(crate) fn master(&self, id: KeyId) -> Option<&[u8; 32]> {
+        self.entry(id).map(|entry| entry.master.expose())
+    }
+
     fn entry(&self, id: KeyId) -> Option<&Entry> {
         std::iter::once(&self.current)
             .chain(&self.previous)
@@ -181,7 +181,7 @@ impl FieldKeys {
 
     /// A 32-byte key of another HKDF domain of the master `id` names (spec p3/05 C5: the vault's),
     /// `None` when the ring does not hold `id`. The master itself never leaves this module.
-    pub(crate) fn domain_key(&self, id: KeyId, salt: &[u8], info: &[&[u8]]) -> Option<Secret<[u8; 32]>> {
+    pub fn domain_key(&self, id: KeyId, salt: &[u8], info: &[&[u8]]) -> Option<Secret<[u8; 32]>> {
         let entry = self.entry(id)?;
         let mut key = [0_u8; 32];
         hkdf_into(entry.master.expose(), salt, info, &mut key).then(|| Secret::new(key))
@@ -193,23 +193,6 @@ impl FieldKeys {
     pub fn unsubscribe_token_key(&self, id: KeyId) -> Option<Secret<[u8; 32]>> {
         self.domain_key(id, UNSUBSCRIBE_SALT, &[UNSUBSCRIBE_INFO])
     }
-
-    /// The tenant key of the current master.
-    pub(crate) fn sealing_key(&self, tenant: Uuid) -> Option<TenantKey> {
-        tenant_key(self.current.master.expose(), tenant)
-    }
-
-    /// The tenant key of the master `id` names.
-    pub(crate) fn opening_key(&self, id: KeyId, tenant: Uuid) -> Option<TenantKey> {
-        self.entry(id)
-            .and_then(|entry| tenant_key(entry.master.expose(), tenant))
-    }
-}
-
-/// HKDF of a tenant's field key: per-tenant keys bound the random-nonce budget per tenant.
-pub(crate) fn tenant_key(master: &[u8; 32], tenant: Uuid) -> Option<TenantKey> {
-    let mut key = [0_u8; 32];
-    hkdf_into(master, TENANT_KEY_SALT, &[TENANT_KEY_INFO, tenant.as_bytes()], &mut key).then(|| Secret::new(key))
 }
 
 #[cfg(test)]

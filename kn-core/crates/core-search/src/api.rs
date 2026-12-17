@@ -345,7 +345,12 @@ async fn run_search<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Reque
         .filter_map(|candidate| {
             let (display, value) = labels.get(&(candidate.collection, candidate.record))?;
             let a = names.get(&candidate.collection)?;
-            let id = candidate.record.to_string();
+            // Kn-dev spec p10/09 R19: a hit's id is the wire id of its collection.
+            let id = a
+                .decision
+                .collection
+                .prefixes
+                .wire(a.decision.collection.name(), &candidate.record.to_string());
             let label = value
                 .as_ref()
                 .and_then(|v| label_text(v, settings.label_max))
@@ -498,11 +503,11 @@ async fn run_indexes<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Requ
             let checked = row.and_then(|r| r.try_get::<Option<String>, _>(6).ok().flatten());
             let reindex = jobs.get(&c.id).map_or(
                 Value::Null,
-                |id| json!({ "type": "search-reindexes", "id": id.to_string() }),
+                |id| json!({ "type": "search-reindexes", "id": core_model::prefixes::register_wire("search-reindexes", id) }),
             );
             json!({
                 "type": "search-indexes",
-                "id": c.id.to_string(),
+                "id": core_model::prefixes::register_wire("search-indexes", c.id),
                 "attributes": {
                     "collection": c.name,
                     "indexableRecords": count(row, 1),
@@ -541,7 +546,7 @@ async fn job_resource(tx: &mut TenantTx<'_>, ctx: &Context, id: Uuid) -> Result<
     };
     let get = |i: usize| row.try_get::<Option<String>, _>(i).ok().flatten();
     let indexed: i64 = row.try_get(3).map_err(|e| db_error(e.into()))?;
-    let id = id.to_string();
+    let id = core_model::prefixes::register_wire("search-reindexes", id);
     Ok(Some(json!({
         "type": "search-reindexes",
         "id": id,
@@ -662,7 +667,9 @@ async fn run_job<G: Gate>(
     id: &str,
 ) -> Result<Response, ApiError> {
     let (mut tx, _) = admin(state, head, false).await?;
-    let id = Uuid::try_parse(id).map_err(|_| no_job())?;
+    let id = kn_wire_id::Prefix::parse("sri")
+        .and_then(|prefix| kn_wire_id::decode_as(prefix, id).ok())
+        .ok_or_else(no_job)?;
     let resource = job_resource(&mut tx, ctx, id).await?.ok_or_else(no_job)?;
     tx.rollback().await.map_err(db_error)?;
     Ok(ctx.document(StatusCode::OK, &json!({ "data": resource })))

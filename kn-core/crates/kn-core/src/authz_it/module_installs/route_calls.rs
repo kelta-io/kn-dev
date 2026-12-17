@@ -1084,7 +1084,7 @@ pub(crate) async fn caller_claim_names_the_binding(pool: PgPoolOptions, connect:
     let x = p.f.h.region_node(&p.f.h.b, "X").await;
     let (status, body) = p.f.h.assign(&p.f.h.b, p.admin(), p.admin(), x, profile).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let assignment = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let assignment = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let below = kn_service::assertion::Binding { node: x, assignment };
     let (status, code, body) = p
         .refused(Call::new(Method::GET, "/plans", Some(p.admin())).bound(below))

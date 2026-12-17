@@ -311,6 +311,11 @@
     "entry": "src/core/actions.ts",
     "export": "credentialTestAction"
   },
+  "core.connectors.test": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "connectorTestAction"
+  },
   "kn.platform-credentials": {
     "kind": "block",
     "entry": "src/blocks/index.ts",

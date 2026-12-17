@@ -1,0 +1,1023 @@
+# The audit chain's routes (kn-dev spec p10/19 R27, R34, R36): verify the chain online, export a
+# bundle `kn audit verify` takes, and the public signing keys. All `root-only`, `VIEW_AUDIT`;
+# verifications and exports need a signed-in session (`403 AUDIT_NEEDS_SESSION`) and are never an
+# agent's act. JSON:API 1.1 (kn-dev spec p2/40); errors are the envelope of `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next audit chain API
+  version: 1.0.0
+  description: |
+    - **Verifications** (`audit-verifications`, R34, R35): `POST` answers `201` `PENDING`; the job
+      `core.audit.verify` moves it to `OK` or `FAILED`. At most `audit.verify.max-concurrent` run at once
+      (`409 AUDIT_VERIFICATION_BUSY`).
+    - **Exports** (`audit-exports`, R36): `POST` answers `201` `PENDING`; the job `core.audit.export` builds
+      the parts. Only the requester reads the export, fetches its parts or erases it (`404` to anyone
+      else). A range over `audit.export.max-rows` is `409 EXPORT_TOO_LARGE`. Each part fetch is audited
+      `audit-export.downloaded`.
+    - **Signing keys** (`audit-signing-keys`, R27): the public halves only.
+    - **Records** (`audit-records`, R17) and **custom types** (`audit-custom-types`, R18): a tenant's own
+      applications and flows write rows of their own `custom.*` types as the caller.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/audit-verifications:
+    post:
+      operationId: startAuditVerification
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Starts an online verification of the audit chain (`VIEW_AUDIT`, signed-in session).
+      description: R34. Optional `class`, `fromBlock`, `toBlock` and `sampleRows` (at most `audit.verify.max-sample-rows`). Answers `201` `PENDING` with `Location`; read the row until `status` is `OK` or `FAILED`. A failure is a verdict (`firstFailure`), an alert and an audit entry, never a request failure (R33).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/audit-verification.v1.schema.json#/$defs/create
+      responses:
+        "201":
+          description: The verification, `PENDING`.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/audit-verification.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    get:
+      operationId: listAuditVerifications
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The tenant's verifications, newest first (`VIEW_AUDIT`).
+      description: R34. `page[number]` and `page[size]` (at most 100).
+      parameters:
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        "200":
+          description: One page.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: ../../schemas/core/audit-verification.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/audit-verifications/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getAuditVerification
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: One verification (`VIEW_AUDIT`).
+      description: R34.
+      responses:
+        "200":
+          description: The verification.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/audit-verification.v1.schema.json
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/audit-exports:
+    post:
+      operationId: startAuditExport
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Starts an audit export (`VIEW_AUDIT`, signed-in session).
+      description: R36. `class` (default `default`), `from`, `to` (expanded to whole blocks) and `format` `kn-audit-export.v1`. `409 EXPORT_TOO_LARGE` when the range holds more than `audit.export.max-rows` rows. Audited `audit-export.created`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/audit-export.v1.schema.json#/$defs/create
+      responses:
+        "201":
+          description: The export, `PENDING`.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/audit-export.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    get:
+      operationId: listAuditExports
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The caller's own exports, newest first.
+      description: R36. `page[number]` and `page[size]` (at most 100).
+      parameters:
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        "200":
+          description: One page.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: ../../schemas/core/audit-export.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/audit-exports/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getAuditExport
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: One export of the caller's (`404` to anyone else).
+      description: R36.
+      responses:
+        "200":
+          description: The export.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/audit-export.v1.schema.json
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    delete:
+      operationId: eraseAuditExport
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Erases an export now (the requester only).
+      description: R36. Deletes the parts; audited `audit-export.erased` (`deleted`).
+      responses:
+        "204":
+          $ref: ../common/jsonapi.yaml#/components/responses/Deleted
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/audit-exports/{id}/parts/{n}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+      - name: n
+        in: path
+        required: true
+        description: The part's number; part 1 is `manifest.json`. Any other is `404`.
+        schema:
+          type: string
+    get:
+      operationId: downloadAuditExportPart
+      x-kn-jsonapi: false
+      x-kn-standard: gzip (RFC 1952) JSON Lines, RFC 8259 JSON and plain text as RFC 6266 attachments; failures are JSON:API error documents
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: One part of a completed export (the requester only, signed-in session).
+      description: R36. `404` to anyone but the requester and before `COMPLETE`. Audited `audit-export.downloaded` before the body.
+      x-kn-file-representations:
+        - mediaType: application/gzip
+          standard: RFC 1952
+          description: A gzip member of JSON Lines (`blocks-1.ndjson.gz`, `events-<k>.ndjson.gz`).
+          headers:
+            Content-Disposition: attachment; filename="<the part's name>"
+            Cache-Control: no-store
+            X-Content-Type-Options: nosniff
+        - mediaType: application/json
+          standard: RFC 8259
+          description: The manifest (part 1).
+          headers:
+            Content-Disposition: attachment; filename="manifest.json"
+            Cache-Control: no-store
+            X-Content-Type-Options: nosniff
+        - mediaType: text/plain
+          standard: RFC 2046
+          description: The README.
+          headers:
+            Content-Disposition: attachment; filename="README.txt"
+            Cache-Control: no-store
+            X-Content-Type-Options: nosniff
+      responses:
+        "200":
+          description: The part.
+          content:
+            application/gzip:
+              schema:
+                type: string
+                format: binary
+            application/json:
+              schema:
+                type: object
+            text/plain:
+              schema:
+                type: string
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/audit-signing-keys:
+    get:
+      operationId: listAuditSigningKeys
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_AUDIT}}
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The public audit signing keys (`VIEW_AUDIT`).
+      description: R27. The private half is never served; a retired key stays so an old export verifies.
+      parameters:
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        "200":
+          description: The keys.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: ../../schemas/core/audit-signing-key.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/audit-records:
+    post:
+      operationId: createAuditRecord
+      x-kn-no-location: a recording is a write-only log resource; the row is read as an audit-events record
+      x-kn-agent: {expose: tool, tier: write, gate: {system: WRITE_AUDIT}}
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Records one audit row of the tenant's own `custom.*` type (`WRITE_AUDIT`).
+      description: "R17. The actor is the caller (never named in the body: any member not listed is `400`), the kind follows the credential (R1). `details` must fit the type's `detailsSchema` (`400 VALIDATION_FAILED` at `/data/attributes/details`) and be at most 8 KiB; `occurredAt` must be within `audit.record.max-skew-seconds` of now. Answers `201` with `Cache-Control: no-store`; reads go through `audit-events`."
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/audit-record.v1.schema.json#/$defs/create
+      responses:
+        "201":
+          description: The recorded row's id, event type and time.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/audit-record.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "429":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/audit-custom-types:
+    post:
+      operationId: createAuditCustomType
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Defines a tenant audit type (`CUSTOMIZE_APPLICATION`).
+      description: R18. `name` is `custom.<segment>(.<segment>)*`; a platform name is `400 reserved`. At most `audit.custom-types.max` types (`409 AUDIT_CUSTOM_TYPES_LIMIT`).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/audit-custom-type.v1.schema.json#/$defs/create
+      responses:
+        "201":
+          description: The type.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/audit-custom-type.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    get:
+      operationId: listAuditCustomTypes
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: The tenant's audit types (`CUSTOMIZE_APPLICATION`).
+      description: R18.
+      parameters:
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        "200":
+          description: One page.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: ../../schemas/core/audit-custom-type.v1.schema.json
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/audit-custom-types/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getAuditCustomType
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: One audit type.
+      description: R18.
+      responses:
+        "200":
+          description: The type.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data:
+                        $ref: ../../schemas/core/audit-custom-type.v1.schema.json
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    delete:
+      operationId: deleteAuditCustomType
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      x-kn-caller: admin
+      x-kn-tree:
+        scope: root-only
+      summary: Deletes an audit type that has no rows.
+      description: R18. `409 IN_USE` while audit rows of the type exist.
+      responses:
+        "204":
+          $ref: ../common/jsonapi.yaml#/components/responses/Deleted
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  # R40: the platform chain, the same resources for a platform admin (rows in the admin's home tenant, scope platform).
+  /api/admin/audit-verifications:
+    post:
+      operationId: adminStartAuditVerification
+      x-kn-agent:
+        expose: never
+        reason: platform
+      x-kn-caller: platform
+      x-kn-tree:
+        scope: root-only
+      summary: Starts an online verification of the audit chain (`VIEW_AUDIT`, signed-in session). The platform chain (R40).
+      description: R34. Optional `class`, `fromBlock`, `toBlock` and `sampleRows` (at most `audit.verify.max-sample-rows`). Answers `201` `PENDING` with `Location`; read the row until `status` is `OK` or `FAILED`. A failure is a verdict (`firstFailure`), an alert and an audit entry, never a request failure (R33).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/audit-verification.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The verification, `PENDING`.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/core/audit-verification.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    get:
+      operationId: adminListAuditVerifications
+      x-kn-agent:
+        expose: never
+        reason: platform
+      x-kn-caller: platform
+      x-kn-tree:
+        scope: root-only
+      summary: The tenant's verifications, newest first (platform admin). The platform chain (R40).
+      description: R34. `page[number]` and `page[size]` (at most 100).
+      parameters:
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: One page.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/core/audit-verification.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/audit-verifications/{id}:
+    parameters:
+    - $ref: '#/components/parameters/id'
+    get:
+      operationId: adminGetAuditVerification
+      x-kn-agent:
+        expose: never
+        reason: platform
+      x-kn-caller: platform
+      x-kn-tree:
+        scope: root-only
+      summary: One verification (platform admin). The platform chain (R40).
+      description: R34.
+      responses:
+        '200':
+          description: The verification.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/core/audit-verification.v1.schema.json
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/audit-exports:
+    post:
+      operationId: adminStartAuditExport
+      x-kn-agent:
+        expose: never
+        reason: platform
+      x-kn-caller: platform
+      x-kn-tree:
+        scope: root-only
+      summary: Starts an audit export (`VIEW_AUDIT`, signed-in session). The platform chain (R40).
+      description: R36. `class` (default `default`), `from`, `to` (expanded to whole blocks) and `format` `kn-audit-export.v1`. `409 EXPORT_TOO_LARGE` when the range holds more than `audit.export.max-rows` rows. Audited `audit-export.created`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/audit-export.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The export, `PENDING`.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/core/audit-export.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    get:
+      operationId: adminListAuditExports
+      x-kn-agent:
+        expose: never
+        reason: platform
+      x-kn-caller: platform
+      x-kn-tree:
+        scope: root-only
+      summary: The caller's own exports, newest first. The platform chain (R40).
+      description: R36. `page[number]` and `page[size]` (at most 100).
+      parameters:
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: One page.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/core/audit-export.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/audit-exports/{id}:
+    parameters:
+    - $ref: '#/components/parameters/id'
+    get:
+      operationId: adminGetAuditExport
+      x-kn-agent:
+        expose: never
+        reason: platform
+      x-kn-caller: platform
+      x-kn-tree:
+        scope: root-only
+      summary: One export of the caller's (`404` to anyone else). The platform chain (R40).
+      description: R36.
+      responses:
+        '200':
+          description: The export.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/core/audit-export.v1.schema.json
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    delete:
+      operationId: adminEraseAuditExport
+      x-kn-agent:
+        expose: never
+        reason: platform
+      x-kn-caller: platform
+      x-kn-tree:
+        scope: root-only
+      summary: Erases an export now (the requester only). The platform chain (R40).
+      description: R36. Deletes the parts; audited `audit-export.erased` (`deleted`).
+      responses:
+        '204':
+          $ref: ../common/jsonapi.yaml#/components/responses/Deleted
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/audit-exports/{id}/parts/{n}:
+    parameters:
+    - $ref: '#/components/parameters/id'
+    - name: n
+      in: path
+      required: true
+      description: The part's number; part 1 is `manifest.json`. Any other is `404`.
+      schema:
+        type: string
+    get:
+      operationId: adminDownloadAuditExportPart
+      x-kn-jsonapi: false
+      x-kn-standard: gzip (RFC 1952) JSON Lines, RFC 8259 JSON and plain text as RFC 6266 attachments; failures are JSON:API error documents
+      x-kn-agent:
+        expose: never
+        reason: platform
+      x-kn-caller: platform
+      x-kn-tree:
+        scope: root-only
+      summary: One part of a completed export (the requester only, signed-in session). The platform chain (R40).
+      description: R36. `404` to anyone but the requester and before `COMPLETE`. Audited `audit-export.downloaded` before the body.
+      x-kn-file-representations:
+      - mediaType: application/gzip
+        standard: RFC 1952
+        description: A gzip member of JSON Lines (`blocks-1.ndjson.gz`, `events-<k>.ndjson.gz`).
+        headers:
+          Content-Disposition: attachment; filename="<the part's name>"
+          Cache-Control: no-store
+          X-Content-Type-Options: nosniff
+      - mediaType: application/json
+        standard: RFC 8259
+        description: The manifest (part 1).
+        headers:
+          Content-Disposition: attachment; filename="manifest.json"
+          Cache-Control: no-store
+          X-Content-Type-Options: nosniff
+      - mediaType: text/plain
+        standard: RFC 2046
+        description: The README.
+        headers:
+          Content-Disposition: attachment; filename="README.txt"
+          Cache-Control: no-store
+          X-Content-Type-Options: nosniff
+      responses:
+        '200':
+          description: The part.
+          content:
+            application/gzip:
+              schema:
+                type: string
+                format: binary
+            application/json:
+              schema:
+                type: object
+            text/plain:
+              schema:
+                type: string
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+  /api/admin/audit-signing-keys:
+    get:
+      operationId: adminListAuditSigningKeys
+      x-kn-agent:
+        expose: never
+        reason: platform
+      x-kn-caller: platform
+      x-kn-tree:
+        scope: root-only
+      summary: The public audit signing keys (platform admin). The platform chain (R40).
+      description: R27. The private half is never served; a retired key stays so an old export verifies.
+      parameters:
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: The keys.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/core/audit-signing-key.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid

@@ -113,6 +113,8 @@ struct Module<'a> {
     limits: Value,
     /// The code is a JavaScript bundle.
     javascript: bool,
+    /// A calculator of this key instead of hooks (kn-dev spec p10/06 R3).
+    calculator: Option<&'static str>,
 }
 
 impl<'a> Module<'a> {
@@ -126,6 +128,7 @@ impl<'a> Module<'a> {
             fields: Vec::new(),
             limits: Value::Null,
             javascript: false,
+            calculator: None,
         }
     }
 
@@ -138,6 +141,15 @@ impl<'a> Module<'a> {
     }
 
     fn manifest_extra(&self) -> Value {
+        if let Some(key) = self.calculator {
+            return json!({
+                "wasmComponents": [{
+                    "key": "code", "path": "wasm/code.wasm", "sha256": core_modules::sha256_hex(self.code),
+                    "world": "kn:extension/calculation@1.0.0"
+                }],
+                "calculators": [{"key": key, "runtime": "wasm", "wasm": {"component": "code"}}],
+            });
+        }
         let mut component = json!({
             "key": "code", "path": "wasm/code.wasm", "sha256": core_modules::sha256_hex(self.code), "world": WORLD
         });
@@ -1148,4 +1160,77 @@ async fn records_get_is_scoped(pool: PgPoolOptions, connect: PgConnectOptions) {
 
     let (_, body) = f.create("things", json!({"name": "read", "code": "things"})).await;
     assert_eq!(first_error(&body)["detail"], "found 2", "{body}");
+}
+
+const CALCULATOR_PROBE: &[u8] = include_bytes!("../../../../core-wasm/tests/calculator-probe.wasm");
+
+/// Kn-dev spec p10/06 R2, R3, R14: a kind owned by an installed module names the module's
+/// wasm calculator; the run's subjects are computed in the sandbox from the stored version's
+/// component, and the run records the component's digest and the module's version.
+#[sqlx::test(migrations = false)]
+async fn a_wasm_calculator_of_an_installed_module_computes_a_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use crate::authz_it::calculations::{RUNS, create_run, define, run_row, settled};
+    let f = Fixture::new(pool, connect, &[]).await;
+    let h = &f.h;
+    define(h, "people", json!([{"name": "title", "type": "STRING"}])).await;
+    define(
+        h,
+        "statements",
+        json!([
+            {"name": "title", "type": "STRING"},
+            {"name": "total", "type": "STRING"},
+            {"name": "count", "type": "INTEGER"},
+            {"name": "run", "type": "LOOKUP", "reference": {"collection": RUNS}},
+            {"name": "person", "type": "LOOKUP", "reference": {"collection": "people"}},
+        ]),
+    )
+    .await;
+    for i in 0..2 {
+        let (status, body) = f.create("people", json!({"title": format!("p{i}")})).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let component = Box::leak(
+        wit_component::ComponentEncoder::default()
+            .module(CALCULATOR_PROBE)
+            .unwrap()
+            .validate(true)
+            .encode()
+            .unwrap()
+            .into_boxed_slice(),
+    );
+    let module = Module {
+        code: component,
+        calculator: Some("statement"),
+        capabilities: Vec::new(),
+        objects: Vec::new(),
+        ..Module::stub("calc-mod", "people")
+    };
+    f.install_wasm(&module).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO calculation_kind (id, tenant_id, key, display_name, description, owner, engine, \
+         subject_collection, as_of_required, outputs) VALUES ($1, $2, 'doubling', 'Doubling', 'x', 'module:calc-mod', \
+         '{\"type\":\"wasm\",\"capability\":\"statement\"}'::jsonb, 'people', false, $3)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(h.b.uuid())
+    .bind(json!([{"key": "statement", "collection": "statements", "runField": "run", "subjectField": "person"}]))
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let (status, body) = unbusy(|| create_run(h, "2026-01", json!({}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let row = settled(h, &id, "CALCULATED").await;
+    assert_eq!(row["subjectsSucceeded"], json!(2), "{row}");
+    let rows = run_row(h, &id).await;
+    let engine = &rows["engine"];
+    assert_eq!(engine["type"], json!("wasm"), "{rows}");
+    assert_eq!(engine["digest"], json!(core_modules::sha256_hex(component)), "{rows}");
+    assert_eq!(engine["moduleVersion"], json!("1.0.0"), "{rows}");
+    let (status, list) = h.get(&api_path(&h.b, "statements"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let found = list["data"].as_array().unwrap();
+    assert_eq!(found.len(), 2, "{list}");
+    assert_eq!(found[0]["attributes"]["total"], json!("0.00"), "{list}");
 }

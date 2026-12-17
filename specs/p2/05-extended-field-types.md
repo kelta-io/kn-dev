@@ -1,5 +1,6 @@
 # P2.05 — Extended field types and unique constraints
 
+> **Note (2026-12-16):** `CURRENCY` is replaced by `MONEY` and `RATE` (spec p10/03).
 > **Status:** ✅ Built 2026-11-02 (kelta-io/kn-dev#137, kelta-io/kn-sdk-rust `v0.12.0`,
 > kelta-io/kn-protocol#30 and #38, kelta-io/kn-core#40 `v0.20.0` and #45 (D9's exact decimals),
 > kelta-io/kn-edge#10 `v0.1.7`, kelta-io/kn-sdk-web#6 and #8 `v0.2.0`, kelta-io/kn-shell#15). The

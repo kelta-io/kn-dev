@@ -42,7 +42,7 @@ export const ACCOUNTS: FakeCollection = {
     { name: 'amount', type: 'INTEGER' },
     { name: 'big', type: 'LONG' },
     { name: 'ratio', type: 'DOUBLE' },
-    { name: 'price', type: 'CURRENCY' },
+    { name: 'price', type: 'MONEY' },
     { name: 'share', type: 'PERCENT' },
     { name: 'done', type: 'BOOLEAN' },
     { name: 'meta', type: 'JSON' },
@@ -97,11 +97,11 @@ export class FakeWorld {
   statusScript: string[] = [];
   readonly steps: Array<{ stateName: string; status: string }> = [];
   readonly users = [
-    { id: '0f9c2f50-0000-4000-8000-000000000001', email: 'ada@example.com', status: 'ACTIVE' },
-    { id: '0f9c2f50-0000-4000-8000-000000000002', email: 'bob@example.com', status: 'ACTIVE' },
+    { id: 'usr_0TSGDS8uxt4S960m2jATon', email: 'ada@example.com', status: 'ACTIVE' },
+    { id: 'usr_0TSGDS8uxt4S960m2jAToo', email: 'bob@example.com', status: 'ACTIVE' },
   ];
   readonly tenants = [
-    { id: '7a000000-0000-4000-8000-0000000000aa', slug: 'beta', name: 'Beta', status: 'ACTIVE', edition: 'free' },
+    { id: 'tnt_3iD3xbLBLwqsc5l9oVNwvy', slug: 'beta', name: 'Beta', status: 'ACTIVE', edition: 'free' },
   ];
   readonly quotas = [
     { key: 'quota.records.max', value: 100, category: 'quota', usage: { used: 3 } },
@@ -126,7 +126,15 @@ export class FakeWorld {
 
   id(): string {
     this.seq += 1;
-    return `00000000-0000-4000-8000-${String(this.seq).padStart(12, '0')}`;
+    // A wire id (kn-dev spec p10/09 R1): the sequence in base 62, left-padded to 22 characters.
+    const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    let value = this.seq;
+    let body = '';
+    while (body.length < 22) {
+      body = alphabet[value % 62] + body;
+      value = Math.floor(value / 62);
+    }
+    return `rec_${body}`;
   }
 
   put(collection: string, attributes: Record<string, unknown>): FakeRecord {

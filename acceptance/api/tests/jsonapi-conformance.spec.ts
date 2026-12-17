@@ -37,6 +37,7 @@ import { admin, member, needIssuerBase, platform, relatedId, resourceOf, call, e
 import { createRecord, createRecordFixture, deleteRecordFixture, type RecordFixture } from '../support/records';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { registerRunSecret, markRunSecretCaptureIncomplete } from '../../support/run-secrets.mjs';
+import { wire } from '../../support/wire';
 
 // This file mints a real self-PAT; never retain its response in browser traces.
 test.use({trace: 'off'});
@@ -788,7 +789,7 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
       const self = (created.body as { data?: { links?: { self?: string } } }).data?.links?.self;
       expect(created.headers.location, show(created)).toBe(self);
       const withId = await send(request, admin, 'POST', url, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify({
-        data: { type: accounts, id: '00000000-0000-4000-8000-000000000123', attributes: { name: 'jac-four', slug: 'jac-four' } },
+        data: { type: accounts, id: wire('rec', '00000000-0000-4000-8000-000000000123'), attributes: { name: 'jac-four', slug: 'jac-four' } },
       }));
       expectRefusal(withId, 403, { slug: slugOf(admin) }, undefined, 'CLIENT_ID_UNSUPPORTED');
     });

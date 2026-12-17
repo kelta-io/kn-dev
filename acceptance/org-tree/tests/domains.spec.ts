@@ -58,6 +58,7 @@ import {
 } from '../support/domains';
 import { relatedId as relatedIdOf } from '../support/sign-in';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const MAX_DOMAINS = 'quota.max-custom-domains';
 
@@ -186,7 +187,7 @@ test.describe('P9.10 custom domains', forSlice('p9/10'), () => {
       expect(conflict.meta?.id, "meta.id names the tenant's row").toBe(first.id);
       expectError(await postDomain(request, admin, testHost('d3b'), null), 400, 'required', '/data/relationships/orgNode');
       expectError(
-        await postDomain(request, admin, testHost('d3c'), '00000000-0000-7000-8000-000000000000'),
+        await postDomain(request, admin, testHost('d3c'), wire('org', '00000000-0000-7000-8000-000000000000')),
         400,
         'reference',
         '/data/relationships/orgNode',

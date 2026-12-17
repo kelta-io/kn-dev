@@ -5,7 +5,6 @@
 use std::fmt::Write as _;
 
 use core_metadata::protection::slot;
-use core_protection::FieldKeys;
 use sqlx::{Postgres, QueryBuilder};
 use tracing::field::{Field, Visit};
 use tracing_subscriber::Layer;
@@ -49,7 +48,7 @@ async fn stored(h: &Harness, collection: &str, column: &str, id: &str) -> Option
     let mut admin = h.tdb.admin().await;
     let mut query =
         QueryBuilder::<Postgres>::new(format!("SELECT \"{column}\" FROM {} WHERE id = ", table(h, collection)));
-    query.push_bind(Uuid::parse_str(id).unwrap());
+    query.push_bind(crate::testing::parse_any(id).unwrap());
     query.build_query_scalar().fetch_one(&mut admin).await.unwrap()
 }
 
@@ -58,7 +57,7 @@ async fn store(h: &Harness, collection: &str, column: &str, id: &str, bytes: Opt
     let mut query = QueryBuilder::<Postgres>::new(format!("UPDATE {} SET \"{column}\" = ", table(h, collection)));
     query.push_bind(bytes.map(<[u8]>::to_vec));
     query.push(" WHERE id = ");
-    query.push_bind(Uuid::parse_str(id).unwrap());
+    query.push_bind(crate::testing::parse_any(id).unwrap());
     query.build().execute(&mut admin).await.unwrap();
 }
 
@@ -87,14 +86,19 @@ async fn sealed_by_a_stranger(h: &Harness, id: &str, value: &str) -> Vec<u8> {
     let slot = slot(
         h.scope.id().as_uuid(),
         &resolved.collection,
-        Uuid::parse_str(id).unwrap(),
+        crate::testing::parse_any(id).unwrap(),
         field,
     )
     .unwrap();
-    FieldKeys::new([9; 32], Vec::new())
-        .unwrap()
-        .seal(&slot, &json!(value))
-        .unwrap()
+    // A key outside the directory: the envelope of a real DEK with its id changed.
+    let keys = h.engine.field_keys().unwrap();
+    keys.ensure_seal(
+        core_protection::Owner::Tenant(h.scope.id().as_uuid()),
+        core_protection::PURPOSE_FIELD,
+    )
+    .await
+    .unwrap();
+    altered_kid(keys.seal(&slot, &json!(value)).unwrap())
 }
 
 fn unavailable(resource: &Value) -> &Value {
@@ -226,8 +230,9 @@ async fn a_write_overwrites_an_unreadable_value(pool: PgPoolOptions, connect: Pg
     assert!(body["data"]["meta"].get("unavailableFields").is_none(), "{body}");
 }
 
-/// R2: a `decimal` field and its companion read back as their plain twins do. Their columns are
-/// `bytea`, so the write binds no `numeric`.
+/// R2: a decimal field reads back as its plain twin does. Its column is `bytea`, so the write binds
+/// no `numeric`. (A `MONEY` field is
+/// the next test.)
 #[sqlx::test(migrations = false)]
 async fn a_decimal_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -236,8 +241,8 @@ async fn a_decimal_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, conne
         None,
         json!([
             {"name": "label", "type": "STRING"},
-            {"name": "amount", "type": "CURRENCY", "encrypted": true},
-            {"name": "plain_amount", "type": "CURRENCY"},
+            {"name": "amount", "type": "RATE", "encrypted": true},
+            {"name": "plain_amount", "type": "RATE"},
             {"name": "rate", "type": "PERCENT", "encrypted": true},
             {"name": "plain_rate", "type": "PERCENT"},
         ]),
@@ -250,8 +255,8 @@ async fn a_decimal_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, conne
             "prices",
             Some(document(json!({
                 "label": "one",
-                "amount": "19.99", "amount_currency_code": "EUR",
-                "plain_amount": "19.99", "plain_amount_currency_code": "EUR",
+                "amount": "19.99",
+                "plain_amount": "19.99",
                 "rate": "12.5", "plain_rate": "12.5",
             }))),
         )
@@ -263,10 +268,58 @@ async fn a_decimal_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, conne
     for reply in [&body, &read] {
         let served = &reply["data"]["attributes"];
         assert_eq!(served["amount"], served["plain_amount"], "{reply}");
-        assert_eq!(served["amount_currency_code"], json!("EUR"), "{reply}");
         assert_eq!(served["rate"], served["plain_rate"], "{reply}");
     }
     assert!(stored(&h, "prices", "amount", &id).await.is_some());
+}
+
+/// Kn-dev spec p10/03 R38: an encrypted `MONEY` field seals its amount and currency as one
+/// value, reads back as its plain twin, and has no filter, sort or aggregate.
+#[sqlx::test(migrations = false)]
+async fn an_encrypted_money_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define(
+        "invoices",
+        None,
+        json!([
+            {"name": "label", "type": "STRING"},
+            {"name": "total", "type": "MONEY", "encrypted": true},
+            {"name": "plain_total", "type": "MONEY"},
+        ]),
+        true,
+    )
+    .await;
+    let value = json!({"amount": "19.99", "currency": "USD"});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "invoices",
+            Some(document(json!({"label": "one", "total": value, "plain_total": value}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    let (status, read) = h.call(Method::GET, &format!("invoices/{id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    for reply in [&body, &read] {
+        let served = &reply["data"]["attributes"];
+        assert_eq!(served["total"], served["plain_total"], "{reply}");
+        assert_eq!(served["total"], value, "{reply}");
+    }
+    let sealed = stored(&h, "invoices", "total", &id).await.unwrap();
+    assert!(
+        !sealed.windows(5).any(|window| window == b"19.99"),
+        "the amount is not in the column"
+    );
+    let (status, body) = h
+        .call(
+            Method::GET,
+            "invoices?filter[total.amount][gt]=1&filter[total.currency][eq]=USD",
+            None,
+        )
+        .await;
+    assert_ne!(status, StatusCode::OK, "no filter on a protected field: {body}");
+    h.stop().await;
 }
 
 /// C11: a value that does not open never holds its record in place.
@@ -411,8 +464,14 @@ async fn a_ciphertext_copied_to_another_record_field_or_tenant_does_not_open(
     let resolved = h.engine.resolve(&mut tx, "vault", Fresh::Registry).await.unwrap();
     drop(tx);
     let field = resolved.collection.field("note").unwrap();
-    let id = Uuid::parse_str(&source).unwrap();
+    let id = crate::testing::parse_any(&source).unwrap();
     let keys = h.engine.field_keys().unwrap();
+    keys.ensure_seal(
+        core_protection::Owner::Tenant(other.id().as_uuid()),
+        core_protection::PURPOSE_FIELD,
+    )
+    .await
+    .unwrap();
     let theirs = slot(other.id().as_uuid(), &resolved.collection, id, field).unwrap();
     let foreign = keys.seal(&theirs, &json!(SENTINEL)).unwrap();
     store(&h, "vault", "note", &source, Some(&foreign)).await;
@@ -529,7 +588,8 @@ async fn a_secret_clears_with_null_unless_required(pool: PgPoolOptions, connect:
         None,
         json!([
             {"name": "free", "type": "STRING", "classification": "secret"},
-            {"name": "must", "type": "STRING", "classification": "secret", "required": true},
+            {"name": "must", "type": "STRING", "classification": "secret", "required": true,
+             "erasureAction": "replace", "erasureReplacement": "erased-{id}"},
         ]),
         true,
     )
@@ -641,7 +701,7 @@ async fn a_body_naming_a_protected_field_is_internal(pool: PgPoolOptions, connec
             &mut Tx::Tenant(&mut tx),
             &request,
             &vault,
-            Uuid::parse_str(&id).unwrap(),
+            crate::testing::parse_any(&id).unwrap(),
             body,
         )
         .await;
@@ -774,7 +834,7 @@ async fn the_wizard_refuses_a_protected_display_field(pool: PgPoolOptions, conne
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
-        "name": "logs", "displayName": "Logs", "displayField": "pin",
+        "idPrefix": crate::testing::test_prefix("logs"), "name": "logs", "displayName": "Logs", "displayField": "pin",
         "fields": [{"name": "pin", "type": "STRING", "encrypted": true}],
     }}});
     let mut tx =

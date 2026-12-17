@@ -44,8 +44,12 @@ by-id reference (`LOOKUP`, `MASTER_DETAIL`) as its target's natural key.
   `destructive` (spec p3/05 C7), since the write clears the secret.
 - A `JSON` field with `schema` (the `$id` of a kn-protocol schema read under `schemas/` and
   embedded by `core_model::protocol`) carries that schema's `x-kn-ref`s: `ui-routes.target`
-  (`ui-route-target.v1`: a redirect's `ref`), `collections.uniqueConstraints`
+  (`ui-route-target.v1`: a redirect's `ref`), `collections.uniqueConstraints`, `collections.rangeKeys`
   (`unique-constraints.v1`: each `fields[]` name, `within: "self"`).
+  `collections.ledger` (`ledger.v1`, kn-dev spec p10/04 R1) names its `account`, `amount`, `effectiveDate` and
+  `dimensions` fields the same way (`within: "self"`, `onDelete: restrict`: `409 IN_USE` while the ledger names them);
+  a config plan that sets it adds the six system fields and `DdlOp::CreateLedgerGuards` (append-only and balance
+  triggers), and a plan that deletes a ledger collection is a destructive step.
   The walker also follows `x-kn-ref` under `propertyNames`: each object key is a reference value
   (kn-dev spec p8/09 R6: the field names of a metric's `filter`, `metric-definition.v1`).
 - A `JSON` field with `schemaFrom` validates against the schema in the row its sibling reference
@@ -288,6 +292,43 @@ History routes of a config type (`/api/{type}/{id}/_history`, `…/_history/{n}`
 p2/19 annex §5, option A): otherwise `403 FORBIDDEN`, detail "Reading the config needs the
 VIEW_SETUP permission". Config edits go through the generic record API, which validates,
 authorizes and versions every write.
+
+## Seal rules (p2/47)
+
+`seal-rules` is a config type of `MASTER_DETAIL` rows under a user collection, keyed
+`<collection>:<name>` (as `validation-rules`). A rule is a boolean `condition` over the collection's
+own fields, judged on the **stored** record: while it is true, an update (unless every changed field
+is in `allowedFields`) or a delete is refused `409 RECORD_SEALED`. The check is `SealHook`
+(`core_metadata::seal`), run by the pipeline's `update_admission` and `delete_if` on the locked
+row, after the owner scope, personal reach and placement and before the precondition and the
+approval lock (R13). `overrideBy` names a permission (`OVERRIDE_SEAL` in the core catalog) that
+passes the rule; a used override writes the audit event `record.seal-overridden` in the write's
+transaction, and every rule write writes `seal-rule.changed`. A platform writer other than the
+approvals writer is exempt; every other actor is bound. The attributes `active`, `condition`,
+`operations`, `allowedFields` and `overrideBy` are access attributes (`"access": true`): a plan
+that changes one is a destructive step, so a git apply needs the signed approval. Its graph edges
+name the fields the condition reads and `allowedFields`. A rule write bumps the collection's
+definition version, as a validation rule's does. The limit is
+`metadata.seal-rules.max-per-collection` (default 10).
+
+## Decision tables (p10/05)
+
+`decision-tables` is a tenant config type keyed by `name` (`VIEW_SETUP` to read,
+`CUSTOMIZE_APPLICATION` to write). A table has typed `inputs` and `outputs`, a `hitPolicy`
+(`first`, `unique`, `collect`), a `noMatch` rule (`empty`, `error`), ordered `rows` (`when` over the
+inputs only, `then` a typed value per output) and embedded `tests`. A save, a config plan step and a
+git apply compile every `when` and `then` (no clock, lookup or `DECIDE`, so a table is a pure
+function of its inputs), refuse identical `unique` conditions, and run the tests: a failing test is
+`422 DECISION_TEST_FAILED` and nothing is stored (`core_metadata::decisions`). `POST
+/api/decision-table-evaluations` dry-runs a table; the flow tool `decision.evaluate` and `kn config
+test decision-tables` run the same evaluator (`core-decisions`). Limits are the `decisions.max-*`
+settings.
+
+`PRIORVALUE(field)` and `ISCHANGED(field)` compile only in a validation rule
+(`Engine::compile_rule`): the engine rewrites them to reads of the private name `__prior__<field>`,
+which the rule stage fills from the stored record (`RuleHook::check` receives `before`). Every
+other surface, a seal condition included, answers `FORMULA_INVALID` with the diagnostic
+`PRIOR_VALUE_UNAVAILABLE`.
 
 ## Validation rules (p2/26)
 
@@ -749,3 +790,30 @@ value changes, so a controller-only invalid change fails before storage/history/
 PATCH leaves historical invalid pairs alone. Multi values use native text arrays and preserve
 order; no JSON/semicolon serialization. Query operators share `core_catalogs::filter` with
 generated field metadata and support exact element, any/all membership and ordered equality.
+
+## Lifecycles (p10/01)
+
+`lifecycles` is a config type keyed `name`, one item per state machine: it binds a restricted
+single-valued `PICKLIST` field of a user collection (`collection`, `field`, both immutable) to
+`states` and named `transitions` (`from`, `to`, `guard`, `guardMessage`, `permission`, `reason`,
+`effectiveDate`, `inputs`, `set`, `approvalOnly`). The whole graph is one item: it is checked on
+save (every state an option and every active option a state, every state reachable from
+`initialState` or a `createStates` entry, no transition out of a final state, no self-transition,
+each guard compiled as a validation rule's condition with `PRIORVALUE` and `ISCHANGED`) and a
+failure leaves the stored item unchanged. It belongs to its collection's definition
+(`core_storage::definition` loads the active lifecycles with the definition, `Collection::lifecycles`),
+so it changes with `ConfigChanged` deliveries only and every write bumps the definition version.
+
+While a lifecycle is active the pipeline's **stage 4b** (`core_metadata::lifecycles::managed`)
+refuses every write that changes the field, from any actor but a platform writer other than the
+approvals writer: `400 transitionManaged`. A create without the field takes `initialState`
+(`lifecycles::initial`) and writes the stage trail's first row (`lifecycles::created`). The one
+writer is `lifecycles::fire`, called by `Engine::transition` for `POST /api/record-transitions`
+(`Op::Transition` in core-api) and by the flow tool `record.transition`: one `update_if` whose
+precondition is the route's stale-write check, then `admit` (state, permission held explicitly,
+`reason`, `effectiveDate`, `inputs`), the guard at stage 8a (`LifecycleHook`, with the stored record
+as `PRIORVALUE`'s before image), the `record_transition` row and the `record.transitioned` event,
+all in the write's transaction. `record-transitions` is a read-only system `log` collection: the
+engine writes its rows by SQL, a `PATCH`, `DELETE` or `POST` through the generic routes is refused.
+Writing, relaxing or deactivating a lifecycle writes the audit event `lifecycle.changed`. The
+limits are the `lifecycles.*` settings. A seal rule (p2/47) is judged first and never relaxed.

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use core_catalogs::{Codec, StorageType};
-use core_formula::{CompiledFormula, Diagnostic, Engine, FieldSchema, FieldType, Limits, ValueType};
+use core_formula::{CompiledFormula, Diagnostic, Engine, Environment, FieldSchema, FieldType, Limits, ValueType};
 use core_model::{Classification, Collection, FormulaReturnType};
 
 /// One static problem on a field, without any record values.
@@ -25,9 +25,53 @@ pub struct CollectionFormulas {
     /// The fields whose entry names a codec: a formula reads their text (kn-dev spec
     /// ops/ui-portability R29).
     codecs: Arc<BTreeMap<String, Codec>>,
+    /// The tenant's currency exponents (code to exponent), passed to the engine as an input of
+    /// every evaluation (kn-dev spec p10/03 R21); `None` when the collection holds no money.
+    currencies: Option<Arc<BTreeMap<String, u8>>>,
+    /// What this collection's formulas may call beyond the pure language: `LOOKUP` and `DECIDE`
+    /// over the tenant's reference data (kn-dev spec p10/05 C1, R8). Empty when the collection was
+    /// resolved with none.
+    capabilities: core_formula::Capabilities,
+    /// Whether the collection's host data can read a calendar (kn-dev spec p10/20 R25): a
+    /// validation rule and a seal rule's condition may then call the calendar functions.
+    calendar: bool,
 }
 
 impl CollectionFormulas {
+    /// The engine a surface that may read reference data compiles with (R8).
+    fn hosted_engine(&self) -> Engine {
+        Engine::with_capabilities(self.capabilities.clone())
+    }
+
+    /// [`Self::hosted_engine`] for a validation rule, which may also call the calendar functions
+    /// (kn-dev spec p10/20 R26).
+    fn rule_engine(&self) -> Engine {
+        let mut capabilities = self.capabilities.clone();
+        capabilities.calendar = self.calendar;
+        Engine::with_capabilities(capabilities)
+    }
+
+    /// The engine a seal rule's condition compiles with: the pure language and the calendar
+    /// functions, no lookup (kn-dev spec p10/20 R26, R27).
+    fn seal_engine(&self) -> Engine {
+        Engine::with_capabilities(core_formula::Capabilities {
+            calendar: self.calendar,
+            ..core_formula::Capabilities::default()
+        })
+    }
+
+    /// `environment` with this collection's currency exponents (R21), when it has any money.
+    pub(crate) fn environment_for(&self, environment: &Environment) -> Environment {
+        match &self.currencies {
+            Some(table) if environment.currencies.is_none() => {
+                let mut environment = environment.clone();
+                environment.currencies = Some((**table).clone());
+                environment
+            }
+            _ => environment.clone(),
+        }
+    }
+
     /// Logical types of one already-resolved definition, including only the fields its
     /// inactive-filtering builder retained. This performs no parsing or record-data reads.
     pub fn logical_schema(collection: &Collection) -> FieldSchema {
@@ -60,6 +104,8 @@ impl CollectionFormulas {
                 StorageType::Boolean => ValueType::Boolean,
                 StorageType::Date => ValueType::Date,
                 StorageType::Datetime => ValueType::Datetime,
+                // Spec p10/03 R16: a money field reads as a money value (minor units and a code).
+                StorageType::Money => ValueType::Money,
                 StorageType::Json | StorageType::Bytes | StorageType::Vector => ValueType::Json,
             }
         }
@@ -72,7 +118,18 @@ impl CollectionFormulas {
         registry: &core_model::SystemCollectionRegistry,
         limits: Limits,
     ) -> Result<Self, Vec<FormulaProblem>> {
-        let collection = user.resolve(registry).map_err(|problems| {
+        Self::compile_user_with(user, registry, limits, None)
+    }
+
+    /// [`Self::compile_user`] with the reference data the tenant's formulas may read (kn-dev spec
+    /// p10/05 R8): what a save compiles a formula against.
+    pub fn compile_user_with(
+        user: &core_storage::definition::UserCollection,
+        registry: &core_model::SystemCollectionRegistry,
+        limits: Limits,
+        host: Option<&crate::lookups::HostData>,
+    ) -> Result<Self, Vec<FormulaProblem>> {
+        let mut collection = user.resolve(registry).map_err(|problems| {
             problems
                 .into_iter()
                 .map(|message| FormulaProblem {
@@ -85,6 +142,9 @@ impl CollectionFormulas {
                 })
                 .collect::<Vec<_>>()
         })?;
+        if let Some(host) = host {
+            collection.host_data = host.clone().slot();
+        }
         Self::compile(&collection, limits)
     }
 
@@ -93,7 +153,11 @@ impl CollectionFormulas {
     pub fn compile(collection: &Collection, limits: Limits) -> Result<Self, Vec<FormulaProblem>> {
         let schema = Self::logical_schema(collection);
         let schema = Arc::new(schema);
-        let engine = Engine::default();
+        // A formula field is a server surface (R8): it may read reference data.
+        let capabilities = crate::lookups::HostData::of(collection)
+            .map(crate::lookups::HostData::capabilities)
+            .unwrap_or_default();
+        let engine = Engine::with_capabilities(capabilities.clone());
         let mut compiled = BTreeMap::new();
         let mut problems = Vec::new();
         for field in &collection.fields {
@@ -106,6 +170,7 @@ impl CollectionFormulas {
                         FormulaReturnType::Text => ValueType::Text,
                         FormulaReturnType::Number => ValueType::Number,
                         FormulaReturnType::Boolean => ValueType::Boolean,
+                        FormulaReturnType::Money => ValueType::Money,
                     };
                     if !matches!(program.inferred_type(), ValueType::Null) && program.inferred_type() != expected {
                         problems.push(FormulaProblem {
@@ -152,10 +217,34 @@ impl CollectionFormulas {
                 .iter()
                 .filter_map(|field| field.entry.codec.map(|codec| (field.name().to_owned(), codec)))
                 .collect();
+            let holds_money = collection.fields.iter().any(|field| {
+                field.storage() == StorageType::Money
+                    || field
+                        .spec
+                        .formula
+                        .as_ref()
+                        .is_some_and(|formula| formula.return_type == FormulaReturnType::Money)
+            });
+            let currencies = holds_money.then(|| {
+                let table = collection
+                    .fields
+                    .iter()
+                    .find_map(|field| field.currencies.clone())
+                    .unwrap_or_else(core_catalogs::money::CurrencyTable::current);
+                Arc::new(
+                    table
+                        .iter()
+                        .map(|(code, info)| (code.clone(), info.exponent))
+                        .collect::<BTreeMap<_, _>>(),
+                )
+            });
             Ok(Self {
                 schema,
                 compiled,
                 codecs: Arc::new(codecs),
+                currencies,
+                capabilities,
+                calendar: crate::lookups::HostData::of(collection).is_some_and(|data| data.calendars.is_some()),
             })
         } else {
             Err(problems)
@@ -165,6 +254,36 @@ impl CollectionFormulas {
     /// `expression` compiled against this collection's schema, as a formula field is.
     pub fn compile_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
         Engine::default().compile_shared(expression, Some(self.schema.clone()), limits)
+    }
+
+    /// [`Self::compile_expression`] on a surface that may read reference data (kn-dev spec p10/05
+    /// R8): a validation rule, an approval condition, a derive expression.
+    pub fn compile_expression_hosted(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
+        self.hosted_engine()
+            .compile_shared(expression, Some(self.schema.clone()), limits)
+    }
+
+    /// [`Self::compile_rule_expression`] for a validation rule, which may read reference data (R8).
+    pub fn compile_rule_expression_hosted(
+        &self,
+        expression: &str,
+        limits: Limits,
+    ) -> Result<CompiledFormula, Diagnostic> {
+        self.rule_engine()
+            .compile_rule_shared(expression, Some(self.schema.clone()), limits)
+    }
+
+    /// [`Self::compile_expression`] for a seal rule's condition: the calendar functions compile
+    /// here (kn-dev spec p10/20 R26, R27).
+    pub fn compile_seal_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
+        self.seal_engine()
+            .compile_shared(expression, Some(self.schema.clone()), limits)
+    }
+
+    /// [`Self::compile_expression`] for a validation rule's formula (kn-dev spec p2/47 R16): the
+    /// prior-value functions compile here and nowhere else.
+    pub fn compile_rule_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
+        Engine::default().compile_rule_shared(expression, Some(self.schema.clone()), limits)
     }
 
     /// This plan with `roots` as extra computed names: [`CollectionFormulas::evaluate`] answers
@@ -465,15 +584,22 @@ mod tests {
             display_name: None,
             display_field: None,
             unique_constraints: Vec::new(),
+            range_keys: Vec::new(),
+            ledger: None,
+            erasure_delete_allowed: true,
             field_types: vec![computed],
+            currencies: None,
             owner_field: None,
             owner_scope: None,
             owner_scope_reads: None,
             rules: Vec::new(),
+            seals: Vec::new(),
+            lifecycles: Vec::new(),
             extensions: Vec::new(),
             track_history: false,
             flow_access: core_model::FlowAccess::Write,
             icon: None,
+            id_prefix: None,
             tree: core_model::Tree::default(),
         };
         let active = CollectionFormulas::compile_user(&prospective, &registry, Limits::default()).unwrap();
@@ -612,6 +738,8 @@ pub fn reference_edges(
         ],
         // Spec p2/26: a rule's reads, and the field it points at.
         core_model::VALIDATION_RULES => vec![(item.get("errorConditionFormula"), "/errorConditionFormula")],
+        // Kn-dev spec p2/47 R1: a seal rule's reads, and the fields it lets change.
+        core_model::SEAL_RULES => vec![(item.get("condition"), "/condition")],
         _ => return Vec::new(),
     };
     let target = item
@@ -619,6 +747,15 @@ pub fn reference_edges(
         .and_then(serde_json::Value::as_str)
         .filter(|_| from.kind == core_model::VALIDATION_RULES);
     let mut edges: Vec<Edge> = target.iter().map(|field| edge(field, "/errorField")).collect();
+    let allowed = item
+        .get("allowedFields")
+        .and_then(serde_json::Value::as_array)
+        .filter(|_| from.kind == core_model::SEAL_RULES);
+    for (index, field) in allowed.into_iter().flatten().enumerate() {
+        if let Some(field) = field.as_str() {
+            edges.push(edge(field, &format!("/allowedFields/{index}")));
+        }
+    }
     let lookups = item
         .get(crate::derive::ATTRIBUTE)
         .and_then(|derive| derive.get("lookups"))
@@ -637,6 +774,26 @@ pub fn reference_edges(
         let Some(expression) = expression.and_then(serde_json::Value::as_str) else {
             continue;
         };
+        // Kn-dev spec p10/05 R12: a lookup or decision the expression names keeps its table,
+        // result field, key fields and decision table from a delete or a rename.
+        if let Ok(hosts) = Engine::default().extract_host_refs(expression, limits) {
+            let to = |kind: &str, key: String| Edge {
+                to: NodeId::new(kind, &key),
+                ..edge("", path)
+            };
+            for host in hosts {
+                match host {
+                    core_formula::HostRef::Lookup { table, field, keys, .. } => {
+                        edges.push(to("collections", table.clone()));
+                        for named in std::iter::once(&field).chain(keys.iter()) {
+                            edges.push(to("fields", format!("{table}{separator}{named}")));
+                        }
+                    }
+                    core_formula::HostRef::Decide { table } => edges.push(to("decision-tables", table)),
+                    _ => {}
+                }
+            }
+        }
         let Ok(refs) = Engine::default().extract_field_refs(expression, limits) else {
             continue;
         };
@@ -690,6 +847,28 @@ mod reference_tests {
                 .map(|edge| (edge.to.key.as_str(), edge.path.as_str()))
                 .collect::<Vec<_>>(),
             [("employees.country", "/applicableWhen")]
+        );
+    }
+
+    /// Kn-dev spec p10/05 R12: a lookup's table, result, key fields and a decision table are
+    /// restrict-delete edges of the formula field that names them.
+    #[test]
+    fn a_lookup_and_a_decision_are_graph_edges() {
+        let from = crate::graph::NodeId::new("fields", "orders.Rate");
+        let item = json!({"collectionId":"orders","formula":{"expression":"LOOKUP('rates','rate',Day,'region',Region) + DECIDE('tiers', Region)","returnType":"NUMBER"}});
+        let edges = reference_edges(&from, item.as_object().expect("fixture object"), ".");
+        let keys: Vec<(&str, &str)> = edges
+            .iter()
+            .map(|edge| (edge.to.kind.as_str(), edge.to.key.as_str()))
+            .collect();
+        assert!(keys.contains(&("collections", "rates")), "{keys:?}");
+        assert!(keys.contains(&("fields", "rates.rate")), "{keys:?}");
+        assert!(keys.contains(&("fields", "rates.region")), "{keys:?}");
+        assert!(keys.contains(&("decision-tables", "tiers")), "{keys:?}");
+        assert!(
+            edges
+                .iter()
+                .all(|e| e.on_delete == core_model::OnDelete::Restrict && e.by_key)
         );
     }
 

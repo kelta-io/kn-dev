@@ -68,7 +68,7 @@ fn record(value: Value) -> Record {
 }
 
 fn id_of(record: &Record) -> Uuid {
-    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(record["id"].as_str().unwrap()).unwrap()
 }
 
 fn new_tenant(slug: &str) -> NewTenant {
@@ -344,12 +344,14 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
     // 40: kn-dev spec p6/12 C34 gives `GENERATE_DOCUMENTS` to the six `INTERNAL` profiles and
     // `DELETE_DOCUMENTS` to System Administrator; 41: kn-dev spec p9/01 C9 gives System
     // Administrator `MANAGE_ORG_TREE`; 42: kn-dev spec p9/10 R4 gives it `MANAGE_DOMAINS`; 43: kn-dev spec p9/11 R25 gives it
-    // `VIEW_NODE_USAGE`; 44: kn-dev spec p9/12 R22 gives it `OFFBOARD_ORG_NODES`. kn-notify's `SEND_EMAIL` and `VIEW_EMAIL_LOG`
+    // `VIEW_NODE_USAGE`; 44: kn-dev spec p9/12 R22 gives it `OFFBOARD_ORG_NODES`; 45: kn-dev spec p2/47 R9 gives it `OVERRIDE_SEAL`. kn-notify's `SEND_EMAIL` and `VIEW_EMAIL_LOG`
     // come with its registered
     // version (kn-dev spec p4/07 C27), which this stack does not have.
-    assert_eq!(grants.len(), 44, "the row is the grant (spec p2/04 R3): only held rows");
+    // 56: the p10 slices' grants (kn-dev spec p10/03 to p10/19) are seeded rows of System Administrator and the
+    // other seeded profiles.
+    assert_eq!(grants.len(), 56, "the row is the grant (spec p2/04 R3): only held rows");
     let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
-    assert_eq!(admin_grants, 25);
+    assert_eq!(admin_grants, 37);
     assert!(
         grants.iter().all(|(_, name)| name != "MANAGE_TENANTS"),
         "no profile row names the grant (C10)"
@@ -655,7 +657,8 @@ async fn tenants_excludes_decommissioned(pool: PgPoolOptions, connect: PgConnect
 async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     f.provision(new_tenant("fine")).await.unwrap();
-    let fixture_id = TenantId::from_uuid(Uuid::parse_str("00000000-0000-7000-8000-0000000000c6").unwrap()).unwrap();
+    let fixture_id =
+        TenantId::from_uuid(crate::testing::parse_any("00000000-0000-7000-8000-0000000000c6").unwrap()).unwrap();
     let mut tx = crate::testing::security_fixture_tx(&f.db, &[fixture_id]).await;
     sqlx::query(
         "INSERT INTO tenant(id,slug,name,edition,status,updated_at) VALUES($1,$2,$3,'PROFESSIONAL','ACTIVE',now())",
@@ -668,7 +671,8 @@ async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: P
     .unwrap();
     tx.commit().await.unwrap();
     // Kn-dev spec p5/19 C25: kn-cli's `/cli/**` reserves `cli`.
-    let cli_id = TenantId::from_uuid(Uuid::parse_str("00000000-0000-7000-8000-0000000000c8").unwrap()).unwrap();
+    let cli_id =
+        TenantId::from_uuid(crate::testing::parse_any("00000000-0000-7000-8000-0000000000c8").unwrap()).unwrap();
     let mut tx = crate::testing::security_fixture_tx(&f.db, &[cli_id]).await;
     sqlx::query(
         "INSERT INTO tenant(id,slug,name,edition,status,updated_at) VALUES($1,$2,$3,'PROFESSIONAL','ACTIVE',now())",
@@ -691,7 +695,8 @@ async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: P
     assert!(report.is_ok(), "a warning, not a failure");
 
     // Spec p1/10 Q7: the issuer base's segment, once `migrate` reads one.
-    let fixture_id = TenantId::from_uuid(Uuid::parse_str("00000000-0000-7000-8000-0000000000c7").unwrap()).unwrap();
+    let fixture_id =
+        TenantId::from_uuid(crate::testing::parse_any("00000000-0000-7000-8000-0000000000c7").unwrap()).unwrap();
     let mut tx = crate::testing::security_fixture_tx(&f.db, &[fixture_id]).await;
     sqlx::query(
         "INSERT INTO tenant(id,slug,name,edition,status,updated_at) VALUES($1,$2,$3,'PROFESSIONAL','ACTIVE',now())",
@@ -851,6 +856,7 @@ async fn anonymized_is_set_only_by_a_platform_writer(pool: PgPoolOptions, connec
         tenant_id: tenant,
         user_id: admin,
         via: None,
+        credential: Default::default(),
     };
     let user = f.user(&scope, "gone@example.com", None).await;
     let conflict = |result: Result<Record, WriteError>| match result {
@@ -896,6 +902,7 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
         tenant_id: tenant,
         user_id: admin,
         via: None,
+        credential: Default::default(),
     };
     let host = Actor::Platform(PlatformWriter::MODULE_HOST);
     let service = record(json!({"id": Uuid::now_v7(), "userType": "SERVICE", "status": "ACTIVE"}));
@@ -911,6 +918,7 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
         emitter: &f.emitter,
         pipeline: &f.pipeline,
         in_cascade: false,
+        calculation: false,
     };
     let managed =
         |refused: &WriteError| matches!(refused, WriteError::Refused { code, .. } if *code == MANAGED_BY_MODULE);

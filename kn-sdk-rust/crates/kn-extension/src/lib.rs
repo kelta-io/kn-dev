@@ -49,6 +49,7 @@ pub mod bindings {
     });
 }
 
+pub mod calculator;
 pub mod log;
 pub mod records;
 

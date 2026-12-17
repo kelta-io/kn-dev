@@ -545,7 +545,8 @@ impl RateAdmission {
     }
 
     /// The tenant and member bundle. `node` is the credential's verified `nid` (kn-dev spec p9/11
-    /// R21): core adds the node key of its nearest share, which this view never computes.
+    /// R21): core adds the node key of its nearest share, which this view never computes. `app` is
+    /// an `app` token's client id (spec p10/15 R17): core adds the app's key the same way.
     pub async fn postauth(
         self: &Arc<Self>,
         keys: &[Key],
@@ -553,6 +554,7 @@ impl RateAdmission {
         request: &TenantRequest,
         user: Uuid,
         node: Uuid,
+        app: Option<&str>,
     ) -> Answer {
         let realm = Realm::Tenant {
             tenant_id: request.tenant,
@@ -570,6 +572,7 @@ impl RateAdmission {
                 tenant_id: request.tenant,
                 user_id: user,
                 org_node_id: Some(node),
+                app_id: app.map(str::to_owned),
             })
         })
         .await

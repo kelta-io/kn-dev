@@ -55,7 +55,7 @@ fn record(value: Value) -> Record {
 }
 
 fn id_of(record: &Record) -> Uuid {
-    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(record["id"].as_str().unwrap()).unwrap()
 }
 
 fn new_tenant(slug: &str) -> NewTenant {
@@ -155,16 +155,27 @@ impl Fixture {
             tenant_id: self.scope.id(),
             user_id: self.admin,
             via: None,
+            credential: Default::default(),
         }
     }
 
     /// Creates as `user`, a user of `scope` (the pipeline's `collection-permission` stage reads
     /// the user's permissions in `scope`).
-    async fn create_in(&self, scope: &TenantScope, user: Uuid, kind: &str, body: Value) -> Result<Record, WriteError> {
+    async fn create_in(
+        &self,
+        scope: &TenantScope,
+        user: Uuid,
+        kind: &str,
+        mut body: Value,
+    ) -> Result<Record, WriteError> {
+        if kind == COLLECTIONS {
+            crate::testing::add_id_prefix(&mut body);
+        }
         let actor = Actor::User {
             tenant_id: scope.id(),
             user_id: user,
             via: None,
+            credential: Default::default(),
         };
         let mut tx = self
             .db
@@ -357,6 +368,21 @@ impl Fixture {
             .unwrap()
     }
 
+    /// The names of the table's exclusion constraints (`contype = 'x'`).
+    async fn exclusions(&self, table: &str) -> Vec<String> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar(
+            "SELECT c.conname::text FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid \
+             JOIN pg_namespace n ON n.oid = t.relnamespace \
+             WHERE n.nspname = $1 AND t.relname = $2 AND c.contype = 'x' ORDER BY 1",
+        )
+        .bind(self.schema())
+        .bind(table)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+    }
+
     async fn version(&self, collection: Uuid) -> i32 {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar("SELECT current_version FROM collection WHERE id = $1")
@@ -480,6 +506,7 @@ async fn create_collection_then_record(pool: PgPoolOptions, connect: PgConnectOp
             "created_by",
             "updated_at",
             "updated_by",
+            "erased_at",
             "org_node_id"
         ]
     );
@@ -527,7 +554,7 @@ async fn failed_definition_write_rolls_back_the_ddl(pool: PgPoolOptions, connect
     let f = Fixture::new(pool, connect).await;
     let error = f
         .define(json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
-            "name": "projects",
+            "idPrefix": crate::testing::test_prefix("projects"), "name": "projects",
             "fields": [
                 {"name": "title", "type": "STRING"},
                 // Only the write pipeline's generic checks see this: the table exists by then.
@@ -602,7 +629,7 @@ async fn version_increases_with_each_definition_write(pool: PgPoolOptions, conne
 
     let defined = f
         .define(json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
-            "name": "tasks",
+            "idPrefix": crate::testing::test_prefix("tasks"), "name": "tasks",
             "displayField": "title",
             "fields": [{"name": "title", "type": "STRING"}, {"name": "done", "type": "BOOLEAN"}],
         }}}))
@@ -620,7 +647,10 @@ async fn definition_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
     // R4, R6.
     let duplicate = f.create(COLLECTIONS, json!({"name": "projects"})).await;
     assert!(duplicate.is_ok());
-    let error = f.create(COLLECTIONS, json!({"name": "projects"})).await.unwrap_err();
+    let error = f
+        .create(COLLECTIONS, json!({"name": "projects", "idPrefix": "xpr"}))
+        .await
+        .unwrap_err();
     assert_eq!(fields(&error), [("name".to_owned(), "unique".to_owned())]);
     let error = f.create(COLLECTIONS, json!({"name": "users"})).await.unwrap_err();
     assert_eq!(
@@ -1048,7 +1078,7 @@ async fn a_create_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
             f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
                 .await
                 .unwrap();
-        let body = record(json!({"name": "fresh", "displayName": "fresh"}));
+        let body = record(json!({"name": "fresh", "displayName": "fresh", "idPrefix": "xfr"}));
         let written = f
             .pipeline
             .create(&mut Tx::Tenant(&mut tx), &request, collections, body)
@@ -1197,7 +1227,14 @@ async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnect
     exceptions.extend(crate::testing::org_tree_exceptions());
     exceptions.extend(crate::testing::tree_scope_exceptions());
     exceptions.extend(crate::testing::certificate_exceptions());
+    exceptions.extend(crate::testing::data_key_exceptions());
     exceptions.extend(crate::testing::custom_host_exceptions());
+    // A number series' counter is keyed by (tenant, field, scope key), not by an id (spec p10/04 R24).
+    exceptions.push(Exception::new(
+        "auto_number_counter",
+        Convention::Ids,
+        "keyed by the series scope, a text key",
+    ));
     exceptions.push(Exception::new(
         format!("{schema}.order-items"),
         Convention::Names,
@@ -1654,7 +1691,7 @@ async fn all_or_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let document = |name: &str, fields: Value| {
         json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
-            "name": name, "displayName": "Projects", "displayField": "title", "fields": fields,
+            "idPrefix": crate::testing::test_prefix(name), "name": name, "displayName": "Projects", "displayField": "title", "fields": fields,
         }}})
     };
     let defined = f
@@ -2112,6 +2149,7 @@ async fn enqueue_search_reindex_prints_report_items(pool: PgPoolOptions, connect
 }
 
 mod p2_05;
+mod p2_48;
 
 // --- kn-dev spec ops/db-query-load B1, B2: the creation-order index ---
 

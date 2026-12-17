@@ -242,3 +242,48 @@ claims sent, and the reapply before the offer check.
 
 `it::federation::mfa` holds the federated MFA cases (`acceptAmr`, the challenge, the link at
 completion, an unlink meanwhile).
+
+## Upstream broker additions (kn-dev spec p10/14)
+
+- **activatePending (R2-R4).** On the `verified-email` link path, `link::activate_pending` asks core
+  `mode: activate` for a `PENDING_ACTIVATION` user when the provider has `activatePending`; the
+  sign-in then records `provisioned: activated`. A grant holder is never activated.
+- **acr.** The provider's `acrValues` join the authorization request's `acr_values`. An ID token's
+  `acr` equal (byte for byte) to a node rule's `mfa.acceptAcr` counts like `acceptAmr`
+  (`mfa::rule::Idp`); `sign-in.succeeded` then carries `idpAcrMatched: true`. Nothing logs `acr`.
+- **Session cap.** `Upstream{acr, sid, cap_seconds}` rides the callback and the MFA ticket;
+  `Session::with_provider` records `idp_sid` and caps `expires_at` at `touched_at + sessionMaxAgeSeconds`;
+  the code and the refresh family carry `refresh_cap_seconds`.
+- **Back-channel logout (R18-R27).** `federation/backchannel.rs`: `POST /{slug}/federation/backchannel-logout/{provider}`.
+  `idtoken::check_logout` checks the token; the `jti` is taken once in KV (`bl.<sha256(jti)>`,
+  twice `identity.federation.backchannel.max-age-seconds`). A named session ends by
+  `Selector::Session` with reason `idp-logout` (migration `0060`), under the user lock. Every failure
+  is `400 {"error":"invalid_request"}`; a storage failure is `503`. Audit `federation.backchannel-logout`
+  (counts only) and `sign-in.failed` reason `backchannel-logout-invalid`; metric
+  `kn_identity_federation_backchannel_total{outcome}`.
+- **Not built yet:** impersonation (spec p10/14 R38-R58).
+
+## One broker for the whole tenant (kn-dev spec p10/14)
+
+Runbook. A tenant that signs in through one upstream OpenID Provider (a broker in front of
+its directories) sets this up once, as metadata, and every customer node shares it:
+
+1. Create the provider tenant-wide (no `orgNodeId`), with `linkRule: verified-email`,
+   `activatePending: true` to let an invited user's first sign-in activate them, and a
+   `provisioning.placement` (`claim` by a pointer, or `emailDomain`) with a `ceiling` profile.
+   Placement is refused on a node-bound provider and a rule above the ceiling is refused.
+2. Turn `backchannelLogout` on and register the computed `backchannelLogoutUri`
+   (`I/federation/backchannel-logout/<provider>`) at the broker. The endpoint ends only the
+   sessions the token names (`sid`, or `sub` for all of the link) with the reason `idp-logout`;
+   every refusal is one `400` and the audit entry holds no token, subject, `sid` or `jti`.
+3. `acr`: an `oidc` method's MFA rule may hold `acceptAcr` (1 to 8 strings, compared byte for
+   byte, alone or with `acceptAmr`); the sign-in audits only the boolean `idpAcrMatched`, and the
+   `acr` value is never logged (`audit::tests::acr_value_is_never_logged`).
+4. **Broker down** (R59 to R65): sign-out never calls the broker; a refresh makes no provider call;
+   a failed JWKS fetch keeps the last good keys, a known `kid` still verifies and an unknown
+   `kid` answers `unavailable` (never `id-token-invalid`); a provider outage is the audit reason
+   `provider-unavailable` or `idp-token-refused`. Back-channel logout and deprovisioning are not
+   received meanwhile (R64): sessions end at the cap, the tenant's limits or an admin's write, and
+   the provider's `sessionMaxAgeSeconds` bounds the window.
+5. Directory deprovisioning is the broker's back-channel logout plus the directory's
+   deactivation reaching core; see `revocation.md`.

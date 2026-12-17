@@ -157,7 +157,7 @@ pub(crate) enum Source {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Body {
     pub(crate) source: Source,
-    pub(crate) record: Uuid,
+    pub(crate) record: String,
     pub(crate) pages: Vec<u32>,
     pub(crate) dpi: u32,
 }
@@ -208,9 +208,7 @@ pub(crate) fn body(bytes: &[u8], max_pages: u64) -> Result<Body, ApiError> {
         }
     };
     let record = match attributes.get("record") {
-        Some(Value::String(record)) => record
-            .parse::<Uuid>()
-            .map_err(|_| invalid("record", "format", "record is a record id"))?,
+        Some(Value::String(record)) => generate::record_text(record)?,
         None | Some(Value::Null) => return Err(invalid("record", "required", "record is required")),
         Some(_) => return Err(invalid("record", "type", "record is a record id")),
     };
@@ -346,7 +344,8 @@ async fn run(
         caller: &caller,
         engine: access::engine_of(records, &identity, &caller),
     };
-    generate::check_reads(&reader, &mut tx, &plan, body.record).await?;
+    let record = generate::resolve_record(state, &mut tx, &collection, &body.record).await?;
+    generate::check_reads(&reader, &mut tx, &plan, record).await?;
     let light = generate::light(state, &mut tx, &template.item, &view).await?;
     let generator_place = store::user_locale(&mut tx, user)
         .await
@@ -359,7 +358,7 @@ async fn run(
         () = cancelled.cancelled() => Err(generate::busy()),
         result = tokio::time::timeout_at(
             deadline,
-            render(state, head, &identity, request_id, &limits, &view, deadline, &caller, &template, &model, &plan, &collection, body.record, generator_place, &light, body.pages, body.dpi),
+            render(state, head, &identity, request_id, &limits, &view, deadline, &caller, &template, &model, &plan, &collection, record, generator_place, &light, body.pages, body.dpi),
         ) => match result {
             Err(_) => Err(ApiError::new(
                 StatusCode::GATEWAY_TIMEOUT,

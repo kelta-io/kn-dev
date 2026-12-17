@@ -28,12 +28,13 @@ import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { currentMount } from '../boot/mount.ts';
 import { useShellNavigation } from '../router/navigation.ts';
-import { useShell } from '../shell/context.tsx';
+import { holds, useShell } from '../shell/context.tsx';
 import { DENSITIES } from '../theme/apply.ts';
 import { useTheme } from '../theme/provider.tsx';
 import { AssignmentDialog } from './AssignmentDialog.tsx';
 import { boundedAssignments, MENU_ITEMS_SETTING, menuItemsLimit, useAssignments, useSwitchTo } from './assignments.ts';
 import { useRegionItems } from './MenuItems.tsx';
+import { IMPERSONATE_READ, StartImpersonationDialog } from './StartImpersonationDialog.tsx';
 import { SETUP_HUB, setupEntry } from './setupEntry.ts';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
 
@@ -74,6 +75,7 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
   const look = useTheme();
   const [switching, setSwitching] = useState(false);
   const [allPlaces, setAllPlaces] = useState(false);
+  const [impersonating, setImpersonating] = useState(false);
   const who = shell.email ?? shell.workspace.name;
   const apiTokens = useApiTokensEntry();
 
@@ -118,6 +120,17 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
           onSelect: () => navigation.navigate(API_TOKENS_ROUTE),
         }
       : null,
+    // Kn-dev spec p10/14 R39, R50: offered to a holder of the permission, never while acting as someone.
+    'shell.impersonate':
+      holds(shell.permissions, IMPERSONATE_READ) && shell.principal.impersonation === undefined
+        ? {
+            key: 'impersonate',
+            label: t('shell.menu.impersonate'),
+            icon: 'user-round',
+            // Open after the menu has closed and handed focus back, so the dialog keeps it.
+            onSelect: () => window.setTimeout(() => setImpersonating(true), 0),
+          }
+        : null,
     'shell.sign-out': { key: 'sign-out', label: t('auth.signOut'), icon: 'log-out', onSelect: shell.signOut },
   };
 
@@ -227,6 +240,7 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
         {groups}
       </Menu>
       <WorkspaceSwitcher open={switching} onOpenChange={setSwitching} />
+      <StartImpersonationDialog open={impersonating} onOpenChange={setImpersonating} />
       <AssignmentDialog open={allPlaces} onOpenChange={setAllPlaces} assignments={assignments} />
     </>
   );

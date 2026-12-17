@@ -34,6 +34,9 @@ pub struct ReadScope {
     /// only the named members of its object, and no request may name it in a filter, a sort, a
     /// `groupBy` or a measure, since its stored value holds more than is served.
     reduced: BTreeMap<String, BTreeSet<String>>,
+    /// `DEFINED_VALUES` fields and the keys of their `values` this caller may not read (kn-dev
+    /// spec p10/11 R25): every read path leaves them out, as if the set did not define them.
+    denied: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// Whether locked row `stored` is inside a write's `conditions` (spec p2/25 → Writes). Undecidable
@@ -62,6 +65,7 @@ impl ReadScope {
             identities: None,
             governance: false,
             reduced: BTreeMap::new(),
+            denied: BTreeMap::new(),
         }
     }
 
@@ -164,6 +168,7 @@ impl ReadScope {
             identities: None,
             governance: true,
             reduced: BTreeMap::new(),
+            denied: BTreeMap::new(),
         }
     }
 
@@ -177,6 +182,7 @@ impl ReadScope {
             identities: None,
             governance: true,
             reduced: BTreeMap::new(),
+            denied: BTreeMap::new(),
         }
     }
 
@@ -231,6 +237,41 @@ impl ReadScope {
     /// The members a reduced field serves (kn-dev spec p3/12 C6); `None` for a field served whole.
     pub fn reduced(&self, name: &str) -> Option<&BTreeSet<String>> {
         self.reduced.get(name)
+    }
+
+    /// The same scope with the keys of the `DEFINED_VALUES` field `field` that the caller may not
+    /// read (kn-dev spec p10/11 R25). The access stage computes them from the definition sets.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_denied_keys(mut self, field: &str, keys: BTreeSet<String>) -> Self {
+        if !keys.is_empty() {
+            self.denied.insert(field.to_owned(), keys);
+        }
+        self
+    }
+
+    /// Whether any defined key is omitted.
+    pub fn denies_defined_keys(&self) -> bool {
+        !self.denied.is_empty()
+    }
+
+    /// The keys of `field`'s `values` this scope omits.
+    pub fn denied_keys(&self, field: &str) -> Option<&BTreeSet<String>> {
+        self.denied.get(field)
+    }
+
+    /// `record` (field name to stored value) without the defined keys the caller may not read
+    /// (kn-dev spec p10/11 R25, R32): the object keeps its `set`.
+    pub fn omit_denied(&self, record: &mut serde_json::Map<String, serde_json::Value>) {
+        for (field, keys) in &self.denied {
+            if let Some(values) = record
+                .get_mut(field)
+                .and_then(|v| v.get_mut("values"))
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                values.retain(|key, _| !keys.contains(key));
+            }
+        }
     }
 
     /// Every reduced field and the members it serves.

@@ -15,6 +15,7 @@ export type {
   FormulaInitialization,
   FormulaLimits,
   FormulaMetadata,
+  FormulaRateRow,
   FormulaResult,
   FormulaValue,
   FormulaValues,

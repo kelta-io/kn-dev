@@ -5,13 +5,14 @@
 //! here because only the core service has the migrations. The audit type's are in
 //! `crate::audit::retention_it`.
 
-use core_jobs::retention::audit::Audit;
 use core_jobs::retention::flow_runs::FlowRuns;
 use core_jobs::retention::history::History;
+use core_jobs::retention::idempotency::Idempotency;
 use core_jobs::retention::invitations::Invitations;
 use core_jobs::retention::job_runs::JobRuns;
 use core_jobs::retention::pats::Pats;
 use core_jobs::retention::quota::QuotaUsage;
+use core_jobs::retention::transitions::Transitions;
 use core_jobs::retention::{Bounds, Extra, Log, Retention};
 
 use super::history_it::{fields, tracked};
@@ -21,7 +22,7 @@ use super::*;
 /// Every core retention type and its seeded job row (spec p3/04 §1, C2; kn-dev spec p6/09 C15's
 /// bulk jobs, kn-dev spec p6/12's documents), and kn-identity's, which the platform package
 /// installs in every tenant (kn-dev spec p5/08 C24).
-const SEEDED_ROWS: [(&str, &str); 10] = [
+const SEEDED_ROWS: [(&str, &str); 16] = [
     ("job-runs-retention", "core.job-runs.retention"),
     ("flow-runs-retention", "core.flow-runs.retention"),
     ("history-retention", "core.history.retention"),
@@ -31,7 +32,13 @@ const SEEDED_ROWS: [(&str, &str); 10] = [
     ("org-node-invitations-retention", "core.org-node-invitations.retention"),
     ("bulk-jobs-retention", "core.bulk-jobs.retention"),
     ("documents-retention", "core.documents.retention"),
+    ("snapshots-retention", "core.snapshots.retention"),
+    ("calculations-retention", "core.calculations.retention"),
+    ("llm-calls-retention", "core.llm-calls.retention"),
+    ("connectors-retention", "core.connectors.retention"),
+    ("atomic-idempotency-retention", "core.atomic.idempotency.retention"),
     ("authorization-retention", "kn-identity.authorization.retention"),
+    ("lifecycle-transitions-retention", "core.lifecycles.retention"),
 ];
 
 fn bounds(dry_run: bool, batch_size: u64, max_batches: u64) -> Bounds {
@@ -99,7 +106,7 @@ async fn final_ages(h: &Harness, job: &str) -> Vec<i32> {
         "SELECT round(extract(epoch FROM now() - finished_at) / 86400)::integer FROM job_run \
          WHERE scheduled_job_id = $1 AND finished_at IS NOT NULL ORDER BY finished_at",
     )
-    .bind(Uuid::parse_str(job).unwrap())
+    .bind(crate::testing::parse_any(job).unwrap())
     .fetch_all(&mut admin)
     .await
     .unwrap()
@@ -108,7 +115,7 @@ async fn final_ages(h: &Harness, job: &str) -> Vec<i32> {
 async fn run_count(h: &Harness, job: &str) -> i64 {
     let mut admin = h.tdb.admin().await;
     sqlx::query_scalar("SELECT count(*) FROM job_run WHERE scheduled_job_id = $1")
-        .bind(Uuid::parse_str(job).unwrap())
+        .bind(crate::testing::parse_any(job).unwrap())
         .fetch_one(&mut admin)
         .await
         .unwrap()
@@ -206,10 +213,11 @@ async fn every_type(h: &Harness) -> Vec<(&'static str, Vec<&'static str>, Vec<&'
         of(h, JobRuns).await,
         of(h, FlowRuns).await,
         of(h, History).await,
-        of(h, Audit::new(crate::testing::audit_queue_on(&h.db).await)).await,
         of(h, Pats).await,
         of(h, QuotaUsage::new(Vec::new())).await,
         of(h, Invitations).await,
+        of(h, Idempotency).await,
+        of(h, Transitions).await,
     ]
 }
 
@@ -241,6 +249,8 @@ fn index_of(table: &str) -> &'static str {
         "quota_usage" => "quota_usage_period",
         "org_node_period_usage" => "org_node_period_usage_period",
         "org_node_invitation" => "org_node_invitation_created",
+        "idempotency_key" => "idempotency_key_created",
+        "record_transition" => "record_transition_age",
         other => panic!("no index named for {other}"),
     }
 }
@@ -259,18 +269,14 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
         (JobRuns.tables().to_vec(), Extra::None),
         (FlowRuns.tables().to_vec(), Extra::None),
         (History.tables().to_vec(), Extra::Int(5)),
-        (
-            Audit::new(crate::testing::audit_queue_on(&h.db).await)
-                .tables()
-                .to_vec(),
-            Extra::None,
-        ),
         (Pats.tables().to_vec(), Extra::None),
         (
             QuotaUsage::new(Vec::new()).tables().to_vec(),
             Extra::Texts(vec!["records".to_owned()]),
         ),
         (Invitations.tables().to_vec(), Extra::None),
+        (Idempotency.tables().to_vec(), Extra::None),
+        (Transitions.tables().to_vec(), Extra::None),
     ];
     for (tables, extra) in logs {
         for table in tables {
@@ -294,6 +300,11 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
                     (Extra::Int(value), true) => query.bind(*value),
                     (Extra::Texts(values), true) => query.bind(values.clone()),
                     _ => query,
+                };
+                let query = if select.contains("::uuid[]") {
+                    query.bind(Vec::<Uuid>::new()).bind(Vec::<Uuid>::new())
+                } else {
+                    query
                 };
                 let plan = query.fetch_all(tx.conn()).await.unwrap().join("\n");
                 tx.rollback().await.unwrap();
@@ -594,6 +605,55 @@ async fn a_removed_version_is_404_on_history_and_diff(pool: PgPoolOptions, conne
     let (status, body) = h.call(Method::GET, &format!("gadgets/{id}/_history"), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"].as_array().unwrap().len(), 1, "{body}");
+    h.stop().await;
+}
+
+/// Kn-dev spec p10/08 R33: a collection hold keeps every version of its collection from the history
+/// retention job, and a subject hold keeps its subject's and its children's; both resume the
+/// sweep once released. `history_skips_held_versions`.
+#[sqlx::test(migrations = false)]
+async fn history_skips_held_versions(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    tracked(&h, fields()).await;
+    let id = h.create("gadgets", json!({"name": "a"})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for size in [1, 2] {
+        let (status, body) = h
+            .call(
+                Method::PATCH,
+                &format!("gadgets/{id}"),
+                Some(document(json!({"size": size}))),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    h.tdb
+        .run_as_platform(&format!(
+            "UPDATE data_record_version SET created_at = now() - interval '400 days' \
+             WHERE record_id = '{id}' AND version_number < 3"
+        ))
+        .await;
+    let hold = h
+        .create_document(
+            "legal-holds",
+            document(
+                json!({"name": "case 7", "scopeType": "subject", "subjectCollection": "gadgets", "subjectId": id}),
+            ),
+        )
+        .await;
+    let sweep = sweep_of(&h, History).await;
+    let out = sweep.sweep(&h.scope, yearly(), &Extra::Int(0)).await.unwrap();
+    assert_eq!(out.deleted, 0, "a held record keeps its versions");
+    let hold_id = hold["id"].as_str().unwrap();
+    let released = json!({"data": {"type": "legal-holds", "id": hold_id, "attributes": {"status": "RELEASED"}}});
+    let (status, body) = h
+        .call(Method::PATCH, &format!("legal-holds/{hold_id}"), Some(released))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let out = sweep.sweep(&h.scope, yearly(), &Extra::Int(0)).await.unwrap();
+    assert_eq!(out.deleted, 2, "released: the old versions go");
     h.stop().await;
 }
 
@@ -1017,5 +1077,116 @@ async fn migrate_seeds_rows_for_existing_tenants(pool: PgPoolOptions, connect: P
     .await
     .unwrap();
     assert_eq!(seeded_rows(&h, &h.scope).await, expected_rows());
+    h.stop().await;
+}
+
+/// An idempotency key row of the harness admin, created `hours` hours ago.
+async fn key_row(h: &Harness, key: &str, hours: i32) {
+    h.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO idempotency_key (id, tenant_id, principal, key, request_digest, request_id, created_at) \
+             VALUES (gen_random_uuid(), '{tenant}', '{user}', '{key}', repeat('a', 64), 'r', \
+                     now() - make_interval(hours => {hours}))",
+            tenant = h.scope.id().as_uuid(),
+            user = h.admin,
+        ))
+        .await;
+}
+
+/// Kn-dev spec p10/02 R19: a key goes once it is older than `atomic.idempotency-ttl-hours`, counted
+/// in hours (a day's window does not keep a key for days); a younger one stays.
+#[sqlx::test(migrations = false)]
+async fn idempotency_keys_go_after_their_window_in_hours(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    key_row(&h, "old-a", 30).await;
+    key_row(&h, "old-b", 25).await;
+    key_row(&h, "young-a", 23).await;
+    key_row(&h, "young-b", 1).await;
+    let sweep = sweep_of(&h, Idempotency).await;
+    let (read, _) = sweep.bounds(&h.scope).await;
+    assert_eq!((read.max_age_days, read.dry_run), (24, false));
+    let out = sweep
+        .sweep(
+            &h.scope,
+            Bounds {
+                max_age_days: 24,
+                ..armed()
+            },
+            &Extra::None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.deleted, 2);
+    let keys: Vec<String> = {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_scalar("SELECT key FROM idempotency_key ORDER BY key")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap()
+    };
+    assert_eq!(keys, ["young-a", "young-b"]);
+    h.stop().await;
+}
+
+/// A transition row of the harness tenant created `days` ago (the root node, a made-up record).
+async fn transition_row(h: &Harness, days: i32) {
+    h.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO record_transition (id, tenant_id, org_node_id, collection_name, record_id, lifecycle, \
+             transition, from_state, to_state, change_source, created_at) \
+             SELECT gen_random_uuid(), '{tenant}', n.id, 'quotes', gen_random_uuid(), 'quote-flow', 'send', \
+             'draft', 'sent', 'API', now() - make_interval(days => {days}) \
+             FROM org_node n WHERE n.tenant_id = '{tenant}' AND n.parent_id IS NULL",
+            tenant = h.scope.id().as_uuid(),
+        ))
+        .await;
+}
+
+/// Kn-dev spec p10/01 R27: the seeded window `0` keeps every transition record (a run does
+/// nothing); a window deletes only the rows older than it, oldest first, and a dry run matches
+/// the same rows and deletes none. The select goes through `record_transition_age` (`each_predicate_uses_its_index`)
+/// and counts no table (`no_count_star`).
+#[sqlx::test(migrations = false)]
+async fn transition_records_are_kept_until_a_window_is_set(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    for days in [400, 200, 40, 1] {
+        transition_row(&h, days).await;
+    }
+    const ROWS: &str = "SELECT count(*) FROM record_transition";
+    let sweep = sweep_of(&h, Transitions).await;
+    assert!(sweep.kept(&h.scope).await, "the seeded window keeps every row");
+    assert_eq!(number(&h, ROWS).await, 4);
+
+    tenant_setting(&h, &h.scope, "lifecycles.transition-retention-days", "90").await;
+    let sweep = sweep_of(&h, Transitions).await;
+    assert!(!sweep.kept(&h.scope).await);
+    let (read, extra) = sweep.bounds(&h.scope).await;
+    assert_eq!((read.max_age_days, read.dry_run), (90, false));
+    let dry = sweep
+        .sweep(
+            &h.scope,
+            Bounds {
+                max_age_days: 90,
+                ..bounds(true, 100, 10)
+            },
+            &extra,
+        )
+        .await
+        .unwrap();
+    assert_eq!((dry.matched, dry.deleted), (2, 0));
+    assert_eq!(number(&h, ROWS).await, 4);
+    let out = sweep
+        .sweep(
+            &h.scope,
+            Bounds {
+                max_age_days: 90,
+                ..armed()
+            },
+            &extra,
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.deleted, 2);
+    assert_eq!(number(&h, ROWS).await, 2);
     h.stop().await;
 }

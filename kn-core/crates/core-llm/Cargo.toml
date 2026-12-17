@@ -1,0 +1,20 @@
+[package]
+name = "core-llm"
+license = "Apache-2.0"
+description = "The LLM step (kn-dev spec p10/12), the pure part: prompt templates, the canonical request hash, cost, the protocol adapters' wire shapes, output validation and the error names."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+core-catalogs.workspace = true
+kn-service.workspace = true
+rust_decimal.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true

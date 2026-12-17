@@ -170,7 +170,7 @@ async fn the_runs_record_is_the_default_and_null_clears_it(
     let (run_record, given) = (Uuid::now_v7(), Uuid::now_v7());
     let with_run = |parameters: Value| {
         let mut body = call(&stack, parameters);
-        body["record"] = json!({"type": "acc_cases", "id": run_record});
+        body["record"] = json!({"type": "acc_cases", "id": kn_wire_id::encode(kn_wire_id::Prefix::parse("acc").unwrap(), run_record)});
         body
     };
     answer(&stack, &with_run(case("a@example.com"))).await;
@@ -180,7 +180,7 @@ async fn the_runs_record_is_the_default_and_null_clears_it(
     // The stand-in's flow cap is 2 an hour: the last two go to the other tenant.
     let (b, user_b) = (stack.core.b, Some(stack.core.user_b));
     let mut named = case("c@example.com");
-    named["record"] = json!({"type": "orders", "id": given});
+    named["record"] = json!({"type": "orders", "id": kn_wire_id::encode(kn_wire_id::Prefix::parse("ord").unwrap(), given)});
     answer_in(&stack, b, user_b, &with_run(named)).await;
     answer_in(&stack, b, user_b, &call(&stack, case("d@example.com"))).await;
     let mut admin = stack.store.tdb.admin().await;

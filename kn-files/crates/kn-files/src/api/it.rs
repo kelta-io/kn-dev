@@ -6,6 +6,7 @@ use crate::ops::FilesError;
 use crate::settings::CHECK_TIMEOUT;
 use crate::store::selftest::Unsafe;
 use crate::store::slot::State;
+use crate::wire::{ATTACHMENT, wire};
 use http::{Method, StatusCode};
 use kn_module::testing::Answer;
 use serde_json::Value;
@@ -26,6 +27,7 @@ fn code(answer: &Answer) -> (StatusCode, String) {
 }
 
 async fn complete(s: &Stack, id: Uuid) -> Answer {
+    let id = wire(ATTACHMENT, id);
     s.route(
         "completions",
         Method::POST,
@@ -248,7 +250,7 @@ async fn a_concurrent_delete_wins_over_complete(pool: PgPoolOptions, connect: Pg
         .route(
             "attachment",
             Method::GET,
-            &format!("/attachments/{}", row.id),
+            &format!("/attachments/{}", wire(ATTACHMENT, row.id)),
             None,
         )
         .await;
@@ -292,7 +294,7 @@ async fn content_streams_the_stored_bytes_to_a_reader(
 ) {
     let s = Stack::new(pool, connect).await;
     let row = s.stored("cases", "r1", PDF).await;
-    let path = format!("/attachments/{}/content", row.id);
+    let path = format!("/attachments/{}/content", wire(ATTACHMENT, row.id));
     let answer = s.route("content", Method::GET, &path, None).await;
     assert_eq!(answer.status, StatusCode::OK);
     assert_eq!(answer.body.as_ref(), PDF);
@@ -331,7 +333,7 @@ async fn content_streams_the_stored_bytes_to_a_reader(
         .route(
             "content",
             Method::GET,
-            &format!("/attachments/{}/content", pending.id),
+            &format!("/attachments/{}/content", wire(ATTACHMENT, pending.id)),
             None,
         )
         .await;
@@ -347,7 +349,7 @@ async fn delegated_call_audits_via(pool: PgPoolOptions, connect: PgConnectOption
     let row = s.stored("cases", "r1", PDF).await;
     let via = Uuid::now_v7();
     let before = s.audit_payloads().await.len();
-    let path = format!("/attachments/{}/content", row.id);
+    let path = format!("/attachments/{}/content", wire(ATTACHMENT, row.id));
     let answer = s.route_via(via, "content", Method::GET, &path).await;
     assert_eq!(answer.status, StatusCode::OK);
     assert_eq!(answer.body.as_ref(), PDF);
@@ -366,7 +368,7 @@ async fn delegated_call_audits_via(pool: PgPoolOptions, connect: PgConnectOption
         text.contains(&format!(r#""via":{{"type":"module","userId":"{via}"}}"#)),
         "{text}"
     );
-    let one = format!("/attachments/{}", row.id);
+    let one = format!("/attachments/{}", wire(ATTACHMENT, row.id));
     let deleted = s.route_via(via, "attachment", Method::DELETE, &one).await;
     assert_eq!(deleted.status, StatusCode::FORBIDDEN);
     let created = s
@@ -387,7 +389,7 @@ async fn file_read_audit_has_the_node(pool: PgPoolOptions, connect: PgConnectOpt
     let s = Stack::new(pool, connect).await;
     let row = s.stored("cases", "r1", PDF).await;
     let before = s.audit_payloads().await.len();
-    let path = format!("/attachments/{}/content", row.id);
+    let path = format!("/attachments/{}/content", wire(ATTACHMENT, row.id));
     let answer = s.route("content", Method::GET, &path, None).await;
     assert_eq!(answer.status, StatusCode::OK);
     let events = s.audit_payloads().await;

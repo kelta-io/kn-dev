@@ -139,6 +139,9 @@ fn coerces(inferred: ValueType, field: &Field) -> bool {
         StorageType::Date => inferred == ValueType::Date,
         StorageType::Datetime => matches!(inferred, ValueType::Datetime | ValueType::Date),
         StorageType::Json => true,
+        // Spec p10/03 R23: a derive into a MONEY field has an expression of type MONEY. The
+        // `CONVERT` inside it freezes the rate of the write.
+        StorageType::Money => inferred == ValueType::Money,
         StorageType::Bytes | StorageType::Vector => false,
     }
 }
@@ -278,8 +281,9 @@ fn compiled(
 ) -> Result<(CompiledFormula, Vec<Lookup>, BTreeSet<String>), Problem> {
     let lookups = lookups(collection, spec, targets)?;
     let scoped = with_lookups(formulas, &lookups, targets);
+    // A derivation is a server surface (kn-dev spec p10/05 R8): it may read reference data.
     let program = scoped
-        .compile_expression(&spec.expression, limits)
+        .compile_expression_hosted(&spec.expression, limits)
         .map_err(Problem::Invalid)?;
     if !coerces(program.inferred_type(), field) {
         return Err(Problem::Invalid(diagnostic(
@@ -336,7 +340,7 @@ fn edges(
         let scoped = with_lookups(formulas, &found, targets);
         let entry = edges.entry(name.to_owned()).or_default();
         entry.extend(spec.lookups.values().map(|l| l.reference.clone()));
-        if let Ok(program) = scoped.compile_expression(&spec.expression, limits) {
+        if let Ok(program) = scoped.compile_expression_hosted(&spec.expression, limits) {
             entry.extend(
                 program
                     .field_refs()
@@ -816,8 +820,18 @@ impl Stage {
         let now = request
             .session()
             .map_or_else(jiff::Timestamp::now, crate::extensions::WriteSession::now);
-        let environment = Environment::new(&now.to_string(), &options.time_zone)
+        let mut environment = Environment::new(&now.to_string(), &options.time_zone)
             .map_err(|_| WriteError::Internal("invalid formula request environment".to_owned()))?;
+        // Spec p10/03 R22, R23: a `CONVERT` or `FXRATE` in a derivation resolves against the
+        // rates as they stand at this write, so the stored value freezes the rate it used.
+        let converts = collection.fields.iter().filter_map(|f| f.derive.as_ref()).any(|d| {
+            let text = d.expression.to_ascii_uppercase();
+            text.contains("CONVERT") || text.contains("FXRATE")
+        });
+        if converts {
+            environment.rates = crate::money::load_rates(tenant_tx(tx)?).await?;
+            environment.default_source = options.fx_default_source.clone();
+        }
         let mut after = before.cloned().unwrap_or_default();
         after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
         // R12: one read per (reference, id) per write.
@@ -866,15 +880,21 @@ impl Stage {
                 };
                 inputs.insert(lookup.name.clone(), value);
             }
-            let value = value(
-                plan.as_ref(),
-                collection,
-                derivation,
-                &after,
-                inputs,
-                &environment,
-                options.limits,
-            )
+            // R13: a derive stores the value it read at this write, so the rate it used is frozen.
+            let value = crate::lookups::run(tx, crate::lookups::HostData::of(collection), |host| {
+                let mut environment = environment.clone();
+                environment.host = host;
+                value(
+                    plan.as_ref(),
+                    collection,
+                    derivation,
+                    &after,
+                    inputs.clone(),
+                    &environment,
+                    options.limits,
+                )
+            })
+            .await
             .map_err(|code| failure(&derivation.field, field_hidden, &code))?;
             after.insert(derivation.field.clone(), value.clone());
             body.insert(derivation.field.clone(), value);

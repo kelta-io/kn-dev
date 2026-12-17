@@ -17,6 +17,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use core_catalogs::StorageType;
+use core_catalogs::money::RoundingMode;
 use core_metadata::store::decimal_column;
 use core_model::Collection;
 use jiff::Timestamp;
@@ -38,6 +39,8 @@ use crate::sql::{self, Source};
 pub const MAX_GROUP_BY: &str = "query.aggregate.max-group-by";
 /// `query.aggregate.max-groups`.
 pub const MAX_GROUPS: &str = "query.aggregate.max-groups";
+/// `query.aggregate.money-rounding` (kn-dev spec p10/03 R28).
+pub const MONEY_ROUNDING: &str = "query.aggregate.money-rounding";
 /// `query.aggregate.avg-scale`.
 pub const AVG_SCALE: &str = "query.aggregate.avg-scale";
 
@@ -122,6 +125,11 @@ pub struct AggregateQuery {
     pub canonical: Vec<(String, String)>,
     /// The time bucket of the first `groupBy` field (kn-dev spec p2/43).
     pub bucket: Option<Bucket>,
+    /// The currency of each measured `MONEY` amount that is not grouped by it: the field's fixed
+    /// code or the request's pin, by the money field's name (kn-dev spec p10/03 R28).
+    pub money_codes: BTreeMap<String, String>,
+    /// How `avgOf` over money rounds its exact quotient once (`query.aggregate.money-rounding`).
+    pub money_rounding: RoundingMode,
 }
 
 /// The time bucket of an aggregate (kn-dev spec p2/43 R1–R6).
@@ -161,6 +169,8 @@ pub struct Limits {
     pub auto_max_buckets: u64,
     /// `calendar.week-start`, 1–7.
     pub week_start: i8,
+    /// `query.aggregate.money-rounding` (kn-dev spec p10/03 R28).
+    pub money_rounding: RoundingMode,
 }
 
 impl Limits {
@@ -172,6 +182,7 @@ impl Limits {
             max_groups: 1000,
             auto_max_buckets: 100,
             week_start: 1,
+            money_rounding: RoundingMode::HalfEven,
         }
     }
 }
@@ -309,7 +320,7 @@ fn field(
     admits: impl Fn(&QueryField) -> bool,
 ) -> Result<QueryField, QueryError> {
     let unknown = || format!("Field '{name}' does not exist in collection '{}'", collection.name());
-    if !scope.admits_field(name) {
+    if !scope.admits_field(grammar::base_name(collection, name)) {
         return Err(QueryError::new(parameter, unknown()).at(name));
     }
     let field =
@@ -360,13 +371,17 @@ pub fn parse(
             ));
         }
         for name in &fields {
+            // Spec p10/03 R28: a money amount is grouped only by its currency, never alone.
             group_by.push(field("groupBy", name, collection, scope, |f| {
                 Operator::Eq.applies_to(f.storage)
+                    && f.storage != core_catalogs::StorageType::Money
+                    && f.money != Some(grammar::MoneyPart::Amount)
             })?);
         }
         canonical.push(("groupBy".into(), fields.join(",")));
     }
     let mut measures = Vec::new();
+    let mut money_codes = BTreeMap::new();
     for measure in Measure::ALL {
         let Some(value) = last(measure.parameter()) else {
             continue;
@@ -379,6 +394,20 @@ pub fn parse(
             })?);
         }
         canonical.push((measure.parameter().into(), fields.join(",")));
+        // Spec p10/03 R25, R28: a sum, minimum or maximum of an amount is currency-closed.
+        for measured in parsed.iter().filter(|f| f.money == Some(grammar::MoneyPart::Amount)) {
+            let base = grammar::base_name(collection, &measured.name);
+            let grouped = group_by.iter().any(|g| g.name == format!("{base}.currency"));
+            let code = collection
+                .field(base)
+                .and_then(|f| grammar::closed_currency(f, &grammar::request_pins(params, collection)));
+            if !grouped && code.is_none() {
+                return Err(grammar::currency_open(measure.parameter(), base));
+            }
+            if let Some(code) = code {
+                money_codes.insert(base.to_owned(), code);
+            }
+        }
         measures.push((measure, parsed));
     }
     let bucket = bucket_of(params, &filters, &group_by, limits)?;
@@ -393,6 +422,8 @@ pub fn parse(
         measures,
         canonical,
         bucket,
+        money_codes,
+        money_rounding: limits.money_rounding,
     })
 }
 
@@ -560,10 +591,62 @@ fn rendered(collection: &Collection, field: &QueryField, value: Value) -> Value 
     if value.is_null() {
         return value;
     }
+    // Kn-dev spec p10/09 R19: a group on `id` or a reference field serves wire ids.
+    if field.name == "id"
+        && let Value::String(id) = &value
+    {
+        return Value::String(collection.prefixes.wire(collection.name(), id));
+    }
     match collection.field(&field.name) {
-        Some(f) => f.storage().normalize(&f.config(), &value),
+        Some(f) => match (f.target(), f.storage().normalize(&f.config(), &value)) {
+            (Some(target), Value::String(id)) => Value::String(collection.prefixes.wire(target, &id)),
+            (_, other) => other,
+        },
         None => value,
     }
+}
+
+/// A measure of a money amount as a money object in the group's currency (kn-dev spec p10/03
+/// R28): the exact `bigint` sum, minimum or maximum, or the exact average rounded once to the
+/// currency's exponent by the setting's mode. Null stays null; a currency the table lacks leaves
+/// the minor-unit number as it is.
+fn money_value(
+    collection: &Collection,
+    query: &AggregateQuery,
+    measure: Measure,
+    field: &QueryField,
+    key: &Map<String, Value>,
+    value: &Value,
+) -> Value {
+    let base = grammar::base_name(collection, &field.name);
+    let code = key
+        .get(&format!("{base}.currency"))
+        .and_then(Value::as_str)
+        .or_else(|| query.money_codes.get(base).map(String::as_str));
+    let (Some(code), false) = (code, value.is_null()) else {
+        return Value::Null;
+    };
+    let Some(exponent) = collection.field(base).and_then(|f| f.currency_table().exponent(code)) else {
+        return value.clone();
+    };
+    let text = match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    let Ok(exact) = text.parse::<Decimal>() else {
+        return Value::Null;
+    };
+    let minor = if measure == Measure::Avg {
+        let scale = exact.scale();
+        let denominator = 10i128.checked_pow(scale);
+        denominator.and_then(|d| query.money_rounding.divide(exact.mantissa(), d))
+    } else {
+        exact.trunc().to_string().parse::<i128>().ok()
+    };
+    let Some(minor) = minor else {
+        return Value::Null;
+    };
+    crate::running::money_object(minor, exponent, code)
 }
 
 /// The exact average text rounded half-even to `scale` digits, as a JSON number.
@@ -615,9 +698,13 @@ pub fn groups(
             let mut values = Map::new();
             for (j, field) in fields.iter().enumerate() {
                 let value = row.remove(&measure_member(*measure, j)).unwrap_or(Value::Null);
-                let value = match measure {
-                    Measure::Avg => average(&value, avg_scale),
-                    _ => rendered(collection, field, value),
+                let value = if field.money == Some(grammar::MoneyPart::Amount) {
+                    money_value(collection, query, *measure, field, &key, &value)
+                } else {
+                    match measure {
+                        Measure::Avg => average(&value, avg_scale),
+                        _ => rendered(collection, field, value),
+                    }
                 };
                 values.insert(field.name.clone(), value);
             }

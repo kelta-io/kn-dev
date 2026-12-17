@@ -46,7 +46,58 @@ pub const VARS: ServiceVars = ServiceVars {
         PREVIEW_SLOTS_VAR,
         RENDER_MEMORY_MIB_VAR,
         ACME_CA_FILE_VAR,
+        KEY_PROVIDER_VAR,
+        KMS_ENDPOINT_VAR,
+        KMS_TOKEN_VAR,
+        KMS_CA_FILE_VAR,
+        ANALYTICS_REPLICA_URL_VAR,
     ],
+};
+
+/// `KN_ANALYTICS_REPLICA_URL` (kn-dev spec p10/17 R34): the platform's own read-only monitor login on
+/// the analytics replica.
+pub const ANALYTICS_REPLICA_URL: &str = "KN_ANALYTICS_REPLICA_URL";
+
+/// [`ANALYTICS_REPLICA_URL`]: optional; unset, the health job publishes no replica lag. A secret.
+pub const ANALYTICS_REPLICA_URL_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: ANALYTICS_REPLICA_URL,
+    required: false,
+    secret: true,
+    default: None,
+    format: "PostgreSQL connection string of the platform's read-only monitor login on the replica; it needs no tenant data",
+};
+
+/// `KN_KEY_PROVIDER` (spec p10/18 R14): `local` (the key ring wraps data keys) or `kms`.
+pub const KEY_PROVIDER_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: "KN_KEY_PROVIDER",
+    required: false,
+    secret: false,
+    default: Some("local"),
+    format: "local or kms: the key provider that wraps data keys",
+};
+/// `KN_KMS_ENDPOINT`: the KMS adapter's URL.
+pub const KMS_ENDPOINT_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: "KN_KMS_ENDPOINT",
+    required: false,
+    secret: false,
+    default: None,
+    format: "https URL (http only to a loopback host) of the KMS adapter; required with kms",
+};
+/// `KN_KMS_TOKEN`: the adapter's bearer token.
+pub const KMS_TOKEN_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: "KN_KMS_TOKEN",
+    required: false,
+    secret: true,
+    default: None,
+    format: "bearer token for the KMS adapter; required with kms",
+};
+/// `KN_KMS_CA_FILE`: extra CA certificates for the adapter's TLS.
+pub const KMS_CA_FILE_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: "KN_KMS_CA_FILE",
+    required: false,
+    secret: false,
+    default: None,
+    format: "PEM file of extra CA certificates for the KMS adapter's TLS",
 };
 
 /// `KN_WASM_POOL_SLOTS` (kn-dev spec p4/11 → Limits, Bootstrap): instances one process runs at
@@ -660,6 +711,12 @@ mod tests {
                 "KN_PREVIEW_SLOTS",
                 "KN_RENDER_MEMORY_MIB",
                 "KN_DOMAINS_ACME_CA_FILE",
+                // Kn-dev spec p10/18: the key provider and the KMS adapter; p10/17: the replica monitor.
+                "KN_KEY_PROVIDER",
+                "KN_KMS_ENDPOINT",
+                "KN_KMS_TOKEN",
+                "KN_KMS_CA_FILE",
+                "KN_ANALYTICS_REPLICA_URL",
             ]
         );
         egress_roots_from(None).unwrap();

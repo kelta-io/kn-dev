@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+core-calendars.workspace = true
 core-catalogs.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true

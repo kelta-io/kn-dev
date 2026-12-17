@@ -35,6 +35,26 @@ pub(crate) enum ErrorKind {
     NotBoolean,
     /// Nesting depth or another hard limit exceeded.
     Limit,
+    /// `PRIORVALUE` or `ISCHANGED` outside a validation rule (kn-dev spec p2/47 R16).
+    PriorValueUnavailable,
+    /// `money * number`, `money / number`: a product has no minor-unit value until a mode is chosen.
+    MoneyRoundingRequired,
+    /// A rounding mode that is not one of the closed set, or not a literal.
+    MoneyRoundingMode,
+    /// A money function that needs the currency table, evaluated by a host that passed none.
+    MoneyCurrenciesUnavailable,
+    /// `money + money` (or a comparison) across two currencies.
+    MoneyCurrencyMismatch,
+    /// An amount with a non-zero digit beyond its currency's exponent.
+    MoneyScale,
+    /// An unknown currency.
+    MoneyCurrency,
+    /// `CONVERT` / `FXRATE`: no rate is valid on the day, or the host has no rates.
+    FxRateNotFound,
+    /// `CONVERT` / `FXRATE`: neither an argument nor the default setting names a source.
+    FxSourceRequired,
+    /// A host function (`LOOKUP`, `DECIDE`; kn-dev spec p10/05): the wire code is `FormulaError::code`.
+    Host,
     /// Registering a function whose name is reserved (a built-in).
     #[cfg(any(test, feature = "conformance"))]
     Registration,
@@ -55,6 +75,16 @@ impl ErrorKind {
             ErrorKind::InvalidDate => "invalid_date",
             ErrorKind::NotBoolean => "not_boolean",
             ErrorKind::Limit => "limit",
+            ErrorKind::PriorValueUnavailable => "prior_value_unavailable",
+            ErrorKind::MoneyRoundingRequired => "money_rounding_required",
+            ErrorKind::MoneyRoundingMode => "money_rounding_mode",
+            ErrorKind::MoneyCurrenciesUnavailable => "money_currencies_unavailable",
+            ErrorKind::MoneyCurrencyMismatch => "money_currency_mismatch",
+            ErrorKind::MoneyScale => "money_scale",
+            ErrorKind::MoneyCurrency => "money_currency",
+            ErrorKind::FxRateNotFound => "fx_rate_not_found",
+            ErrorKind::FxSourceRequired => "fx_source_required",
+            ErrorKind::Host => "host",
             #[cfg(any(test, feature = "conformance"))]
             ErrorKind::Registration => "registration",
         }
@@ -68,14 +98,27 @@ pub(crate) struct FormulaError {
     pub(crate) kind: ErrorKind,
     pub(crate) message: String,
     pub(crate) position: Option<u32>,
+    /// A stable wire code that replaces the kind's (host functions, kn-dev spec p10/05 C2).
+    pub(crate) code: Option<&'static str>,
 }
 
 impl FormulaError {
+    /// An error with its own wire `code` (`LOOKUP_NOT_FOUND`, `DECISION_NO_MATCH`, ...).
+    pub(crate) fn coded(code: &'static str, message: impl Into<String>) -> Self {
+        FormulaError {
+            kind: ErrorKind::Host,
+            message: message.into(),
+            position: None,
+            code: Some(code),
+        }
+    }
+
     pub(crate) fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
         FormulaError {
             kind,
             message: message.into(),
             position: None,
+            code: None,
         }
     }
 
@@ -84,6 +127,7 @@ impl FormulaError {
             kind,
             message: message.into(),
             position: Some(position),
+            code: None,
         }
     }
 

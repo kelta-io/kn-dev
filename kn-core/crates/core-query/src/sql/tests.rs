@@ -51,8 +51,8 @@ fn operator_sql() {
         ("filter[data][eq]", "{}"),
         ("filter[data][contains]", "a"),
         ("filter[id][eq]", "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6"),
-        ("filter[owner][in]", "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6"),
-        ("filter[owner][eq]", "nobody"),
+        ("filter[owner][in]", "usr_02y92jMBzpuyVNAm2mKVwk"),
+        ("filter[owner][eq]", "usr_02y92jMBzpuyVNAm2mKVwk"),
         ("filter[colour][eq]", "RED"),
     ];
     let mut lines = Vec::new();
@@ -208,6 +208,7 @@ fn reach_renders_array_and_subquery() {
         tenant: TENANT,
         node,
         up: false,
+        assignment: None,
     });
     // kn-db's E2 (`policy::reach_expression`), built with sea-query so every value is bound.
     let arm = |pick: &str, at: &str, tenant: &str, node: &str| {
@@ -228,6 +229,7 @@ fn reach_renders_array_and_subquery() {
         tenant: TENANT,
         node,
         up: true,
+        assignment: None,
     });
     let down = arm("descendant_id", "ancestor_id", "$3", "$4");
     let ancestors = arm("ancestor_id", "descendant_id", "$5", "$6");

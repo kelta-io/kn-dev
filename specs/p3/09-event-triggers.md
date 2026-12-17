@@ -12,6 +12,8 @@
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
+> **Amended by [p10/01](../p10/01-lifecycles.md) (R20, 2026-12-16):** a transition firing publishes `record.transitioned` (no `reason` in the payload) beside the record's own `record.updated`, whose `changedFields` names the bound field. `record.transitioned` is not `triggerable`: a flow reacts through a record trigger on `record.updated` `changedFields`.
+
 Reference paths: `W/` = `kelta-worker/src/main/java/io/kelta/worker/`, `NTL` =
 `W/listener/NatsTriggerFlowListener.java`, `NSC` = `W/config/NatsSubscriptionConfig.java`, `JSI` =
 `kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/JetStreamInitializer.java`,

@@ -1,6 +1,6 @@
 # P10.04 — Ledger: append-only entries, balanced groups, derived balances and gapless numbers
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice by path: it changes `core-metadata/src/pipeline.rs`,
+> **Status:** 🟢 Built (2026-12-16): the ledger attribute, guards, postings, reversals, balance checks, the seal-rule refusal, the number series (scope, `assignWhen`, gapless retention, `SERIES_SCOPES_EXCEEDED`, `NUMBER_NOT_NEXT`), `runningBalance`, the money aggregate result and the flow tools `ledger.post` and `ledger.reverse` (`records_it::ledger`, `records_it::number_series`, `authz_it::record_tools::ledger_tools_post_and_reverse_in_a_step`, `core_query::aggregate::tests::a_money_measure_is_a_money_object`). Deviations: the test map names the tests that exist (R28 and R29 in `records_it::number_series`; R19 `ledger.post` in `authz_it` and `acceptance/automation › ledger-tools.spec.ts`); the flow tools' `Ledger.*` names are the five of `kn-core` `record_tools::posting::NAMES`, and any other refusal keeps its `Record.*` name; `ledger.reverse` answers `reversed` (the group it reversed) beside the posting's members. Security slice by path: it changes `core-metadata/src/pipeline.rs`,
 > `kn-sdk-rust/crates/kn-db/src/ddl.rs`, `core-query` and adds table guards that bind the platform's
 > own roles (`.github/security-paths.yaml`). Craig reviews the spec.
 > **Repos:** kn-protocol, kn-core (`core-model`, `core-metadata`, `core-storage`, `core-query`,
@@ -199,13 +199,13 @@ For Craig. Each has my recommendation.
 | R6 | `ledger.spec.ts › a collection delete is a destructive plan step`; `› a node with entries is not deletable` | black-box |
 | R7, R8 | `ledger.spec.ts › zero amount, group size, one node per group, one collection` | black-box |
 | R9 | `ledger.spec.ts › an unbalanced group is 409 and nothing is stored, per currency`; `records_it::ledger::deferred_trigger_catches_an_unbalanced_commit` (a write that skips the pipeline check) | black-box; kn-core DB test |
-| R10, R11 | `ledger.spec.ts › _postings commits the group with rules, rollups and events; an entry the caller may not create refuses the whole posting`; `acceptance/automation › ledger.post tool` | black-box |
+| R10, R11 | `ledger.spec.ts › _postings commits the group with rules, rollups and events; an entry the caller may not create refuses the whole posting`; `acceptance/automation › ledger-tools.spec.ts`; `authz_it::record_tools::ledger_tools_post_and_reverse_in_a_step` | black-box |
 | R12 | `records_it::ledger::rollup_recomputed_once_per_group` | kn-core DB test |
 | R13 | `records_it::ledger::max_group_entries_setting` | kn-core DB test |
 | R14, R15 | `ledger.spec.ts › same key and content replays with 200 and no new rows; same key, other content is LEDGER_KEY_CONFLICT; two nodes may reuse a key`; `records_it::ledger::concurrent_first_posts_of_one_key` | black-box; kn-core DB test |
 | R16–R18 | `ledger.spec.ts › _reversals builds negated contra entries; a second reversal is LEDGER_ALREADY_REVERSED; a reversal can be reversed; another node's group is 404` | black-box |
 | R19 | `records_it::ledger::events_in_line_order_in_the_outbox`; `› a replay emits nothing` | kn-core DB test |
-| R20, R21 | `ledger.spec.ts › balances by account, dimension and currency as of a date`; `core_query::aggregate::tests::money_sum_by_currency_is_exact` | black-box; kn-core unit |
+| R20, R21 | `ledger.spec.ts › balances by account, dimension and currency as of a date`; `core_query::aggregate::tests::a_money_measure_is_a_money_object` | black-box; kn-core unit |
 | R22, R23 | `ledger.spec.ts › running balance: ordering, pinning errors, bound`; `core_query::tests::running_window_is_one_statement` | black-box; kn-core unit |
 | R24, R25 | `number-series.spec.ts › scope by field and by node: independent counters; empty scope is 400; a numbered record's scope is immutable` | black-box |
 | R26 | `number-series.spec.ts › a draft takes no number, the issuing write takes the next, a later change of status never reassigns`; `core_metadata::auto_number::tests::assign_when_on_update` | black-box; kn-core unit |

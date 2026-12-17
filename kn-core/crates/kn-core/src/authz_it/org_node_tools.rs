@@ -33,6 +33,10 @@ async fn start(h: &Harness, flow: &str, input: Value) -> String {
     body["data"]["id"].as_str().unwrap().to_owned()
 }
 
+fn org_node_id(id: Uuid) -> String {
+    core_model::Prefixes::of([("org-nodes", "org")]).wire("org-nodes", &id.to_string())
+}
+
 /// Runs `flow` as `b`'s admin to its end: the run's attributes.
 async fn run(h: &Harness, flow: &str, input: Value) -> Value {
     let id = start(h, flow, input).await;
@@ -130,7 +134,7 @@ async fn parked_run(h: &Harness) -> Uuid {
             "Done": {"type": "succeed"}}}),
     )
     .await;
-    Uuid::parse_str(&start(h, &parked, json!({})).await).unwrap()
+    crate::testing::parse_any(&start(h, &parked, json!({})).await).unwrap()
 }
 
 /// R20, R21: `org-node.provision` makes the node with the step (its output R14's counts, the node
@@ -154,13 +158,13 @@ async fn provision_commits_with_the_step(pool: PgPoolOptions, connect: PgConnect
         "Resume": {"type": "task", "tool": "org-node.resume", "retry": [], "resultPath": "$.resumed",
             "parameters": {"node.$": "$.made.orgNode"}, "end": true}}});
     let id = flow(&h, "provisioner", definition).await;
-    let ended = run(&h, &id, json!({"parent": h.b.uuid()})).await;
+    let ended = run(&h, &id, json!({"parent": org_node_id(h.b.uuid())})).await;
     assert_eq!(ended["status"], json!("SUCCEEDED"), "{ended}");
     let made = &ended["output"]["made"];
     assert_eq!(made["seedCount"], json!(0), "{ended}");
     assert_eq!(made["settingCount"], json!(1), "{ended}");
     assert_eq!(made["invitation"], Value::Null, "{ended}");
-    let node = Uuid::parse_str(made["orgNode"].as_str().unwrap()).unwrap();
+    let node = crate::testing::parse_any(made["orgNode"].as_str().unwrap()).unwrap();
     assert_eq!(ended["output"]["suspended"]["status"], json!("SUSPENDED"), "{ended}");
     assert_eq!(ended["output"]["resumed"]["status"], json!("ACTIVE"), "{ended}");
     assert_eq!(node_status(&h, node).await, json!("ACTIVE"));
@@ -175,7 +179,7 @@ async fn provision_commits_with_the_step(pool: PgPoolOptions, connect: PgConnect
             json!({"node.$": "$.input.node"}), "$.suspended")}}),
     )
     .await;
-    let ended = run(&h, &other, json!({"node": h.a.uuid()})).await;
+    let ended = run(&h, &other, json!({"node": org_node_id(h.a.uuid())})).await;
     assert_eq!(ended["status"], json!("FAILED"), "{ended}");
     assert_eq!(ended["error"]["name"], json!(NOT_FOUND), "{ended}");
 
@@ -188,7 +192,7 @@ async fn provision_commits_with_the_step(pool: PgPoolOptions, connect: PgConnect
             "admin": {"email": "west@tenant-b.example.com"}}, "end": true}}}),
     )
     .await;
-    let ended = run(&h, &invite, json!({"parent": h.b.uuid()})).await;
+    let ended = run(&h, &invite, json!({"parent": org_node_id(h.b.uuid())})).await;
     assert_eq!(ended["error"]["name"], json!(FORBIDDEN), "{ended}");
     let (status, body) = h
         .get(&api_path(&h.b, "org-nodes?filter[name]=West"), &h.b, h.b.admin)
@@ -240,10 +244,18 @@ async fn offboard_below_the_root_is_forbidden(pool: PgPoolOptions, connect: PgCo
     assert_eq!(h.events("org-node.offboarding-started").await.len(), 1);
 
     // A node of another tenant reads as no node.
-    let refused = call(&h, &tool, &scope, at_root, root_run, json!({"node": h.a.uuid()}), false)
-        .await
-        .err()
-        .unwrap();
+    let refused = call(
+        &h,
+        &tool,
+        &scope,
+        at_root,
+        root_run,
+        json!({"node": org_node_id(h.a.uuid())}),
+        false,
+    )
+    .await
+    .err()
+    .unwrap();
     assert!(
         [NOT_FOUND, tools::CONFLICT].contains(&refused.name.as_str()),
         "{refused:?}"
@@ -374,7 +386,7 @@ async fn a_run_below_the_root_acts_within_its_subtree(pool: PgPoolOptions, conne
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let below = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let root_run = parked_run(&h).await;
     // The admin's own assignment at North, with its root profile: a node admin there (07).
     let (_, profile, _) = h.assignment_at(&h.b, h.b.admin, h.b.uuid()).await.unwrap();

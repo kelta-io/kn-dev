@@ -47,6 +47,7 @@ import { effectiveSetting, removeTenantSetting, writeTenantSetting } from '../su
 import { registerSecret } from '../support/run-secrets';
 import { forSlice } from '../support/slices';
 import { HOUR, cancel, timeWait } from '../support/waits';
+import { wire } from '../../support/wire';
 
 type Json = Record<string, unknown>;
 
@@ -56,7 +57,7 @@ const PROJECTED = ['status', 'flowName', 'flowDisplayName', 'trigger', 'queuedAt
 const LAUNCHABLE = ['name', 'displayName', 'description', 'collection', 'inputSchema'];
 const FLOW_TOOLS = ['describe_flow', 'get_flow_run', 'list_flow_runs', 'run_flow'];
 const LIMIT_KEY = 'flows.launch.max-active-per-user';
-const UNKNOWN_ID = '01900000-0000-7000-8000-000000000000';
+const UNKNOWN_ID = wire('rec', '01900000-0000-7000-8000-000000000000');
 
 const INPUT_SCHEMA = {
   type: 'object',

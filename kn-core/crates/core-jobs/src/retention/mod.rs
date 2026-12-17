@@ -17,14 +17,19 @@
 //! - [`quota`]: `core.quota-usage.retention`, ended quota periods (C13).
 //! - [`invitations`]: `core.org-node-invitations.retention`, old org node invitations (kn-dev spec
 //!   p9/07 R23).
+//! - [`transitions`]: `core.lifecycles.retention`, the stage history (kn-dev spec p10/01 R27); a
+//!   window of `0` keeps every row ([`Log::keeps`]).
+//! - [`idempotency`]: `core.atomic.idempotency.retention`, expired atomic-request keys and their
+//!   stored answers (kn-dev spec p10/02 R19); its window is in hours ([`Unit`]).
 
-pub mod audit;
 pub mod flow_runs;
 pub mod history;
+pub mod idempotency;
 pub mod invitations;
 pub mod job_runs;
 pub mod pats;
 pub mod quota;
+pub mod transitions;
 
 use std::sync::{Arc, OnceLock};
 
@@ -48,8 +53,32 @@ pub const MAX_BATCHES_KEY: &str = "retention.max-batches";
 /// The cutoff: the database's now less the window, in microseconds.
 const CUTOFF: &str = "SELECT (extract(epoch FROM now() - make_interval(days => $1)) * 1000000)::bigint";
 
+/// [`CUTOFF`] for a window in hours.
+const CUTOFF_HOURS: &str = "SELECT (extract(epoch FROM now() - make_interval(hours => $1)) * 1000000)::bigint";
+
 /// Before every row: the epoch less a millennium, in microseconds.
 const BEFORE_EVERY_ROW: i64 = -31_556_952_000_000_000;
+
+/// The unit of a type's window ([`Keys::max_age`]): the audit-style logs count days, a type with a
+/// shorter life (the atomic-request idempotency keys, spec p10/02 R19) counts hours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Unit {
+    /// Days: every type but the idempotency keys.
+    #[default]
+    Days,
+    /// Hours.
+    Hours,
+}
+
+impl Unit {
+    /// The statement that reads the cutoff: the database's now less the window.
+    fn cutoff(self) -> &'static str {
+        match self {
+            Unit::Days => CUTOFF,
+            Unit::Hours => CUTOFF_HOURS,
+        }
+    }
+}
 
 /// One log table a type sweeps.
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +109,23 @@ pub enum Extra {
     Texts(Vec<String>),
 }
 
+/// The rows legal holds keep from a sweep (kn-dev spec p10/08 R33): `$7` the record ids, `$8` the
+/// collection ids of the tables that take them.
+#[derive(Clone, Debug, Default)]
+pub struct Held {
+    /// Record ids.
+    pub records: Vec<Uuid>,
+    /// Collection ids.
+    pub collections: Vec<Uuid>,
+}
+
+impl Table {
+    /// Whether the selects take the holds' `$7` and `$8`.
+    fn takes_held(&self) -> bool {
+        self.select.contains("::uuid[]")
+    }
+}
+
 /// A type's window and dry-run settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Keys {
@@ -96,7 +142,7 @@ pub struct Keys {
 /// What one run decided at its start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bounds {
-    /// The window, in days.
+    /// The window, in the type's [`Unit`] (days unless the type counts hours).
     pub max_age_days: u64,
     /// Select only.
     pub dry_run: bool,
@@ -163,11 +209,29 @@ pub trait Log: Send + Sync + 'static {
     fn key(&self) -> &'static str;
     /// Its settings.
     fn keys(&self) -> Keys;
+    /// The unit of its window; days unless the type says otherwise.
+    fn unit(&self) -> Unit {
+        Unit::Days
+    }
     /// Its tables, swept in order.
     fn tables(&self) -> &[Table];
+    /// Whether the tenant's settings keep every row, so a run does nothing (a window of `0`).
+    fn keeps(&self, _view: &View) -> bool {
+        false
+    }
     /// Its `$6`, read from the tenant's settings at the run's start.
     fn extra(&self, _view: &View) -> Extra {
         Extra::None
+    }
+    /// The rows a legal hold keeps (kn-dev spec p10/08 R33), read at the sweep's start: the
+    /// statements that take them skip them. `None` for a type no hold reaches.
+    fn held<'a>(
+        &'a self,
+        _db: &'a Db,
+        _settings: &'a Settings,
+        _tenant: &'a TenantScope,
+    ) -> BoxFuture<'a, Result<Option<Held>, SweepError>> {
+        async { Ok(None) }.boxed()
     }
     /// Its own step after the sweep (the audit sweep's entry).
     fn finish<'a>(
@@ -178,6 +242,13 @@ pub trait Log: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<(), SweepError>> {
         async { Ok(()) }.boxed()
     }
+}
+
+/// What one sweep hands each table's pass.
+struct Pass<'a> {
+    cutoff_us: i64,
+    extra: &'a Extra,
+    held: &'a Held,
 }
 
 /// The handler of a [`Log`].
@@ -201,7 +272,7 @@ impl<L: Log> Retention<L> {
     /// Every statement a run issues besides the type's own step: the cutoff, then each table's
     /// selects and delete.
     pub fn statements(&self) -> Vec<&'static str> {
-        let mut statements = vec![CUTOFF];
+        let mut statements = vec![self.log.unit().cutoff()];
         for table in self.log.tables() {
             statements.extend([table.select, table.select_locked, table.delete]);
         }
@@ -226,6 +297,16 @@ impl<L: Log> Retention<L> {
         (bounds, self.log.extra(&view))
     }
 
+    /// Whether `tenant`'s settings keep every row of the log (the type's [`Log::keeps`]).
+    pub async fn kept(&self, tenant: &TenantScope) -> bool {
+        let view = self
+            .settings
+            .tenant(tenant.id())
+            .await
+            .unwrap_or_else(|_| self.settings.platform().clone());
+        self.log.keeps(&view)
+    }
+
     /// One sweep of `tenant`'s log under `bounds`, then the type's own step.
     pub async fn sweep(&self, tenant: &TenantScope, bounds: Bounds, extra: &Extra) -> Result<Summary, SweepError> {
         let cutoff_us: i64 = {
@@ -233,7 +314,7 @@ impl<L: Log> Retention<L> {
                 .db
                 .begin_tenant(tenant, kn_db::NodeBinding::root("core-jobs:retention"))
                 .await?;
-            let cutoff = sqlx::query_scalar(CUTOFF)
+            let cutoff = sqlx::query_scalar(self.log.unit().cutoff())
                 .bind(i32::try_from(bounds.max_age_days).unwrap_or(i32::MAX))
                 .fetch_one(tx.conn())
                 .await?;
@@ -247,6 +328,11 @@ impl<L: Log> Retention<L> {
             deleted: 0,
             remaining: false,
         };
+        let held = self
+            .log
+            .held(&self.db, &self.settings, tenant)
+            .await?
+            .unwrap_or_default();
         // Passes over one table share its budget of batches (the history type's age and cap).
         let mut used: Vec<(&'static str, u64)> = Vec::new();
         for table in self.log.tables() {
@@ -258,7 +344,17 @@ impl<L: Log> Retention<L> {
                 }
             };
             used[index].1 = self
-                .table(tenant, table, cutoff_us, extra, used[index].1, &mut summary)
+                .table(
+                    tenant,
+                    table,
+                    Pass {
+                        cutoff_us,
+                        extra,
+                        held: &held,
+                    },
+                    used[index].1,
+                    &mut summary,
+                )
                 .await?;
         }
         let labels = |outcome: &'static str| [KeyValue::new("type", self.log.key()), KeyValue::new("outcome", outcome)];
@@ -283,11 +379,11 @@ impl<L: Log> Retention<L> {
         &self,
         tenant: &TenantScope,
         table: &Table,
-        cutoff_us: i64,
-        extra: &Extra,
+        pass: Pass<'_>,
         used: u64,
         summary: &mut Summary,
     ) -> Result<u64, SweepError> {
+        let Pass { cutoff_us, extra, held } = pass;
         let bounds = summary.bounds;
         let limit = i64::try_from(bounds.batch_size).unwrap_or(1000);
         let mut cursor: (i64, Uuid) = (BEFORE_EVERY_ROW, Uuid::nil());
@@ -316,6 +412,11 @@ impl<L: Log> Retention<L> {
                 Extra::None => query,
                 Extra::Int(value) => query.bind(*value),
                 Extra::Texts(values) => query.bind(values.clone()),
+            };
+            let query = if table.takes_held() {
+                query.bind(held.records.clone()).bind(held.collections.clone())
+            } else {
+                query
             };
             let rows: Vec<(i64, Uuid)> = query.fetch_all(tx.conn()).await?;
             let count = u64::try_from(rows.len()).unwrap_or(0);
@@ -346,6 +447,16 @@ impl<L: Log> TypeHandler for Retention<L> {
     fn run<'a>(&'a self, run: TypeRun<'a>) -> BoxFuture<'a, Result<TypeOutput, TypeFailure>> {
         async move {
             let (bounds, extra) = self.bounds(run.tenant).await;
+            if self.kept(run.tenant).await {
+                let kept = Summary {
+                    bounds,
+                    cutoff: Timestamp::UNIX_EPOCH,
+                    matched: 0,
+                    deleted: 0,
+                    remaining: false,
+                };
+                return Ok(kept.output());
+            }
             Ok(self.sweep(run.tenant, bounds, &extra).await?.output())
         }
         .boxed()
@@ -368,7 +479,7 @@ fn metric() -> &'static Counter<u64> {
 pub fn handlers(
     db: &Db,
     settings: &Settings,
-    audit_queue: kn_audit::AuditQueue,
+    _audit_queue: kn_audit::AuditQueue,
     monthly_quotas: Vec<String>,
 ) -> Vec<(&'static str, Arc<dyn TypeHandler>)> {
     fn of<L: Log>(db: &Db, settings: &Settings, log: L) -> (&'static str, Arc<dyn TypeHandler>) {
@@ -378,9 +489,11 @@ pub fn handlers(
         of(db, settings, job_runs::JobRuns),
         of(db, settings, flow_runs::FlowRuns),
         of(db, settings, history::History),
-        of(db, settings, audit::Audit::new(audit_queue)),
+        // `core.audit.retention` is kn-core's own handler (spec p10/19 R29): whole sealed blocks.
         of(db, settings, pats::Pats),
         of(db, settings, quota::QuotaUsage::new(monthly_quotas)),
         of(db, settings, invitations::Invitations),
+        of(db, settings, idempotency::Idempotency),
+        of(db, settings, transitions::Transitions),
     ]
 }

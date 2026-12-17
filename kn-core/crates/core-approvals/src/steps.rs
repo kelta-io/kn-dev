@@ -29,35 +29,58 @@ fn unavailable(step: &str) -> WriteError {
     }
 }
 
-/// Kn-dev spec p9/06 R28: the live assignment `user` holds at `node` or its nearest ancestor.
-async fn covering(tx: &mut Tx<'_, '_>, user: Uuid, node: Uuid) -> Result<Option<Uuid>, WriteError> {
-    Ok(core_org_tree::hop::covering(tenant_tx(tx)?, user, node)
-        .await
-        .map_err(WriteError::Database)?
-        .map(|(assignment, _)| assignment))
-}
-
-/// The user entry `approver` names, read as the platform; `None` when it names nobody.
+/// The users entry `approver` names, read as the platform; empty when it names nobody. Every
+/// entry but `reach` names at most one.
 async fn resolve(
+    approvals: &Approvals,
     context: &HookContext<'_>,
     tx: &mut Tx<'_, '_>,
     approver: &Approver,
     record: &Record,
     submitter: Uuid,
-) -> Result<Option<Uuid>, WriteError> {
+) -> Result<Vec<Uuid>, WriteError> {
     let users = system(context, USERS)?;
     if let Some(email) = &approver.user {
         let found = store::find_by(tx, users, "email", &json!(email.to_lowercase())).await?;
-        return Ok(found.first().and_then(|user| id_of(user, "id")));
+        return Ok(found.first().and_then(|user| id_of(user, "id")).into_iter().collect());
     }
     if let Some(field) = &approver.field {
-        return Ok(id_of(record, field));
+        return Ok(id_of(record, field).into_iter().collect());
     }
     if approver.submitter_manager == Some(true) {
         let submitter = store::find(tx, users, submitter, false).await?;
-        return Ok(submitter.as_ref().and_then(|user| id_of(user, "managerId")));
+        return Ok(submitter
+            .as_ref()
+            .and_then(|user| id_of(user, "managerId"))
+            .into_iter()
+            .collect());
     }
-    Ok(None)
+    // Kn-dev spec p10/10 R4: the users a relation relates to the record's subject.
+    if let (Some(relation), Some(subject)) = (&approver.reach, &approver.subject) {
+        return match id_of(record, subject) {
+            Some(subject) => crate::reach::resolve(approvals, context, tx, relation, subject).await,
+            None => Ok(Vec::new()),
+        };
+    }
+    Ok(Vec::new())
+}
+
+/// Kn-dev spec p10/10 R9: for an approver a `reach` entry named, the live assignment that covers
+/// `node`, or else one whose extra node's subtree holds it. Every other entry keeps the narrow
+/// form.
+async fn covering_for(
+    tx: &mut Tx<'_, '_>,
+    entry: &Approver,
+    user: Uuid,
+    node: Uuid,
+) -> Result<Option<Uuid>, WriteError> {
+    let tx = tenant_tx(tx)?;
+    let found = if entry.reach.is_some() {
+        core_org_tree::hop::covering_with_extras(tx, user, node).await
+    } else {
+        core_org_tree::hop::covering(tx, user, node).await
+    };
+    Ok(found.map_err(WriteError::Database)?.map(|(assignment, _)| assignment))
 }
 
 /// The first step from position `from` of `pinned` that holds for record `record` of
@@ -87,8 +110,7 @@ pub async fn start(
         })
         .collect();
     let expressions: Vec<&str> = conditions.iter().map(|(_, c)| *c).collect();
-    let answers =
-        rules::evaluate_conditions(&approvals.settings, tx.tenant(), collection, record, &expressions).await?;
+    let answers = rules::evaluate_conditions(&approvals.settings, tx, collection, record, &expressions).await?;
     // Kn-dev spec p9/06 R28: the node the request sits at, the record's (a `root` collection's
     // record sits at the root).
     let node = id_of(record, core_model::tree::ORG_NODE_FIELD)
@@ -107,27 +129,33 @@ pub async fn start(
         }
         let mut approvers: Vec<Uuid> = Vec::new();
         for entry in &step.approvers {
-            let user = resolve(context, tx, entry, record, submitter).await?;
-            let usable = match user {
-                Some(user) if user == submitter && !pinned.allow_self_approval => None,
-                Some(user) => match covering(tx, user, node).await? {
-                    Some(assignment)
-                        if approvals
-                            .authority
-                            .available(writer, tx, user, collection, Some(assignment))
-                            .await? =>
-                    {
-                        Some(user)
+            let named = resolve(approvals, context, tx, entry, record, submitter).await?;
+            // An entry that names nobody is missing under requireAll (R4).
+            if named.is_empty() && step.require_all {
+                return Err(unavailable(&step.name));
+            }
+            for user in named {
+                let usable = if user == submitter && !pinned.allow_self_approval {
+                    None
+                } else {
+                    match covering_for(tx, entry, user, node).await? {
+                        Some(assignment)
+                            if approvals
+                                .authority
+                                .available(writer, tx, user, collection, Some(assignment))
+                                .await? =>
+                        {
+                            Some(user)
+                        }
+                        _ => None,
                     }
-                    _ => None,
-                },
-                None => None,
-            };
-            match usable {
-                Some(user) if !approvers.contains(&user) => approvers.push(user),
-                // A collapsed duplicate counts as missing under requireAll.
-                _ if step.require_all => return Err(unavailable(&step.name)),
-                _ => {}
+                };
+                match usable {
+                    Some(user) if !approvers.contains(&user) => approvers.push(user),
+                    // A collapsed duplicate counts as missing under requireAll.
+                    _ if step.require_all => return Err(unavailable(&step.name)),
+                    _ => {}
+                }
             }
         }
         if approvers.is_empty() {

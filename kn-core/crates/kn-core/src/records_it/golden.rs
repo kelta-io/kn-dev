@@ -261,7 +261,7 @@ impl Labels {
     fn normalize(&self, value: &Value) -> Value {
         match value {
             Value::String(text) => {
-                let mut text = text.clone();
+                let mut text = crate::testing::unwire(text);
                 for (label, id) in &self.0 {
                     text = text.replace(id.as_str(), label);
                 }

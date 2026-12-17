@@ -19,8 +19,9 @@ use uuid::Uuid;
 
 use super::{
     ATTRIBUTES, Acted, Body, Outcome, PROVISIONED_EVENT, PROVISIONING_CEILING, PROVISIONING_DOMAIN_NOT_VERIFIED,
-    PROVISIONING_UNMAPPED, PROVISIONING_USER, Placed, Provider, Provisioned, REMAPPED_EVENT, Remapped, Rules, audited,
-    condition_refused, conflict, create_user, existing, profile_id, record_id, refused, store_receipt, stored,
+    PROVISIONING_NODE_UNRESOLVED, PROVISIONING_UNMAPPED, PROVISIONING_USER, Placed, Provider, Provisioned,
+    REMAPPED_EVENT, Remapped, Rules, audited, condition_refused, conflict, create_user, existing, profile_id,
+    record_id, refused, store_receipt, stored,
 };
 
 /// The `org-assignments` collection.
@@ -43,6 +44,90 @@ pub(crate) async fn domain_node(tx: &mut TenantTx<'_>, top: Uuid, email: &str) -
     .bind(top)
     .fetch_optional(tx.conn())
     .await?)
+}
+
+/// Where a provider places a user it creates or reapplies (kn-dev spec p9/09 R15, p10/14 R5, R6).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Place {
+    /// A node-bound provider: the `ACTIVE` email domain at this node or below.
+    Under(Uuid),
+    /// A tenant-wide provider, `placement.by: emailDomain`: the node of any `ACTIVE` domain row.
+    EmailDomain,
+    /// A tenant-wide provider, `placement.by: claim`: the node whose `externalKey` the claim at
+    /// this pointer holds.
+    Claim(String),
+}
+
+impl Place {
+    /// The provider's place, `None` for a tenant-wide provider that places at the root.
+    pub(super) fn of(provider: &Provider, rules: &Rules) -> Option<Self> {
+        if let Some(top) = provider.org_node {
+            return Some(Self::Under(top));
+        }
+        let placement = rules.placement.as_ref()?;
+        match placement.by.as_str() {
+            "emailDomain" => Some(Self::EmailDomain),
+            "claim" => placement.claim.clone().map(Self::Claim),
+            _ => None,
+        }
+    }
+
+    /// The node `email` or the claims place a user at (R6).
+    async fn resolve(
+        &self,
+        tx: &mut TenantTx<'_>,
+        email: &str,
+        claims: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<Uuid, ApiError> {
+        let tenant = tx.tenant().as_uuid();
+        let unresolved = || {
+            conflict(
+                PROVISIONING_NODE_UNRESOLVED,
+                "No node resolves for this user: the provider places no one at the root",
+            )
+        };
+        match self {
+            Self::Under(top) => domain_node(tx, *top, email).await?.ok_or_else(not_verified),
+            Self::EmailDomain => {
+                let Some(domain) = email_domains::domain_of(email) else {
+                    return Err(unresolved());
+                };
+                sqlx::query_scalar(
+                    "SELECT d.org_node_id FROM org_node_email_domain d \
+                     JOIN org_node n ON n.tenant_id = d.tenant_id AND n.id = d.org_node_id \
+                     WHERE d.tenant_id = $1 AND d.domain = $2 AND d.status = 'ACTIVE' \
+                       AND n.status = 'ACTIVE' AND n.id <> d.tenant_id",
+                )
+                .bind(tenant)
+                .bind(domain)
+                .fetch_optional(tx.conn())
+                .await?
+                .ok_or_else(unresolved)
+            }
+            Self::Claim(pointer) => {
+                let Some(key) = claims.get(pointer).and_then(serde_json::Value::as_str) else {
+                    return Err(unresolved());
+                };
+                sqlx::query_scalar(
+                    "SELECT n.id FROM org_node n WHERE n.tenant_id = $1 AND n.external_key = $2 \
+                       AND n.status = 'ACTIVE' AND n.id <> n.tenant_id",
+                )
+                .bind(tenant)
+                .bind(key)
+                .fetch_optional(tx.conn())
+                .await?
+                .ok_or_else(unresolved)
+            }
+        }
+    }
+
+    /// The node every live assignment must lie at or below for the attribute rule (R9).
+    fn within(&self, node: Uuid) -> Uuid {
+        match self {
+            Self::Under(top) => *top,
+            _ => node,
+        }
+    }
 }
 
 fn not_verified() -> ApiError {
@@ -89,14 +174,12 @@ pub(super) async fn node_create(
     pipeline: &Pipeline,
     tx: &mut TenantTx<'_>,
     provider: &Provider,
-    top: Uuid,
+    place: &Place,
     rules: &Rules,
     body: &Body,
 ) -> Result<Acted, ApiError> {
     let email = body.email.as_deref().unwrap_or_default().trim().to_ascii_lowercase();
-    let Some(node) = domain_node(tx, top, &email).await? else {
-        return Err(not_verified());
-    };
+    let node = place.resolve(tx, &email, &body.claims).await?;
     if let Some(claim) = rules.failed_condition(&body.claims) {
         return Err(condition_refused(claim));
     }
@@ -205,7 +288,7 @@ pub(super) async fn node_reapply(
     db: &Db,
     tx: &mut TenantTx<'_>,
     provider: &Provider,
-    top: Uuid,
+    place: &Place,
     rules: &Rules,
     body: &Body,
 ) -> Result<Acted, ApiError> {
@@ -236,9 +319,7 @@ pub(super) async fn node_reapply(
     }
     // R15: a linked user's current email.
     let email = email_of(tx, user).await?;
-    let Some(node) = domain_node(tx, top, &email).await? else {
-        return Err(not_verified());
-    };
+    let node = place.resolve(tx, &email, &body.claims).await?;
     if let Some(claim) = rules.failed_condition(&body.claims) {
         return Err(condition_refused(claim));
     }
@@ -277,7 +358,7 @@ pub(super) async fn node_reapply(
         }
     }
     let (attributes, skipped) = rules.attributes(&body.claims);
-    if all_within(tx, user, top).await? {
+    if all_within(tx, user, place.within(node)).await? {
         let mut changes = Record::new();
         for field in ATTRIBUTES {
             if let Some(value) = attributes.get(field)

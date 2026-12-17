@@ -89,6 +89,10 @@
           "action": "shell.api-tokens"
         },
         {
+          "key": "impersonate",
+          "action": "shell.impersonate"
+        },
+        {
           "key": "apps",
           "route": "core.account.apps"
         },

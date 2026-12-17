@@ -428,7 +428,7 @@ async fn audit<T: serde::Serialize>(
 }
 
 /// Seals `secret` for the platform credential `id` of `kind` with `properties`.
-fn seal(
+async fn seal(
     state: &VaultState,
     id: Uuid,
     kind: &CredentialType,
@@ -446,6 +446,7 @@ fn seal(
     };
     // Validated above; a failure names no value.
     core_vault::seal(&state.keys, &slot, secret, max_bytes(state))
+        .await
         .map_err(|e| ApiError::internal(&format!("sealing a credential secret failed: {e}")))
 }
 
@@ -623,7 +624,7 @@ pub async fn create(
     }
     let mut pending = Vec::new();
     let sealed = if let Some(Some(secret)) = &secret {
-        let sealed = seal(&state, id, &kind, &properties, secret)?;
+        let sealed = seal(&state, id, &kind, &properties, secret).await?;
         store::put_platform(&mut tx, id, &sealed, by).await?;
         true
     } else {
@@ -771,7 +772,7 @@ pub async fn update(
     let written = matches!(secret, Some(Some(_)));
     let cleared = match &secret {
         Some(Some(secret)) => {
-            let sealed = seal(&state, uuid, &kind, &properties, secret)?;
+            let sealed = seal(&state, uuid, &kind, &properties, secret).await?;
             store::put_platform(&mut tx, uuid, &sealed, by).await?;
             let details = PlatformCredentialSecretSet {};
             pending.push(
@@ -1046,8 +1047,10 @@ pub async fn create_test(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let caller = admin(&state, &head).await?;
-    let credential =
-        credential_test::parse(&bytes, PLATFORM_CREDENTIAL_TESTS, PLATFORM_CREDENTIALS).map_err(ApiError::from)?;
+    let credential = credential_test::parse(&bytes, PLATFORM_CREDENTIAL_TESTS, PLATFORM_CREDENTIALS, |id| {
+        Uuid::try_parse(id).ok()
+    })
+    .map_err(ApiError::from)?;
     let mut tx = state.db.begin_platform(TX).await?;
     let stored = find(&mut tx, credential, false)
         .await?
@@ -1084,7 +1087,7 @@ pub async fn create_test(
                 credential_type: kind.key(),
                 binding,
             };
-            credential_test::prepare(&state.keys, &slot, envelope)
+            credential_test::prepare(&state.keys, &slot, envelope).await
         }
         None => Prepared::Done(Outcome::of(if envelope.is_some() {
             "SECRET_UNAVAILABLE"

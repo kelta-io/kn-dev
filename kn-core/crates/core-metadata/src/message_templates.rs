@@ -3,6 +3,7 @@
 use crate::{
     FieldError, Record, Tx, WriteError,
     hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook},
+    store,
 };
 use core_catalogs::json_schema;
 use core_model::Collection;
@@ -220,6 +221,136 @@ pub fn errors(
     errors
 }
 
+/// The ceiling of one channel part's source (spec p10/13 R9: `notify.channel.part.max-bytes`,
+/// default 4096, is read by kn-notify at a send and may not exceed this).
+pub const MAX_CHANNEL_PART_BYTES: usize = 16_384;
+
+/// What a channel's catalog row says it renders: the channel key to its part names, from
+/// `notification-channels` (spec p10/13 R1).
+pub type ChannelCatalog = std::collections::BTreeMap<String, Vec<String>>;
+
+/// Checks the `channels` member of a template (spec p10/13 R9, R10): every channel the catalog
+/// lists but `email`, only the parts it lists, each part a template source that parses, names
+/// only declared variables, and uses no secret variable. The errors' pointers reach the part.
+pub fn channel_errors(record: &Record, catalog: &ChannelCatalog) -> Vec<FieldError> {
+    let mut errors = Vec::new();
+    let Some(channels) = record.get("channels") else {
+        return errors;
+    };
+    if channels.is_null() {
+        return errors;
+    }
+    let Some(channels) = channels.as_object() else {
+        errors.push(FieldError::new("channels", "type", "Channels must be an object"));
+        return errors;
+    };
+    let empty = Map::new();
+    let properties = record
+        .get("variables")
+        .and_then(|schema| schema.get("properties"))
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let declared: BTreeSet<&str> = properties.keys().map(String::as_str).collect();
+    let secrets: BTreeSet<&str> = properties
+        .iter()
+        .filter(|(_, schema)| secret(schema))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    // By name, so the errors' order never follows the document's member order.
+    let ordered: std::collections::BTreeMap<&String, &Value> = channels.iter().collect();
+    for (channel, parts) in ordered {
+        let at = format!("channels/{channel}");
+        let Some(allowed) = catalog.get(channel).filter(|_| channel != "email") else {
+            errors.push(FieldError::new(
+                &at,
+                "unknownChannelPart",
+                "The channel is not one a template carries parts for",
+            ));
+            continue;
+        };
+        let Some(parts) = parts.as_object() else {
+            errors.push(FieldError::new(&at, "type", "A channel's parts are an object"));
+            continue;
+        };
+        for (part, source) in parts {
+            let at = format!("channels/{channel}/{part}");
+            if !allowed.iter().any(|name| name == part) {
+                errors.push(FieldError::new(
+                    &at,
+                    "unknownChannelPart",
+                    "The channel has no such part",
+                ));
+                continue;
+            }
+            let Some(source) = source.as_str() else {
+                errors.push(FieldError::new(&at, "type", "A part is a template string"));
+                continue;
+            };
+            if source.len() > MAX_CHANNEL_PART_BYTES {
+                errors.push(FieldError::new(&at, "maxBytes", "Channel part exceeds 16 KiB"));
+                continue;
+            }
+            match kn_template::undeclared_variables(source) {
+                Err(kn_template::Error::Syntax { line, message }) => {
+                    let mut meta = Map::new();
+                    meta.insert("line".into(), Value::from(line));
+                    errors.push(
+                        FieldError::new(
+                            &at,
+                            "templateSyntax",
+                            format!("Template syntax error at line {line}: {message}"),
+                        )
+                        .with_meta(meta),
+                    );
+                }
+                Err(_) => errors.push(FieldError::new(
+                    &at,
+                    "templateSyntax",
+                    "Template cannot be compiled within the template limits",
+                )),
+                Ok(names) => {
+                    for name in names {
+                        if !declared.contains(name.as_str()) && !matches!(name.as_str(), "tenant" | "recipient") {
+                            errors.push(FieldError::new(
+                                &at,
+                                "undeclaredVariable",
+                                format!("Variable '{name}' is not declared"),
+                            ));
+                        } else if secrets.contains(name.as_str()) {
+                            // R10: an sms, a push, an inbox row and a chat line are stored or
+                            // shown outside the mail path.
+                            errors.push(FieldError::new(
+                                &at,
+                                "secretVariable",
+                                format!("A channel part cannot use the secret variable '{name}'"),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    errors
+}
+
+/// The `categoryNotMandatory` rule (spec p10/13 R13): a transactional template that names a
+/// category names one whose `mandatory` is true. `mandatory` is the set of mandatory category keys
+/// and `known` every category key.
+pub fn category_errors(record: &Record, mandatory: &BTreeSet<String>) -> Vec<FieldError> {
+    let Some(category) = record.get("category").and_then(Value::as_str) else {
+        return Vec::new();
+    };
+    let transactional = record.get("transactional").and_then(Value::as_bool).unwrap_or(true);
+    if transactional && !mandatory.contains(category) {
+        return vec![FieldError::new(
+            "category",
+            "categoryNotMandatory",
+            "A transactional template needs a mandatory category",
+        )];
+    }
+    Vec::new()
+}
+
 /// The packaged template keys, derived from the checked package graph.
 pub fn packaged_keys(registry: &core_model::SystemCollectionRegistry) -> BTreeSet<String> {
     registry
@@ -291,13 +422,23 @@ pub async fn read(
     let locales = candidates(&locales.join(",")).ok_or_else(|| {
         WriteError::Internal("Template lookup requires one to three distinct locale candidates".into())
     })?;
-    type Row = (String, String, String, Option<String>, String, Option<i64>, bool);
+    type Row = (
+        String,
+        String,
+        String,
+        Option<String>,
+        String,
+        Option<i64>,
+        bool,
+        Option<String>,
+        Option<String>,
+    );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT m.locale, m.subject, m.html, m.text, m.variables::text, \
           (SELECT max(v.version_number)::bigint FROM record_version v \
            JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
            WHERE v.tenant_id = $1 AND v.record_id = m.id AND c.name = 'message-templates'), \
-          m.transactional \
+          m.transactional, m.channels::text, m.category \
          FROM message_template m WHERE m.tenant_id = $1 AND m.key = $2 AND lower(m.locale) = ANY($3::text[]) \
          ORDER BY lower(m.locale), m.locale, m.id LIMIT 4",
     )
@@ -321,7 +462,7 @@ pub async fn read(
             field.backtrack_limit()
         });
     let mut variants = Vec::with_capacity(rows.len());
-    for (locale, subject, html, text, variables, version, transactional) in rows {
+    for (locale, subject, html, text, variables, version, transactional, channels, category) in rows {
         let version = version
             .filter(|version| *version >= 1)
             .ok_or_else(|| WriteError::Internal("Message template has no committed metadata version".into()))?;
@@ -349,7 +490,13 @@ pub async fn read(
             });
         }
         // Kn-dev spec p5/13 C2: a variant with `transactional: false` renders bulk mail.
-        variants.push(serde_json::json!({"locale":locale,"subject":subject,"html":html,"text":text,"variables":variables,"version":version,"transactional":transactional}));
+        // Kn-dev spec p10/13 R9, R13: the channel parts and the category ride with the variant.
+        let channels: Value = match channels {
+            Some(channels) => serde_json::from_str(&channels)
+                .map_err(|_| WriteError::Internal("Message template channels are corrupt".into()))?,
+            None => Value::Object(Map::new()),
+        };
+        variants.push(serde_json::json!({"locale":locale,"subject":subject,"html":html,"text":text,"variables":variables,"version":version,"transactional":transactional,"channels":channels,"category":category}));
     }
     Ok(Some(serde_json::json!({"key":key,"variants":variants})))
 }
@@ -358,7 +505,7 @@ impl ValidatorHook for Rules {
     fn validate<'a>(
         &'a self,
         context: HookContext<'a>,
-        _tx: &'a mut Tx<'_, '_>,
+        tx: &'a mut Tx<'_, '_>,
         _before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
@@ -370,12 +517,43 @@ impl ValidatorHook for Rules {
                     field.backtrack_limit()
                 });
             let key = after.get("key").and_then(Value::as_str).unwrap_or_default();
-            Ok(errors(
+            let mut found = errors(
                 after,
                 &packaged_keys(context.registry),
                 &packaged_secrets(context.registry, key),
                 limit,
-            ))
+            );
+            // Kn-dev spec p10/13 R9, R10, R13: the channel parts and the category.
+            if after.get("channels").is_some_and(|channels| !channels.is_null()) {
+                let mut catalog = ChannelCatalog::new();
+                if let Some(channels) = context.registry.get("notification-channels") {
+                    for row in store::list(tx, channels).await? {
+                        if let Some(name) = row.get("key").and_then(Value::as_str) {
+                            let parts = row
+                                .get("parts")
+                                .and_then(Value::as_array)
+                                .map(|parts| parts.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                                .unwrap_or_default();
+                            catalog.insert(name.to_owned(), parts);
+                        }
+                    }
+                }
+                found.extend(channel_errors(after, &catalog));
+            }
+            if after.get("category").is_some_and(|category| !category.is_null()) {
+                let mut mandatory = BTreeSet::new();
+                if let Some(categories) = context.registry.get("notification-categories") {
+                    for row in store::list(tx, categories).await? {
+                        if row.get("mandatory").and_then(Value::as_bool) == Some(true)
+                            && let Some(name) = row.get("key").and_then(Value::as_str)
+                        {
+                            mandatory.insert(name.to_owned());
+                        }
+                    }
+                }
+                found.extend(category_errors(after, &mandatory));
+            }
+            Ok(found)
         }
         .boxed()
     }
@@ -385,7 +563,16 @@ impl ValidatorHook for Rules {
         StoredRead::each(
             &Trigger::AnyUpdate,
             COLLECTION,
-            &["key", "variables", "subject", "html", "text"],
+            &[
+                "key",
+                "variables",
+                "subject",
+                "html",
+                "text",
+                "channels",
+                "category",
+                "transactional",
+            ],
         )
     }
 }
@@ -409,6 +596,83 @@ mod tests {
         .map(|error| (error.field, error.code))
         .collect()
     }
+    /// Kn-dev spec p10/13 R9, R10: the channel parts of a template, each at its own pointer.
+    #[test]
+    fn unknown_channel_part() {
+        let catalog: ChannelCatalog = [
+            ("sms".to_owned(), vec!["text".to_owned()]),
+            ("push".to_owned(), vec!["title".to_owned(), "body".to_owned()]),
+            ("email".to_owned(), vec!["subject".to_owned()]),
+        ]
+        .into();
+        let mut record = template();
+        record.insert(
+            "channels".into(),
+            json!({"sms": {"text": "Hi {{ firstName }}"}, "push": {"title": "T", "body": "B", "route": "x"}, "fax": {"text": "x"}, "email": {"subject": "x"}}),
+        );
+        let found = channel_errors(&record, &catalog)
+            .into_iter()
+            .map(|e| (e.field.unwrap(), e.code.unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            found,
+            [
+                ("channels/email".to_owned(), "unknownChannelPart".to_owned()),
+                ("channels/fax".to_owned(), "unknownChannelPart".to_owned()),
+                ("channels/push/route".to_owned(), "unknownChannelPart".to_owned()),
+            ]
+        );
+    }
+
+    /// Kn-dev spec p10/13 R10: a channel part parses, names declared variables only, and never a
+    /// secret one.
+    #[test]
+    fn a_channel_part_with_a_secret_variable_is_refused() {
+        let catalog: ChannelCatalog = [("sms".to_owned(), vec!["text".to_owned()])].into();
+        let mut record = template();
+        record.insert(
+            "channels".into(),
+            json!({"sms": {"text": "Code {{ actionUrl }} {{ nope }} {{ tenant.name }}"}}),
+        );
+        let found = channel_errors(&record, &catalog)
+            .into_iter()
+            .map(|e| (e.field.unwrap(), e.code.unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            found,
+            [
+                ("channels/sms/text".to_owned(), "secretVariable".to_owned()),
+                ("channels/sms/text".to_owned(), "undeclaredVariable".to_owned()),
+            ]
+        );
+        record.insert("channels".into(), json!({"sms": {"text": "{% if %}"}}));
+        assert_eq!(
+            channel_errors(&record, &catalog)[0].code.as_deref(),
+            Some("templateSyntax")
+        );
+    }
+
+    /// Kn-dev spec p10/13 R13: a transactional template that names a category names a mandatory one.
+    #[test]
+    fn a_transactional_template_needs_a_mandatory_category() {
+        let mandatory: BTreeSet<String> = ["security".to_owned()].into();
+        let mut record = template();
+        assert!(category_errors(&record, &mandatory).is_empty(), "no category: derived");
+        record.insert("category".into(), json!("activity"));
+        assert_eq!(
+            category_errors(&record, &mandatory)[0].code.as_deref(),
+            Some("categoryNotMandatory")
+        );
+        record.insert("transactional".into(), json!(false));
+        assert!(
+            category_errors(&record, &mandatory).is_empty(),
+            "bulk mail may be optional"
+        );
+        record.insert("transactional".into(), json!(true));
+        record.insert("category".into(), json!("security"));
+        assert!(category_errors(&record, &mandatory).is_empty());
+    }
+
     /// Kn-dev spec p5/13 C2: `transactional` is a required boolean whose default is `true`, so a
     /// template written without it (every packaged one) stays transactional; the column's default
     /// is the same (migration 0094), and the internal read answers it per variant

@@ -30,6 +30,66 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/analytics-grants",
+      "operationId": "listAnalyticsGrants",
+      "caller": "platform",
+      "file": "openapi/core/analytics-grants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/analytics-grants",
+      "operationId": "createAnalyticsGrant",
+      "caller": "platform",
+      "file": "openapi/core/analytics-grants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "getAnalyticsGrant",
+      "caller": "platform",
+      "file": "openapi/core/analytics-grants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "updateAnalyticsGrant",
+      "caller": "platform",
+      "file": "openapi/core/analytics-grants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/analytics-grants/{id}",
+      "operationId": "deleteAnalyticsGrant",
+      "caller": "platform",
+      "file": "openapi/core/analytics-grants.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/audit-events",
       "operationId": "listPlatformAuditEvents",
       "caller": "platform",
@@ -46,6 +106,102 @@
       "operationId": "getPlatformAuditEvent",
       "caller": "platform",
       "file": "openapi/core/audit.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-exports",
+      "operationId": "adminListAuditExports",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/audit-exports",
+      "operationId": "adminStartAuditExport",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-exports/{id}",
+      "operationId": "adminGetAuditExport",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/audit-exports/{id}",
+      "operationId": "adminEraseAuditExport",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-signing-keys",
+      "operationId": "adminListAuditSigningKeys",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-verifications",
+      "operationId": "adminListAuditVerifications",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/audit-verifications",
+      "operationId": "adminStartAuditVerification",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/audit-verifications/{id}",
+      "operationId": "adminGetAuditVerification",
+      "caller": "platform",
+      "file": "openapi/core/audit-chain.yaml",
       "agent": {
         "expose": "never",
         "reason": "platform"
@@ -314,6 +470,66 @@
           "system": "VIEW_SETUP"
         },
         "toolset": "config"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-key-actions",
+      "operationId": "listDataKeyActions",
+      "caller": "platform",
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/data-key-actions",
+      "operationId": "createDataKeyAction",
+      "caller": "platform",
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-key-actions/{id}",
+      "operationId": "getDataKeyAction",
+      "caller": "platform",
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-keys",
+      "operationId": "listDataKeys",
+      "caller": "platform",
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/data-keys/{id}",
+      "operationId": "getDataKey",
+      "caller": "platform",
+      "file": "openapi/core/data-keys.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
       }
     },
     {
@@ -1270,6 +1486,179 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/audit-custom-types",
+      "operationId": "listAuditCustomTypes",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-custom-types",
+      "operationId": "createAuditCustomType",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-custom-types/{id}",
+      "operationId": "getAuditCustomType",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/audit-custom-types/{id}",
+      "operationId": "deleteAuditCustomType",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Managing the tenant's audit types is a person's act (kn-dev spec p10/19 R18)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-exports",
+      "operationId": "listAuditExports",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-exports",
+      "operationId": "startAuditExport",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-exports/{id}",
+      "operationId": "getAuditExport",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/audit-exports/{id}",
+      "operationId": "eraseAuditExport",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-records",
+      "operationId": "createAuditRecord",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "write",
+        "gate": {
+          "system": "WRITE_AUDIT"
+        }
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-signing-keys",
+      "operationId": "listAuditSigningKeys",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_AUDIT"
+        }
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-verifications",
+      "operationId": "listAuditVerifications",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/audit-verifications",
+      "operationId": "startAuditVerification",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/audit-verifications/{id}",
+      "operationId": "getAuditVerification",
+      "caller": "admin",
+      "file": "openapi/core/audit-chain.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Verifying and exporting the audit log are a person's acts, in a signed-in session (kn-dev spec p10/19 R21)."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/bulk-jobs",
       "operationId": "listBulkJobs",
       "caller": "member",
@@ -1304,6 +1693,112 @@
         "expose": "never",
         "reason": "refused",
         "detail": "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/calculation-runs",
+      "operationId": "listCalculationRuns",
+      "caller": "member",
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calculation-runs",
+      "operationId": "createCalculationRun",
+      "caller": "member",
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/calculation-runs/{id}",
+      "operationId": "getCalculationRun",
+      "caller": "member",
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/calculation-runs/{id}",
+      "operationId": "patchCalculationRun",
+      "caller": "member",
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/calculation-runs/{id}",
+      "operationId": "deleteCalculationRun",
+      "caller": "member",
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calculation-runs/{id}/subject-retries",
+      "operationId": "retryCalculationSubjects",
+      "caller": "member",
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/calculation-runs/{id}/subjects",
+      "operationId": "listCalculationSubjects",
+      "caller": "member",
+      "file": "openapi/core/calculation-runs.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/06: a calculation run writes result rows in bulk as its owner, so a run is never created, closed or retried by a delegated agent."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/calendar-evaluations",
+      "operationId": "createCalendarEvaluation",
+      "caller": "member",
+      "file": "openapi/core/calendars.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Evaluates a calendar operation; stores nothing.",
+        "gate": "none",
+        "toolset": "checks"
       }
     },
     {
@@ -1392,6 +1887,42 @@
           "system": "VIEW_SETUP"
         },
         "toolset": "config"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-calls",
+      "operationId": "createConnectorCall",
+      "caller": "member",
+      "file": "openapi/core/connector-calls.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-inbound",
+      "operationId": "createConnectorInbound",
+      "caller": "member",
+      "file": "openapi/core/connector-calls.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "module-principal"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/connector-tests",
+      "operationId": "createConnectorTest",
+      "caller": "member",
+      "file": "openapi/core/connector-calls.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused"
       }
     },
     {
@@ -1551,6 +2082,140 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots",
+      "operationId": "listDataSnapshots",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/data-snapshots",
+      "operationId": "captureDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "getDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "patchDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/data-snapshots/{id}",
+      "operationId": "deleteDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/_diff",
+      "operationId": "diffDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/_verify",
+      "operationId": "verifyDataSnapshot",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/data-snapshots/{id}/items",
+      "operationId": "listDataSnapshotItems",
+      "caller": "member",
+      "file": "openapi/core/data-snapshots.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/07: a snapshot copies data beyond a record's own place, so a capture, a read of its content and a delete are never delegated."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/decision-table-evaluations",
+      "operationId": "createDecisionTableEvaluation",
+      "caller": "admin",
+      "file": "openapi/core/decisions.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "detail": "Evaluates a decision table on sample inputs; stores nothing.",
+        "gate": {
+          "system": "VIEW_SETUP"
+        },
+        "toolset": "checks"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/defined-value-revalidations",
+      "operationId": "createDefinedValueRevalidation",
+      "caller": "member",
+      "file": "openapi/core/defined-fields.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/11 R39: it rewrites many records' pins, so a person starts it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/document-previews",
       "operationId": "previewDocument",
@@ -1664,6 +2329,19 @@
         "tier": "read",
         "gate": "none",
         "toolset": "documents"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/field-definition-sets/{id}/_publish",
+      "operationId": "publishFieldDefinitionSet",
+      "caller": "member",
+      "file": "openapi/core/defined-fields.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/11 R6: a published set changes what every record of a field is judged by, so a person publishes it."
       }
     },
     {
@@ -2438,6 +3116,80 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/notify/channel-usage",
+      "operationId": "listChannelUsage",
+      "caller": "admin",
+      "file": "openapi/notify/inbox.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries",
+      "operationId": "listDeliveries",
+      "caller": "member",
+      "file": "openapi/notify/deliveries.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/notify/deliveries/{id}",
+      "operationId": "getDelivery",
+      "caller": "member",
+      "file": "openapi/notify/deliveries.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": {
+          "system": "VIEW_NOTIFICATION_LOG"
+        },
+        "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/destination-verifications",
+      "operationId": "startDestinationVerification",
+      "caller": "member",
+      "file": "openapi/notify/inbox.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "A person's own contact number: only the person writes it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/notify/destination-verifications/{id}",
+      "operationId": "confirmDestinationVerification",
+      "caller": "member",
+      "file": "openapi/notify/inbox.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "A person's own contact number: only the person writes it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/notify/email-messages",
       "operationId": "listEmailMessages",
       "caller": "admin",
@@ -2481,6 +3233,34 @@
           "system": "VIEW_EMAIL_LOG"
         },
         "toolset": "admin"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/inbox-reads",
+      "operationId": "markInboxRead",
+      "caller": "member",
+      "file": "openapi/notify/inbox.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "The caller's own inbox."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/notify/notifications",
+      "operationId": "sendNotification",
+      "caller": "admin",
+      "file": "openapi/notify/notifications.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "plan",
+        "gate": {
+          "system": "SEND_NOTIFICATIONS"
+        }
       }
     },
     {
@@ -3314,6 +4094,32 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/record-transitions",
+      "operationId": "listRecordTransitions",
+      "caller": "member",
+      "file": "openapi/core/record-transitions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/record-transitions",
+      "operationId": "createRecordTransition",
+      "caller": "member",
+      "file": "openapi/core/record-transitions.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/01: a transition's permission is held by the caller's own profile, never by a delegation."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/setting-choices",
       "operationId": "listSettingChoices",
       "caller": "admin",
@@ -3803,6 +4609,19 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/{collection}/_defined-fields/{field}",
+      "operationId": "resolveDefinedFields",
+      "caller": "member",
+      "file": "openapi/core/defined-fields.yaml",
+      "agent": {
+        "expose": "tool",
+        "tier": "read",
+        "gate": "none"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/{collection}/_history",
       "operationId": "listCollectionVersions",
       "caller": "member",
@@ -3815,6 +4634,32 @@
           "action": "read"
         },
         "toolset": "records"
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/{collection}/_postings",
+      "operationId": "postLedgerEntries",
+      "caller": "member",
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/{collection}/_reversals",
+      "operationId": "reverseLedgerGroup",
+      "caller": "member",
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path."
       }
     },
     {
@@ -4472,6 +5317,42 @@
       "operationId": "deleteFederatedIdentity",
       "caller": "member",
       "file": "openapi/identity/federated-identities.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/impersonations",
+      "operationId": "listImpersonations",
+      "caller": "member",
+      "file": "openapi/identity/impersonations.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/impersonations",
+      "operationId": "openImpersonation",
+      "caller": "member",
+      "file": "openapi/identity/impersonations.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential"
+      }
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/impersonations/{id}",
+      "operationId": "endImpersonation",
+      "caller": "member",
+      "file": "openapi/identity/impersonations.yaml",
       "agent": {
         "expose": "never",
         "reason": "caller-credential"

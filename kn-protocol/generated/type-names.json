@@ -68,6 +68,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.dashboard.v1.schema.json": "RenderModelDashboard",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.data-table.v1.schema.json": "RenderModelDataTable",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.date-range-input.v1.schema.json": "RenderModelDateRangeInput",
+  "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.defined-values.v1.schema.json": "RenderModelDefinedValues",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.favorite-toggle.v1.schema.json": "RenderModelFavoriteToggle",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.html-document.v1.schema.json": "RenderModelHtmlDocument",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.image.v1.schema.json": "RenderModelImage",

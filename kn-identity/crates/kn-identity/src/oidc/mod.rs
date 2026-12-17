@@ -213,6 +213,10 @@ pub struct Code {
     /// included: the grant records it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sign_in_method_id: Option<crate::session::MethodId>,
+    /// (kn-dev spec p10/14 R29) The provider's cap on the refresh family this code opens, in
+    /// seconds, from the family's first issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_cap_seconds: Option<u64>,
     /// Issued or redeemed.
     pub state: CodeState,
     /// The grant of the redemption.

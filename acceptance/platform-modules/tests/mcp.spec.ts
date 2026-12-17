@@ -57,6 +57,7 @@ import {
   withdrawConsent,
 } from '../support/mcp-oauth';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 /** kn-mcp's first version that serves MCP 2026-07-28 (spec p8/12 C11). */
 const MODERN_VERSION = '1.11.0';
@@ -368,7 +369,7 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
   test('an argument outside the schema is a tool error and an unknown tool is -32602', async ({ request }) => {
     expectToolError(await callTool(request, admin, 'list_records', { collection: 'no_such_collection_here' }), 400, 'INVALID_ARGUMENT');
     expectToolError(await callTool(request, admin, 'list_records', {}), 400, 'INVALID_ARGUMENT');
-    expectToolError(await callTool(request, admin, 'update_record', { collection: sc().name, id: '00000000-0000-7000-8000-000000000000' }), 400, 'INVALID_ARGUMENT');
+    expectToolError(await callTool(request, admin, 'update_record', { collection: sc().name, id: wire('rec', '00000000-0000-7000-8000-000000000000') }), 400, 'INVALID_ARGUMENT');
     const unknown = await rpc(request, admin, 'tools/call', { name: 'no_such_tool', arguments: {} });
     expect(rpcErrorOf(unknown).code).toBe(-32602);
   });

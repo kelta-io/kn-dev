@@ -11,6 +11,8 @@ pub fn credential_types_json() -> &'static str {
 pub const SMTP_LOGIN: &str = "smtp-login";
 /// The APNs key's type key (kn-dev spec p8/02 R52).
 pub const APNS: &str = "apns";
+/// The Android push credential type (kn-dev spec p10/13 R40).
+pub const FCM_SERVICE_ACCOUNT: &str = "fcm-service-account";
 /// `propertiesSchema.host.maxLength`.
 pub const HOST_MAX: usize = 253;
 /// `propertiesSchema.username.maxLength`.
@@ -57,7 +59,7 @@ mod tests {
         assert_eq!(file["collection"], "credential-types");
         let records = file["records"].as_array().unwrap();
         // `smtp-login` and, kn-dev spec p8/02 R52, `apns`.
-        assert_eq!(records.len(), 2);
+        assert_eq!(records.len(), 3);
         records
             .iter()
             .find(|record| record["key"] == "smtp-login")

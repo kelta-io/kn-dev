@@ -6,9 +6,10 @@ import {
 } from '../support/authz';
 import { anonymous, cleanUp, grantGuest, ownedCollection, profileWith, setOwnerScope } from '../support/owner';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const history = (collection: UserCollection, id: string) => `/api/${collection.name}/${id}/_history`;
-const ABSENT = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101';
+const ABSENT = wire('rec', '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101');
 
 /** A refusal's body, without what differs per request, for comparing two refusals. */
 function refusal(result: ApiResult, id: string): string {
@@ -134,7 +135,7 @@ test.describe('record history draft', forSlice('p2/30'), () => {
       const id = resourceOf(row).id;
       await eventually('the version exists', async () => resourcesOf(await call(request, admin, 'GET', history(collection, id))).length > 0);
       const foreign = await call(request, member.client, 'GET', history(collection, id));
-      const missing = await call(request, member.client, 'GET', history(collection, '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101'));
+      const missing = await call(request, member.client, 'GET', history(collection, wire('rec', '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101')));
       expectError(foreign, 404, 'NOT_FOUND');
       expect(foreign.status).toBe(missing.status);
     } finally { await cleanUp(request, { users: [member.userId], collections: [collection], profiles: [member.profile] }); }

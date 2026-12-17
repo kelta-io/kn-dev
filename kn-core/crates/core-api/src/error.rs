@@ -72,6 +72,15 @@ pub const WORDING: &[(&str, &str)] = &[
         "UNIQUE_VIOLATION.restricted",
         "Unique constraint violation in collection '{collection}'",
     ),
+    // Kn-dev spec p2/48 R9: names no other record's id or values.
+    (
+        "RANGE_OVERLAP",
+        "The period given by '{from}' and '{to}' overlaps another record of collection '{collection}' with the same key",
+    ),
+    (
+        "RANGE_OVERLAP.restricted",
+        "The period overlaps another record of collection '{collection}' with the same key",
+    ),
     (
         "REFERENCED_RECORD",
         "Record '{id}' in collection '{collection}' is still referenced by other records and cannot be deleted",
@@ -119,6 +128,7 @@ pub const CODES: &[&str] = &[
     "METHOD_NOT_ALLOWED",
     "STALE_WRITE",
     "UNIQUE_VIOLATION",
+    "RANGE_OVERLAP",
     "REFERENCED_RECORD",
     "CASCADE_TOO_LARGE",
     "PAYLOAD_TOO_LARGE",
@@ -425,6 +435,33 @@ impl ApiError {
         self.status
     }
 
+    /// The error objects, as the answer renders them.
+    pub fn error_objects(&self) -> &[ErrorObject] {
+        &self.errors
+    }
+
+    /// `errors` as one answer with `status` (an atomic request's: kn-dev spec p10/02 R14).
+    pub fn from_objects(status: StatusCode, errors: Vec<ErrorObject>) -> Self {
+        Self {
+            status,
+            errors,
+            retry_after: false,
+            retry_after_exact: None,
+        }
+    }
+
+    /// The same error with `Retry-After` set as every retryable `503` has.
+    #[must_use]
+    pub fn retryable(mut self) -> Self {
+        self.retry_after = true;
+        self
+    }
+
+    /// Whether the answer carries `Retry-After`.
+    pub fn is_retryable(&self) -> bool {
+        self.retry_after
+    }
+
     /// The first error's code.
     pub fn code(&self) -> &str {
         self.errors.first().map_or("", ErrorObject::code)
@@ -450,6 +487,15 @@ impl From<QueryError> for ApiError {
             .with_source(Source::Parameter(error.parameter));
         if let Some(field) = error.field {
             object = object.with_meta("field", Value::String(field));
+        }
+        if let Some(code) = error.code {
+            object = object.with_meta("code", Value::String(code.to_owned()));
+        }
+        if let Some((reason, expected)) = error.id.map(|boxed| *boxed) {
+            object = object.with_meta("reason", Value::String(reason.to_owned()));
+            if let Some(expected) = expected {
+                object = object.with_meta("expectedPrefix", Value::String(expected));
+            }
         }
         Self::of(object)
     }
@@ -564,6 +610,25 @@ impl From<EngineError> for ApiError {
                 "NOT_FOUND.record",
                 &[("id", &id), ("collection", &collection)],
             ),
+            // Kn-dev spec p10/09 R21, R29: an unknown record's answer, with the reason.
+            EngineError::RecordIdInvalid {
+                collection,
+                id,
+                reason,
+                expected,
+            } => {
+                let mut meta = Map::new();
+                meta.insert("reason".into(), Value::from(reason));
+                if let Some(expected) = expected {
+                    meta.insert("expectedPrefix".into(), Value::from(expected));
+                }
+                Self::worded(
+                    StatusCode::NOT_FOUND,
+                    "NOT_FOUND.record",
+                    &[("id", &id), ("collection", &collection)],
+                )
+                .with_meta(meta)
+            }
             EngineError::VersionNotFound {
                 collection,
                 id,
@@ -610,6 +675,45 @@ impl From<EngineError> for ApiError {
                             .with_source(Source::Pointer(format!("/data/attributes/{field}")))
                             .with_meta(meta)
                             .errors
+                    })
+                    .collect();
+                Self {
+                    status: StatusCode::CONFLICT,
+                    errors,
+                    retry_after: false,
+                    retry_after_exact: None,
+                }
+            }
+            // Kn-dev spec p2/48 R9: one error at `from`'s pointer, a second at `to`'s when the
+            // write sets it; `meta.fields` every field of the key, key first. A key with a member
+            // the caller may not write names no field (spec p2/24 §7).
+            EngineError::RangeOverlap {
+                collection,
+                fields,
+                from,
+                to,
+                to_sent,
+            } => {
+                if fields.is_empty() {
+                    return Self::worded(
+                        StatusCode::CONFLICT,
+                        "RANGE_OVERLAP.restricted",
+                        &[("collection", &collection)],
+                    );
+                }
+                let mut meta = Map::new();
+                meta.insert("fields".into(), json!(fields));
+                let pointers = std::iter::once(&from).chain(to_sent.then_some(&to));
+                let errors = pointers
+                    .flat_map(|field| {
+                        Self::worded(
+                            StatusCode::CONFLICT,
+                            "RANGE_OVERLAP",
+                            &[("from", &from), ("to", &to), ("collection", &collection)],
+                        )
+                        .with_source(Source::Pointer(format!("/data/attributes/{field}")))
+                        .with_meta(meta.clone())
+                        .errors
                     })
                     .collect();
                 Self {
@@ -682,6 +786,28 @@ impl Context {
             path: Some(&self.path),
         };
         let mut response = kn_jsonapi::errors(error.status, &error.errors, &meta).into_response();
+        if error.retry_after {
+            response.headers_mut().insert(
+                header::RETRY_AFTER,
+                HeaderValue::from(error.retry_after_exact.map_or(self.retry_after_secs, u64::from)),
+            );
+        }
+        response
+    }
+
+    /// [`Self::error`] with the top-level `meta` members `top` (an atomic request's `skipped` and
+    /// `errorsTruncated`, kn-dev spec p10/02 R12).
+    pub fn error_with_meta(&self, error: ApiError, top: Map<String, Value>) -> Response {
+        let meta = ErrorMeta {
+            request_id: Some(self.request_id.as_str()),
+            path: Some(&self.path),
+        };
+        let errors: Vec<Value> = error.errors.iter().map(|e| e.to_value(&meta)).collect();
+        let mut document = json!({ "errors": errors });
+        if !top.is_empty() {
+            document["meta"] = Value::Object(top);
+        }
+        let mut response = kn_jsonapi::render_owned(error.status, document).into_response();
         if error.retry_after {
             response.headers_mut().insert(
                 header::RETRY_AFTER,

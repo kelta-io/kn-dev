@@ -29,12 +29,18 @@ pub(crate) const GADGETS: &str = r#"{
 
 /// The core package's files without its platform files, plus `gadgets`.
 pub(crate) fn registry() -> SystemCollectionRegistry {
+    registry_with(&[])
+}
+
+/// [`registry`] with more collection files, `(path, json)`.
+pub(crate) fn registry_with(extra: &[(&str, &str)]) -> SystemCollectionRegistry {
     let mut files: Vec<(&str, &str)> = CORE_FILES
         .iter()
         .filter(|(path, _)| !path.starts_with("platform/"))
         .copied()
         .collect();
     files.push(("collections/gadgets.json", GADGETS));
+    files.extend_from_slice(extra);
     let package = Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap();
     SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap()
 }
@@ -46,6 +52,24 @@ pub(crate) fn gadgets() -> Collection {
     static COLLECTION: OnceLock<Collection> = OnceLock::new();
     COLLECTION
         .get_or_init(|| registry().get("gadgets").unwrap().clone())
+        .clone()
+}
+
+/// `tills`: a fixed-currency and a variable-currency `MONEY` field (kn-dev spec p10/03).
+pub(crate) const TILLS: &str = r#"{
+  "name": "tills", "displayName": "Tills", "table": "till",
+  "fields": [
+    {"name": "name", "type": "STRING", "required": true},
+    {"name": "fixed", "type": "MONEY", "money": {"currency": {"mode": "fixed", "code": "USD"}}},
+    {"name": "open", "type": "MONEY", "money": {"currency": {"mode": "variable"}}}
+  ]
+}"#;
+
+/// `tills`, resolved.
+pub(crate) fn tills() -> Collection {
+    registry_with(&[("collections/tills.json", TILLS)])
+        .get("tills")
+        .unwrap()
         .clone()
 }
 

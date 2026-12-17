@@ -11,18 +11,32 @@ pub fn migrations() -> Migrations {
     Migrations::new("core", sqlx::migrate!("./migrations"))
 }
 
-/// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32).
+/// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32, p10/17).
 #[cfg(test)]
-const NODE_SYSTEM_TABLES: [&str; 9] = [
+const NODE_SYSTEM_TABLES: [&str; 22] = [
+    // Kn-dev spec p10/17: a declaration's applied contract, change log and hash key sit at the root.
+    "analytics_key",
+    "analytics_schema_applied",
+    "analytics_schema_change",
     "approval_assignment",
     "approval_request",
     "bulk_job",
     "bulk_job_result",
     "bulk_job_row",
+    "calculation_run",
+    "calculation_subject",
+    "calculation_subject_input",
+    "data_snapshot",
+    "data_snapshot_item",
+    "defined_value_revalidation_result",
     "document",
+    "field_definition",
+    "field_definition_set",
     "flow_run",
     "flow_run_step",
     "flow_signal",
+    "llm_call",
+    "record_transition",
 ];
 
 #[cfg(test)]
@@ -53,9 +67,16 @@ mod tests {
         );
         // Core's audit queue (spec p2/11) is an outbox of its own schema.
         exceptions.extend(kn_outbox::testing::catalog_exceptions_in(crate::audit::outbox_schema()));
+        // A number series' counter is keyed by (tenant, field, scope key), not by an id (spec p10/04 R24).
+        exceptions.push(Exception::new(
+            "auto_number_counter",
+            Convention::Ids,
+            "keyed by the series scope, a text key",
+        ));
         exceptions.extend(crate::testing::org_tree_exceptions());
         exceptions.extend(crate::testing::tree_scope_exceptions());
         exceptions.extend(crate::testing::certificate_exceptions());
+        exceptions.extend(crate::testing::data_key_exceptions());
         exceptions.extend(crate::testing::custom_host_exceptions());
         exceptions.push(Exception::new(
             "kn_data.search_document",
@@ -143,9 +164,26 @@ mod tests {
                 policy.name
             );
         }
+        // Kn-dev spec p10/10 R14: migration 0302 rewrites the node tables' reach policies (and
+        // adds the update and delete ones); the root checks stay as 0133 made them.
+        let reach = include_str!("../migrations/0302_relationship_reach.sql");
         for policy in tree_policies(TreeScope::Node { up: false }) {
-            let text = policy.create("public.org_node_invitation");
-            assert!(migration.contains(&text), "0133 lacks {text}");
+            if policy.to == kn_db::policy::PolicyRole::Root {
+                let text = policy.create("public.org_node_invitation");
+                assert!(migration.contains(&text), "0133 lacks {text}");
+                continue;
+            }
+            for expression in policy.using.iter().chain(policy.check.iter()) {
+                assert!(
+                    reach.contains(expression.as_str()),
+                    "0302 lacks the {} expression {expression}",
+                    policy.name
+                );
+            }
+        }
+        for policy in kn_db::policy::assignment_node_tree_policies() {
+            let text = policy.create("public.org_assignment_node");
+            assert!(reach.contains(&text), "0302 lacks {text}");
         }
     }
 
@@ -580,22 +618,34 @@ mod tests {
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
         let expected: Vec<(String, String)> = [
             "activity_source",
+            "analytics_key",
+            "analytics_schema",
+            "analytics_schema_applied",
+            "analytics_schema_change",
             "api",
             "api_call_budget",
             "approval_assignment",
             "approval_process",
             "approval_request",
+            "audit_block",
+            "audit_chain_anchor",
+            "audit_custom_type",
             "audit_event",
+            "audit_export",
+            "audit_export_part",
             "audit_intake_key",
             "audit_pending",
             "audit_receipt",
             "audit_storage_usage",
+            "audit_touch_window",
+            "audit_verification",
             "auth_method",
             "authz_revision",
             "auto_number_counter",
             "bulk_job",
             "bulk_job_result",
             "bulk_job_row",
+            "channel_provider",
             "collection",
             "component",
             "config_apply",
@@ -603,6 +653,13 @@ mod tests {
             "config_git_save_branch",
             "config_plan_approval",
             "connected_app",
+            "connector",
+            "connector_call_budget",
+            "connector_event",
+            "connector_inbound_audit",
+            "connector_request",
+            "connector_token",
+            "connector_usage",
             "credential",
             "credential_read_window",
             "credential_secret",
@@ -610,6 +667,9 @@ mod tests {
             "credential_test",
             "credential_test_budget",
             "credential_type",
+            "currency",
+            "data_key",
+            "data_key_action",
             "data_record_version",
             "document",
             "document_asset",
@@ -623,17 +683,26 @@ mod tests {
             "document_view",
             "egress_host",
             "email_suppression",
+            "erasure_reason",
+            "erasure_request",
+            "erasure_request_item",
+            "erasure_rule",
             "event_dead_letter",
             "event_type",
             "federated_user_receipt",
             "field",
+            "defined_value_revalidation_result",
+            "field_definition",
+            "field_definition_set",
             "field_type",
             "flow",
             "flow_run",
             "flow_run_step",
             "flow_signal",
+            "fx_rate",
             "flow_tool",
             "global_picklist",
+            "idempotency_key",
             "identity_creation_receipt",
             "identity_profile_security",
             "identity_tenant_security",
@@ -642,7 +711,29 @@ mod tests {
             "job_queue_dead",
             "job_run",
             "job_type",
+            "legal_hold",
+            "lifecycle",
             "list_view",
+            "calendar",
+            "calendar_day",
+            "calendar_rule",
+            "cutoff_rule",
+            "decision_table",
+            "period_schedule",
+            "data_snapshot",
+            "data_snapshot_item",
+            "record_tombstone",
+            "snapshot_spec",
+            "llm_call",
+            "llm_call_budget",
+            "llm_model",
+            "llm_prompt",
+            "llm_protocol",
+            "llm_recording",
+            "calculation_kind",
+            "calculation_run",
+            "calculation_subject",
+            "calculation_subject_input",
             "member_quota",
             "member_quota_usage",
             "message_template",
@@ -652,10 +743,16 @@ mod tests {
             "module_wasm_binding",
             "node_entitlement",
             "node_quota",
+            "notification",
+            "notification_category",
+            "notification_channel",
+            "notification_destination",
+            "notification_preference",
             "oidc_provider",
             "oidc_provider_state",
             "operation_plan",
             "org_assignment",
+            "org_assignment_node",
             "org_node",
             "org_node_closure",
             "org_node_domain",
@@ -686,12 +783,16 @@ mod tests {
             "rate_tenant_head",
             "rate_tenant_realm",
             "rate_tenant_receipt",
+            "reach_relation",
+            "record_transition",
             "record_version",
+            "retention_policy",
             "sandbox",
             "scheduled_job",
             "search_coverage",
             "search_reindex",
             "search_retry",
+            "seal_rule",
             "setting_value",
             "tenant",
             "tenant_module",
@@ -723,7 +824,13 @@ mod tests {
             // Kn-dev spec p9/06 R9, R26, R30, R32: the packaged `node` tables a migration makes
             // carry kn-db's three tree policies beside it, none of them a bypass.
             let tree: &[&str] = if super::NODE_SYSTEM_TABLES.contains(table) {
-                &["org_node_reach", "org_node_root_insert", "org_node_root_update"]
+                &[
+                    "org_node_reach",
+                    "org_node_reach_delete",
+                    "org_node_reach_update",
+                    "org_node_root_insert",
+                    "org_node_root_update",
+                ]
             } else {
                 &[]
             };
@@ -744,13 +851,36 @@ mod tests {
                 .into_iter()
                 .map(|p| ("org_node_invitation".to_owned(), p.name.to_owned())),
         )
+        // Kn-dev spec p10/10 R14: the extra-nodes table's own set, with no branch on itself.
+        .chain(
+            kn_db::policy::assignment_node_tree_policies()
+                .into_iter()
+                .map(|p| ("org_assignment_node".to_owned(), p.name.to_owned())),
+        )
         // Kn-dev spec p9/05 R26, p9/13 R3: the `root-write` tables' three restrictive write
         // policies.
-        .chain(["list_view", "ui_hierarchy"].into_iter().flat_map(|table| {
-            kn_db::policy::ROOT_WRITE_POLICY_NAMES
-                .iter()
-                .map(move |name| (table.to_owned(), (*name).to_owned()))
-        }))
+        .chain(
+            [
+                "list_view",
+                "ui_hierarchy",
+                "calendar",
+                "calendar_day",
+                "calendar_rule",
+                "cutoff_rule",
+                "period_schedule",
+                "currency",
+                "fx_rate",
+                "notification",
+                "notification_destination",
+                "notification_preference",
+            ]
+            .into_iter()
+            .flat_map(|table| {
+                kn_db::policy::ROOT_WRITE_POLICY_NAMES
+                    .iter()
+                    .map(move |name| (table.to_owned(), (*name).to_owned()))
+            }),
+        )
         .collect();
         let mut expected: Vec<(String, String)> = expected;
         expected.sort();
@@ -825,22 +955,32 @@ mod tests {
             "acme_account",
             "acme_order_start",
             "activity_source",
+            "analytics_grant",
+            // Spec p10/17 R10: no role but kn_platform holds a privilege on the hash keys.
+            "analytics_schema",
+            "analytics_schema_applied",
+            "analytics_schema_change",
             "api",
             "api_call_budget",
             "approval_assignment",
             "approval_process",
             "approval_request",
-            "audit_event",
+            "audit_custom_type",
+            "audit_export",
+            "audit_export_part",
             "audit_intake_key",
             "audit_pending",
             "audit_receipt",
             "audit_storage_usage",
+            "audit_touch_window",
+            "audit_verification",
             "auth_method",
             "authz_revision",
             "auto_number_counter",
             "bulk_job",
             "bulk_job_result",
             "bulk_job_row",
+            "channel_provider",
             "collection",
             "component",
             "config_apply",
@@ -848,6 +988,13 @@ mod tests {
             "config_git_save_branch",
             "config_plan_approval",
             "connected_app",
+            "connector",
+            "connector_call_budget",
+            "connector_event",
+            "connector_inbound_audit",
+            "connector_request",
+            "connector_token",
+            "connector_usage",
             "credential",
             "credential_read_window",
             "credential_secret",
@@ -855,6 +1002,8 @@ mod tests {
             "credential_test",
             "credential_test_budget",
             "credential_type",
+            "currency",
+            "data_key",
             "custom_host",
             "custom_host_certificate",
             "custom_host_key",
@@ -875,17 +1024,26 @@ mod tests {
             "edge_route_version",
             "egress_host",
             "email_suppression",
+            "erasure_reason",
+            "erasure_request",
+            "erasure_request_item",
+            "erasure_rule",
             "event_dead_letter",
             "event_type",
             "federated_user_receipt",
             "field",
+            "defined_value_revalidation_result",
+            "field_definition",
+            "field_definition_set",
             "field_type",
             "flow",
             "flow_run",
             "flow_run_step",
             "flow_signal",
+            "fx_rate",
             "flow_tool",
             "global_picklist",
+            "idempotency_key",
             "identity_creation_receipt",
             "identity_profile_security",
             "identity_tenant_security",
@@ -895,7 +1053,29 @@ mod tests {
             "job_run",
             "job_type",
             "kn_export_catalog_guard",
+            "legal_hold",
+            "lifecycle",
             "list_view",
+            "calendar",
+            "calendar_day",
+            "calendar_rule",
+            "cutoff_rule",
+            "decision_table",
+            "period_schedule",
+            "data_snapshot",
+            "data_snapshot_item",
+            "record_tombstone",
+            "snapshot_spec",
+            "llm_call",
+            "llm_call_budget",
+            "llm_model",
+            "llm_prompt",
+            "llm_protocol",
+            "llm_recording",
+            "calculation_kind",
+            "calculation_run",
+            "calculation_subject",
+            "calculation_subject_input",
             "member_quota",
             "member_quota_usage",
             "message_template",
@@ -911,10 +1091,16 @@ mod tests {
             "module_wasm_binding",
             "node_entitlement",
             "node_quota",
+            "notification",
+            "notification_category",
+            "notification_channel",
+            "notification_destination",
+            "notification_preference",
             "oidc_provider",
             "oidc_provider_state",
             "operation_plan",
             "org_assignment",
+            "org_assignment_node",
             "org_node",
             "org_node_closure",
             "org_node_domain",
@@ -940,7 +1126,6 @@ mod tests {
             "permission",
             "personal_access_token",
             "platform_admin",
-            "platform_audit_event",
             "platform_audit_pending",
             "platform_audit_receipt",
             "platform_credential",
@@ -949,6 +1134,7 @@ mod tests {
             "platform_credential_state",
             "platform_credential_test",
             "platform_credential_test_budget",
+            "platform_data_key",
             "platform_event_dead_letter",
             "platform_outbox",
             "platform_outbox_dead",
@@ -969,12 +1155,16 @@ mod tests {
             "rate_tenant_head",
             "rate_tenant_realm",
             "rate_tenant_receipt",
+            "reach_relation",
+            "record_transition",
             "record_version",
+            "retention_policy",
             "sandbox",
             "scheduled_job",
             "search_coverage",
             "search_reindex",
             "search_retry",
+            "seal_rule",
             "setting_definition",
             "setting_platform_value",
             "setting_value",
@@ -1010,6 +1200,25 @@ mod tests {
             .flat_map(|t| dml.iter().map(|p| ((*t).to_owned(), (*p).to_owned())))
             // Kn-dev spec p4/05 C17: the module dead-letter view is read-only.
             .chain([("tenant_module_dead_letter".to_owned(), "SELECT".to_owned())])
+            // Kn-dev spec p10/19 R28: the audit tables are append-only by privilege; the two sealing
+            // columns' `UPDATE` is a column privilege, which this table-level list does not show.
+            .chain(
+                [
+                    "audit_event",
+                    "platform_audit_event",
+                    "audit_block",
+                    "platform_audit_block",
+                ]
+                .into_iter()
+                .flat_map(|t| ["INSERT", "SELECT"].map(|p| (t.to_owned(), p.to_owned()))),
+            )
+            // Spec p10/18 R28: the key actions log is append-only by privilege.
+            .chain(["INSERT", "SELECT"].map(|p| ("data_key_action".to_owned(), p.to_owned())))
+            .chain(
+                ["audit_chain_anchor", "platform_audit_chain_anchor"]
+                    .into_iter()
+                    .map(|t| (t.to_owned(), "SELECT".to_owned())),
+            )
             .collect();
         expected.sort();
         assert_eq!(grants, expected, "DML only, and none on tenant_db_role (kn_platform's)");

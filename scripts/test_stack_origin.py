@@ -136,6 +136,7 @@ DEFAULTS = {
     'identity.cors.allowed-origins': ['http://localhost:5173'],
     'platform.public-base-url': '',
     'net.egress.allowed-hosts': [],
+    'apis.call.private-hosts': [],
     ISOLATED: '',
     'domains.dns.resolvers': [],
     'domains.acme.directory-url': None,
@@ -216,6 +217,16 @@ class StackOrigin(unittest.TestCase):
         self.run_script(port, 1, {'KN_DOMAINS': '1'})
         after = len([w for w in fake.writes if isinstance(w, str) and w.startswith('domains.')])
         self.assertEqual(before, after)
+
+    def test_the_connectors_overlay_lists_the_vendor_stand_in(self):
+        fake, port = self.serve(DEFAULTS)
+        self.run_script(port, 1)
+        platform = {key: value for (key, scope), (_, value) in fake.values.items() if scope == 'platform'}
+        self.assertNotIn('vendor.stand-in.test:443', str(platform.get('net.egress.allowed-hosts')))
+        self.run_script(port, 1, {'KN_CONNECTORS': '1'})
+        platform = {key: value for (key, scope), (_, value) in fake.values.items() if scope == 'platform'}
+        self.assertIn('vendor.stand-in.test:443', platform['net.egress.allowed-hosts'])
+        self.assertIn('vendor.stand-in.test:443', platform['apis.call.private-hosts'])
 
 
 if __name__ == '__main__':

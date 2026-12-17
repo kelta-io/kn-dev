@@ -45,6 +45,8 @@ pub(super) async fn with_amr(
     user: Uuid,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    let path = &crate::testing::wire_path(h.registry.prefixes(), path);
+    let body = body.map(|body| crate::testing::wire_body(h.registry.prefixes(), &body));
     let now = jiff::Timestamp::now().as_second();
     let assertion = h.running.sign_bound(&json!({
         "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
@@ -274,7 +276,10 @@ async fn an_apply_decides_on_the_pinned_principal(pool: PgPoolOptions, connect: 
         let grant = json!({"profileId": profile, "permissionName": name});
         let (status, body) = h.post(&h.b, admin, "profile-system-permissions", grant).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        held.insert(name, Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap());
+        held.insert(
+            name,
+            crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap(),
+        );
     }
     let user = h.user(&h.b, "applier@example.test", "Applier").await;
     let w = wired(&h).await;
@@ -318,6 +323,7 @@ async fn an_apply_decides_on_the_pinned_principal(pool: PgPoolOptions, connect: 
         tenant_id: h.b.id,
         user_id: user,
         via: None,
+        credential: Default::default(),
     };
 
     // The step removes the permission this write needs; the next step still passes.
@@ -390,6 +396,7 @@ async fn a_mixed_plan_checks_the_last_administrator_at_commit(pool: PgPoolOption
         tenant_id: h.a.id,
         user_id: h.a.admin,
         via: None,
+        credential: Default::default(),
     };
     apply
         .update(
@@ -462,6 +469,7 @@ async fn an_apply_reads_the_frozen_definitions(pool: PgPoolOptions, connect: PgC
         tenant_id: h.b.id,
         user_id: h.b.admin,
         via: None,
+        credential: Default::default(),
     };
     let body = json!({"scope": "tenant", "key": "ui.views.max-bytes", "value": 40});
     let refused = create(&h, &apply, &mut tx, &actor, "setting-values", body).await;

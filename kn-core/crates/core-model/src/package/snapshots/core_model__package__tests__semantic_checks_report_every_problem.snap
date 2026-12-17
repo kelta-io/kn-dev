@@ -1,5 +1,5 @@
 ---
-source: crates/core-model/src/package/tests.rs
+source: kn-core/crates/core-model/src/package/tests.rs
 expression: "problems.join(\"\\n\")"
 ---
 collection me: table gadget is also gadgets's

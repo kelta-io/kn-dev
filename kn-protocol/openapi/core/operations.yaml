@@ -1,0 +1,97 @@
+# Atomic operations (kn-dev spec p10/02): JSON:API 1.1's Atomic Operations extension on one route.
+# A security path (rule 10): one request writes many records as the caller, with the idempotency
+# key row in the same transaction. Codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next atomic operations
+  version: 1.0.0
+  description: |-
+    `POST /api/operations` (kn-dev spec p10/02): up to `atomic.max-operations` record writes (`add`, `update`, `remove`) in one transaction, all or nothing. The media type carries `ext="https://jsonapi.org/ext/atomic"`, admitted on this route only (a request without it is `415 UNSUPPORTED_MEDIA_TYPE`).
+
+    - **Each operation is the single write**, as the caller, through every stage of `POST`, `PATCH` or `DELETE /api/{collection}[/{id}]`: access, field rules, validation, hooks, sealing, quotas, history and events. The answer is the stored record as `GET` serves it.
+    - **`lid`** names a record an earlier `add` creates, so a later operation can set a reference to it or write it again. A client `id` on an `add` is `403 CLIENT_ID_UNSUPPORTED`.
+    - **Errors**: every failed operation is reported at once, its pointer prefixed `/atomic:operations/<i>`, with `meta.operation` and `meta.lid`; the status is the first error's. Operations that use a `lid` a failed `add` declared are listed in `meta.skipped`; `meta.errorsTruncated` after `atomic.max-errors`. Nothing is written.
+    - **`dryRun=true`** runs every operation and rolls back: `200` with `meta.dryRun: true`.
+    - **`Idempotency-Key`** (1 to 128 of `A-Za-z0-9._:-`): the key row is written in the same transaction. The same key and body replays the stored answer (`meta.replayed: true`, the first `requestId`); the same key with another body is `409 IDEMPOTENCY_KEY_REUSED`. A key is the calling principal's, and lives `atomic.idempotency-ttl-hours`. Not with `dryRun`.
+    - **Limits** (settings): `atomic.max-operations`, `atomic.max-body-bytes` (`413`), `atomic.max-written-rows` (`422 ATOMIC_TOO_LARGE`), `atomic.deadline-ms` (`504 ATOMIC_TIMEOUT`, nothing stored). A definition change (`collections`, `fields`) never joins a data write: `422 ATOMIC_DDL_MIXED`.
+    - A deadlock or lock timeout is `503 DATABASE_BUSY` with `Retry-After`, and nothing is written; retrying with the same `Idempotency-Key` is safe.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/operations:
+    post:
+      operationId: createAtomicOperations
+      x-kn-jsonapi: false
+      x-kn-standard: JSON:API 1.1 Atomic Operations extension (ext https://jsonapi.org/ext/atomic); failures are JSON:API error documents
+      x-kn-agent:
+        expose: never
+        reason: refused
+        detail: An agent writes through the record tools and operation plans; a group of writes is a plan the person approves, and a module groups its writes through its SDK (kn-dev spec p10/02 R8).
+      x-kn-caller: member
+      x-kn-tree:
+        scope: reach
+      summary: Writes several records in one transaction, all or nothing.
+      description: |-
+        R1–R25. The `Content-Type` and the success `Content-Type` carry `ext="https://jsonapi.org/ext/atomic"`. Each operation needs the caller's own right to its write (`API_ACCESS`, then the collection's access, owner scope and field rules); a collection that needs its own transaction preparation (users, profiles and the permission collections, the UI-input collections, a metadata guard) is `403 FORBIDDEN` at its operation.
+      parameters:
+        - name: dryRun
+          in: query
+          required: false
+          description: "`true` runs every operation and rolls back (R15)."
+          schema:
+            type: boolean
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: "R16–R19: replays a committed request's answer; `409 IDEMPOTENCY_KEY_REUSED` for another body."
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9._:-]{1,128}$"
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/core/atomic-operations.v1.schema.json#/$defs/request
+      responses:
+        "200":
+          description: Every operation's result, in order.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/core/atomic-operations.v1.schema.json#/$defs/response
+        "400":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406":
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "413":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415":
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "422":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "503":
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+        "504":
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

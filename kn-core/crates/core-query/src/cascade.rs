@@ -193,11 +193,36 @@ async fn collect(
                     continue;
                 }
                 plan.crossed_hidden |= !found.is_empty() && request.hides(user.name(), field.name());
+                // Kn-dev spec p10/04 R5: an entry is neither cleared nor deleted, so a record
+                // a ledger entry references stays: `409 IN_USE` naming the ledger.
+                if user.ledger.is_some() {
+                    return Err(EngineError::Write(WriteError::Conflict {
+                        code: "IN_USE",
+                        detail: format!(
+                            "Record '{id}' is referenced by entries of ledger '{}' and cannot be deleted",
+                            user.name()
+                        ),
+                        meta: serde_json::Map::from_iter([(
+                            "dependants".to_owned(),
+                            serde_json::json!([{"collection": user.name(), "field": field.name()}]),
+                        )]),
+                    }));
+                }
                 if field.relationship() == Some(Relationship::MasterDetail) {
                     let new: Vec<Uuid> = found
                         .into_iter()
                         .filter(|child| seen.insert((user.name().to_owned(), *child)))
                         .collect();
+                    // Kn-dev spec p10/04 R27: a record that holds a gapless number is never
+                    // deleted, a cascade included.
+                    if !new.is_empty()
+                        && let Some(retained) = user
+                            .fields
+                            .iter()
+                            .find(|f| f.spec.auto_number.as_ref().is_some_and(|a| a.gapless))
+                    {
+                        return Err(EngineError::Write(WriteError::number_retained(retained.name())));
+                    }
                     plan.deleted
                         .extend(new.iter().map(|child| (user.name().to_owned(), *child)));
                     if !new.is_empty() {

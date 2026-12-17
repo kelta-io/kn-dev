@@ -85,7 +85,7 @@ fn record(value: Value) -> Record {
 }
 
 fn id_of(record: &Record) -> Uuid {
-    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(record["id"].as_str().unwrap()).unwrap()
 }
 
 fn platform_setting(key: &str, value: &str) -> String {
@@ -208,7 +208,7 @@ impl Harness {
     /// `gadgets` (`name`, `size`, `note`) in `tenant`, once `running` serves it.
     async fn define_gadgets(&self, running: &Running, tenant: &T) {
         let body = json!({"data": {"type": "collection-definitions", "attributes": {
-        "name": "gadgets", "displayName": "Gadgets", "displayField": "name", "fields": [
+        "idPrefix": crate::testing::test_prefix("gadgets"), "name": "gadgets", "displayName": "Gadgets", "displayField": "name", "fields": [
             {"name": "name", "type": "STRING", "required": true},
             {"name": "size", "type": "INTEGER"},
             {"name": "note", "type": "TEXT"}
@@ -244,6 +244,8 @@ impl Harness {
         user: Uuid,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
+        let path = &crate::testing::wire_path(self.registry.prefixes(), path);
+        let body = body.map(|body| crate::testing::wire_body(self.registry.prefixes(), &body));
         let assertion = running.assertion(tenant.uuid(), Some(user), method.as_str(), path);
         let mut request = self
             .http
@@ -715,6 +717,7 @@ async fn rolled_back_write_sends_nothing(pool: PgPoolOptions, connect: PgConnect
         tenant_id: h.a.id,
         user_id: h.a.admin,
         via: None,
+        credential: Default::default(),
     };
     let collections = UserCollections::new(h.db.clone(), Arc::new(Scopes(TenantRegistry::new(h.db.clone()))));
     collections.load().await.unwrap();
@@ -1187,6 +1190,7 @@ async fn deleted_collection_sends_not_found(pool: PgPoolOptions, connect: PgConn
         tenant_id: h.a.id,
         user_id: h.a.admin,
         via: None,
+        credential: Default::default(),
     };
     h.write(&h.a, &actor, COLLECTIONS, Some(id), json!({"active": false}))
         .await;
@@ -1498,7 +1502,7 @@ async fn undecidable_delete_is_not_delivered(pool: PgPoolOptions, connect: PgCon
 async fn a_protected_field_never_reaches_a_socket(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let body = json!({"data": {"type": "collection-definitions", "attributes": {
-    "name": "safes", "displayName": "Safes", "fields": [
+    "idPrefix": crate::testing::test_prefix("safes"), "name": "safes", "displayName": "Safes", "fields": [
         {"name": "name", "type": "STRING"},
         {"name": "pin", "type": "STRING", "classification": "secret"},
         {"name": "note", "type": "STRING", "encrypted": true}
@@ -1628,6 +1632,7 @@ async fn north_assignment(h: &Harness, tenant: &T, member: Uuid) -> (Uuid, Uuid)
         tenant_id: tenant.id,
         user_id: tenant.admin,
         via: None,
+        credential: Default::default(),
     };
     h.write(
         tenant,
@@ -1748,6 +1753,7 @@ async fn one_user_two_bindings_decided_apart(pool: PgPoolOptions, connect: PgCon
         tenant_id: tenant.id,
         user_id: tenant.admin,
         via: None,
+        credential: Default::default(),
     };
     h.write(
         tenant,
@@ -1792,6 +1798,7 @@ async fn a_suspended_ancestor_closes_a_socket_below_it(pool: PgPoolOptions, conn
         tenant_id: tenant.id,
         user_id: tenant.admin,
         via: None,
+        credential: Default::default(),
     };
     let member = h.reader_user(tenant, "member@acme.example.test").await;
     let (north, _) = north_assignment(&h, tenant, member).await;
@@ -1868,6 +1875,7 @@ fn admin_of(tenant: &T) -> Actor {
         tenant_id: tenant.id,
         user_id: tenant.admin,
         via: None,
+        credential: Default::default(),
     }
 }
 
@@ -2076,7 +2084,7 @@ async fn no_probe_for_root_tenant_or_root_write(pool: PgPoolOptions, connect: Pg
     let h = Harness::new(pool, connect).await;
     let tenant = &h.a;
     let body = json!({"data": {"type": "collection-definitions", "attributes": {
-        "name": "notes", "displayName": "Notes", "displayField": "name", "treeScope": "tenant",
+        "idPrefix": crate::testing::test_prefix("notes"), "name": "notes", "displayName": "Notes", "displayField": "name", "treeScope": "tenant",
         "fields": [{"name": "name", "type": "STRING", "required": true}]}}});
     let path = format!("/{}/api/collection-definitions", tenant.slug);
     let (status, body) = h
@@ -2301,6 +2309,7 @@ async fn profile_change_rescopes_a_node_socket(pool: PgPoolOptions, connect: PgC
     subscribed(&mut root, "gadgets").await;
     settle(&h, tenant, &mut node, t.north).await;
     let (_, bare) = h.bare_profile(tenant).await;
+    let bare = crate::testing::parse_any(&bare).unwrap();
     h.write(
         tenant,
         &PLATFORM,
@@ -2602,7 +2611,7 @@ async fn a_mixed_batch_probes_only_its_probed_events(pool: PgPoolOptions, connec
     let h = Harness::new(pool, connect).await;
     let tenant = &h.a;
     let body = json!({"data": {"type": "collection-definitions", "attributes": {
-        "name": "notes", "displayName": "Notes", "displayField": "name", "treeScope": "tenant",
+        "idPrefix": crate::testing::test_prefix("notes"), "name": "notes", "displayName": "Notes", "displayField": "name", "treeScope": "tenant",
         "fields": [{"name": "name", "type": "STRING", "required": true}]}}});
     let path = format!("/{}/api/collection-definitions", tenant.slug);
     let (status, body) = h

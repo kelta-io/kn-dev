@@ -1,0 +1,158 @@
+{
+  "name": "legal-holds",
+  "displayName": "Legal holds",
+  "description": "A hold: do not erase or delete these records (kn-dev spec p10/08 R28-R35). Placed, changed and released with MANAGE_LEGAL_HOLDS in a signed-in session at the root binding; never deleted. A record read never says it is held.",
+  "table": "legal_hold",
+  "idPrefix": "lho",
+  "kind": "data",
+  "fieldGrants": false,
+  "readPermission": [
+    "MANAGE_LEGAL_HOLDS",
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "MANAGE_LEGAL_HOLDS"
+  ],
+  "displayField": "name",
+  "agent": {
+    "read": false,
+    "write": "never",
+    "reason": "refused",
+    "detail": "A hold is a person's act and what it protects is not for an agent to see (kn-dev spec p10/08 R29, R35)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "What the hold is called."
+    },
+    {
+      "name": "reason",
+      "type": "TEXT",
+      "validation": {
+        "maxLength": 2000
+      },
+      "description": "Why. By convention it holds no personal data. Never in an audit event."
+    },
+    {
+      "name": "scopeType",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "subject",
+        "collection"
+      ],
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "subject holds one record and what references it; collection holds a collection's records."
+    },
+    {
+      "name": "subjectCollection",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "With subject: the collection name."
+    },
+    {
+      "name": "subjectId",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 36,
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      },
+      "description": "With subject: the record id."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "With collection: the collection name."
+    },
+    {
+      "name": "condition",
+      "type": "TEXT",
+      "widget": "formula.boolean",
+      "description": "With collection: a boolean formula over its fields; only matching records are held."
+    },
+    {
+      "name": "freezeUpdates",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "Also refuse updates of held records, except by a hold manager."
+    },
+    {
+      "name": "suspendAuditRetention",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "While active, audit retention does not run for the tenant."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "default": "ACTIVE",
+      "enum": [
+        "ACTIVE",
+        "RELEASED"
+      ],
+      "validation": {
+        "maxLength": 8
+      },
+      "description": "ACTIVE or RELEASED."
+    },
+    {
+      "name": "expiresAt",
+      "type": "DATETIME",
+      "description": "When reached, the hold releases itself."
+    },
+    {
+      "name": "placedBy",
+      "type": "LOOKUP",
+      "column": "placed_by",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "users"
+      },
+      "description": "Who placed it."
+    },
+    {
+      "name": "placedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When it was placed."
+    },
+    {
+      "name": "releasedBy",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 36
+      },
+      "description": "Who released it: a user id, or system."
+    },
+    {
+      "name": "releasedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When it was released."
+    },
+    {
+      "name": "releaseNote",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "An optional note."
+    }
+  ]
+}

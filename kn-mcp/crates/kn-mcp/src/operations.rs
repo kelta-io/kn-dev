@@ -1011,13 +1011,13 @@ fn body_arguments(
         let mut arguments = Map::new();
         for (name, rel) in &rels {
             let (target, many) = linkage(rel);
-            let id = json!({"type": "string", "pattern": crate::automation::UUID_PATTERN});
+            let id = json!({"type": "string", "pattern": crate::automation::WIRE_ID_PATTERN});
             arguments.insert(
                 name.clone(),
                 if many {
                     json!({"type": "array", "items": id, "description": format!("The ids of the related {}.", target.as_deref().unwrap_or("resources"))})
                 } else {
-                    json!({"type": ["string", "null"], "pattern": crate::automation::UUID_PATTERN, "description": format!("The id of the related {}, or null to clear it.", target.as_deref().unwrap_or("resource"))})
+                    json!({"type": ["string", "null"], "pattern": crate::automation::WIRE_ID_PATTERN, "description": format!("The id of the related {}, or null to clear it.", target.as_deref().unwrap_or("resource"))})
                 },
             );
             relationships.push(Relationship {

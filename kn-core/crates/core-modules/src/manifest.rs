@@ -48,6 +48,14 @@ pub const BASE_URL_REQUIRED: &str = "baseUrlRequired";
 pub const WASM_COMPONENT_UNKNOWN: &str = "wasmComponentUnknown";
 /// The constraint code of a hook on `*` that declares `writes` (spec p4/11 → Capabilities).
 pub const WRITES_ON_STAR: &str = "writesOnStar";
+/// A calculator whose component is not of the world `kn:extension/calculation@1.0.0` (kn-dev spec
+/// p10/06 R3).
+pub const CALCULATOR_WORLD: &str = "calculatorWorld";
+/// A pure action that is not a plain `http` action without a permission or async wait (kn-dev
+/// spec p10/06 R2).
+pub const PURE_ACTION: &str = "pureAction";
+/// The calculation world (kn-dev spec p10/06 R3).
+pub const CALCULATION_WORLD: &str = "kn:extension/calculation@1.0.0";
 /// The constraint code of `API_ACCESS` in `permissions.system` (spec p4/02 C15a): every service
 /// principal holds it, so it is never declared.
 pub const API_ACCESS_IMPLIED: &str = "apiAccessImplied";
@@ -245,12 +253,13 @@ impl Problem {
 
 /// The capability lists and the runtimes each allows (C3). Each entry is `(list, key member,
 /// default runtime)`; a `None` default means `runtime` is required.
-const CAPABILITIES: [(&str, &str, Option<&str>); 5] = [
+const CAPABILITIES: [(&str, &str, Option<&str>); 6] = [
     ("actions", "key", Some("http")),
     ("jobs", "key", Some("http")),
     ("subscriptions", "key", Some("http")),
     ("hooks", "key", None),
     ("validators", "key", None),
+    ("calculators", "key", None),
 ];
 
 fn validator() -> Result<&'static jsonschema::Validator, &'static str> {
@@ -640,6 +649,28 @@ pub fn direct_actions(document: &Value) -> impl Iterator<Item = (usize, &Value)>
 /// Kn-dev spec p5/16 C1, on the manifest alone: a direct action declares `permission`, in the
 /// module's own namespace, and is not `async`. That the package declares the permission is
 /// [`direct_package_problems`]'s, at fetch and seed.
+/// Kn-dev spec p10/06 R2: a `pure` action is called outside any flow, so it is an `http` action
+/// that holds no permission, is not direct and never waits for a task.
+fn pure_problems(document: &Value, problems: &mut Vec<Problem>) {
+    let actions = document.get("actions").and_then(Value::as_array).into_iter().flatten();
+    for (i, action) in actions.enumerate() {
+        if action.get("pure").and_then(Value::as_bool) != Some(true) {
+            continue;
+        }
+        let plain = action.get("runtime").and_then(Value::as_str).unwrap_or("http") == "http"
+            && action.get("permission").is_none()
+            && action.get("async").is_none()
+            && action.get("direct").and_then(Value::as_bool) != Some(true);
+        if !plain {
+            problems.push(Problem::invalid(
+                format!("/actions/{i}/pure"),
+                PURE_ACTION,
+                "A pure action is an http action with no permission, no async wait and no direct call",
+            ));
+        }
+    }
+}
+
 fn direct_problems(document: &Value, problems: &mut Vec<Problem>) {
     let prefix = crate::plan::permission_prefix(document.get("id").and_then(Value::as_str).unwrap_or_default());
     for (i, action) in direct_actions(document) {
@@ -707,6 +738,7 @@ pub fn reference_problems(document: &Value) -> Vec<Problem> {
     port_problems(document, &mut problems);
     job_timeout_problems(document, &mut problems);
     direct_problems(document, &mut problems);
+    pure_problems(document, &mut problems);
     for (p, port) in document
         .get("provides")
         .and_then(Value::as_array)
@@ -740,6 +772,28 @@ pub fn reference_problems(document: &Value) -> Vec<Problem> {
         .flatten()
         .filter_map(|c| c.get("key").and_then(Value::as_str))
         .collect();
+    let worlds: std::collections::BTreeMap<&str, &str> = document
+        .get("wasmComponents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| Some((c.get("key")?.as_str()?, c.get("world")?.as_str()?)))
+        .collect();
+    // Kn-dev spec p10/06 R3: a calculator runs a component of the calculation world, and no
+    // other capability may run one (its imports are `log` only).
+    for (pointer, _, _, entry) in capabilities(document) {
+        let Some(component) = entry.pointer("/wasm/component").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(world) = worlds.get(component) else { continue };
+        if pointer.starts_with("/calculators/") != (*world == CALCULATION_WORLD) {
+            problems.push(Problem::invalid(
+                format!("{pointer}/wasm/component"),
+                CALCULATOR_WORLD,
+                "Only a calculator runs a component of the world kn:extension/calculation@1.0.0, and a calculator runs no other",
+            ));
+        }
+    }
     let base_url = document.get("baseUrl").and_then(Value::as_str);
     if let Some(raw) = base_url
         && normalize_base_url(raw).is_none()

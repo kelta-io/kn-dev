@@ -209,6 +209,7 @@ pub async fn decide(
     reach: &Reach,
     body: &Record,
     input: Option<&InputOnly>,
+    prefixes: &core_model::Prefixes,
     cap: u64,
 ) -> Result<(), WriteError> {
     // R6: a retry acts as another run's actor and a test run runs an inactive flow.
@@ -267,9 +268,10 @@ pub async fn decide(
             format!("the flow runs against records of {collection}"),
         )]));
     }
+    let wire_id = prefixes.wire(collection, named);
     let read = input
         .and_then(|input| input.get(LAUNCH_RECORD))
-        .is_some_and(|value| value.expose().get("id").and_then(Value::as_str) == Some(named));
+        .is_some_and(|value| value.expose().get("id").and_then(Value::as_str) == Some(wire_id.as_str()));
     if !read {
         return Err(WriteError::NotFound);
     }
@@ -279,7 +281,7 @@ pub async fn decide(
             .and_then(|input| input.get(LAUNCH_RECORD_EDITABLE))
             .is_some_and(|value| {
                 let value = value.expose();
-                value.get("id").and_then(Value::as_str) == Some(named)
+                value.get("id").and_then(Value::as_str) == Some(wire_id.as_str())
                     && value.get("editable").and_then(Value::as_bool) == Some(true)
             });
         if !editable {
@@ -596,9 +598,11 @@ async fn one_flow(
 ) -> Result<Response, ApiError> {
     let fields = one_query(query)?;
     let (caller, reach) = open(state, head).await?;
-    let Ok(id) = Uuid::parse_str(id) else {
-        return Err(not_found());
-    };
+    let id = state
+        .pipeline
+        .stored_id(LAUNCHABLE_FLOWS, id)
+        .or_else(|| Uuid::try_parse(id).ok())
+        .ok_or_else(not_found)?;
     let mut tx = state
         .db
         .begin_tenant(

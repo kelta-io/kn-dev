@@ -18,6 +18,18 @@
       "locale": "en",
       "area": "setup",
       "text": "Test send"
+    },
+    {
+      "key": "module.kn-notify.inbox.title",
+      "locale": "en",
+      "area": "app",
+      "text": "Inbox"
+    },
+    {
+      "key": "module.kn-notify.inbox.unread",
+      "locale": "en",
+      "area": "app",
+      "text": "Unread"
     }
   ]
 }

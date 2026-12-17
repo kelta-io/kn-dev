@@ -16,6 +16,11 @@ pub struct QueryError {
     pub field: Option<String>,
     /// Whether this is a hidden name's `403 FORBIDDEN` (spec p2/24 §7), not a `400`.
     pub forbidden: bool,
+    /// `meta.code`: the refusal a client can act on (kn-dev spec p10/03 R25 `moneyCurrencyOpen`).
+    pub code: Option<&'static str>,
+    /// `meta.reason` and `meta.expectedPrefix`: an id value that is no wire id of the position
+    /// (kn-dev spec p10/09 R23, R29).
+    pub id: Option<Box<(&'static str, Option<String>)>>,
 }
 
 impl QueryError {
@@ -26,7 +31,23 @@ impl QueryError {
             parameter: parameter.to_owned(),
             field: None,
             forbidden: false,
+            code: None,
+            id: None,
         }
+    }
+
+    /// The same error with the reason an id value was refused and the prefix it should carry.
+    #[must_use]
+    pub fn bad_id(mut self, reason: &'static str, expected: Option<String>) -> Self {
+        self.id = Some(Box::new((reason, expected)));
+        self
+    }
+
+    /// The same error with a `meta.code`.
+    #[must_use]
+    pub fn coded(mut self, code: &'static str) -> Self {
+        self.code = Some(code);
+        self
     }
 
     /// The `403` of `parameter`, which names a field hidden from the caller. It carries no name
@@ -69,6 +90,20 @@ pub enum EngineError {
         /// The id as sent.
         id: String,
     },
+    /// `404 NOT_FOUND` for a path id that is no wire id of the collection (kn-dev spec p10/09 R21):
+    /// the status of an unknown record, so it never says whether one exists, with `meta.reason`
+    /// and `meta.expectedPrefix`.
+    #[error("Record '{id}' not found in collection '{collection}'")]
+    RecordIdInvalid {
+        /// The collection.
+        collection: String,
+        /// The id as sent.
+        id: String,
+        /// `malformed`, `wrongIdPrefix` or `bareUuid`.
+        reason: &'static str,
+        /// The prefix the collection's ids carry.
+        expected: Option<String>,
+    },
     /// `404 NOT_FOUND` `Version '<n>' of record '<id>' not found in collection '<name>'` (spec
     /// p1/03 → History contract).
     #[error("Version '{version}' of record '{id}' not found in collection '{collection}'")]
@@ -91,6 +126,22 @@ pub enum EngineError {
         /// The key's fields in key order, each with the value written, as text: one for a field's
         /// own unique index, the item's fields for a `uniqueConstraints` item (spec p2/05).
         key: Vec<(String, String)>,
+    },
+    /// `409 RANGE_OVERLAP` (kn-dev spec p2/48 R9): the write's period overlaps another record's
+    /// with the same key.
+    #[error("range overlap on {from} and {to}")]
+    RangeOverlap {
+        /// The collection.
+        collection: String,
+        /// Every field of the range key, key first, then `from`, then `to`; empty when the
+        /// caller may not write one of them (spec p2/24 §7).
+        fields: Vec<String>,
+        /// The field that starts the period.
+        from: String,
+        /// The field that ends the period.
+        to: String,
+        /// Whether the write sent `to`: the second error's pointer.
+        to_sent: bool,
     },
     /// `409 REFERENCED_RECORD` (R27).
     #[error("record {id} of {collection} is still referenced")]

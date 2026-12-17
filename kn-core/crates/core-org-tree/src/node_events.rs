@@ -203,6 +203,7 @@ fn actor_of(tx: &TenantTx<'_>, actor: Option<Uuid>) -> Actor {
             tenant_id: tx.tenant(),
             user_id,
             via: None,
+            credential: Default::default(),
         },
     )
 }

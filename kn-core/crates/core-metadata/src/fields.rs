@@ -189,6 +189,8 @@ fn user_field(record: &Record) -> UserField {
         reference_target: text(record, "referenceTarget").map(str::to_owned),
         attributes: core_storage::definition::FieldAttributes {
             encrypted: flag(record, protection::ENCRYPTED),
+            // Kn-dev spec p10/04 R25: a scoped series repeats its numbers across scope values.
+            auto_number: crate::auto_number::attribute(record),
             ..Default::default()
         },
     }
@@ -507,7 +509,8 @@ impl DefaultsHook for FieldRules {
                     api,
                     &mut errors,
                 );
-                let unique = flag(record, "uniqueConstraint") || entry.is_unique();
+                let unique =
+                    flag(record, "uniqueConstraint") || (entry.is_unique() && !crate::auto_number::scoped(record));
                 derived(
                     record,
                     "indexed",
@@ -623,7 +626,7 @@ impl NormalizeHook for FieldRules {
         let entry_unique = text(before, "fieldType")
             .and_then(|key| context.registry.catalog().get(key))
             .is_some_and(FieldTypeEntry::is_unique);
-        let unique = entry_unique
+        let unique = (entry_unique && !crate::auto_number::scoped(before))
             || match body.get("uniqueConstraint") {
                 Some(Value::Bool(unique)) => *unique,
                 _ => flag(before, "uniqueConstraint"),
@@ -711,6 +714,10 @@ impl ValidatorHook for FieldRules {
             // Kn-dev spec p2/42 C4: a tree is a LOOKUP on the field's own collection.
             if let Some(error) = hierarchical_error(&parent, after) {
                 errors.push(error);
+            }
+            // Kn-dev spec p10/04 R4, R33: a ledger's reserved names and personal data.
+            if before.is_none() {
+                errors.extend(crate::ledger::field_problems(&parent, after, !api));
             }
             Ok(errors)
         }
@@ -842,6 +849,12 @@ impl EffectHook for FieldRules {
             match previous {
                 None => {
                     let plans = plan::column_plans(context.registry, &catalog, &field).map_err(plan_error)?;
+                    // Kn-dev spec p10/04 R5: a reference out of a ledger never nulls or cascades.
+                    let plans = if crate::ledger::is_ledger(&parent) {
+                        plan::restricted(plans)
+                    } else {
+                        plans
+                    };
                     // Every column first, then the keys and indexes.
                     let (columns, objects): (Vec<DdlOp>, Vec<DdlOp>) = plans
                         .iter()
@@ -865,7 +878,12 @@ impl EffectHook for FieldRules {
                 }
                 Some(previous) => {
                     // Spec p2/05: an entry's `unique` keeps the index whatever the field says.
-                    let entry_unique = catalog.get(&field.type_key).is_some_and(FieldTypeEntry::is_unique);
+                    let entry_unique = catalog.get(&field.type_key).is_some_and(FieldTypeEntry::is_unique)
+                        && !field
+                            .attributes
+                            .auto_number
+                            .as_ref()
+                            .is_some_and(|spec| spec.scope.is_some());
                     if flag(previous, "uniqueConstraint") != field.unique && !field.is_audit() && !entry_unique {
                         engine::apply(
                             tenant,
@@ -1125,5 +1143,13 @@ pub(crate) fn row_problems(inputs: &RowInputs<'_>) -> Result<Vec<FieldError>, Wr
     // Spec p2/21 R9, R10, R13, R15.
     let entry = text(after, "fieldType").and_then(|key| catalog.get(key));
     errors.extend(protection::problems(entry, before, after));
+    // Kn-dev spec p10/08 R1-R3: the erasure attributes.
+    errors.extend(crate::erasure::field_problems(entry, after));
+    // Kn-dev spec p10/11 R9: a `DEFINED_VALUES` field's config.
+    errors.extend(crate::defined::config_problems(
+        entry,
+        after.get("fieldTypeConfig").filter(|v| !v.is_null()),
+        inputs.siblings,
+    ));
     Ok(errors)
 }

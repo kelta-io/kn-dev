@@ -66,7 +66,7 @@ describe('tenants (kn-dev spec p5/21 C31, R20)', () => {
       }
     ).data.attributes;
     expect(tenantId.tenantId).not.toBe(fake.tenants[0]?.id);
-    expect(tenantId.userId).toMatch(/^0{8}-/);
+    expect(tenantId.userId).toMatch(/^rec_0{20}/);
   });
 
   it('a failed link after a create says the tenant exists and exits 1', async () => {

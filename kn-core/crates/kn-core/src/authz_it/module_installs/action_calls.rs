@@ -129,7 +129,7 @@ impl Fixture {
     async fn task_status(&self, task: &str) -> String {
         let mut admin = self.h.tdb.admin().await;
         sqlx::query_scalar("SELECT status FROM module_task WHERE id = $1")
-            .bind(Uuid::parse_str(task).unwrap())
+            .bind(crate::testing::parse_any(task).unwrap())
             .fetch_one(&mut admin)
             .await
             .unwrap()

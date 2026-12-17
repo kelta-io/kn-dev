@@ -1,0 +1,75 @@
+# Kelta Next deliveries (kn-dev spec p10/13). JSON:API 1.1 exactly (kn-dev spec p2/40, through `kn-jsonapi`), under kn-notify's
+# `/api/` segment `notify`. Errors use the JSON:API error envelope (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next deliveries
+  version: 1.0.0
+  description: |
+    The delivery log across every channel (kn-dev spec p10/13 R43, R44): a view over `email_message`, `push_message` and `channel_message`. Filters on `channel`, `status`, `recipient`, `templateKey` and `createdAt`; sort `-createdAt`; cursor paging. Rendered parts, variables, destination addresses and device tokens are never served. A member sees only deliveries to themself; `VIEW_NOTIFICATION_LOG` sees the tenant's.
+
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/notify/deliveries:
+    get:
+      operationId: listDeliveries
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_NOTIFICATION_LOG}, toolset: admin}
+      summary: The deliveries, newest first.
+      x-kn-caller: member
+      x-kn-tree: {scope: self}
+      parameters:
+        - { name: 'filter[channel]', in: query, required: false, schema: { type: string }, description: One channel key or a comma-separated list. }
+        - { name: 'filter[status]', in: query, required: false, schema: { type: string }, description: 'One status or a comma-separated list (R44).' }
+        - { name: 'filter[recipient]', in: query, required: false, schema: { type: string }, description: A user id. }
+        - { name: 'filter[templateKey]', in: query, required: false, schema: { type: string }, description: One key or a comma-separated list. }
+        - { name: 'filter[createdAt][gte]', in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: 'filter[createdAt][lt]', in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: sort, in: query, required: false, schema: { type: string }, description: '`-createdAt` (default) or `createdAt`.' }
+        - { name: 'page[size]', in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: 'page[after]', in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: One page of deliveries.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/delivery.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/notify/deliveries/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+        description: The delivery's id. Another user's delivery for a member, or anything not a UUID, is `404`.
+    get:
+      operationId: getDelivery
+      x-kn-agent: {expose: tool, tier: read, gate: {system: VIEW_NOTIFICATION_LOG}, toolset: admin}
+      summary: One delivery.
+      x-kn-caller: member
+      x-kn-tree: {scope: self}
+      responses:
+        '200':
+          description: The delivery.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/delivery.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; kn-notify reads the caller from the edge's `Kn-Assertion`.

@@ -47,6 +47,7 @@ export {
   type ResolvedRange,
   resolveRange,
 } from './date-range/model.ts';
+export { DefinedValuesNode as DefinedValues } from './defined/DefinedValues.tsx';
 export { FavoriteToggle, type FavoriteToggleProps } from './FavoriteToggle.tsx';
 export { FieldControl, type FieldControlProps } from './FieldControl.tsx';
 export type { FieldDisplayEditorProps } from './FieldDisplayEditor.tsx';
@@ -195,6 +196,12 @@ export { TreeSelect, type TreeSelectProps } from './TreeSelect.tsx';
 export { TagInputNode as TagInput } from './tags/TagInput.tsx';
 export { TimelineNode as Timeline } from './timeline/Timeline.tsx';
 export { ToggleInputNode as ToggleInput } from './toggle/ToggleInput.tsx';
+export {
+  type AvailableTransition,
+  firableTransitions,
+  type TransitionSet,
+  transitionSets,
+} from './transitions.ts';
 export type { TreeLevel } from './tree/levels.ts';
 export { UploadPickContext } from './upload-button/pick.ts';
 export { UploadButtonNode as UploadButton, type UploadButtonProps } from './upload-button/UploadButton.tsx';

@@ -125,6 +125,10 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
         ));
         return false;
     }
+    // Kn-dev spec p10/03 R6, R7: the currency, the exponent and the bounds.
+    if field.storage() == StorageType::Money && !crate::money::check(field, value, errors) {
+        return false;
+    }
     // Kn-dev spec ops/ui-portability R27: the entry's codec judges the form, at its pointer.
     if let Some(codec) = field.entry.codec
         && let Err(refusal) = codec.check(value)

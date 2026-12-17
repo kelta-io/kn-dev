@@ -84,7 +84,12 @@ fn database(error: impl std::fmt::Display) -> ApiError {
     ApiError::internal(&error)
 }
 
-fn relationship(relationships: &Map<String, Value>, name: &str, kind: &str) -> Result<Uuid, ApiError> {
+fn relationship(
+    relationships: &Map<String, Value>,
+    name: &str,
+    kind: &str,
+    prefixes: &core_model::Prefixes,
+) -> Result<Uuid, ApiError> {
     let pointer = format!("/data/relationships/{name}");
     let data = relationships
         .get(name)
@@ -95,13 +100,13 @@ fn relationship(relationships: &Map<String, Value>, name: &str, kind: &str) -> R
     }
     data.get("id")
         .and_then(Value::as_str)
-        .and_then(|id| Uuid::parse_str(id).ok())
+        .and_then(|id| super::stored_id(prefixes, kind, id))
         .ok_or_else(|| payload(format!("{name} names no id"), &pointer))
 }
 
 /// R7's body. The node's own attributes are judged by the node create (R8: its codes and
 /// pointers); only the document's shape is judged here.
-fn parse(bytes: &[u8]) -> Result<Body, ApiError> {
+fn parse(bytes: &[u8], prefixes: &core_model::Prefixes) -> Result<Body, ApiError> {
     let body: Value =
         serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not a JSON:API document"))?;
     let data = body
@@ -164,8 +169,8 @@ fn parse(bytes: &[u8]) -> Result<Body, ApiError> {
     Ok(Body {
         node,
         admin,
-        template: relationship(relationships, "template", TEMPLATES)?,
-        parent: relationship(relationships, "parent", ORG_NODES)?,
+        template: relationship(relationships, "template", TEMPLATES, prefixes)?,
+        parent: relationship(relationships, "parent", ORG_NODES, prefixes)?,
     })
 }
 
@@ -221,17 +226,17 @@ fn api(error: core_api::ApiError) -> ApiError {
 
 /// A seed as a create document: its attributes, its references to other seeds by their derived
 /// ids, and `orgNode` the new node (R11).
-fn seed_document(node: Uuid, seed: &Seed) -> Value {
+fn seed_document(node: Uuid, seed: &Seed, wire: impl Fn(&str, Uuid) -> String) -> Value {
     let mut relationships = Map::new();
     for (field, (collection, key)) in &seed.references {
         relationships.insert(
             field.clone(),
-            json!({"data": {"type": collection, "id": templates::seed_id(node, collection, key).to_string()}}),
+            json!({"data": {"type": collection, "id": wire(collection, templates::seed_id(node, collection, key))}}),
         );
     }
     relationships.insert(
         core_model::tree::ORG_NODE_FIELD.to_owned(),
-        json!({"data": {"type": ORG_NODES, "id": node.to_string()}}),
+        json!({"data": {"type": ORG_NODES, "id": wire(ORG_NODES, node)}}),
     );
     json!({"data": {"type": seed.collection, "attributes": seed.attributes, "relationships": relationships}})
 }
@@ -297,8 +302,10 @@ pub(crate) async fn provision_in(
     // R9: the node, through the record entry as the caller.
     let mut attributes = body.node.clone();
     attributes.insert("nodeType".into(), json!(template.node_type));
+    let tenant = tx.tenant();
+    let wire = |kind: &str, id: Uuid| records.engine().wire_id(tenant, kind, &id.to_string());
     let node_document = json!({"data": {"type": ORG_NODES, "attributes": attributes,
-        "relationships": {"parent": {"data": {"type": ORG_NODES, "id": body.parent.to_string()}}}}});
+        "relationships": {"parent": {"data": {"type": ORG_NODES, "id": wire(ORG_NODES, body.parent)}}}}});
     let created = entry::composed_call(
         records,
         identity,
@@ -320,7 +327,7 @@ pub(crate) async fn provision_in(
         .as_ref()
         .and_then(|d| d.pointer("/data/id"))
         .and_then(Value::as_str)
-        .and_then(|id| Uuid::parse_str(id).ok())
+        .and_then(|id| super::stored_id(records.engine().pipeline().registry().prefixes(), ORG_NODES, id))
         .ok_or_else(|| ApiError::internal(&"the node create answered no id"))?;
 
     // R10: the template's values at the node, the template the authority.
@@ -358,7 +365,7 @@ pub(crate) async fn provision_in(
                 slug,
                 collection: &seed.collection,
                 id: Some(templates::seed_id(node, &seed.collection, &seed.key)),
-                body: Bytes::from(seed_document(node, seed).to_string()),
+                body: Bytes::from(seed_document(node, seed, wire).to_string()),
                 request,
             },
         )
@@ -457,7 +464,7 @@ pub(crate) async fn provision(
 ) -> Result<Response, ApiError> {
     let gate = records.gate();
     let identity = super::offboardings::caller(&records, &head).await?;
-    let body = parse(&bytes)?;
+    let body = parse(&bytes, records.engine().pipeline().registry().prefixes())?;
     let request = Uuid::parse_str(request_id.as_str()).unwrap_or_else(|_| Uuid::now_v7());
     // R12 (07 R1, R2, R31): with `admin`, a signed-in caller holding `MANAGE_USERS`, not delegated.
     let inviter = match &body.admin {
@@ -539,10 +546,15 @@ mod tests {
 
     #[test]
     fn the_body_takes_only_its_members() {
-        let body = parse(&doc(json!({"name": "A", "admin": {"email": "a@example.test"}}))).unwrap();
+        let prefixes = core_model::Prefixes::default();
+        let body = parse(
+            &doc(json!({"name": "A", "admin": {"email": "a@example.test"}})),
+            &prefixes,
+        )
+        .unwrap();
         assert_eq!(body.node, json!({"name": "A"}).as_object().cloned().unwrap());
         assert!(body.admin.is_some());
-        let refused = parse(&doc(json!({"name": "A", "nodeType": "x"}))).unwrap_err();
+        let refused = parse(&doc(json!({"name": "A", "nodeType": "x"})), &prefixes).unwrap_err();
         assert_eq!(refused.code(), core_metadata::pipeline::UNKNOWN_ATTRIBUTE);
     }
 
@@ -555,7 +567,7 @@ mod tests {
             attributes: json!({"name": "T"}).as_object().cloned().unwrap(),
             references: [("project".to_owned(), ("projects".to_owned(), "p".to_owned()))].into(),
         };
-        let document = seed_document(node, &seed);
+        let document = seed_document(node, &seed, |_, id| id.to_string());
         assert_eq!(
             document.pointer("/data/relationships/project/data/id"),
             Some(&json!(templates::seed_id(node, "projects", "p").to_string()))

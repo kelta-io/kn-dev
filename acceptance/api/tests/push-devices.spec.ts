@@ -31,6 +31,7 @@ import {
   type ApiResult,
   type Client,
 } from '../support/tenancy';
+import { wire } from '../../support/wire';
 
 const DEVICES = '/api/notify/push-devices';
 const APP_IDS = 'native.apple.app-ids';
@@ -58,14 +59,14 @@ async function deviceIds(request: APIRequestContext, client: Client): Promise<st
 
 test.describe('P8.02 push devices', forSlice('p8/02'), () => {
   test('refuses a platform outside the catalog', async ({ request }) => {
-    const reply = await register(request, admin, newToken(), { platform: 'android' });
+    const reply = await register(request, admin, newToken(), { platform: 'windows' });
     expect(reply.status, JSON.stringify(reply.body)).toBe(400);
     expect(errorsOf(reply)).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: 'enum', source: { pointer: '/data/attributes/platform' } })]),
     );
     // A client id is never taken.
     const withId = await call(request, admin, 'POST', DEVICES, {
-      data: { type: 'push-devices', id: '0192f0c0-0000-7000-8000-000000000000', attributes: { platform: 'apple', token: newToken(), environment: 'sandbox', appId: APP, locale: 'en' } },
+      data: { type: 'push-devices', id: wire('pdv', '0192f0c0-0000-7000-8000-000000000000'), attributes: { platform: 'apple', token: newToken(), environment: 'sandbox', appId: APP, locale: 'en' } },
     });
     expect(withId.status).toBe(403);
   });
@@ -149,5 +150,18 @@ test.describe('P8.02 push devices', forSlice('p8/02'), () => {
       expect(deleted.status).toBe(204);
       expect(await deviceIds(request, admin)).not.toContain(id);
     });
+  });
+
+  // P10.13 R39: an android device registers with its application id; its environment is production.
+  test('an android device needs the production environment', async ({ request }) => {
+    const reply = await register(request, admin, 'f'.repeat(163), {
+      platform: 'android',
+      environment: 'sandbox',
+      appId: 'io.example.kn.acceptance',
+    });
+    expect(reply.status, JSON.stringify(reply.body)).toBe(400);
+    expect(errorsOf(reply)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ source: { pointer: '/data/attributes/environment' } })]),
+    );
   });
 });

@@ -139,7 +139,7 @@ fn db(error: DbError) -> ApiError {
 }
 
 /// R23's body: `data.type`, and `relationships.orgNode` only.
-fn parse_start(bytes: &[u8]) -> Result<Uuid, ApiError> {
+fn parse_start(bytes: &[u8], prefixes: &core_model::Prefixes) -> Result<Uuid, ApiError> {
     let body: Value =
         serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not a JSON:API document"))?;
     let data = body
@@ -194,12 +194,16 @@ fn parse_start(bytes: &[u8]) -> Result<Uuid, ApiError> {
     }
     node.get("id")
         .and_then(Value::as_str)
-        .and_then(|id| Uuid::parse_str(id).ok())
+        .and_then(|id| super::stored_id(prefixes, ORG_NODES, id))
         .ok_or_else(|| payload("orgNode names no id", pointer))
 }
 
 /// The update's `status` (R28), checked against the path's id.
-fn parse_update(bytes: &[u8], id: Uuid) -> Result<(String, Map<String, Value>), ApiError> {
+fn parse_update(
+    bytes: &[u8],
+    id: Uuid,
+    prefixes: &core_model::Prefixes,
+) -> Result<(String, Map<String, Value>), ApiError> {
     let body: Value =
         serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not a JSON:API document"))?;
     let data = body
@@ -217,7 +221,7 @@ fn parse_update(bytes: &[u8], id: Uuid) -> Result<(String, Map<String, Value>), 
     if data
         .get("id")
         .and_then(Value::as_str)
-        .and_then(|s| Uuid::parse_str(s).ok())
+        .and_then(|s| super::stored_id(prefixes, OFFBOARDINGS, s))
         != Some(id)
     {
         return Err(ApiError::at(
@@ -267,11 +271,12 @@ async fn read(
     id: Uuid,
     status: StatusCode,
 ) -> Response {
+    let wire = records.wire_id(OFFBOARDINGS, id);
     let mut response = core_api::records::get::<RecordGate>(
         State(records),
         request_id,
         head,
-        Path((slug, OFFBOARDINGS.to_owned(), id.to_string())),
+        Path((slug, OFFBOARDINGS.to_owned(), wire)),
     )
     .await;
     if response.status() == StatusCode::OK {
@@ -405,7 +410,7 @@ pub(crate) async fn start(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let identity = caller(&records, &head).await?;
-    let node = parse_start(&bytes)?;
+    let node = parse_start(&bytes, records.engine().pipeline().registry().prefixes())?;
     let correlation = request_id.to_string();
     let (mut tx, actor, user, bound) = admitted(&records, &identity, Operation::Create).await?;
     let (id, pending) = start_admitted(&records, &mut tx, (actor, user, bound), node, &correlation).await?;
@@ -447,8 +452,9 @@ pub(crate) async fn update(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let identity = caller(&records, &head).await?;
-    let id = Uuid::parse_str(&id).map_err(|_| ApiError::not_found("No such resource"))?;
-    let (to, attributes) = parse_update(&bytes, id)?;
+    let prefixes = records.engine().pipeline().registry().prefixes();
+    let id = super::stored_id(prefixes, OFFBOARDINGS, &id).ok_or_else(|| ApiError::not_found("No such resource"))?;
+    let (to, attributes) = parse_update(&bytes, id, prefixes)?;
     let correlation = request_id.to_string();
     let (mut tx, actor, user, bound) = admitted(&records, &identity, Operation::Update).await?;
     if to == status::EXPORTING {
@@ -659,9 +665,14 @@ async fn confirm(
             .begin_tenant_read(tx.scope(), kn_db::NodeBinding::root(super::blockers::LABEL))
             .await
             .map_err(database)?;
-        let found = super::blockers::find(&mut read, records.engine().pipeline().registry(), node)
-            .await
-            .map_err(database)?;
+        let found = super::blockers::find(
+            &mut read,
+            records.engine().pipeline().registry(),
+            records.settings(),
+            node,
+        )
+        .await
+        .map_err(database)?;
         read.commit().await.map_err(database)?;
         found
     };
@@ -868,9 +879,11 @@ mod tests {
 
     #[test]
     fn a_start_names_its_node_only() {
+        let prefixes = core_model::Prefixes::of([(ORG_NODES, "org")]);
+        let parse_start = |bytes: &[u8]| super::parse_start(bytes, &prefixes);
         let node = Uuid::now_v7();
         let parsed = parse_start(&start_doc(
-            json!({"orgNode": {"data": {"type": ORG_NODES, "id": node.to_string()}}}),
+            json!({"orgNode": {"data": {"type": ORG_NODES, "id": prefixes.wire(ORG_NODES, &node.to_string())}}}),
         ));
         assert_eq!(parsed.unwrap(), node);
         let refused = parse_start(&start_doc(json!({"parent": {"data": null}}))).unwrap_err();
@@ -884,15 +897,16 @@ mod tests {
 
     #[test]
     fn an_update_names_the_paths_id() {
+        let prefixes = core_model::Prefixes::of([(OFFBOARDINGS, "ono")]);
         let id = Uuid::now_v7();
         let body = serde_json::to_vec(&json!({"data": {"type": OFFBOARDINGS, "id": Uuid::nil().to_string(),
             "attributes": {"status": "CANCELLED"}}}))
         .unwrap();
-        assert_eq!(parse_update(&body, id).unwrap_err().code(), "ID_MISMATCH");
+        assert_eq!(parse_update(&body, id, &prefixes).unwrap_err().code(), "ID_MISMATCH");
         let body = serde_json::to_vec(&json!({"data": {"type": OFFBOARDINGS, "id": id.to_string(),
             "attributes": {"status": "CANCELLED"}}}))
         .unwrap();
-        assert_eq!(parse_update(&body, id).unwrap().0, "CANCELLED");
+        assert_eq!(parse_update(&body, id, &prefixes).unwrap().0, "CANCELLED");
     }
 
     #[test]

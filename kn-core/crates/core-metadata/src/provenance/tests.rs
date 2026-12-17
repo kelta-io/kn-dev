@@ -301,11 +301,11 @@ mod db {
         let (ownership, hash) = provenance(&tdb, a).await;
         assert_eq!(ownership, "CREATED");
         // Today's Standard User row without the system-maintained `isSystem` (kn-dev spec p3/04
-        // B13), with kn-dev spec p9/07's empty `assignableProfiles`; the reference hash with
+        // B13), with kn-dev spec p9/07's empty `assignableProfiles` and p10/19's `touchMode`; the reference hash with
         // `isSystem` is recognised as the previous rule's.
         assert_eq!(
             hash.as_deref(),
-            Some("6b2290829a51fc4e85ccf765274aae64f30511f9a78ca5d4f4f5657d5be2c0da"),
+            Some("486457280c9fc7b750a7c178637203eb5d4d0f30e8ba086f1fa079e9fce2674c"),
             "the hash of today's Standard User row"
         );
 

@@ -42,10 +42,7 @@ function Holder({
 }
 
 export const Default: Story = () => (
-  <Holder
-    type="CURRENCY"
-    start={{ format: { kind: 'currency', currency: 'EUR', notation: 'compact' }, icon: 'coins', align: 'end' }}
-  />
+  <Holder type="MONEY" start={{ format: { kind: 'currency', notation: 'compact' }, icon: 'coins', align: 'end' }} />
 );
 
 export const Empty: Story = () => <Holder type="NUMBER" start={null} />;
