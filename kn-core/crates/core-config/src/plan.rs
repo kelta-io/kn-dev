@@ -489,6 +489,10 @@ fn opens_egress(
     stored: Option<&Map<String, Value>>,
     form: Option<&Map<String, Value>>,
 ) -> bool {
+    if node.kind == core_metadata::llm::MODELS {
+        // Kn-dev spec p10/12 R15: a model names a destination and the credential sent to it.
+        return core_metadata::llm::opens_destination(matches!(action, Action::Create | Action::Replace), stored, form);
+    }
     if node.kind != core_metadata::egress_hosts::COLLECTION {
         return false;
     }

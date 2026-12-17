@@ -501,7 +501,7 @@ async fn user_with(h: &Harness, name: &str, email: &str, permissions: &[&str]) -
 }
 
 /// Enables `config.apply.destructive-by-pat` for `tenant` (spec p2/31 R49).
-async fn pat_consent(h: &Harness, tenant: &T) {
+pub(crate) async fn pat_consent(h: &Harness, tenant: &T) {
     let body = json!({"data": {"type": "setting-values", "attributes": {
         "key": "config.apply.destructive-by-pat", "scope": "tenant", "value": true}}});
     let (status, body) = as_amr(

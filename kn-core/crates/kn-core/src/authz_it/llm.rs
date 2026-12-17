@@ -4,7 +4,7 @@
 //! The model is the API of `apis::Fixture`: `HOST` approved as an egress host, its credential an
 //! `api-key` bound to the model's base URL.
 
-use super::apis::{Answer, Fixture, HOST, as_amr, audited, call};
+use super::apis::{Answer, Fixture, HOST, as_amr, audited, call, pat_consent};
 use super::*;
 
 const MODELS: &str = "llm-models";
@@ -199,7 +199,24 @@ pub(crate) mod bodies {
         let t = f.tenant();
         let rows = audited(&f.h, t, "llm-model.changed", 1).await;
         assert_eq!(rows, vec![json!({"model": "m", "change": "created"})]);
-        let _ = as_amr;
+    }
+
+    /// R15: a PAT creates or repoints a model only with the tenant's consent to destructive PAT
+    /// writes; a session needs none.
+    pub(crate) async fn a_pat_manages_models_only_with_consent(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(pool, connect, &[]).await;
+        let h = &f.h;
+        let t = f.tenant();
+        let base = format!("https://{HOST}:{}", f.api.port);
+        let body = json!({"data": {"type": MODELS, "attributes": {"name": "m2", "displayName": "M2",
+            "protocol": "chat-completions", "baseUrl": base, "model": "x", "credential": "llm-key"}}});
+        let path = api_path(t, MODELS);
+        let (status, refused) = as_amr(h, Method::POST, &path, t, t.admin, "pat", Some(body.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["errors"][0]["code"], "DESTRUCTIVE_NEEDS_SESSION", "{refused}");
+        pat_consent(h, t).await;
+        let (status, created) = as_amr(h, Method::POST, &path, t, t.admin, "pat", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
     }
 }
 
@@ -219,4 +236,5 @@ cases!(
     an_invalid_answer_fails_after_the_repair_attempts,
     the_per_run_limit_stops_a_loop,
     a_model_save_is_audited,
+    a_pat_manages_models_only_with_consent,
 );

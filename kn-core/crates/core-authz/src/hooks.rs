@@ -95,6 +95,14 @@ pub fn bind(builder: HooksBuilder, registry: &SystemCollectionRegistry, settings
         ),
         None => builder,
     };
+    let builder = match registry.get(core_metadata::llm::MODELS) {
+        Some(_) => builder.access(
+            core_metadata::llm::MODELS,
+            LLM_MODEL_CONSENT,
+            Arc::new(LlmModelConsent(settings.clone())),
+        ),
+        None => builder,
+    };
     registry
         .collections()
         .iter()
@@ -380,6 +388,51 @@ impl AccessHook for EgressHostConsent {
     fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
         // An update compares the host and port it sends with the stored ones.
         ["host", "port"]
+            .into_iter()
+            .map(|field| StoredRead::new(Trigger::Field(field.to_owned()), collection.name(), field))
+            .collect()
+    }
+}
+
+/// The hook name of [`LlmModelConsent`] in the binding snapshot.
+pub const LLM_MODEL_CONSENT: &str = "llm-model-consent";
+
+/// Kn-dev spec p10/12 R15: creating a model, or changing where it calls or which credential it
+/// sends, opens a destination for every flow, so a PAT needs what a destructive change needs
+/// (`403 DESTRUCTIVE_NEEDS_SESSION` unless `config.apply.destructive-by-pat` allows it). An apply
+/// asks at its plan (the step is destructive). Deleting keeps the guard every config delete has.
+pub struct LlmModelConsent(Settings);
+
+impl std::fmt::Debug for LlmModelConsent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LlmModelConsent").finish_non_exhaustive()
+    }
+}
+
+impl AccessHook for LlmModelConsent {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        access: Access,
+        stored: Option<&'a Record>,
+        body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            let opens = match access {
+                Access::Create => true,
+                Access::Update => core_metadata::llm::opens_destination(false, stored, body),
+                _ => false,
+            };
+            if opens {
+                require_session_or_consent(&self.0, &context, tx).await?;
+            }
+            Ok(())
+        })
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        core_metadata::llm::DESTINATION
             .into_iter()
             .map(|field| StoredRead::new(Trigger::Field(field.to_owned()), collection.name(), field))
             .collect()

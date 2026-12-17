@@ -33,6 +33,28 @@ pub const PROMPTS: &str = "llm-prompts";
 pub const MODEL_RULES: &str = "llm-model-rules";
 /// The prompt hook's name in the binding snapshot.
 pub const PROMPT_RULES: &str = "llm-prompt-rules";
+/// The attributes that decide where a model's call goes and which credential goes with it (R15).
+pub const DESTINATION: [&str; 4] = ["baseUrl", "credential", "protocol", "model"];
+
+/// Whether a write of a model opens a destination or a credential: a create, or an update whose
+/// `after` differs from `stored` in a [`DESTINATION`] attribute (a PAT needs the tenant's consent).
+#[must_use]
+pub fn opens_destination(
+    creating: bool,
+    stored: Option<&Map<String, Value>>,
+    after: Option<&Map<String, Value>>,
+) -> bool {
+    if creating {
+        return true;
+    }
+    let (Some(stored), Some(after)) = (stored, after) else {
+        return false;
+    };
+    DESTINATION
+        .iter()
+        .any(|a| after.contains_key(*a) && stored.get(*a) != after.get(*a))
+}
+
 /// The hook name of `llm-model.changed` (R21).
 pub const MODEL_AUDIT: &str = "llm-model-audit";
 /// The attributes whose change is an `updated` model.
