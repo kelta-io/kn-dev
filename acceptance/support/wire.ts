@@ -26,10 +26,9 @@ export function wire(prefix: string, uuid: string): string {
 
 /**
  * A collection's `idPrefix` (R7) for a test collection named `name`: three lowercase letters from
- * a hash of the name, so one name always gets one prefix and a clash (`409 UNIQUE_VIOLATION` on
- * `idPrefix`) is retried with the next `salt`.
+ * a hash of the name and the attempt number.
  */
-export function idPrefixFor(name: string, salt = 0): string {
+function idPrefixFor(name: string, salt: number): string {
   let hash = 2166136261 + salt * 16777619;
   for (const character of name) {
     hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;
@@ -40,4 +39,21 @@ export function idPrefixFor(name: string, salt = 0): string {
     hash = (Math.floor(hash / 26) ^ (hash << 5)) >>> 0;
   }
   return prefix;
+}
+
+/** Retry a prefix collision without replaying unrelated collection failures. */
+export async function withCollectionPrefix<T extends { status: number; body: Record<string, unknown> }>(
+  name: string,
+  create: (idPrefix: string) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    const result = await create(idPrefixFor(name, attempt));
+    if (attempt === 7) return result;
+    if (result.status !== 400 && result.status !== 409) return result;
+    const errors = result.body.errors as Array<{ code?: string; source?: { pointer?: string } }> | undefined;
+    const collision = Array.isArray(errors) && errors.some(({ code, source }) =>
+      (code === 'unique' || code === 'UNIQUE_VIOLATION') && source?.pointer === '/data/attributes/idPrefix',
+    );
+    if (!collision) return result;
+  }
 }

@@ -1,7 +1,6 @@
 // P2/48 R7 and R10: compare the same key and date range at two distinct org nodes.
 import { test } from '@playwright/test';
-import { idPrefixFor } from '../../support/wire';
-import { admin, call, cleanUp, expectError, expectStatus, resourceOf, RUN } from '../support/org-tree';
+import { admin, call, cleanUp, expectError, expectStatus, resourceOf } from '../support/org-tree';
 import { buildTree, createCollection, deleteCollection, toNode, type Collection } from '../support/reach';
 import { forSlice } from '../support/slices';
 
@@ -9,8 +8,7 @@ test('node range keys permit the same period across nodes, tenant range keys ref
   const tree = await buildTree(request, 'range-key');
   let collection: Collection | undefined;
   try {
-    const name = `acc_p903_ranges_${RUN}`.replace(/-/g, '_');
-    const rates = await createCollection(request, 'ranges', { treeScope: 'node', idPrefix: idPrefixFor(name) });
+    const rates = await createCollection(request, 'ranges', { treeScope: 'node' });
     collection = rates;
     for (const [name, required] of [['startsOn', true], ['endsOn', false]] as const) {
       expectStatus(await call(request, admin, 'POST', '/api/fields', {

@@ -13,6 +13,7 @@
  *   `sharedCol` treeScope tenant
  */
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
+import { withCollectionPrefix } from '../../support/wire';
 
 import {
   admin,
@@ -100,9 +101,12 @@ async function eventually(what: string, check: () => Promise<boolean>): Promise<
 /** Creates a user collection with `name` (STRING) and `ref` (LOOKUP to itself). */
 export async function createCollection(request: APIRequestContext, tag: string, attributes: Record<string, unknown>): Promise<Collection> {
   const name = `acc_p903_${tag}_${RUN}`.replace(/-/g, '_');
-  const created = await call(request, admin, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, ...attributes } },
+  const create = (idPrefix: string) => call(request, admin, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix, ...attributes } },
   });
+  const created = typeof attributes.idPrefix === 'string'
+    ? await create(attributes.idPrefix)
+    : await withCollectionPrefix(name, create);
   expect(created.status, `create collection ${name}: ${JSON.stringify(created.body)}`).toBe(201);
   const id = resourceOf(created).id;
   const field = (attrs: Record<string, unknown>, relationships: Record<string, unknown> = {}) =>
