@@ -32,6 +32,15 @@ export {
 export * from './generated/core.ts';
 export * from './http/index.ts';
 export {
+  decodeWireId,
+  encodeWireId,
+  isWireId,
+  type WireId,
+  WireIdError,
+  type WireIdReason,
+  wireIdPrefix,
+} from './ids.ts';
+export {
   etagOf,
   fieldValue,
   findIncluded,

@@ -4643,6 +4643,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-wire-id"
+version = "0.47.0"
+dependencies = [
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "lalrpop"
 version = "0.22.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

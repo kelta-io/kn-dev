@@ -22671,6 +22671,10 @@
                 "description": "A link-code redeemed at the token endpoint (kn-dev spec p5/11 → The redemption); absent otherwise.",
                 "type": "boolean"
               },
+              "idpAcrMatched": {
+                "description": "(kn-dev spec p10/14 R17) On a federated sign-in: whether the ID token's acr equalled an acceptAcr value. Never the value.",
+                "type": "boolean"
+              },
               "method": {
                 "enum": [
                   "password",
@@ -22687,10 +22691,11 @@
                 "type": "string"
               },
               "provisioned": {
-                "description": "On a federated sign-in that provisioning wrote (kn-dev spec p5/07 C14): created, a created user's first sign-in; updated, a reapply that changed the user.",
+                "description": "On a federated sign-in that provisioning wrote (kn-dev spec p5/07 C14): created, a created user's first sign-in; updated, a reapply that changed the user; activated (kn-dev spec p10/14 R4), an invited user the first sign-in activated.",
                 "enum": [
                   "created",
-                  "updated"
+                  "updated",
+                  "activated"
                 ],
                 "type": "string"
               },
@@ -22884,7 +22889,8 @@
                   "mfa-required",
                   "email-domain-not-verified",
                   "method-not-allowed",
-                  "link-node-mismatch"
+                  "link-node-mismatch",
+                  "backchannel-logout-invalid"
                 ],
                 "type": "string"
               },
@@ -23006,25 +23012,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -23150,7 +23160,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -23344,25 +23362,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -23497,7 +23519,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -23633,25 +23663,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -23772,7 +23806,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -23914,25 +23956,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -24059,7 +24105,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -24266,25 +24320,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -24411,7 +24469,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -24594,25 +24660,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -24739,7 +24809,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -24884,25 +24962,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -25032,7 +25114,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -25177,25 +25267,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -25325,7 +25419,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -25462,25 +25564,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -25602,7 +25708,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -25739,25 +25853,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -25879,7 +25997,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -26705,25 +26831,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -26844,7 +26974,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -26987,25 +27125,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -27133,7 +27275,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -27280,25 +27430,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -27430,7 +27584,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -27571,25 +27733,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -27715,7 +27881,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -27978,25 +28152,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -28127,7 +28305,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -28360,25 +28546,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -28500,7 +28690,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -30730,25 +30928,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -30904,7 +31106,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -33562,25 +33772,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -33719,7 +33933,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -33862,25 +34084,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -34008,7 +34234,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -35627,25 +35861,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -35797,7 +36035,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -36747,25 +36993,29 @@
                   },
                   "via": {
                     "additionalProperties": false,
-                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; kn-dev spec p10/14 R49: on an event a request with `amr` `impersonation` caused, `{type: staff, userId}` names the staff user. Else null or absent. (One object with a `type` enum, not a `oneOf`: kn-core's schema subset takes no `oneOf`.)",
                     "properties": {
                       "kind": {
-                        "description": "(R3) The install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
+                        "description": "Only for `module` (R3): the install's kind, the distribution version's manifest `actorKind` (`integration` by default): an install cannot choose its own at run time. An `agent` install makes the actor's `kind` `agent`.",
                         "enum": [
                           "integration",
                           "agent"
                         ]
                       },
                       "module": {
-                        "description": "(kn-dev spec p10/19 R3) The install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
+                        "description": "Only for `module` (kn-dev spec p10/19 R3): the install's module id. A producer may leave it out: core's audit writer fills it from the install of `userId`, so a stored row always names it.",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$",
                         "type": "string"
                       },
                       "type": {
-                        "const": "module"
+                        "description": "`module`: a module install acting for the user; `staff`: a staff user impersonating the actor.",
+                        "enum": [
+                          "module",
+                          "staff"
+                        ]
                       },
                       "userId": {
-                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "description": "`module`: the install's service principal (the delegated token's `act.sub`). `staff`: the staff user (the impersonation token's `act.sub`).",
                         "format": "uuid",
                         "type": "string"
                       }
@@ -36891,7 +37141,15 @@
                       "connector",
                       "analytics-schema",
                       "analytics-grant",
-                      "analytics"
+                      "analytics",
+                      "erasure-request",
+                      "erasure-rule",
+                      "legal-hold",
+                      "retention-policy",
+                      "field-definition-set",
+                      "field-definition",
+                      "llm-model",
+                      "llm-call"
                     ]
                   }
                 },
@@ -39808,6 +40066,237 @@
           "since": "p10/11",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.field-definition.deleted"
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A staff user opened an impersonation of another user of the tenant (kn-dev spec p10/14 R49). The actor is the staff user and `user` the target. Never a token or its jti; never coalesced.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "assignment": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "expiresAt": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "read-only",
+                  "read-write"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "maxLength": 500,
+                "minLength": 10,
+                "type": "string"
+              },
+              "ttlSeconds": {
+                "minimum": 60,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "reason",
+              "mode",
+              "assignment",
+              "expiresAt",
+              "ttlSeconds"
+            ],
+            "type": "object"
+          },
+          "displayName": "Impersonation started",
+          "lane": "containment",
+          "name": "impersonation.started",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/14",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.impersonation.started"
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "An impersonation ended (kn-dev spec p10/14 R44, R49, R53); never coalesced.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "enum": [
+                  "expired",
+                  "ended",
+                  "superseded",
+                  "actor-ended",
+                  "actor-inactive",
+                  "target-inactive",
+                  "actor-session-ended",
+                  "permission-lost",
+                  "disabled",
+                  "user-anonymized"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Impersonation ended",
+          "lane": "containment",
+          "name": "impersonation.ended",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/14",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.impersonation.ended"
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A staff user's request to impersonate was refused (kn-dev spec p10/14 R49); coalesced per actor per minute.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "maxLength": 63,
+                "pattern": "^[A-Z][A-Z0-9_]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Impersonation refused",
+          "lane": "ordinary",
+          "name": "impersonation.refused",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/14",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.impersonation.refused"
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "The mail telling an impersonated user that a staff user opened a support session as them could not be staged (kn-dev spec p10/14 R52); the impersonation itself is not affected. The user is the target; the actor is `system`. Never the address.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "enum": [
+                  "recipient-missing",
+                  "not-deliverable",
+                  "unavailable"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Impersonation notice failed",
+          "lane": "ordinary",
+          "name": "impersonation.notice-failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p10/14",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.impersonation.notice-failed"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "A federated sign-in activated an invited (PENDING_ACTIVATION) user because the provider has activatePending and the verified email matched exactly that user (kn-dev spec p10/14 R3, R4). The actor is `system`, the user the entry's user. Never the email, the subject or its hash.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "provider"
+            ],
+            "type": "object"
+          },
+          "displayName": "Federated user activated",
+          "lane": "ordinary",
+          "name": "federated-user.activated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/14",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.federated-user.activated"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "An identity provider's back-channel logout token ended sessions of a federated identity (kn-dev spec p10/14 R24). Coalesced per provider and user. Never the token, its jti, the subject or the session id.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "sessionsEnded": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sidPresent": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "provider",
+              "sessionsEnded",
+              "sidPresent"
+            ],
+            "type": "object"
+          },
+          "displayName": "Back-channel logout accepted",
+          "lane": "containment",
+          "name": "federation.backchannel-logout",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p10/14",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.federation.backchannel-logout"
         }
       ]
     },
@@ -67458,7 +67947,8 @@
       ],
       "readPermission": [
         "MANAGE_APPROVALS",
-        "CUSTOMIZE_APPLICATION"
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
       ],
       "table": "reach_relation",
       "writePermission": [
@@ -67907,7 +68397,8 @@
         "name"
       ],
       "readPermission": [
-        "CUSTOMIZE_APPLICATION"
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
       ],
       "table": "lifecycle",
       "writePermission": [
@@ -68930,7 +69421,8 @@
       ],
       "naturalKeySeparator": ":",
       "readPermission": [
-        "CUSTOMIZE_APPLICATION"
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
       ],
       "table": "seal_rule",
       "writePermission": [

@@ -807,7 +807,8 @@
       "name": "lifecycles",
       "readOnly": false,
       "readPermission": [
-        "CUSTOMIZE_APPLICATION"
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
       ],
       "source": "collections/lifecycles.json"
     },
@@ -1331,7 +1332,8 @@
       "readOnly": false,
       "readPermission": [
         "MANAGE_APPROVALS",
-        "CUSTOMIZE_APPLICATION"
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
       ],
       "source": "collections/reach-relations.json"
     },
@@ -1402,7 +1404,8 @@
       "name": "seal-rules",
       "readOnly": false,
       "readPermission": [
-        "CUSTOMIZE_APPLICATION"
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
       ],
       "source": "collections/seal-rules.json"
     },

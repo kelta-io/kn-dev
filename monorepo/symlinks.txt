@@ -36,6 +36,7 @@ kn-mcp/crates/kn-mcp/view-catalog
 kn-notify/crates/kn-notify/module
 kn-observability/crates/kn-observability/module
 kn-protocol/packages/core/records/components.json
+kn-sdk-rust/crates/kn-wire-id/ids.vectors.json
 kn-sdk-rust/crates/kn-audit/catalog/event-types.v1.yaml
 kn-sdk-rust/crates/kn-audit/catalog/kn-assertion.v1.schema.json
 kn-sdk-rust/crates/kn-conformance/protocol/wit

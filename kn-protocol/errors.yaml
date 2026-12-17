@@ -458,6 +458,12 @@ codes:
     detail: "Request body is missing or could not be parsed as JSON"
     since: p1/08
     description: "A write body that is missing or not JSON, or (detail `Request body must be a JSON object`) a body or a `data` member that is not a JSON object, or a body without a top-level `data` (spec p2/40 A7: a flat body is refused). A `PATCH` whose `data` has no `id` answers it with detail `data.id is required`, `source.pointer` `/data/id` (spec p2/40 rule 6). `meta.path` when there is no `source`."
+  - code: INVALID_ID
+    status: 400
+    title: Bad Request
+    detail: "Invalid id"
+    since: p10/09
+    description: "(kn-dev spec p10/09 R22, R26, R29) An id in a request body, or in a stored view or setting value, is not the wire id of the collection it names (`<prefix>_<22 characters>`, `schemas/wire-id.v1.schema.json`). `source.pointer` names the `id` member (a relationship linkage's `data.id`, or `data.id` of a write). `meta.reason` is `malformed`, `wrongIdPrefix` or `bareUuid` (a bare UUID is refused everywhere); `meta.expectedPrefix` is the three-letter prefix the position takes. A path id answers `404 NOT_FOUND` instead, with the same `meta.reason` and `meta.expectedPrefix`, so a status never says whether a record exists; a query value is `400 INVALID_QUERY` with them."
   - code: INVALID_QUERY
     status: 400
     title: Bad Request

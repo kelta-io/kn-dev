@@ -1,0 +1,25 @@
+# The register of id prefixes for JSON:API resources that are not collections (kn-dev spec p10/09
+# R11, R12). A collection's prefix is its `idPrefix` (a system collection's is fixed in its
+# definition, `kn-core/metadata/system/collections/*.json`, and the kernel). Every prefix here is
+# reserved platform-wide: no collection may take one (R8). `scripts/lint-ids.py` checks the rules
+# of R41; `kn-core` `ids_yaml_prefixes_are_unique_and_disjoint_from_collections` checks the
+# disjointness against the system collections.
+#
+# `type` is the JSON:API resource type; `prefix` is three lowercase letters.
+resources:
+  - { type: record-versions, prefix: rvn }
+  - { type: personal-access-tokens, prefix: pat }
+  - { type: config-plans, prefix: cpl }
+  - { type: search-indexes, prefix: six }
+  - { type: metadata-diffs, prefix: mdf }
+  - { type: audit-verifications, prefix: avf }
+  - { type: audit-exports, prefix: aex }
+  - { type: audit-signing-keys, prefix: ask }
+  - { type: calendar-evaluations, prefix: cev }
+  - { type: decision-table-evaluations, prefix: dev }
+  - { type: operations, prefix: opn }
+  - { type: launchable-flows, prefix: lfl }
+  - { type: agent-views, prefix: avw }
+events:
+  - { name: event, prefix: evt }
+  - { name: audit-entry, prefix: aud }
