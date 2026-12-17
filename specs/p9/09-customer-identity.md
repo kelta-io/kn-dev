@@ -528,3 +528,5 @@ intent; none widens what a person or provider may do.
     session lacks signs in again for that assignment, and the MFA step follows the password.
     No code is issued before the factor. The black-box case drives that sign-in
     (`acceptance/org-tree/README.md` → p9/09's first run).
+
+> **Later:** p10/14 reuses p9/09's ceiling (R14) for a tenant-wide provider's placement by claim or email domain.

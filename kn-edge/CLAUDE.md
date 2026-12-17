@@ -577,3 +577,5 @@ Custom hosts; [`docs/routes.md`](docs/routes.md) → Custom hosts.
   set_challenge, delay_custom_hosts, delay_certificates}`, `EdgeBuilder::{tls_listener,
   build_loaded_without_hosts}`, `testing::{tls_client, server_name, is_unrecognized_name}`, and the
   harness's `Running::start_tls`/`TlsClient`.
+
+- Impersonation tokens (kn-dev spec p10/14 R44 to R51): `jwt.rs` reads the `kn-impersonation` token's `act` claim into `Verified.impersonation`; the pipeline attributes the request to the staff user (`actor.via`), refuses a write of a read-only token (`ro`), and counts a malformed one in `impersonation_refused`. kn-identity mints and ends them (`kn-identity/.claude/docs/impersonation.md`).

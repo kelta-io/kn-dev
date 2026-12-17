@@ -17,7 +17,7 @@ Specs drafted 2026-12-15, each from [`../_template.md`](../_template.md), writte
 | p10/11 | [Schema-driven dynamic fields](11-dynamic-fields.md) | yes |
 | p10/12 | [The LLM step](12-llm-step.md) | yes |
 | p10/13 | [Notification channels](13-notification-channels.md) | yes |
-| p10/14 | [Federated sign-in through one upstream OIDC broker](14-upstream-oidc-broker.md) | yes |
+| p10/14 | [Federated sign-in through one upstream OIDC broker](14-upstream-oidc-broker.md) | yes (built) |
 | p10/15 | [Headless customer apps](15-headless-customer-api.md) | yes |
 | p10/16 | [Vendor connectors](16-vendor-connectors.md) | yes |
 | p10/17 | [Analytics extraction](17-analytics-extraction.md) | yes |

@@ -814,3 +814,5 @@ What the build settled that the spec left open, or did differently:
 - **Not done here.** kn-identity has no user-erasure path yet, so nothing deletes a factor
   except a reset; the slice that adds erasure deletes the user's factor with the user's grants.
 
+
+> **Later:** p10/14 R13 adds `acceptAcr` to an `oidc` method's rule (the broker's `acr`), beside `acceptAmr`.

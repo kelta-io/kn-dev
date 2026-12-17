@@ -141,3 +141,7 @@ current grant), `device-code-reuse` (a device code redeemed twice: the grant it 
 the procedure above under the owner's lock; a web grant's browser session is purged with it.
 
 Reason `idp-logout` (kn-dev spec p10/14 R22): a verified back-channel logout token ended the session.
+
+## `idp-logout` (kn-dev spec p10/14 R22)
+
+The back-channel logout endpoint ends sessions through the same revoke procedure, by `Session(public_sid)` under the user's lock, with the reason `idp-logout`; the user, the link and every other session stay. See `federation.md`.

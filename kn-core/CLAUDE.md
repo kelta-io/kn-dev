@@ -1055,3 +1055,5 @@ guest refusal in `read_scope::cedar_access`, `menu_counts` and `author::FlowLaun
 - **Tests**: `internal::tests::module_records::*` (the six of the spec's test map),
   `authz_it::email_suppressions::email_suppressions_address_pattern_refuses_upper_case`,
   `core_metadata::message_templates::tests::transactional_defaults_true`.
+
+- Impersonation (kn-dev spec p10/14 R40 to R58): `core-authz` `caller.rs` carries the actor of an impersonated request and treats its write as a delegated write; `POST /internal/tenants/{tenantId}/impersonation-checks` is core's decision for kn-identity's mint and sweep. `mode: activate` and `provisioning.placement` are in `crates/kn-core/src/federation/provision.rs` (`authz_it::federated_users::activate_*`).

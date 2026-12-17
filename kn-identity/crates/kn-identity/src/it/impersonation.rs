@@ -402,3 +402,67 @@ async fn an_impersonation_cannot_impersonate(pool: PgPoolOptions, connect: PgCon
         .unwrap();
     assert_eq!(minted, 1, "only the staff user's own");
 }
+
+/// R53: the sweep asks core again for each open impersonation: an outage ends nothing, a refusal
+/// ends it with the cascade's reason (`disabled`, `permission-lost`) and the grant is revoked, and
+/// `impersonation.ended` is written once, in the ending transaction, however many passes follow.
+#[sqlx::test(migrations = false)]
+async fn each_cascade_reason_writes_a_marker(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (s, staff, grant, _) = staff_stack(pool, connect, 3).await;
+    let first = s.user_with_password("first@example.test", PASSWORD).await;
+    let second = s.user_with_password("second@example.test", PASSWORD).await;
+    for target in [&first, &second] {
+        let opened = s.impersonate(&staff, &grant, target.user_id, None, None).await;
+        assert_eq!(opened.status, 201, "{}", opened.body);
+    }
+    // An outage is not a verdict: nothing ends.
+    s.h.core
+        .answer_impersonation(Arc::new(|_, _| Err(CheckError::Unavailable("down".to_owned()))));
+    let swept = crate::impersonation::sweep::pass(&s.h.state).await;
+    assert_eq!((swept.ended, swept.audited), (0, 0));
+    // The first target's reach is lost, the second's tenant switch is off.
+    let lost = first.user_id;
+    s.h.core.answer_impersonation(Arc::new(move |_, check| {
+        let (status, code) = if check.target.user_id == lost {
+            (403, "IMPERSONATION_NOT_PERMITTED")
+        } else {
+            (409, "IMPERSONATION_DISABLED")
+        };
+        Err(CheckError::Refused {
+            status,
+            code: code.to_owned(),
+            meta: None,
+        })
+    }));
+    let swept = crate::impersonation::sweep::pass(&s.h.state).await;
+    assert_eq!(swept.ended, 2, "{swept:?}");
+    // The refused re-check writes `impersonation.ended` in the transaction that ends it, so the
+    // audit step finds nothing left and a later pass writes nothing.
+    let again = crate::impersonation::sweep::pass(&s.h.state).await;
+    assert_eq!(
+        (swept.audited, swept.failed, again.ended, again.audited, again.failed),
+        (0, 0, 0, 0, 0),
+        "{swept:?} {again:?}"
+    );
+    let mut reasons: Vec<String> = crate::audit::it::named(&s, "impersonation.ended")
+        .await
+        .iter()
+        .map(|e| e["payload"]["details"]["reason"].as_str().unwrap().to_owned())
+        .collect();
+    reasons.sort();
+    assert_eq!(reasons, ["disabled", "permission-lost"]);
+    let mut admin = s.tdb.admin().await;
+    let revoked: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT revoke_reason FROM identity.grant WHERE source_type = 'impersonation' ORDER BY revoke_reason",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        revoked,
+        [
+            Some("impersonation-disabled".to_owned()),
+            Some("impersonation-permission-lost".to_owned())
+        ]
+    );
+}

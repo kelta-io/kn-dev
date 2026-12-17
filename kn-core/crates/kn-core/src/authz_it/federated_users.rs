@@ -903,3 +903,95 @@ async fn a_jit_user_is_verified_only_on_the_id_tokens_claim(pool: PgPoolOptions,
     let (status, body) = call(&h, &h.b, reapply).await;
     refused(status, &body, (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"));
 }
+
+// -----------------------------------------------------------------------------------------------
+// Activation of an invited user (kn-dev spec p10/14 R1, R3)
+// -----------------------------------------------------------------------------------------------
+
+fn activate_body(issuer: &str, sub: &str, user: Uuid) -> Value {
+    json!({"mode": "activate", "provider": "idp", "issuer": issuer, "subjectSha256": subject(sub),
+        "userId": user, "claims": {}})
+}
+
+/// Turns the provider on for activation (it needs `linkRule: verified-email`, R1).
+async fn allow_activation(h: &Harness, provider: &str) {
+    let (status, body) = h
+        .patch(
+            &h.b,
+            h.b.admin,
+            PROVIDERS,
+            provider,
+            json!({"linkRule": "verified-email", "activatePending": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// An invited user: `PENDING_ACTIVATION` with no verified email, as an invitation leaves it.
+async fn invited(h: &Harness, email: &str) -> Uuid {
+    let user = h.user(&h.b, email, "Standard User").await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query(
+        "UPDATE platform_user SET status = 'PENDING_ACTIVATION', email_verified_at = NULL \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(h.b.uuid())
+    .bind(user)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    user
+}
+
+async fn status_of(h: &Harness, user: Uuid) -> (String, bool) {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_as("SELECT status, email_verified_at IS NOT NULL FROM platform_user WHERE tenant_id = $1 AND id = $2")
+        .bind(h.b.uuid())
+        .bind(user)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// R3: an activation writes `status: ACTIVE` and `emailVerifiedAt` as `FEDERATION`, and the
+/// users write's own principal event and audit entry go with it (open claim links end on that
+/// event in kn-identity, spec p2/17).
+#[sqlx::test(migrations = false)]
+async fn activate_writes_status_and_verified_at(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let Setup { h, issuer, provider } = setup(pool, connect, rules(), false).await;
+    allow_activation(&h, &provider).await;
+    let user = invited(&h, "grace@example.com").await;
+    assert_eq!(status_of(&h, user).await, ("PENDING_ACTIVATION".to_owned(), false));
+    let (status, body) = call(&h, &h.b, activate_body(&issuer, "sub-grace", user)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status_of(&h, user).await, ("ACTIVE".to_owned(), true));
+    let events = audited(&h, &h.b, provision::ACTIVATED_EVENT, 1).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].0["provider"], json!("idp"));
+}
+
+/// R3: an activation of a user who is not pending (active, or a service user) is
+/// `PROVISIONING_USER` and changes nothing.
+#[sqlx::test(migrations = false)]
+async fn activate_refuses_a_user_that_is_not_pending(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let Setup { h, issuer, provider } = setup(pool, connect, rules(), false).await;
+    allow_activation(&h, &provider).await;
+    let active = h.user(&h.b, "active@example.com", "Standard User").await;
+    let (status, body) = call(&h, &h.b, activate_body(&issuer, "sub-a", active)).await;
+    refused(status, &body, (StatusCode::CONFLICT, provision::PROVISIONING_USER));
+    let service = invited(&h, "svc2@example.com").await;
+    make_service(&h, &h.b, service).await;
+    let (status, body) = call(&h, &h.b, activate_body(&issuer, "sub-s", service)).await;
+    refused(status, &body, (StatusCode::CONFLICT, provision::PROVISIONING_USER));
+    assert_eq!(status_of(&h, active).await.0, "ACTIVE");
+}
+
+/// R1: a provider without `activatePending` activates nobody.
+#[sqlx::test(migrations = false)]
+async fn activate_needs_the_providers_flag(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let Setup { h, issuer, .. } = setup(pool, connect, rules(), false).await;
+    let user = invited(&h, "off@example.com").await;
+    let (status, body) = call(&h, &h.b, activate_body(&issuer, "sub-off", user)).await;
+    refused(status, &body, (StatusCode::CONFLICT, provision::PROVISIONING_OFF));
+    assert_eq!(status_of(&h, user).await.0, "PENDING_ACTIVATION");
+}

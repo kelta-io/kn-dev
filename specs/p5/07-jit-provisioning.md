@@ -433,3 +433,5 @@ What the build decided where this spec was open or did not match the code (2026-
 | `linkedVia` | kn-protocol `openapi/identity/federated-identities.yaml` gains `jit`. | The served link of a JIT user; §7 did not list the file. |
 | ASVS | The KI-it cases map to V6.8.1 and V10.5.2, not V3.5. | V3.5 is browser origin and CSRF; federated identity is V6.8 and V10.5. |
 | `oidc-providers` description | Shortened to stay within the 500-character limit of a collection description. | Package check. |
+
+> **Later:** p10/14 R3 adds `mode: activate` (an invited user's activation by a provider with `activatePending`) and R5–R8 `provisioning.placement` with a required `ceiling`.
