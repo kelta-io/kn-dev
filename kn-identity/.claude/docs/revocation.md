@@ -139,3 +139,5 @@ session ended, `DELETE I/device-sessions/{id}`; `admin-revoke` for another user'
 `signed-out-everywhere` (`POST I/user-sign-outs`: selector `User`, or `UserExcept` the caller's
 current grant), `device-code-reuse` (a device code redeemed twice: the grant it made). Each runs
 the procedure above under the owner's lock; a web grant's browser session is purged with it.
+
+Reason `idp-logout` (kn-dev spec p10/14 R22): a verified back-channel logout token ended the session.

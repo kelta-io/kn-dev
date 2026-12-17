@@ -1,6 +1,13 @@
 # P10.14 — Federated sign-in through one upstream OIDC broker
 
-> **Status:** ⚪ Draft (2026-12-15). **Security slice**: it changes who may sign in, how a broker's
+> **Status:** 🟡 Partly built (2026-12-16): G1 to G5 and the back-channel endpoint are built (core
+> `activate` and placement, identity `activatePending`, `acr`, `sid` session cap, back-channel logout, the
+> contracts, events, settings and tests). **Not built:** G6's example flow and G7 impersonation
+> (R38 to R58: edge admission, `Amr::Impersonation`, `impersonation-checks`, pipeline read-only,
+> shell banner, permissions and settings), the broker-down rule tests (R59 to R65), and the DB
+> integration tests of the test map. Deviations: R3 reuses core's existing `anyStatus` lookup
+> (`lookup_any`) instead of a new `statuses` member; the migration numbers are kn-core `0400` and
+> kn-identity `0060`. (Was ⚪ Draft 2026-12-15.) **Security slice**: it changes who may sign in, how a broker's
 > claims become a profile and an assignment, how sessions end, and adds a token that acts as
 > another user. Craig reviews the spec; the reviewer bot reviews it too. Its code PRs touch
 > security paths (all of `kn-identity/` and `kn-edge/`; kn-core `crates/core-authz/`,

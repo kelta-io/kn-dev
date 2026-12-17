@@ -242,3 +242,23 @@ claims sent, and the reapply before the offer check.
 
 `it::federation::mfa` holds the federated MFA cases (`acceptAmr`, the challenge, the link at
 completion, an unlink meanwhile).
+
+## Upstream broker additions (kn-dev spec p10/14)
+
+- **activatePending (R2-R4).** On the `verified-email` link path, `link::activate_pending` asks core
+  `mode: activate` for a `PENDING_ACTIVATION` user when the provider has `activatePending`; the
+  sign-in then records `provisioned: activated`. A grant holder is never activated.
+- **acr.** The provider's `acrValues` join the authorization request's `acr_values`. An ID token's
+  `acr` equal (byte for byte) to a node rule's `mfa.acceptAcr` counts like `acceptAmr`
+  (`mfa::rule::Idp`); `sign-in.succeeded` then carries `idpAcrMatched: true`. Nothing logs `acr`.
+- **Session cap.** `Upstream{acr, sid, cap_seconds}` rides the callback and the MFA ticket;
+  `Session::with_provider` records `idp_sid` and caps `expires_at` at `touched_at + sessionMaxAgeSeconds`;
+  the code and the refresh family carry `refresh_cap_seconds`.
+- **Back-channel logout (R18-R27).** `federation/backchannel.rs`: `POST /{slug}/federation/backchannel-logout/{provider}`.
+  `idtoken::check_logout` checks the token; the `jti` is taken once in KV (`bl.<sha256(jti)>`,
+  twice `identity.federation.backchannel.max-age-seconds`). A named session ends by
+  `Selector::Session` with reason `idp-logout` (migration `0060`), under the user lock. Every failure
+  is `400 {"error":"invalid_request"}`; a storage failure is `503`. Audit `federation.backchannel-logout`
+  (counts only) and `sign-in.failed` reason `backchannel-logout-invalid`; metric
+  `kn_identity_federation_backchannel_total{outcome}`.
+- **Not built yet:** impersonation (spec p10/14 R38-R58).

@@ -28,6 +28,9 @@ pub const PENDING: &str = "PENDING_ACTIVATION";
 pub const CREATED: &str = "created";
 /// `sign-in.succeeded`'s `provisioned` for a reapply that wrote.
 pub const UPDATED: &str = "updated";
+/// `sign-in.succeeded`'s `provisioned` for a `PENDING_ACTIVATION` user the sign-in activated
+/// (kn-dev spec p10/14 R3).
+pub const ACTIVATED: &str = "activated";
 
 /// A refusal with its audit details (`code`, `claim`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,6 +147,7 @@ pub async fn call(
     let expected = match mode {
         Mode::Create => matches!(answer.outcome, Outcome::Created | Outcome::Existing),
         Mode::Reapply => matches!(answer.outcome, Outcome::Updated | Outcome::Unchanged),
+        Mode::Activate => answer.outcome == Outcome::Updated,
     };
     if !expected || answer.user.user_type != crate::core_client::sign_in::INTERNAL {
         return Err(Stop::Unavailable.into());
