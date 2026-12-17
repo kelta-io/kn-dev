@@ -1153,6 +1153,8 @@ mod tests {
                 "CALL_CONNECTORS",
                 "DELETE_DOCUMENTS",
                 "ERASE_PERSONAL_DATA",
+                "IMPERSONATE_USERS",
+                "IMPERSONATE_USERS_WRITE",
                 "MANAGE_ANALYTICS",
                 "MANAGE_CONNECTED_APPS",
                 "MANAGE_CONNECTORS",

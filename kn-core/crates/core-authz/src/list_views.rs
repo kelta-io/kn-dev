@@ -323,7 +323,13 @@ pub fn problems(collection: &Collection, row: &Record, limits: &Limits) -> Vec<F
                 let usable = collection
                     .fields
                     .iter()
-                    .any(|f| !f.audit && !f.spec.server_only && types.contains(&f.spec.type_key.as_str()));
+                    // `erasedAt` (kn-dev spec p10/08 R36) is on every collection and is no date to plan by.
+                    .any(|f| {
+                        !f.audit
+                            && !f.spec.server_only
+                            && f.spec.name != core_model::tree::ERASED_AT_FIELD
+                            && types.contains(&f.spec.type_key.as_str())
+                    });
                 if !usable {
                     errors.push(FieldError::new(
                         "mode",

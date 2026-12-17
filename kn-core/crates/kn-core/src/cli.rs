@@ -1063,11 +1063,11 @@ mod tests {
         // Kn-dev spec p4/02 C4: an install's first serve fills the module signing rings, the one
         // write a start makes, and only while a ring lacks a key. Fill them while writable; the
         // read-only start below still loads them, under the same locks.
+        let ring_keys = crate::testing::test_field_keys_on(&db);
+        crate::testing::warm_platform(&ring_keys).await;
         for purpose in core_modules::ring::Purpose::ALL {
             let mut tx = db.begin_platform("test: fill the module signing rings").await.unwrap();
-            core_modules::keys::fill(&mut tx, &crate::testing::test_field_keys(), purpose)
-                .await
-                .unwrap();
+            core_modules::keys::fill(&mut tx, &ring_keys, purpose).await.unwrap();
             tx.commit().await.unwrap();
         }
         let mut admin = tdb.admin().await;

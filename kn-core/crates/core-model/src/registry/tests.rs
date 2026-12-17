@@ -141,7 +141,7 @@ fn built_from_embedded_package_without_db() {
     assert_eq!(registry.package().key(), "core");
     assert_eq!(registry.package().hash.len(), 64);
     let keys: Vec<&str> = registry.catalog().entries().map(|e| e.key.as_str()).collect();
-    assert_eq!(keys.len(), 30);
+    assert_eq!(keys.len(), 31);
     assert!(keys.contains(&"FORMULA"));
     for collection in registry.collections() {
         let audit: Vec<&str> = collection.fields.iter().take(4).map(Field::name).collect();
@@ -391,6 +391,8 @@ fn service_grantable_defaults_and_seeds() {
             "DELETE_DOCUMENTS",
             "ERASE_PERSONAL_DATA",
             "GENERATE_DOCUMENTS",
+            "IMPERSONATE_USERS",
+            "IMPERSONATE_USERS_WRITE",
             "MANAGE_ANALYTICS",
             "MANAGE_CALENDARS",
             "MANAGE_CONNECTED_APPS",
@@ -445,6 +447,8 @@ fn every_permission_declares_delegation_grantable() {
             "CALL_CONNECTORS",
             "DELETE_DOCUMENTS",
             "ERASE_PERSONAL_DATA",
+            "IMPERSONATE_USERS",
+            "IMPERSONATE_USERS_WRITE",
             "MANAGE_ANALYTICS",
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CONNECTORS",

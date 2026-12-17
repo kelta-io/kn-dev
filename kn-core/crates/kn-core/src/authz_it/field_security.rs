@@ -270,12 +270,13 @@ async fn a_lazy_branch_still_suppresses_the_root(pool: PgPoolOptions, connect: P
     assert!(body["data"]["attributes"].get("calc").is_none(), "{body}");
 }
 
-/// N13: a companion follows its parent on read and on write.
+/// N13: what rides with a field follows it on read and on write. A money value is one member
+/// holding its currency (kn-dev spec p10/03 R31), so hiding the field hides the currency too.
 #[sqlx::test(migrations = false)]
 async fn a_companion_follows_its_parent(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let price = json!({"name": "price", "type": "RATE"});
+    let price = json!({"name": "price", "type": "MONEY"});
     let w = World::with_fields(pool, connect, all(), &[price]).await;
-    let sent = json!({"price": 5, "price_currency_code": "EUR"});
+    let sent = json!({"price": {"amount": "5.00", "currency": "EUR"}});
     let (status, body) =
         w.h.patch(&w.h.b, w.h.b.admin, COLLECTION, &w.record, sent.clone())
             .await;
@@ -284,7 +285,7 @@ async fn a_companion_follows_its_parent(pool: PgPoolOptions, connect: PgConnectO
     let (status, body) = w.read(&format!("/{}", w.record)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(!body.to_string().contains("EUR"), "{body}");
-    let (status, _) = w.read("?sort=price_currency_code").await;
+    let (status, _) = w.read("?sort=price").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, body) = w.h.patch(&w.h.b, w.user, COLLECTION, &w.record, sent).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");

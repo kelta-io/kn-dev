@@ -57,6 +57,11 @@ fn actor_columns_are_written_only_by_the_engine() {
         // Kn-dev spec p8/19 R12: a read, never a write. The member launch counts the caller's
         // active runs in a `WHERE`.
         // Kn-dev spec p10/19: the audit redaction's `WHERE`, a read of the audit rows, not a run.
-        set(&["core-authz/src/flow_launch.rs", "kn-core/src/audit_chain/cli.rs"])
+        // Kn-dev spec p10/19: the touch check's `WHERE` reads the actor's earlier audit rows.
+        set(&[
+            "core-authz/src/flow_launch.rs",
+            "core-metadata/src/touch.rs",
+            "kn-core/src/audit_chain/cli.rs",
+        ])
     );
 }

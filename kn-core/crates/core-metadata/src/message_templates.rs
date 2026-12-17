@@ -256,7 +256,9 @@ pub fn channel_errors(record: &Record, catalog: &ChannelCatalog) -> Vec<FieldErr
         .filter(|(_, schema)| secret(schema))
         .map(|(name, _)| name.as_str())
         .collect();
-    for (channel, parts) in channels {
+    // By name, so the errors' order never follows the document's member order.
+    let ordered: std::collections::BTreeMap<&String, &Value> = channels.iter().collect();
+    for (channel, parts) in ordered {
         let at = format!("channels/{channel}");
         let Some(allowed) = catalog.get(channel).filter(|_| channel != "email") else {
             errors.push(FieldError::new(

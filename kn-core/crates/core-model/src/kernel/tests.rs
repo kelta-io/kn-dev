@@ -236,7 +236,17 @@ fn kernel_matches_reference() {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let at = fields.iter().position(|f| f["name"] == "description").unwrap() + 1;
                 fields.insert(at, icon);
-                // Kn-dev spec p9/03 R13, R14: the tree settings (after `icon`).
+                // Kn-dev spec p10/15 R27, R28: `deprecated` follows `icon`.
+                let deprecated = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "deprecated")
+                    .unwrap()
+                    .clone();
+                expected["fields"].as_array_mut().unwrap().insert(at + 1, deprecated);
+                let at = at + 1;
+                // Kn-dev spec p9/03 R13, R14: the tree settings (after `deprecated`).
                 for (offset, name) in ["treeScope", "treeReads"].into_iter().enumerate() {
                     let tree = added["fields"]
                         .as_array()
@@ -336,6 +346,16 @@ fn kernel_matches_reference() {
                     .clone();
                 let at = fields.iter().position(|f| f["name"] == "required").unwrap() + 1;
                 fields.insert(at, applicable);
+                // Kn-dev spec p10/15 R27, R28: `deprecated` follows `trackHistory`.
+                let deprecated = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "deprecated")
+                    .unwrap()
+                    .clone();
+                let at = fields.iter().position(|f| f["name"] == "trackHistory").unwrap() + 1;
+                fields.insert(at, deprecated);
                 // Kn-dev spec p2/42 C4: `hierarchical` follows `referenceCollectionId`.
                 let hierarchical = added["fields"]
                     .as_array()

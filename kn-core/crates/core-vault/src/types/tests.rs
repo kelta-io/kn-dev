@@ -55,6 +55,7 @@ fn the_embedded_entries_build_the_catalog() {
             "basic-auth",
             "bearer-token",
             "connector-webhook-secret",
+            "fcm-service-account",
             "github-token",
             "oauth2-client-credentials",
             "smtp-login",

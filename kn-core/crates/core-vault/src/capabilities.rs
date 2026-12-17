@@ -378,7 +378,7 @@ mod tests {
                 "a public function that may return a value: {signature}"
             );
         }
-        assert_eq!(public, 3);
+        assert_eq!(public, 4);
         let seal_source = include_str!("seal.rs");
         assert!(seal_source.contains("pub(crate) async fn open_zeroizing("));
         assert!(!seal_source.contains("pub async fn open_zeroizing("));

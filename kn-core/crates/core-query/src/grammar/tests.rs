@@ -508,9 +508,16 @@ fn org_node_is_reserved() {
     let org_node: Vec<&core_model::Field> = collection
         .fields
         .iter()
-        .filter(|f| core_model::tree::RESERVED_NAMES.contains(&f.name()))
+        .filter(|f| f.name() == core_model::tree::ORG_NODE_FIELD)
         .collect();
     assert_eq!(org_node.len(), 1, "one orgNode");
+    // Kn-dev spec p10/08 R36: `erasedAt` is the other reserved name every user collection has.
+    assert!(
+        collection
+            .fields
+            .iter()
+            .any(|f| f.name() == core_model::tree::ERASED_AT_FIELD)
+    );
     assert_eq!(org_node[0].name(), core_model::tree::ORG_NODE_FIELD);
     assert_eq!(org_node[0].column.as_str(), core_model::tree::ORG_NODE_COLUMN);
     // The registry refuses a second declaration of the name on a user collection.

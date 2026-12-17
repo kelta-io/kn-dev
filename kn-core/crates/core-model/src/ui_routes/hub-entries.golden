@@ -4,12 +4,12 @@ core.analytics dataModel
 core.apis automation
 core.approvals automation
 core.auth-methods administration
+core.calendars automation
 core.collections dataModel
 core.components userInterface
 core.config-dictionary dataModel
 core.config-git dataModel
 core.connected-apps administration
-core.calendars automation
 core.connectors automation
 core.credentials administration
 core.document-templates userInterface

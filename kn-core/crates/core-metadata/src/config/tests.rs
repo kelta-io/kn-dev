@@ -25,6 +25,7 @@ fn phase1_types() {
             "approval-processes",
             "auth-methods",
             "calculation-kinds",
+            "channel-providers",
             "collections",
             "components",
             "connected-apps",
@@ -47,10 +48,16 @@ fn phase1_types() {
             "job-types",
             "lifecycles",
             "list-views",
+            "llm-models",
+            "llm-prompts",
+            "llm-protocols",
+            "llm-recordings",
             "member-quotas",
             "message-templates",
             "metrics",
             "node-quotas",
+            "notification-categories",
+            "notification-channels",
             "oidc-providers",
             "org-node-templates",
             "org-node-types",
@@ -74,7 +81,7 @@ fn phase1_types() {
             "ui-slot-assignments",
             "ui-themes",
             "ui-views",
-            "validation-rules"
+            "validation-rules",
         ]
     );
     let fields = types.get("fields").unwrap();

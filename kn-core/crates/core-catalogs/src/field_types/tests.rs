@@ -70,6 +70,7 @@ fn phase_2_entries_build_a_catalog() {
             "ROLLUP_SUMMARY",
             "ROLLUP_SUMMARY_DATE",
             "ROLLUP_SUMMARY_DATETIME",
+            "ROLLUP_SUMMARY_MONEY",
             "STRING",
             "TEXT",
             "URL",

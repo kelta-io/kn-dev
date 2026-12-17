@@ -272,7 +272,9 @@ async fn both_tenant_routes_keep_their_counter() {
 #[test]
 fn metadata_routes_keep_the_api_guest_budget() {
     let routes = package_routes();
-    assert_eq!(routes.iter().filter(|(_, guest)| *guest).count(), 3);
+    assert_eq!(routes.iter().filter(|(_, guest)| *guest).count(), 4);
+    // Kn-dev spec p10/15: the tenant's OpenAPI document is a guest route.
+    assert!(on_guest_route(&routes, "/a/api/openapi.json"));
     assert!(on_guest_route(&routes, "/a/api/records"));
     assert!(on_guest_route(&routes, "/a/api/ui/manifest"));
     assert!(on_guest_route(&routes, "/a/api/collection-definitions/tasks"));

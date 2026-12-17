@@ -254,7 +254,7 @@ mod tests {
     use super::*;
 
     fn keys() -> FieldKeys {
-        FieldKeys::new([7; 32], Vec::new()).unwrap()
+        FieldKeys::ephemeral([7; 32], Vec::new()).unwrap()
     }
 
     fn stored(sealed: &SealedKey, purpose: Purpose) -> Stored<'_> {
@@ -294,7 +294,7 @@ mod tests {
         assert!(matches!(open(&keys, renamed), Err(KeyError::Open(_))));
 
         // Another field key opens nothing.
-        let foreign = FieldKeys::new([8; 32], Vec::new()).unwrap();
+        let foreign = FieldKeys::ephemeral([8; 32], Vec::new()).unwrap();
         assert!(matches!(
             open(&foreign, stored(&sealed, Purpose::ModuleCall)),
             Err(KeyError::Open(_))

@@ -224,6 +224,8 @@ async fn each_region_serves_its_own_row(pool: PgPoolOptions, connect: PgConnectO
             "switch",
             "password",
             "tokens",
+            // Kn-dev spec p10/14: the shell action opens the impersonation dialog for a holder.
+            "impersonate",
             "apps",
             "devices",
             "app",

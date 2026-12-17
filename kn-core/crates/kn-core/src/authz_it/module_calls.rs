@@ -301,7 +301,8 @@ impl Fixture {
     pub(super) async fn new(pool: PgPoolOptions, connect: PgConnectOptions, values: Vec<PlatformValue>) -> Self {
         let tdb = testing::migrated(pool, connect).await;
         let db = tdb.db();
-        let field_keys = testing::test_field_keys();
+        let field_keys = testing::test_field_keys_on(&db);
+        testing::warm_platform(&field_keys).await;
         let mut tx = db.begin_platform("test: module rings").await.unwrap();
         for purpose in Purpose::ALL {
             keys::fill(&mut tx, &field_keys, purpose).await.unwrap();

@@ -593,6 +593,9 @@ fn no_raw_profile_read_for_delegated() {
         // consent for that view; the grant and the setup bit are `false`. `renderUiView` keeps
         // refusing a delegated request.
         "core-authz/src/agent_views.rs",
+        // Kn-dev spec p10/14 R50: `GET /me` on an impersonation token names the staff actor by
+        // display name; the read is the actor's own row, never a permission decision.
+        "core-authz/src/api.rs",
     ];
     let found = crate::field_access::scans::users_of(&[
         "principal::read(",

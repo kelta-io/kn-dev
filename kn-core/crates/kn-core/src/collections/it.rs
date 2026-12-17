@@ -497,6 +497,7 @@ async fn create_collection_then_record(pool: PgPoolOptions, connect: PgConnectOp
             "created_by",
             "updated_at",
             "updated_by",
+            "erased_at",
             "org_node_id"
         ]
     );
@@ -1214,7 +1215,14 @@ async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnect
     exceptions.extend(crate::testing::org_tree_exceptions());
     exceptions.extend(crate::testing::tree_scope_exceptions());
     exceptions.extend(crate::testing::certificate_exceptions());
+    exceptions.extend(crate::testing::data_key_exceptions());
     exceptions.extend(crate::testing::custom_host_exceptions());
+    // A number series' counter is keyed by (tenant, field, scope key), not by an id (spec p10/04 R24).
+    exceptions.push(Exception::new(
+        "auto_number_counter",
+        Convention::Ids,
+        "keyed by the series scope, a text key",
+    ));
     exceptions.push(Exception::new(
         format!("{schema}.order-items"),
         Convention::Names,

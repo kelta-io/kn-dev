@@ -237,7 +237,10 @@ mod tests {
                 "calendar-rules",
                 "calendar-days",
                 "period-schedules",
-                "cutoff-rules"
+                "cutoff-rules",
+                "notification-destinations",
+                "notification-preferences",
+                "notifications"
             ],
             "only the packaged rows that declare it are root-write"
         );
@@ -262,6 +265,8 @@ mod tests {
             "field-definitions",
             // Spec p10/01: a transition is written at the node of the record it moves.
             "record-transitions",
+            // Spec p10/12: a model call is written at the node of its caller.
+            "llm-calls",
         ];
         for name in placed {
             assert_eq!(
