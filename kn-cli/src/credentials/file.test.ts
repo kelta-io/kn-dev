@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -15,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeRuntime } from '../testing/fakes.ts';
 import { fileStore } from './stores.ts';
 
-const ID = 'usr_0TLr49IU7qqqCVaDc5EES6';
+const ID = randomUUID();
 const RECORD = {
   kind: 'oauth',
   accessToken: 'at',

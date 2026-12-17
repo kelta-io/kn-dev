@@ -1453,15 +1453,18 @@ pub(crate) fn unwire(text: &str) -> String {
         let end = i + 26;
         let boundary_before = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
         let boundary_after = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
-        if boundary_before && boundary_after && text.is_char_boundary(i) && text.is_char_boundary(end) {
-            if let Ok((prefix, id)) = kn_wire_id::decode(&text[i..end]) {
-                LEARNED.lock().unwrap().insert(id, prefix.to_string());
-                out.push_str(&text[at..i]);
-                out.push_str(&id.to_string());
-                at = end;
-                i = end;
-                continue;
-            }
+        if boundary_before
+            && boundary_after
+            && text.is_char_boundary(i)
+            && text.is_char_boundary(end)
+            && let Ok((prefix, id)) = kn_wire_id::decode(&text[i..end])
+        {
+            LEARNED.lock().unwrap().insert(id, prefix.to_string());
+            out.push_str(&text[at..i]);
+            out.push_str(&id.to_string());
+            at = end;
+            i = end;
+            continue;
         }
         i += 1;
     }
@@ -1501,17 +1504,19 @@ pub(crate) fn rewire(text: &str) -> String {
         let end = i + 36;
         let before = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-');
         let after = end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'-');
-        if before && after && text.is_char_boundary(i) && text.is_char_boundary(end) {
-            if let Ok(id) = Uuid::parse_str(&text[i..end])
-                && let Some(prefix) = learned.get(&id)
-                && let Some(prefix) = kn_wire_id::Prefix::parse(prefix)
-            {
-                out.push_str(&text[at..i]);
-                out.push_str(&kn_wire_id::encode(prefix, id));
-                at = end;
-                i = end;
-                continue;
-            }
+        if before
+            && after
+            && text.is_char_boundary(i)
+            && text.is_char_boundary(end)
+            && let Ok(id) = Uuid::parse_str(&text[i..end])
+            && let Some(prefix) = learned.get(&id)
+            && let Some(prefix) = kn_wire_id::Prefix::parse(prefix)
+        {
+            out.push_str(&text[at..i]);
+            out.push_str(&kn_wire_id::encode(prefix, id));
+            at = end;
+            i = end;
+            continue;
         }
         i += 1;
     }
@@ -1557,15 +1562,15 @@ pub(crate) fn wire_body(prefixes: &core_model::Prefixes, body: &serde_json::Valu
         match value {
             Value::Object(object) => {
                 let kind = object.get("type").and_then(Value::as_str);
-                if matches!(kind, Some("collections" | "collection-definitions")) {
-                    if let Some(attributes) = object.get_mut("attributes") {
-                        add_id_prefix(attributes);
-                    }
+                if matches!(kind, Some("collections" | "collection-definitions"))
+                    && let Some(attributes) = object.get_mut("attributes")
+                {
+                    add_id_prefix(attributes);
                 }
-                if object.get("configType").and_then(Value::as_str) == Some("collections") {
-                    if let Some(content) = object.get_mut("content") {
-                        add_id_prefix(content);
-                    }
+                if object.get("configType").and_then(Value::as_str) == Some("collections")
+                    && let Some(content) = object.get_mut("content")
+                {
+                    add_id_prefix(content);
                 }
                 if let (Some(Value::String(kind)), Some(Value::String(id))) = (object.get("type"), object.get("id"))
                     && let Ok(parsed) = Uuid::parse_str(id)
