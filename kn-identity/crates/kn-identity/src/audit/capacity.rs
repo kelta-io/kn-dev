@@ -142,6 +142,11 @@ mod tests {
                 "connected-app.secret-deleted",
                 "consent.withdrawn",
                 "federated-identity.unlinked",
+                // Kn-dev spec p10/14 R24: the back-channel logout has no signed-in actor.
+                "federation.backchannel-logout",
+                // Kn-dev spec p10/14 R49: a staff user's opened and ended impersonation.
+                "impersonation.ended",
+                "impersonation.started",
                 "password.changed",
                 "token.dpop-mismatch",
                 "token.reuse-detected",

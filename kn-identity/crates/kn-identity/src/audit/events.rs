@@ -4,10 +4,10 @@ use kn_audit::details::{
     AccountLocked, AccountUnlocked, ActingPrincipalTokenIssued, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked,
     Coalescing, CredentialReset, DelegatedTokenIssued, DelegationSource, DeviceAuthorizationApproved,
     DeviceAuthorizationDenied, DeviceSessionRevoked, EmailVerificationRequested, EmailVerified,
-    FederatedIdentityLinked, FederatedIdentityUnlinked, FederationBackchannelLogout, MfaEnrolled, MfaLocked, MfaReset,
-    PasswordChangeFailed, PasswordChanged, PasswordExpired, PortalSignupCompleted, ServiceTokenIssued,
-    SessionAssignmentSwitched, SessionEnded, SignInFailed, SignInSucceeded, TokenDpopMismatch, TokenReuseDetected,
-    UserSignedOutEverywhere,
+    FederatedIdentityLinked, FederatedIdentityUnlinked, FederationBackchannelLogout, ImpersonationEnded,
+    ImpersonationRefused, ImpersonationStarted, MfaEnrolled, MfaLocked, MfaReset, PasswordChangeFailed,
+    PasswordChanged, PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionAssignmentSwitched,
+    SessionEnded, SignInFailed, SignInSucceeded, TokenDpopMismatch, TokenReuseDetected, UserSignedOutEverywhere,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -221,6 +221,70 @@ pub fn federated_identity_unlinked(
             provider: provider.to_owned(),
             reason: if actor == user { "self" } else { "admin" }.to_owned(),
             sessions_ended,
+        })
+}
+
+/// The `target` of an impersonation event: its grant.
+pub fn impersonation_grant(grant: Uuid) -> Target {
+    Target::new("grant", grant.to_string(), None)
+}
+
+/// What `impersonation.started` names (kn-dev spec p10/14 R49). No token, no `jti`.
+#[derive(Clone, Debug)]
+pub struct ImpersonationOpened {
+    /// The staff user: the event's actor.
+    pub actor: Uuid,
+    /// The impersonated user.
+    pub user: Uuid,
+    /// The impersonation's grant.
+    pub grant: Uuid,
+    /// The stated reason.
+    pub reason: String,
+    /// `read-only` or `read-write`.
+    pub mode: String,
+    /// The target's bound assignment.
+    pub assignment: Uuid,
+    /// When the token expires.
+    pub expires_at: String,
+    /// The token's lifetime.
+    pub ttl_seconds: u32,
+}
+
+/// `impersonation.started` (kn-dev spec p10/14 R49): never coalesced.
+pub fn impersonation_started(opened: &ImpersonationOpened) -> AuditEventBuilder {
+    AuditEvent::builder("impersonation.started")
+        .actor(Actor::user(opened.actor))
+        .user(Some(opened.user))
+        .target(Some(impersonation_grant(opened.grant)))
+        .details(&ImpersonationStarted {
+            reason: opened.reason.clone(),
+            mode: opened.mode.clone(),
+            assignment: opened.assignment,
+            expires_at: opened.expires_at.clone(),
+            ttl_seconds: opened.ttl_seconds,
+        })
+}
+
+/// `impersonation.ended` (kn-dev spec p10/14 R44, R49): `actor` ended it, or the system did
+/// (`None`: the sweep writes the ends nobody asked for).
+pub fn impersonation_ended(actor: Option<Uuid>, user: Uuid, grant: Uuid, reason: &str) -> AuditEventBuilder {
+    AuditEvent::builder("impersonation.ended")
+        .actor(actor.map_or_else(Actor::system, Actor::user))
+        .user(Some(user))
+        .target(Some(impersonation_grant(grant)))
+        .details(&ImpersonationEnded {
+            reason: reason.to_owned(),
+        })
+}
+
+/// `impersonation.refused` (kn-dev spec p10/14 R49): `actor` asked for `user` and the answer was
+/// `reason`, a code. The reason text the actor stated is not kept.
+pub fn impersonation_refused(actor: Uuid, user: Option<Uuid>, reason: &str) -> AuditEventBuilder {
+    AuditEvent::builder("impersonation.refused")
+        .actor(Actor::user(actor))
+        .user(user)
+        .details(&ImpersonationRefused {
+            reason: reason.to_owned(),
         })
 }
 

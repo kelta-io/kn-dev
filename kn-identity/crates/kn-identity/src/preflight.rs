@@ -226,6 +226,14 @@ preflight_route!(
     user_sign_outs => CLAIM_LINKS
 );
 preflight_route!(
+    /// `OPTIONS /{slug}/impersonations` (kn-dev spec p10/14 R39, R42): the list and the request.
+    impersonations => Preflight {
+        methods: "GET, POST",
+        credentials: false,
+        portal: false,
+    }
+);
+preflight_route!(
     /// `OPTIONS /{slug}/device-approvals` (kn-dev spec p8/03 R17).
     device_approvals => CLAIM_LINKS
 );

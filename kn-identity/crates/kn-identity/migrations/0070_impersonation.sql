@@ -10,15 +10,18 @@ ALTER TABLE identity.grant ADD CONSTRAINT grant_source_type_check
 ALTER TABLE identity.grant DROP CONSTRAINT grant_delegation_complete;
 ALTER TABLE identity.grant
     ADD COLUMN source_grant_id uuid,
+    ADD COLUMN impersonation_ended_audited_at timestamptz,
     ADD COLUMN impersonation_mode text CHECK (impersonation_mode IN ('read-only', 'read-write')),
     ADD COLUMN impersonation_reason text
         CHECK (impersonation_reason IS NULL OR char_length(impersonation_reason) BETWEEN 10 AND 500),
     ADD CONSTRAINT grant_delegation_complete CHECK (
         (actor_user_id IS NULL AND source_type IS NULL AND source_ref IS NULL
-            AND source_grant_id IS NULL AND impersonation_mode IS NULL AND impersonation_reason IS NULL)
+            AND source_grant_id IS NULL AND impersonation_mode IS NULL AND impersonation_reason IS NULL
+            AND impersonation_ended_audited_at IS NULL)
         OR (actor_user_id IS NOT NULL AND source_type IN ('access-token', 'pat') AND source_ref IS NOT NULL
             AND actor_user_id <> user_id AND client_id = 'kn-module-host'
-            AND source_grant_id IS NULL AND impersonation_mode IS NULL AND impersonation_reason IS NULL)
+            AND source_grant_id IS NULL AND impersonation_mode IS NULL AND impersonation_reason IS NULL
+            AND impersonation_ended_audited_at IS NULL)
         OR (actor_user_id IS NOT NULL AND source_type = 'impersonation' AND source_ref IS NOT NULL
             AND actor_user_id <> user_id AND client_id = 'kn-impersonation' AND source_grant_id IS NOT NULL
             AND impersonation_mode IS NOT NULL AND impersonation_reason IS NOT NULL)

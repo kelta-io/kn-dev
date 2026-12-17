@@ -1059,6 +1059,18 @@ paths:
   - path: /kn-protocol/openapi/internal/federated-users.yaml
     spec: p9/09
     reason: "the node create and its refusals"
+  - path: /kn-protocol/openapi/internal/impersonation-checks.yaml
+    spec: p10/14
+    reason: "core's one decision of a staff impersonation: who may act as whom, and the refusals"
+  - path: /kn-protocol/schemas/internal/impersonation-check.v1.schema.json
+    spec: p10/14
+    reason: "the body and the allow of that decision"
+  - path: /kn-protocol/openapi/identity/impersonations.yaml
+    spec: p10/14
+    reason: "the route that mints a token acting as another user"
+  - path: /kn-protocol/schemas/identity/impersonation.v1.schema.json
+    spec: p10/14
+    reason: "the request and the resource of that route; its token is shown once"
   - path: /kn-protocol/openapi/identity/oidc.yaml
     spec: p9/09
     reason: "kn-identity's page routes, home-realm discovery and the picker's other-method link among them"

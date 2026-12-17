@@ -1,0 +1,223 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next impersonations
+  version: 1.0.0
+  description: |
+    kn-identity's staff impersonation routes on the issuer base (kn-dev spec p10/14 R39 to R44): a
+    support person opens a short, audited session as another user of the tenant, without that
+    user's credentials. Only a user's code-flow access token (`amr` `oidc`, no `act`) of a
+    first-party client calls these routes; a PAT, a machine token, a connected app's user token, a
+    delegated token and an impersonation token itself are `403`. The routes are tagged
+    `credential-issuance`, so the edge signs the caller's token `jti` and the grant's `auth_time`
+    is read server side (the step-up). Core decides (`openapi/internal/impersonation-checks.yaml`):
+    its refusals keep their status and code. Every answer is `Cache-Control: no-store`. Documents
+    are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`; the resource is
+    `schemas/identity/impersonation.v1.schema.json`.
+paths:
+  /{slug}/impersonations:
+    post:
+      operationId: openImpersonation
+      x-kn-agent: {expose: never, reason: caller-credential}
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      x-kn-tree: {scope: subtree-admin}
+      x-kn-no-location: The token is shown once, in this answer; the only reads are the actor's and a manager's lists, and there is no item read.
+      description: |
+        Opens an impersonation of `user` (R39 to R43). The caller's grant must have signed in within
+        `identity.impersonation.max-auth-age-seconds` (else `403 REAUTHENTICATION_REQUIRED` with
+        `meta.maxAuthAge`). Core's decision (R40) is re-emitted; the target's token (R41) has `act`
+        the caller only, the claim `mode`, no refresh token and an `exp` that is the earlier of the
+        lifetime asked and the caller's own grant's end. Opening one beyond
+        `identity.impersonation.max-concurrent-per-actor` ends the caller's oldest (`superseded`).
+        `impersonation.started` is audited, never coalesced. `201` answers the resource with
+        `meta.token` and `meta.expiresAt`.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/identity/impersonation.v1.schema.json#/$defs/request
+      responses:
+        '201':
+          description: Opened. The token is in `meta.token`, shown once, with no `Location`.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/ImpersonationResource'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: '`INVALID_PAYLOAD`: a malformed body; `IMPERSONATION_MODE_NOT_ALLOWED`: the tenant does not allow the mode.'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller, or the caller's grant has ended.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN` (anything but a user''s code-flow token of a first-party client), `REAUTHENTICATION_REQUIRED`, `IMPERSONATION_NOT_PERMITTED`, `IMPERSONATION_TARGET_INVALID`, `PROFILE_NOT_ASSIGNABLE`.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: The target is no user of the tenant, or is outside the caller's reach.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: '#/components/responses/Error'
+          description: '`IMPERSONATION_DISABLED`.'
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database or core is unavailable; nothing was opened.
+    get:
+      operationId: listImpersonations
+      x-kn-agent: {expose: never, reason: caller-credential}
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      x-kn-tree: {scope: subtree-admin}
+      x-kn-no-location: The list has no item read; each entry is ended by its id and read nowhere else.
+      description: |
+        The caller's own live impersonations, newest first, at most 100 (R42, R56). With
+        `filter[user]=<id>` the live ones made as that user, for a caller core admits on that user
+        (`MANAGE_USERS` with reach, else `404`). No answer holds a token.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - name: filter[user]
+        in: query
+        description: Another user of the tenant, as the target.
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: The live impersonations.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/ImpersonationResource'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: '`INVALID_QUERY`: a filter other than `filter[user]`, or an id that is no UUID.'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: '`filter[user]` names another user and the caller may not manage users.'
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database or core is unavailable.
+  /{slug}/impersonations/{id}:
+    delete:
+      operationId: endImpersonation
+      x-kn-agent: {expose: never, reason: caller-credential}
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      x-kn-tree: {scope: subtree-admin}
+      description: |
+        Ends an impersonation (R44): the staff user ends their own, or a caller core admits on the
+        target ends the target's (`MANAGE_USERS` with reach, else `404`). The grant is revoked with
+        its marker, so the edge refuses the token at once; `impersonation.ended` is audited.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      security:
+      - bearer: []
+      responses:
+        '204':
+          description: Ended.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No such live impersonation, another tenant's, or another user's the caller may not manage.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database or core is unavailable; nothing was ended.
+components:
+  parameters:
+    slug:
+      name: slug
+      in: path
+      required: true
+      schema:
+        type: string
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  responses:
+    Error:
+      description: The JSON:API error document (codes in `errors.yaml`).
+      content:
+        application/vnd.api+json:
+          schema:
+            $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+  schemas:
+    ImpersonationResource:
+      type: object
+      required:
+      - type
+      - id
+      properties:
+        type:
+          const: impersonations
+        id:
+          type: string
+          format: uuid
+          description: The grant's id.
+        attributes:
+          $ref: ../../schemas/identity/impersonation.v1.schema.json#/$defs/attributes
+        relationships:
+          type: object
+        meta:
+          type: object
+          description: Only the `201`'s.
+          properties:
+            token:
+              type: string
+              description: The access token, shown once.
+            expiresAt:
+              type: string
+              format: date-time

@@ -25,6 +25,7 @@ pub mod direct;
 pub mod federation;
 pub mod headless;
 pub mod hosts;
+pub mod impersonation;
 pub mod internal;
 pub mod keys;
 pub mod magic_link;
@@ -325,6 +326,7 @@ pub fn service(
         .background_task(wiring::service_token_cleanup(state.clone()))
         .background_task(wiring::recovery_cleanup(state.clone()))
         .background_task(wiring::sign_in_link_cleanup(state.clone()))
+        .background_task(wiring::impersonation_sweep(state.clone()))
         .background_task(wiring::history_prune(state.clone(), prunes))
         .health_check(wiring::nats_health(nats.clone()))
         .info(wiring::info(&settings, identity.direct_login_allowed));

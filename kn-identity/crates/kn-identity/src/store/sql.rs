@@ -17,6 +17,7 @@ pub mod device;
 pub mod erase;
 pub mod federation;
 pub mod history;
+pub mod impersonation;
 
 /// The user id an unknown login reads, so every attempt reads a credential row (finding 8).
 pub const NO_USER: Uuid = Uuid::from_u128(0);

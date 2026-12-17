@@ -1,0 +1,77 @@
+# kn-core's internal route for the decision of a staff impersonation (kn-dev spec p10/14 R40).
+# kn-identity calls it from `POST I/impersonations` and again from its impersonation sweep
+# (R53). Never routed by the edge (it answers 404 for `/internal/**`). Plain JSON, like every
+# internal route; errors use the JSON:API error envelope of `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal impersonation checks
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time before the body is read; a missing
+    or wrong token answers 401 with no body. The body is at most 4 KiB.
+
+    In one tenant transaction of the URL's tenant, in order (nothing is written):
+
+    1. The setting `identity.impersonation.enabled` is true, else `409 IMPERSONATION_DISABLED`.
+    2. The actor is `ACTIVE` and `INTERNAL` and holds `IMPERSONATE_USERS` (and
+       `IMPERSONATE_USERS_WRITE` for `read-write`) at the bound assignment, whose node is the
+       body's `node`; else `403 IMPERSONATION_NOT_PERMITTED`.
+    3. The mode is in `identity.impersonation.allowed-modes`, else `400
+       IMPERSONATION_MODE_NOT_ALLOWED`.
+    4. The target is `ACTIVE`, `INTERNAL` or `PORTAL`, not the actor, no `SERVICE` user, no grant
+       holder and no holder of either impersonation permission, with a live assignment at a node
+       within the actor's reach; else `403 IMPERSONATION_TARGET_INVALID`. A target outside the
+       actor's reach is `404 NOT_FOUND`, as any record outside reach is.
+    5. The target's profile at the bound assignment is within the actor's ceiling (kn-dev spec p9/07
+       R6, the actor's profile granting), else `403 PROFILE_NOT_ASSIGNABLE` with `meta.reason`.
+paths:
+  /internal/tenants/{tenantId}/impersonation-checks:
+    post:
+      operationId: checkImpersonation
+      summary: Decides whether a staff user may open an impersonation of a user (kn-core).
+      security:
+        - internalToken: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/impersonation-check.v1.schema.json#/$defs/request' }
+      responses:
+        '200':
+          description: Allowed, with the target's binding.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/impersonation-check.v1.schema.json#/$defs/allowed' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { description: A missing or wrong internal token; no body. }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503':
+          description: The database, or a busy lock; `Retry-After`.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.
+  responses:
+    Error:
+      description: The JSON:API error envelope (codes in `errors.yaml`).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

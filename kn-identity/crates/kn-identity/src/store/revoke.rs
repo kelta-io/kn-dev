@@ -66,6 +66,9 @@ pub enum Selector<'a> {
     /// spec p9/09 R34: the method was removed). A tenant-wide method's grants (node the tenant)
     /// never match.
     Method(Uuid),
+    /// One staff impersonation the **lock user is the actor of** (kn-dev spec p10/14 R43, R44):
+    /// its `user_id` is the target, so the actor's lock alone serializes it with the mint.
+    Impersonation(Uuid),
 }
 
 /// Why one access token of a live grant was revoked: the `CHECK` list of
@@ -310,6 +313,10 @@ const UPDATE_SOURCED: &str = "UPDATE identity.grant SET revoked_at = now(), revo
 const UPDATE_IMPERSONATIONS: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
      WHERE tenant_id = $1 AND source_type = 'impersonation' AND source_grant_id = ANY($4) \
      AND actor_user_id = $2 AND revoked_at IS NULL RETURNING id, client_id, user_id";
+/// Kn-dev spec p10/14 R43, R44: one impersonation of which the lock user is the actor.
+const UPDATE_IMPERSONATION: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND actor_user_id = $2 AND source_type = 'impersonation' AND id = $4 \
+     AND revoked_at IS NULL RETURNING id, client_id";
 /// C16: the delegated grants in which the lock user acts, of any caller.
 const UPDATE_ACTING: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
      WHERE tenant_id = $1 AND actor_user_id = $2 AND revoked_at IS NULL RETURNING id, client_id, user_id";
@@ -410,6 +417,7 @@ impl Revocations {
                 base(UPDATE_NODES).bind(ids).bind(cutoffs)
             }
             Selector::Method(id) => base(UPDATE_METHOD).bind(id),
+            Selector::Impersonation(id) => base(UPDATE_IMPERSONATION).bind(id),
         };
         let rows = query.fetch_all(tx.conn()).await?;
         let mut revoked = Vec::with_capacity(rows.len());
@@ -661,7 +669,7 @@ mod tests {
     /// grant's, and p9/12 R50: `0040` again).
     #[test]
     fn reasons_match_the_checks() {
-        let grants = include_str!("../../migrations/0040_user_anonymized.sql");
+        let grants = include_str!("../../migrations/0070_impersonation.sql");
         let tokens = include_str!("../../migrations/0019_org_assignments.sql");
         let check = |migration: &str, name: &str| -> Vec<String> {
             let start = migration.find(name).unwrap_or_else(|| panic!("{name}"));

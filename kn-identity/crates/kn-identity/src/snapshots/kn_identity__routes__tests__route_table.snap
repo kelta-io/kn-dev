@@ -101,5 +101,10 @@ DELETE /{slug}/device-sessions/{id}
 OPTIONS /{slug}/device-sessions/{id}
 POST /{slug}/user-sign-outs
 OPTIONS /{slug}/user-sign-outs
+POST /{slug}/impersonations
+GET /{slug}/impersonations
+OPTIONS /{slug}/impersonations
+DELETE /{slug}/impersonations/{id}
+OPTIONS /{slug}/impersonations/{id}
 POST /{slug}/device-approvals
 OPTIONS /{slug}/device-approvals

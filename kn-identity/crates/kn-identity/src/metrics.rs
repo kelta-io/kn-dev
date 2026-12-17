@@ -25,6 +25,9 @@ pub const FEDERATION_METRICS: [&str; 4] = [
     "kn_identity_federation_backchannel_total",
 ];
 
+/// Staff impersonations by outcome (kn-dev spec p10/14 R58).
+pub const IMPERSONATION_METRIC: &str = "kn_identity_impersonations_total";
+
 /// The client metadata document metrics (kn-dev spec p8/07 C16).
 pub const CLIENT_DOCUMENT_METRICS: [&str; 2] = [
     "kn_identity_client_documents_total",
@@ -50,6 +53,7 @@ struct Instruments {
     links_made: Counter<u64>,
     links_removed: Counter<u64>,
     backchannel: Counter<u64>,
+    impersonations: Counter<u64>,
     refresh: Counter<u64>,
     grants_revoked: Counter<u64>,
     sessions_ended: Counter<u64>,
@@ -181,6 +185,10 @@ fn instruments() -> &'static Instruments {
             backchannel: meter
                 .u64_counter(FEDERATION_METRICS[3])
                 .with_description("Back-channel logout tokens, by outcome (ended, none or a refusal reason)")
+                .build(),
+            impersonations: meter
+                .u64_counter(IMPERSONATION_METRIC)
+                .with_description("Staff impersonations, by outcome (opened, ended or a refusal code)")
                 .build(),
             app_revocations: meter
                 .u64_counter(CONNECTED_APP_METRICS[3])
@@ -347,6 +355,14 @@ pub fn federated_identities_unlinked(reason: &'static str, count: u64) {
 /// refused it. No tenant label.
 pub fn backchannel(outcome: &'static str) {
     instruments().backchannel.add(1, &[KeyValue::new("outcome", outcome)]);
+}
+
+/// One staff impersonation event (kn-dev spec p10/14 R58): `opened`, `ended` or a refusal code.
+/// No label carries a tenant, a user or an actor.
+pub fn impersonation(outcome: &'static str) {
+    instruments()
+        .impersonations
+        .add(1, &[KeyValue::new("outcome", outcome)]);
 }
 
 /// One URL client lookup (kn-dev spec p8/07 C16); `outcome` is one of

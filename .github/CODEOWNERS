@@ -705,6 +705,14 @@
 /kn-protocol/schemas/internal/federated-user.v1.schema.json @cklinker
 # spec p9/09: the node create and its refusals
 /kn-protocol/openapi/internal/federated-users.yaml @cklinker
+# spec p10/14: core's one decision of a staff impersonation: who may act as whom, and the refusals
+/kn-protocol/openapi/internal/impersonation-checks.yaml @cklinker
+# spec p10/14: the body and the allow of that decision
+/kn-protocol/schemas/internal/impersonation-check.v1.schema.json @cklinker
+# spec p10/14: the route that mints a token acting as another user
+/kn-protocol/openapi/identity/impersonations.yaml @cklinker
+# spec p10/14: the request and the resource of that route; its token is shown once
+/kn-protocol/schemas/identity/impersonation.v1.schema.json @cklinker
 # spec p9/09: kn-identity's page routes, home-realm discovery and the picker's other-method link among them
 /kn-protocol/openapi/identity/oidc.yaml @cklinker
 # spec p9/09: combine: how node values of a security setting fold along the path, so a child only tightens

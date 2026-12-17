@@ -226,7 +226,7 @@ async fn acting_principal(state: &Identity, tenant: Uuid, actor: Uuid, install: 
 
 /// (10), and again under the locks: core's `INTERNAL` or `PORTAL` user, `ACTIVE`, read with the
 /// source's assignment, which is live at `at` (kn-dev spec p9/02 R18).
-async fn subject(
+pub(crate) async fn subject(
     state: &Identity,
     tenant: Uuid,
     caller: Uuid,

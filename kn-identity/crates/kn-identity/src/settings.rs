@@ -150,6 +150,31 @@ pub struct Backchannel {
     pub max_age: Duration,
 }
 
+/// Staff impersonation's live knobs (kn-dev spec p10/14 R38). `enabled` is core's to read
+/// (the check refuses `IMPERSONATION_DISABLED`); kn-identity reads the rest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Impersonation {
+    /// `identity.impersonation.enabled`.
+    pub enabled: bool,
+    /// `identity.impersonation.max-ttl-seconds`.
+    pub max_ttl: Duration,
+    /// `identity.impersonation.max-auth-age-seconds`.
+    pub max_auth_age: i64,
+    /// `identity.impersonation.max-concurrent-per-actor`.
+    pub max_concurrent: usize,
+}
+
+/// `identity.impersonation.enabled` (kn-dev spec p10/14 R38).
+pub const IMPERSONATION_ENABLED: &str = "identity.impersonation.enabled";
+/// `identity.impersonation.max-ttl-seconds`.
+pub const IMPERSONATION_MAX_TTL: &str = "identity.impersonation.max-ttl-seconds";
+/// `identity.impersonation.max-auth-age-seconds`.
+pub const IMPERSONATION_MAX_AUTH_AGE: &str = "identity.impersonation.max-auth-age-seconds";
+/// `identity.impersonation.max-concurrent-per-actor`.
+pub const IMPERSONATION_MAX_CONCURRENT: &str = "identity.impersonation.max-concurrent-per-actor";
+/// `identity.impersonation.sweep-seconds` (platform).
+pub const IMPERSONATION_SWEEP: &str = "identity.impersonation.sweep-seconds";
+
 /// The package's definition file.
 pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
 /// The package manifest.
@@ -846,6 +871,21 @@ impl Values {
             max_bytes: usize::try_from(self.get_u64(BACKCHANNEL_MAX_BYTES)).unwrap_or(8192),
             max_age: Duration::from_secs(self.get_u64(BACKCHANNEL_MAX_AGE)),
         }
+    }
+
+    /// `identity.impersonation.*` (kn-dev spec p10/14 R38) at this layer, read live per request.
+    pub fn impersonation(&self) -> Impersonation {
+        Impersonation {
+            enabled: self.get::<bool>(IMPERSONATION_ENABLED),
+            max_ttl: Duration::from_secs(self.get_u64(IMPERSONATION_MAX_TTL)),
+            max_auth_age: i64::try_from(self.get_u64(IMPERSONATION_MAX_AUTH_AGE)).unwrap_or(300),
+            max_concurrent: usize::try_from(self.get_u64(IMPERSONATION_MAX_CONCURRENT)).unwrap_or(1),
+        }
+    }
+
+    /// `identity.impersonation.sweep-seconds` (platform, kn-dev spec p10/14 R44).
+    pub fn impersonation_sweep(&self) -> Duration {
+        Duration::from_secs(self.get_u64(IMPERSONATION_SWEEP))
     }
 
     /// `identity.client-metadata-documents.enabled` (kn-dev spec p8/07 C7).
