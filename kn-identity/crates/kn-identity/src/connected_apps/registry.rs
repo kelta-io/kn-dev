@@ -35,18 +35,19 @@ const RECONCILE_USERS_PER_TX: usize = 100;
 /// The live grants one reconcile query reads.
 const RECONCILE_PAGE: i64 = 1000;
 
-/// One tenant's apps, by `client_id`, and the origins of its active portal apps' redirect URIs
-/// (kn-dev spec p5/11 → CORS), built with the apps, so only the handler changes them (rule 3).
+/// One tenant's apps, by `client_id`, and the origins of its active portal apps' and active public
+/// code-flow apps' redirect URIs (kn-dev spec p5/11 → CORS, spec p10/15 R8), built with the apps,
+/// so only the handler changes them (rule 3).
 #[derive(Clone, Debug, Default)]
 struct TenantApps {
     by_client: HashMap<String, Arc<ConnectedApp>>,
-    portal_origins: BTreeSet<String>,
+    app_origins: BTreeSet<String>,
 }
 
 impl TenantApps {
     fn insert(&mut self, app: ConnectedApp) {
-        if app.is_portal() {
-            self.portal_origins
+        if app.is_portal() || app.is_public_code() {
+            self.app_origins
                 .extend(app.redirect_uris.iter().filter_map(|uri| portal_origin(uri)));
         }
         self.by_client.insert(app.client_id.clone(), Arc::new(app));
@@ -276,11 +277,12 @@ impl ConnectedApps {
             .cloned()
     }
 
-    /// Whether `origin` is the origin of a redirect URI of one of `tenant`'s active portal apps
-    /// (kn-dev spec p5/11 → CORS).
-    pub fn is_portal_origin(&self, tenant: Uuid, origin: &str) -> bool {
+    /// Whether `origin` is the origin of a web redirect URI of one of `tenant`'s active portal
+    /// apps (kn-dev spec p5/11 → CORS) or active public code-flow apps (kn-dev spec p10/15 R8). A
+    /// confidential app's origin is not one: it has a server.
+    pub fn is_app_origin(&self, tenant: Uuid, origin: &str) -> bool {
         self.snapshot()
-            .and_then(|s| s.by_tenant.get(&tenant).map(|t| t.portal_origins.contains(origin)))
+            .and_then(|s| s.by_tenant.get(&tenant).map(|t| t.app_origins.contains(origin)))
             .unwrap_or(false)
     }
 
@@ -317,10 +319,13 @@ pub fn client_of(app: &ConnectedApp) -> Client {
         post_logout_redirect_rule: None,
         post_logout_redirect_uris: Vec::new(),
         refresh_token_cookie: false,
-        first_party: false,
-        require_dpop: false,
+        // Kn-dev spec p10/15 R1-R3: the native options are data on the app's item. A connected
+        // app is never a platform client: every platform-only path (delegation's source, device
+        // approval) reads `settings.platform().client(..)`, which never holds an app (R4).
+        first_party: app.first_party,
+        require_dpop: app.require_dpop,
         device_grant: false,
-        browser_session_bound: true,
+        browser_session_bound: app.browser_session_bound,
         app: Some(AppLink {
             app_id: app.app_id,
             tenant_id: app.tenant_id,
@@ -329,10 +334,13 @@ pub fn client_of(app: &ConnectedApp) -> Client {
             grant_types: app.grant_types.clone(),
             loopback_any_port: !confidential,
             description: app.description.clone(),
+            refresh_idle_seconds: app.refresh_idle_timeout_seconds,
+            refresh_max_age_seconds: app.refresh_max_age_seconds,
         }),
         // Kn-dev spec p5/09 C1: a portal app (kn-dev spec p5/11) is the tenant's own, so its
-        // client asks no consent and its refresh re-checks none (C9), whatever `requireConsent`.
-        consent: app.require_consent && !app.is_portal(),
+        // client asks no consent and its refresh re-checks none (C9), whatever `requireConsent`;
+        // so is a first-party app (kn-dev spec p10/15 R1).
+        consent: app.require_consent && !app.is_portal() && !app.first_party,
         url: None,
     }
 }
@@ -659,6 +667,11 @@ pub(crate) mod tests {
             signup_profile_id: Uuid::nil(),
             signup_profile: "Portal User".into(),
             initiate_login_uri: None,
+            first_party: false,
+            require_dpop: false,
+            browser_session_bound: true,
+            refresh_idle_timeout_seconds: None,
+            refresh_max_age_seconds: None,
         }
     }
 

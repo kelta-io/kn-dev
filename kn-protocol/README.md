@@ -200,7 +200,7 @@ Planned:
 - **Change order:** a protocol change and the code that uses it land in one kn-dev PR: consumers
   read these files in place (kn-dev spec ops/monorepo D6). Only modules outside kn-dev wait for an
   SDK release (D9).
-- **No breaking changes in place:** a breaking change gets a new major version, which ships beside the old one.
+- **No breaking changes in place:** a breaking change gets a new major version, which ships beside the old one. How an installed customer app learns of one (additive changes within a major, the 180-day deprecation, the `Deprecation` and `Sunset` headers) is [`docs/app-profile.md`](docs/app-profile.md) → Deprecation (kn-dev spec p10/15 R26–R29).
 
 ## License
 

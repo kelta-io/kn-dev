@@ -323,6 +323,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:admission/ledger", FLOW),
     ("kn-core:admission/operator", OPERATOR),
     ("kn-core:api_calls/caller", FLOW),
+    ("kn-core:app_registry", BACKGROUND),
     ("kn-core:audit/intake", BACKGROUND),
     ("kn-core:audit/receipts", BACKGROUND),
     ("kn-core:audit_chain/export-expiry", BACKGROUND),

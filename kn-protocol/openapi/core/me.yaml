@@ -24,6 +24,7 @@ paths:
   /api/me:
     get:
       operationId: getMe
+      x-kn-app-surface: true
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
       x-kn-tree: {scope: self}
@@ -55,6 +56,7 @@ paths:
   /api/me/org-assignments:
     get:
       operationId: listMyOrgAssignments
+      x-kn-app-surface: true
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
       x-kn-tree: {scope: self}
@@ -86,6 +88,7 @@ paths:
   /api/me/permissions:
     get:
       operationId: getMyPermissions
+      x-kn-app-surface: true
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
       x-kn-tree: {scope: self}

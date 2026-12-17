@@ -145,9 +145,10 @@ pub struct Assertion {
     /// resource route. Core admits such a caller as a delegation source only when it equals the
     /// route's own resource URI (C6).
     pub resource: Option<String>,
-    /// `capp`: the connected app's client id an `app` caller's token was issued to, on a route
-    /// tagged `credential-source` only (kn-dev spec p6/09 C2: a bulk job records the app that
-    /// created it, and each batch checks the app is still active). Present only with `amr` `app`.
+    /// `capp`: the connected app's client id an `app` caller's token was issued to, on every
+    /// route the edge forwards for an `app` token (kn-dev spec p10/15 R15: core's per-app budget
+    /// and the realtime handshake key on it; p6/09 C2: a bulk job records the app that created
+    /// it, and each batch checks the app is still active). Present only with `amr` `app`.
     pub app: Option<String>,
     /// `cip`: the client address the edge resolved (spec p2/11 C16); `None` when it resolved
     /// none. The only address audit and admission may use: `X-Forwarded-For` is outside the
@@ -583,10 +584,21 @@ impl Verifier {
             return Err(AssertionError::TargetMismatch);
         }
 
-        // 14. The credential claims (spec p2/02 E10, kn-dev spec p5/01 C13, p8/07 C6): `cexp` with
-        // `cjti` and amr `oidc`, or amr `app` with `rsrc` (a resource token on its route), or
-        // `cexp` with `cpid` and amr `pat`; `rsrc` needs amr `app` and `cjti`; anything else is
-        // malformed.
+        // 14. The credential claims (spec p2/02 E10, kn-dev spec p5/01 C13, p8/07 C6, p10/15 R12):
+        // `cexp` with `cjti` and amr `oidc`, or amr `app` with `rsrc` (a resource token on its
+        // route) or with `rk` `ws` (a first-party app's token on a `ws` route), or `cexp` with
+        // `cpid` and amr `pat`; `rsrc` needs amr `app` and `cjti`; `rk` is `ws`, needs amr `app`
+        // and `cjti`; anything else is malformed.
+        let ws_route = match claims.rk.as_deref() {
+            None => false,
+            Some("ws") => {
+                if amr != Some(Amr::App) || claims.cjti.is_none() {
+                    return Err(AssertionError::Malformed("rk needs amr app and cjti"));
+                }
+                true
+            }
+            Some(_) => return Err(AssertionError::Malformed("rk is not a route kind")),
+        };
         let resource = match claims.rsrc {
             None => None,
             Some(rsrc) => {
@@ -602,10 +614,10 @@ impl Verifier {
         let credential = match (claims.cexp, claims.cjti, claims.cpid) {
             (None, None, None) => None,
             (Some(expires_at), Some(jti), None) => {
-                let admitted = amr == Some(Amr::Oidc) || (amr == Some(Amr::App) && resource.is_some());
+                let admitted = amr == Some(Amr::Oidc) || (amr == Some(Amr::App) && (resource.is_some() || ws_route));
                 if !admitted {
                     return Err(AssertionError::Malformed(
-                        "cexp and cjti need amr oidc, or amr app with rsrc",
+                        "cexp and cjti need amr oidc, or amr app with rsrc or on a ws route",
                     ));
                 }
                 if expires_at < 0 || jti.is_empty() || jti.len() > 128 {
@@ -717,6 +729,7 @@ struct Claims {
     cpid: Option<String>,
     rsrc: Option<String>,
     capp: Option<String>,
+    rk: Option<String>,
     cip: Option<String>,
     hnid: Option<String>,
     jti: Option<String>,
@@ -1014,6 +1027,41 @@ pub mod testing {
                 "htm": method,
                 "htu": path_and_query,
                 "capp": client_id,
+            }))
+        }
+
+        /// A `ws` route's assertion by a first-party app's token (kn-dev spec p10/15 R12): `amr`
+        /// `app` with `capp`, `cexp`, `cjti` and `rk` `ws`; `token` is the access token's
+        /// `(exp, jti)`.
+        #[allow(clippy::too_many_arguments)]
+        pub fn for_ws_with_app(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Uuid,
+            method: &str,
+            path_and_query: &str,
+            token: (i64, &str),
+            client_id: &str,
+        ) -> String {
+            let (token_expires_at, token_jti) = token;
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            self.sign_request(json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "sub": subject.to_string(),
+                "amr": "app",
+                "htm": method,
+                "htu": path_and_query,
+                "cexp": token_expires_at,
+                "cjti": token_jti,
+                "capp": client_id,
+                "rk": "ws",
             }))
         }
 
@@ -1333,7 +1381,7 @@ mod tests {
     /// Kn-dev spec p6/09 C2: `capp` is read back as signed, only with `amr` `app`, and is a client
     /// id; every other assertion has none.
     #[test]
-    fn capp_needs_app() {
+    fn capp_needs_amr_app() {
         let (signer, verifier) = setup();
         let client = "kca_01jz0000000000000000000000";
         let token = signer.for_request_with_app(AUD, tenant(), user(), "GET", PATH, client);
@@ -1367,6 +1415,94 @@ mod tests {
         }
         let plain = verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
         assert_eq!(plain.app, None);
+    }
+
+    /// Kn-dev spec p10/15 R12: a first-party app's token on a `ws` route carries `cexp`, `cjti` and
+    /// `rk` `ws` beside `capp`, and is read back as the socket's credential.
+    #[test]
+    fn app_with_ws_route_admits_cexp_and_cjti() {
+        let (signer, verifier) = setup();
+        let client = "kca_01jz0000000000000000000000";
+        let token = signer.for_ws_with_app(AUD, tenant(), user(), "GET", PATH, (NOW + 600, "jti-1"), client);
+        let assertion = verifier
+            .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
+            .unwrap();
+        assert_eq!(assertion.amr, Some(Amr::App));
+        assert_eq!(assertion.app.as_deref(), Some(client));
+        assert_eq!(
+            assertion.credential,
+            Some(Credential::AccessToken {
+                expires_at: NOW + 600,
+                jti: "jti-1".into()
+            })
+        );
+    }
+
+    /// Kn-dev spec p10/15 R12: `cexp` and `cjti` on `amr` `app` without `rsrc` and not on a `ws`
+    /// route, and an `rk` that is not `ws` or has no `app` caller, stay malformed.
+    #[test]
+    fn app_on_a_non_ws_route_with_cexp_is_malformed() {
+        let (signer, verifier) = setup();
+        let app = with(
+            with(with(claims(), "amr", json!("app")), "cexp", json!(NOW + 600)),
+            "cjti",
+            json!("j"),
+        );
+        let cases = [
+            ("no rk", app.clone()),
+            ("rk is not ws", with(app.clone(), "rk", json!("sse"))),
+            (
+                "rk with oidc",
+                with(with(app.clone(), "amr", json!("oidc")), "rk", json!("ws")),
+            ),
+            ("rk without cjti", {
+                let mut c = with(app.clone(), "rk", json!("ws"));
+                c.as_object_mut().unwrap().remove("cjti");
+                c
+            }),
+        ];
+        for (name, claims) in cases {
+            assert!(
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&claims), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
+                "{name}"
+            );
+        }
+        assert!(verify_at(&verifier, &signer.sign_claims(&with(app, "rk", json!("ws"))), NOW).is_ok());
+    }
+
+    /// Kn-dev spec p10/15 R12: what an older parser does with an `app` `cexp` and `cjti` that lack
+    /// `rsrc` (it knows no `rk`) is what this parser does without `rk`: it refuses, which fails
+    /// closed during the rollout (SDK release, consumers, edge, then identity).
+    #[test]
+    fn an_older_parser_refuses_it() {
+        let (signer, verifier) = setup();
+        let claims = with(
+            with(with(claims(), "amr", json!("app")), "cexp", json!(NOW + 600)),
+            "cjti",
+            json!("j"),
+        );
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&claims), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
+    }
+
+    /// Kn-dev spec p10/15 R15: `capp` goes only with `amr` `app`, on any route.
+    #[test]
+    fn capp_needs_amr_app_on_every_route() {
+        let (signer, verifier) = setup();
+        let claims = with(
+            with(claims(), "amr", json!("oidc")),
+            "capp",
+            json!("kca_01jz0000000000000000000000"),
+        );
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&claims), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
     }
 
     /// Kn-dev spec p8/07 C5: `rsrc` needs `amr` `app` and `cjti`.

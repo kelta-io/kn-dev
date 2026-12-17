@@ -405,6 +405,7 @@ where
         let inner = &self.inner;
         let identity = inner.gate.identify(head).await?;
         let (credential, jti, user) = socket_holder(&inner.gate, &identity)?;
+        inner.gate.admit_socket(&identity)?;
         let decided = read_decisions(&inner.gate, &inner.engine, &inner.db, &identity, &[], API_ACCESS).await?;
         if !decided.holds {
             return Err(ApiError::new(

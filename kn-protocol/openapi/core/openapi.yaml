@@ -1,0 +1,71 @@
+# The tenant's own OpenAPI document (kn-dev spec p10/15 R19-R25): the collections the caller may
+# use and the platform operations an app calls, in the standard format Swift, Kotlin or any
+# generator reads. Not JSON:API: the media type is OpenAPI's. Codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next tenant OpenAPI document
+  version: 1.0.0
+  description: |
+    Served by kn-core under the edge's `/<slug>` prefix. Generated per request from the same
+    collection definitions as `GET /api/collection-definitions`, through the same permission and
+    field-security filters (R22), so it describes exactly what the caller may use; it holds no
+    record, setting value, secret, org node id or other tenant's name (R25).
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/openapi.json:
+    get:
+      operationId: getTenantOpenApi
+      x-kn-agent: {expose: never, reason: platform}
+      x-kn-jsonapi: false
+      x-kn-standard: OpenAPI 3.1 (a description of the API, not a resource)
+      x-kn-caller: member
+      x-kn-tree: {scope: self}
+      summary: The tenant's OpenAPI 3.1 document, as the caller may use it.
+      description: |
+        Needs `API_ACCESS` (any signed-in user, portal users and an `app` token included).
+        `Content-Type: application/vnd.oai.openapi+json;version=3.1.0`; `406` for an `Accept` that
+        excludes it and `application/json`. For every data collection the caller may read: its
+        record operations (writes only as the caller's permissions allow), a schema built from the
+        collection's `schema` with the field-security view, relationships, the list parameters and
+        `x-kn-validation-rules` (names and `errorField`, never a formula or a message); the
+        operations of this contract tagged `x-kn-app-surface`; the `Error` schema with the catalog's
+        codes. `info.version` is `<contract major>+<definition version>` (R21); `ETag` is that
+        value and `If-None-Match` answers `304`. `?collection=<name>` (repeatable) narrows the
+        document, `404 COLLECTION_NOT_FOUND` for a collection the caller cannot read. Past the
+        platform setting `core.openapi.max-bytes` the answer is `413 OPENAPI_TOO_LARGE`.
+      parameters:
+        - name: collection
+          in: query
+          required: false
+          schema: { type: string }
+          explode: true
+        - name: If-None-Match
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: The document.
+          headers:
+            ETag: { schema: { type: string } }
+            Cache-Control: { schema: { type: string, const: 'private, max-age=0, must-revalidate' } }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.oai.openapi+json;version=3.1.0:
+              schema: { type: object }
+            application/json:
+              schema: { type: object }
+        '304':
+          description: The caller's `If-None-Match` is the current definition version.
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }

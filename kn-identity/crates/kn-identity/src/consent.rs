@@ -915,6 +915,8 @@ pub(crate) mod tests {
                 grant_types: vec!["authorization_code".into()],
                 loopback_any_port: false,
                 description: None,
+                refresh_idle_seconds: None,
+                refresh_max_age_seconds: None,
             }),
             consent,
             url: None,

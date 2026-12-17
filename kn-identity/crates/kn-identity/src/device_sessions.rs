@@ -152,12 +152,14 @@ fn user_filter(params: &QueryParams, caller: Uuid) -> Result<Uuid, ErrorObject> 
     }
 }
 
-/// The first-party client of a row, if it is one.
-fn listed_client(state: &Identity, row: &DeviceSession) -> Option<crate::clients::Client> {
+/// The first-party client of a row, if it is one: a platform client, or an active connected app
+/// of the tenant with `firstParty` (kn-dev spec p10/15 R1).
+fn listed_client(state: &Identity, tenant: Uuid, row: &DeviceSession) -> Option<crate::clients::Client> {
     state
         .settings
         .platform()
         .client(&row.client_id)
+        .or_else(|| state.connected_apps.client(tenant, &row.client_id))
         .filter(|c| c.first_party)
 }
 
@@ -243,7 +245,7 @@ pub async fn list(
         let built: Result<Vec<Value>, _> = rows
             .iter()
             .filter_map(|row| {
-                let client = listed_client(&state, row)?;
+                let client = listed_client(&state, ctx.id(), row)?;
                 Some(resource(&ctx, row, &client.name, current == Some(row.id), fields.as_ref()).build())
             })
             .collect();
@@ -276,7 +278,7 @@ async fn visible(
     let current = current_grant(&mut tx, caller).await?;
     tx.commit().await.map_err(storage)?;
     let row = row.ok_or_else(not_found)?;
-    let client = listed_client(state, &row).ok_or_else(not_found)?;
+    let client = listed_client(state, ctx.id(), &row).ok_or_else(not_found)?;
     if row.user_id != caller.user {
         admit(state, ctx, row.user_id).await?;
     }

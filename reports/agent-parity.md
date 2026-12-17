@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-381 operations, 115 system collections.
+381 operations, 116 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -805,6 +805,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | cutoff-rules | data | yes | plan |  | Calendar data decides when scheduled work runs and when records stop changing: an agent drafts changes a person approves (kn-dev spec p10/20 R4). |
 | data-snapshots (read-only) | log | yes | never | platform | The capture route and the flow tool snapshot.capture write a snapshot in the capture's own transaction; POST /api/data-snapshots captures one (kn-dev spec p10/07 R8). |
 | decision-tables | config | yes | plan |  | A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17). |
+| defined-value-revalidation-results (read-only) | log | yes | never | platform | A re-validation run records the records it could not move. |
 | document-assets | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | document-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | egress-hosts | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |

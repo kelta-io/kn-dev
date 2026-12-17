@@ -11,6 +11,7 @@ pub mod etag;
 pub mod extension;
 pub mod field_gate;
 pub mod jsonapi;
+pub mod openapi;
 pub mod record_meta;
 pub mod record_scope;
 pub mod records;

@@ -281,7 +281,7 @@ pub fn portal_cors(
     } else if state.hosts.is_origin_of(tenant, origin) {
         // Kn-dev spec p9/10 R28: a custom host of this tenant is an origin as a listed one is.
         cors(request, &[origin.to_owned()], credentials, response);
-    } else if state.connected_apps.is_portal_origin(tenant, origin) {
+    } else if state.connected_apps.is_app_origin(tenant, origin) {
         cors(request, &[origin.to_owned()], false, response);
     }
 }

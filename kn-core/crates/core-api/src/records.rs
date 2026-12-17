@@ -420,6 +420,17 @@ pub trait Gate: Send + Sync + 'static {
     /// E10); `None` on every other request.
     fn credential(&self, identity: &Self::Identity) -> Option<Credential>;
 
+    /// Whether the caller may open the realtime socket at all, beyond holding `API_ACCESS` (kn-dev
+    /// spec p10/15 R13): an `oidc` caller may; an `app` caller only when its app is active and has
+    /// `realtime`; any other method is `403 FORBIDDEN`. The default admits every caller.
+    ///
+    /// # Errors
+    ///
+    /// `403` for a caller the socket refuses.
+    fn admit_socket(&self, _identity: &Self::Identity) -> Result<(), ApiError> {
+        Ok(())
+    }
+
     /// The actor the caller's writes stamp; `None` for a caller who may not write at all (an
     /// anonymous caller an access hook admitted for a read), which answers `401`.
     fn actor(&self, caller: &Self::Caller) -> Option<Actor>;

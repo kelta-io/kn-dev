@@ -158,8 +158,9 @@ impl Identity {
         self.resource.as_deref()
     }
 
-    /// The assertion's `capp` (kn-dev spec p6/09 C2): the client id of the connected app whose
-    /// token made the request, signed only on a `credential-source` route; `None` otherwise.
+    /// The assertion's `capp` (kn-dev spec p6/09 C2, p10/15 R15): the client id of the connected
+    /// app whose token made the request, signed on every route for an `app` token; `None`
+    /// otherwise.
     pub fn assertion_app(&self) -> Option<&str> {
         self.app.as_deref()
     }
@@ -225,10 +226,18 @@ pub enum RecordCaller {
 pub struct RecordGate {
     auth: Authenticator,
     db: Db,
+    apps: Option<Arc<dyn AppRealtime>>,
     authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
     settings: Option<kn_settings::Settings>,
     preparation: Option<Arc<kn_db::SecurityPreparationAuthority>>,
     views: Option<Arc<crate::views::Views>>,
+}
+
+/// Core's own view of the connected apps that may open the realtime socket (kn-dev spec p10/15
+/// R13), changed only in its `ConfigChanged` handler (rule 3).
+pub trait AppRealtime: Send + Sync {
+    /// Whether `client_id` is an active connected app of `tenant` with `realtime: true`.
+    fn admits(&self, tenant: kn_db::TenantId, client_id: &str) -> bool;
 }
 
 impl std::fmt::Debug for RecordGate {
@@ -243,11 +252,20 @@ impl RecordGate {
         Self {
             auth,
             db,
+            apps: None,
             authorization: None,
             settings: None,
             preparation: None,
             views: None,
         }
+    }
+
+    /// The registry of apps that may open the realtime socket (kn-dev spec p10/15 R13). Without
+    /// one no `app` caller opens it.
+    #[must_use]
+    pub fn with_apps(mut self, apps: Arc<dyn AppRealtime>) -> Self {
+        self.apps = Some(apps);
+        self
     }
 
     /// P5 (spec p2/24 §4): every authenticated request decides on a bundle at least as new as
@@ -1064,6 +1082,27 @@ impl Gate for RecordGate {
 
     fn credential(&self, identity: &Identity) -> Option<Credential> {
         identity.credential.clone()
+    }
+
+    fn admit_socket(&self, identity: &Identity) -> Result<(), ApiError> {
+        match identity.amr {
+            Some(kn_service::assertion::Amr::Oidc) => Ok(()),
+            // Kn-dev spec p10/15 R13: an app's token opens the socket only when its app is active
+            // and has `realtime`; the assertion's `capp` names it.
+            Some(kn_service::assertion::Amr::App)
+                if identity
+                    .app
+                    .as_deref()
+                    .is_some_and(|client| self.apps.as_ref().is_some_and(|a| a.admits(identity.tenant.id, client))) =>
+            {
+                Ok(())
+            }
+            _ => Err(ApiError::new(
+                axum::http::StatusCode::FORBIDDEN,
+                "FORBIDDEN",
+                "This credential may not open the realtime socket",
+            )),
+        }
     }
 
     fn refresh_identity<'a>(&'a self, identity: &'a Identity) -> BoxFuture<'a, Result<Option<Identity>, ApiError>> {

@@ -598,7 +598,10 @@ pub const MAX_PAGE: i64 = 500;
 
 /// The columns of a row. The portal fields (kn-dev spec p5/11, `connected-app.v1` v1.1) are one
 /// `jsonb`: `signupProfileId` and `signupProfile` are the named profile's, or the built-in
-/// `Portal User`'s when the app names none.
+/// `Portal User`'s when the app names none. Kn-dev spec p10/15 (`connected-app.v1` v1.2) adds the
+/// customer-app members kn-identity maps onto its client: `firstParty`, `requireDpop`,
+/// `browserSessionBound` and the two refresh limits (`realtime` and `rateLimitPerMinute` are core's
+/// own).
 macro_rules! columns {
     () => {
         "SELECT a.id, a.client_id, a.name, a.display_name, a.description, a.require_consent, \
@@ -606,7 +609,10 @@ macro_rules! columns {
      a.principal_id, to_char(a.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
      jsonb_build_object('signInLinks', a.sign_in_links, 'selfSignup', a.self_signup, \
      'signupProfileId', p.id, 'signupProfile', coalesce(a.signup_profile, 'Portal User'), \
-     'initiateLoginUri', a.initiate_login_uri) \
+     'initiateLoginUri', a.initiate_login_uri, 'firstParty', a.first_party, 'requireDpop', a.require_dpop, \
+     'browserSessionBound', a.browser_session_bound, \
+     'refreshIdleTimeoutSeconds', a.refresh_idle_timeout_seconds, \
+     'refreshMaxAgeSeconds', a.refresh_max_age_seconds) \
      FROM connected_app a LEFT JOIN profile p ON p.tenant_id = a.tenant_id \
      AND p.name = coalesce(a.signup_profile, 'Portal User')"
     };

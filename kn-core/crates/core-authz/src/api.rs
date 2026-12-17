@@ -333,6 +333,8 @@ const TENANT_VIEW_LIST: Policy = Policy::new().page();
 const DEFINITION: Policy = Policy::new().include().fields();
 /// `GET /api/collection-definitions` (spec p2/10 K5): every family.
 const DEFINITIONS: Policy = Policy::new().include().fields().sort().page().filter();
+/// `GET /api/openapi.json` (kn-dev spec p10/15): the repeatable `collection` narrowing.
+const OPENAPI: Policy = Policy::new().params(&["collection"]);
 /// Every other route: no parameter.
 const NONE: Policy = Policy::NONE;
 
@@ -486,6 +488,7 @@ where
             &NONE,
             enveloped(collections::define),
         )
+        .get_api("/{slug}/api/openapi.json", &OPENAPI, enveloped(collections::openapi))
         .get_api(
             "/{slug}/api/collection-definitions/{name}",
             &DEFINITION,

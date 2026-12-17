@@ -2092,6 +2092,40 @@ codes:
     source: pointer
     since: p5/11
     description: "A connected app with a `signupProfile` and `selfSignup` false (kn-dev spec p5/11). `source.pointer` is `/data/attributes/signupProfile`."
+  - code: FIRST_PARTY_NEEDS_PUBLIC_CODE
+    status: 400
+    title: Bad Request
+    detail: "firstParty needs a public app with authorization_code"
+    source: pointer
+    since: p10/15
+    description: "A connected app with `firstParty: true` that is not `clientType: public` with `authorization_code` (kn-dev spec p10/15 R1). `source.pointer` is `/data/attributes/firstParty`."
+  - code: REQUIRE_DPOP_NEEDS_PUBLIC_REFRESH
+    status: 400
+    title: Bad Request
+    detail: "requireDpop needs a public app with authorization_code and refresh_token"
+    source: pointer
+    since: p10/15
+    description: "A connected app with `requireDpop: true` that is not a public app with `authorization_code` and `refresh_token` (kn-dev spec p10/15 R2). `source.pointer` is `/data/attributes/requireDpop`."
+  - code: SESSION_UNBOUND_NEEDS_DPOP
+    status: 400
+    title: Bad Request
+    detail: "A grant that is not tied to a browser session needs requireDpop"
+    source: pointer
+    since: p10/15
+    description: "A connected app with `browserSessionBound: false` and `requireDpop` false (kn-dev spec p10/15 R3, p8/03 R2). `source.pointer` is `/data/attributes/browserSessionBound`."
+  - code: REALTIME_NEEDS_FIRST_PARTY
+    status: 400
+    title: Bad Request
+    detail: "realtime needs firstParty"
+    source: pointer
+    since: p10/15
+    description: "A connected app with `realtime: true` and `firstParty` false (kn-dev spec p10/15 R11). `source.pointer` is `/data/attributes/realtime`."
+  - code: OPENAPI_TOO_LARGE
+    status: 413
+    title: Payload Too Large
+    detail: "The tenant OpenAPI document is over the size cap"
+    since: p10/15
+    description: "`GET /api/openapi.json` would exceed the platform setting `core.openapi.max-bytes` (kn-dev spec p10/15 R23). `meta.hint` says to request one collection with `?collection=<name>`."
   - code: INITIATE_LOGIN_URI
     status: 400
     title: Bad Request

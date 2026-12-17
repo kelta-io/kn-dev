@@ -650,14 +650,10 @@ impl Verified {
         }
     }
 
-    /// The `capp` an `app` caller's assertion signs on `route`: its client id, on a
-    /// `credential-source` route only (kn-dev spec p6/09 C2).
-    fn app(&self, route: &Route) -> Option<&str> {
-        if self.amr == AMR_APP && names_credential(route) {
-            self.app.as_deref()
-        } else {
-            None
-        }
+    /// The `capp` an `app` caller's assertion signs: its client id, on every route (kn-dev spec
+    /// p10/15 R15; before it, on a `credential-source` route only, p6/09 C2).
+    fn app(&self, _route: &Route) -> Option<&str> {
+        if self.amr == AMR_APP { self.app.as_deref() } else { None }
     }
 }
 
@@ -1681,6 +1677,9 @@ impl Edge {
                 // (spec p4/06 C10) carry `cexp` and `cjti`; an acting route carries the source
                 // credential (spec p5/01 C13).
                 credential: verified.as_ref().and_then(|v| v.credential(route)),
+                // Kn-dev spec p10/15 R12: an `app` token's stream credential is admitted by the
+                // service only on a `ws` route, so the assertion says it is one.
+                ws_app: route.kind == Kind::Ws && verified.as_ref().is_some_and(|v| v.amr == AMR_APP),
                 // Kn-dev spec p8/07 C5: the resource URI this route's 6a checked.
                 resource: verified.as_ref().and_then(|v| v.resource.as_deref()),
                 // Kn-dev spec p6/09 C2: an `app` caller's client id on a `credential-source` route.
@@ -2175,13 +2174,12 @@ impl Edge {
             return Err(refused("delegated-module-route", EdgeError::AccessDenied));
         }
         let resource_token = token.resource.is_some();
-        if auth_method == AuthMethod::App
-            && !resource_token
-            && (ws || route.kind == Kind::Sse || route.acts_for.is_some())
-        {
-            // Kn-dev spec p5/08 C17: an app's user token never opens the realtime socket nor a
-            // stream, and never makes a module act for the user: no assertion names its
-            // credential (kn-service pairs `cjti` with `oidc`, or with `app` and `rsrc`). On a
+        if auth_method == AuthMethod::App && !resource_token && (route.kind == Kind::Sse || route.acts_for.is_some()) {
+            // Kn-dev spec p5/08 C17: an app's user token never opens a stream (but the realtime
+            // socket, spec p10/15 R12: core decides from `capp` whether the app admits it) and
+            // never makes a module act for the user: no assertion names its credential
+            // (kn-service pairs `cjti` with `oidc`, with `app` and `rsrc`, or with `app` and `rk`
+            // `ws`). On a
             // resource route an `app` token must be a resource token of that route (kn-dev spec
             // p8/07 C5): check 6a admitted one only there, and every resource route acts for its
             // caller.
@@ -2300,7 +2298,7 @@ impl Edge {
             actor,
             // A resource token is named by its `exp` and `jti` beside `rsrc` (kn-dev spec p8/07
             // C5); any other `app` token by nothing.
-            held: if actor.is_some() || (auth_method == AuthMethod::App && !resource_token) {
+            held: if actor.is_some() || (auth_method == AuthMethod::App && !resource_token && !ws) {
                 Held::Delegated
             } else {
                 Held::AccessToken {

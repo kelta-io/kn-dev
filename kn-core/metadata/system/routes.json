@@ -30,6 +30,22 @@
       "responseHeaders": "cacheable"
     },
     {
+      "id": "core.api.openapi",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/openapi.json",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "guest",
+      "permission": "API_ACCESS",
+      "responseHeaders": "cacheable"
+    },
+    {
       "id": "core.api.definition",
       "base": "root",
       "tenant": true,

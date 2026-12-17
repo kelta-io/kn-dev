@@ -257,6 +257,60 @@ fn portal_field_refusals() {
     assert!(codes(&own).is_empty(), "{:?}", codes(&own));
 }
 
+fn customer_app() -> Value {
+    json!({
+        "name": "mobile",
+        "clientType": "public",
+        "grantTypes": ["authorization_code", "refresh_token"],
+        "redirectUris": ["com.example.app:/cb"],
+        "scopes": ["openid", "api"],
+        "accessTokenTtlSeconds": 900,
+        "active": true,
+        "permissions": {},
+    })
+}
+
+/// Kn-dev spec p10/15 R1, R2, R3, R11: the customer-app members, one refusal per code at its
+/// pointer; a valid first-party, DPoP-bound, realtime app has none.
+#[test]
+fn first_party_validation() {
+    let pair = |field: &str, code: &str| vec![(field.to_owned(), code.to_owned())];
+    let mut ok = customer_app();
+    ok["firstParty"] = json!(true);
+    ok["requireDpop"] = json!(true);
+    ok["browserSessionBound"] = json!(false);
+    ok["realtime"] = json!(true);
+    ok["rateLimitPerMinute"] = json!(600);
+    assert!(codes(&record(ok)).is_empty());
+
+    // R1: a confidential or machine-only app is no first-party app.
+    let mut machine_first = machine();
+    machine_first["firstParty"] = json!(true);
+    assert_eq!(
+        codes(&record(machine_first)),
+        pair("firstParty", FIRST_PARTY_NEEDS_PUBLIC_CODE)
+    );
+    // R2: DPoP needs the public refresh grant.
+    let no_refresh = with(customer_app(), "grantTypes", json!(["authorization_code"]));
+    let mut no_refresh = no_refresh;
+    no_refresh.insert("requireDpop".into(), json!(true));
+    assert_eq!(
+        codes(&no_refresh),
+        pair("requireDpop", REQUIRE_DPOP_NEEDS_PUBLIC_REFRESH)
+    );
+    // R3: an unbound session needs DPoP.
+    assert_eq!(
+        codes(&with(customer_app(), "browserSessionBound", json!(false))),
+        pair("browserSessionBound", SESSION_UNBOUND_NEEDS_DPOP)
+    );
+    assert!(codes(&with(customer_app(), "browserSessionBound", json!(true))).is_empty());
+    // R11: realtime needs firstParty.
+    assert_eq!(
+        codes(&with(customer_app(), "realtime", json!(true))),
+        pair("realtime", REALTIME_NEEDS_FIRST_PARTY)
+    );
+}
+
 /// Kn-dev spec p5/11: `initiateLoginUri` is `https` (or loopback `http`), without fragment or
 /// userinfo, at a redirect URI's origin, at most 2000 characters.
 #[test]

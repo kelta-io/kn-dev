@@ -5,6 +5,7 @@ kn-apple/Sources/KeltaKit/Resources/catalog-messages.json
 kn-apple/Sources/KeltaKit/Resources/catalog-shell.json
 kn-cli/src/commands/agent-tools.json
 kn-cli/src/commands/mcp/mcp-clients.json
+kn-core/crates/core-authz/app-surface.json
 kn-core/crates/core-authz/tree-operations.json
 kn-core/crates/core-query/date-range-presets.json
 kn-core/crates/core-query/date-range-vectors

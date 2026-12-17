@@ -75,6 +75,7 @@ GET /{slug}/api/admin/platform-admins/{id}
 DELETE /{slug}/api/admin/platform-admins/{id}
 GET /{slug}/api/collection-definitions
 POST /{slug}/api/collection-definitions
+GET /{slug}/api/openapi.json
 GET /{slug}/api/collection-definitions/{name}
 GET /{slug}/api/admin/config/types
 GET /{slug}/api/admin/config/types/{type}

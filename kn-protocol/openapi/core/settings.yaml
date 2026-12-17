@@ -42,6 +42,7 @@ paths:
   /api/me/settings:
     get:
       operationId: listMySettings
+      x-kn-app-surface: true
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
       x-kn-tree: {scope: self}
@@ -68,6 +69,7 @@ paths:
       - $ref: '#/components/parameters/key'
     get:
       operationId: getMySetting
+      x-kn-app-surface: true
       x-kn-agent: {expose: tool, tier: read, gate: none, toolset: me}
       x-kn-caller: member
       x-kn-tree: {scope: self}

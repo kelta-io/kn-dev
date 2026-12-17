@@ -8509,6 +8509,22 @@
       "exposure": "platform"
     },
     {
+      "key": "core.openapi.max-bytes",
+      "label": "Tenant OpenAPI document cap",
+      "description": "The most bytes GET /api/openapi.json may answer; past it 413 OPENAPI_TOO_LARGE with a hint to request one collection with ?collection=<name> (Kn-dev spec p10/15 R23).",
+      "category": "core",
+      "schema": {
+        "type": "integer",
+        "minimum": 262144,
+        "maximum": 33554432
+      },
+      "default": 8388608,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "bulk.xlsx.max-uncompressed-bytes",
       "label": "Workbook inflated size",
       "description": "The most bytes an .xlsx file's entries may inflate to, counted while inflating (Kn-dev spec p6/09 C13, C8).",

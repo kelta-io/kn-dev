@@ -119,9 +119,13 @@ pub struct Claims<'a> {
     /// route only.
     pub resource: Option<&'a str>,
     /// `capp` with `subject` and `amr` `app`: the connected app's client id the token was issued
-    /// to, on a route tagged `credential-source` only (kn-dev spec p6/09 C2: a bulk job records
-    /// the app that created it).
+    /// to, on every route (kn-dev spec p10/15 R15: core's per-app budget and its realtime
+    /// handshake read it; p6/09 C2: a bulk job records the app that created it).
     pub app: Option<&'a str>,
+    /// `rk` `ws`, with `subject`, `amr` `app` and an access-token credential: the route is a
+    /// `ws` route, which is what lets kn-service admit an `app` token's `cexp` and `cjti` (kn-dev
+    /// spec p10/15 R12).
+    pub ws_app: bool,
     /// `hnid`: the org node of the custom host the request arrived on (kn-dev spec p9/10 R23),
     /// on a custom host only. It never changes `nid`/`aid`.
     pub host_node: Option<Uuid>,
@@ -238,6 +242,12 @@ impl Signer {
             if let (Some(app), AMR_APP) = (claims.app, claims.amr) {
                 body["capp"] = json!(app);
             }
+            if claims.ws_app
+                && claims.amr == AMR_APP
+                && matches!(claims.credential, Some(Credential::AccessToken { .. }))
+            {
+                body["rk"] = json!("ws");
+            }
         }
         self.compact(&self.header, &body)
     }
@@ -331,6 +341,7 @@ mod tests {
             actor: None,
             resource: None,
             app: None,
+            ws_app: false,
             host_node: None,
         }
     }
@@ -496,6 +507,7 @@ mod tests {
             actor: None,
             resource: None,
             app: None,
+            ws_app: false,
             // A custom host's `hnid` (kn-dev spec p9/10 R23) is part of the longest assertion.
             host_node: Some(Uuid::now_v7()),
         };
@@ -834,9 +846,94 @@ mod tests {
                 "POST",
                 other,
             );
-            assert!(body.get("cpid").is_none() && body.get("capp").is_none(), "{body}");
-            assert_eq!((verified.credential, verified.app), (None, None));
+            assert!(body.get("cpid").is_none(), "{body}");
+            assert_eq!(verified.credential, None);
+            // Kn-dev spec p10/15 R15: `capp` goes on every route for an `app` token, never for a PAT.
+            assert_eq!(body.get("capp").is_some(), token == &app, "{body}");
+            assert_eq!(verified.app.is_some(), token == &app);
         }
+    }
+
+    /// Kn-dev spec p10/15 R15: an `app` token's assertion names its app on every route the edge
+    /// forwards, whatever the route's tags; no other caller's does.
+    #[tokio::test]
+    async fn capp_on_every_app_route() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let client = "kca_01jz0000000000000000000000";
+        let app = builder.token_with(|c| {
+            c["auth_method"] = json!("app");
+            c["client_id"] = json!(client);
+        });
+        let session = builder.token();
+        for path in ["/acme/api/users", "/acme/api/me", "/acme/api/bulk-jobs"] {
+            let (body, verified) = forwarded(
+                &builder,
+                edge.decide(&request("GET", path, &app), Phase::Ready).await,
+                "GET",
+                path,
+            );
+            assert_eq!(body["capp"], client, "{path}");
+            assert_eq!(verified.app.as_deref(), Some(client), "{path}");
+            let (body, _) = forwarded(
+                &builder,
+                edge.decide(&request("GET", path, &session), Phase::Ready).await,
+                "GET",
+                path,
+            );
+            assert!(body.get("capp").is_none(), "{path}");
+        }
+    }
+
+    /// Kn-dev spec p10/15 R12, R15: an `app` token on the realtime socket is forwarded with
+    /// `capp`, `cexp`, `cjti` and `rk` `ws`, which kn-service reads back as the socket's
+    /// credential; on an `sse` stream it stays refused.
+    #[tokio::test]
+    async fn app_ws_carries_capp() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let exp = jiff::Timestamp::now().as_second() + 300;
+        let jti = Uuid::now_v7().to_string();
+        let client = "kca_01jz0000000000000000000000";
+        let token = builder.token_with(|c| {
+            c["exp"] = json!(exp);
+            c["jti"] = json!(jti);
+            c["auth_method"] = json!("app");
+            c["client_id"] = json!(client);
+        });
+        let entry = format!("kn.realtime.v1, kn.bearer.{token}");
+        let head = testing::head(
+            "GET",
+            "/acme/ws/realtime",
+            &[
+                ("upgrade", "websocket"),
+                ("connection", "Upgrade"),
+                ("sec-websocket-version", "13"),
+                ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+                ("sec-websocket-protocol", &entry),
+            ],
+        );
+        let Decision::Forward(plan) = edge.decide(&head, Phase::Ready).await else {
+            panic!("not forwarded");
+        };
+        let assertion = plan.assertion().unwrap();
+        let (_, body) = decode(assertion);
+        assert_eq!(
+            (&body["amr"], &body["capp"], &body["rk"], &body["cexp"], &body["cjti"]),
+            (&json!("app"), &json!(client), &json!("ws"), &json!(exp), &json!(jti))
+        );
+        let keys =
+            AssertionKeys::from_pems([Signer::from_pem(&builder.signing_key()).unwrap().public_key_pem()]).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(HEADER, HeaderValue::from_str(assertion).unwrap());
+        let verified = Verifier::new(keys, "kn-core")
+            .verify(&headers, &Method::GET, &"/acme/ws/realtime".parse::<Uri>().unwrap())
+            .unwrap();
+        assert_eq!(verified.app.as_deref(), Some(client));
+        assert_eq!(
+            verified.credential,
+            Some(kn_service::assertion::Credential::AccessToken { expires_at: exp, jti })
+        );
     }
 
     #[tokio::test]
@@ -997,6 +1094,7 @@ mod tests {
         let app = Claims {
             amr: AMR_APP,
             app: Some(client),
+            ws_app: false,
             ..claims(Uuid::now_v7(), Some(Uuid::now_v7()))
         };
         let token = signer.sign(&app).unwrap();

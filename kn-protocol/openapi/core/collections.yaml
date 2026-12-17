@@ -33,6 +33,7 @@ paths:
   /api/collection-definitions:
     get:
       operationId: listCollectionDefinitions
+      x-kn-app-surface: true
       x-kn-agent: {expose: config, tier: read, gate: none}
       x-kn-caller: member
       x-kn-tree: {scope: self}
@@ -105,6 +106,7 @@ paths:
   /api/collection-definitions/{name}:
     get:
       operationId: getCollectionDefinition
+      x-kn-app-surface: true
       x-kn-agent: {expose: config, tier: read, gate: none}
       x-kn-caller: admin
       x-kn-tree: {scope: self}

@@ -40,6 +40,7 @@ paths:
   /api/notify/push-devices:
     get:
       operationId: listPushDevices
+      x-kn-app-surface: true
       x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own devices and their push tokens."}
       summary: The caller's own devices, newest first.
       x-kn-caller: member
@@ -56,6 +57,7 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
     post:
       operationId: registerPushDevice
+      x-kn-app-surface: true
       x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own devices and their push tokens."}
       summary: Registers one device of the caller (steps 1–5 above).
       x-kn-caller: member
@@ -95,6 +97,7 @@ paths:
         description: The device's id. Another user's device, or anything not a UUID, is `404`.
     delete:
       operationId: deletePushDevice
+      x-kn-app-surface: true
       x-kn-agent: {expose: never, reason: caller-credential, detail: "The caller's own devices and their push tokens."}
       summary: Deletes one of the caller's devices (sign-out, workspace removal).
       x-kn-caller: member

@@ -408,7 +408,7 @@ async fn redeem(
         .bound(chosen.pick, Some(chosen.profile_id), Some(chosen.profile_name.clone()));
         let issued_at = sql::now(&mut tx).await.map_err(|_| TokenError::Unavailable)?;
         let refresh_token = if client.refresh_tokens {
-            let (expires_at, family_expires_at) = refresh::lifetimes(values, issued_at, None);
+            let (expires_at, family_expires_at) = refresh::lifetimes_for(values, client, issued_at, None);
             Some((refresh::new_token(), expires_at, family_expires_at))
         } else {
             None

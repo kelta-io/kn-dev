@@ -346,6 +346,16 @@ pub struct ConnectedApp {
     pub signup_profile: String,
     /// The app's login initiation URI (OIDC third-party initiated login), where an invite lands.
     pub initiate_login_uri: Option<String>,
+    /// The tenant builds and runs the app (kn-dev spec p10/15 R1): no consent, device sessions.
+    pub first_party: bool,
+    /// The app's code and refresh use a DPoP proof of one device key (R2).
+    pub require_dpop: bool,
+    /// The app's grant records the browser session it came from (R3).
+    pub browser_session_bound: bool,
+    /// The app's refresh idle limit in seconds, shortening the tenant's (R5).
+    pub refresh_idle_timeout_seconds: Option<u64>,
+    /// The app's refresh family age limit in seconds, shortening the tenant's (R5).
+    pub refresh_max_age_seconds: Option<u64>,
 }
 
 impl ConnectedApp {
@@ -358,6 +368,12 @@ impl ConnectedApp {
     /// `signInLinks` (kn-dev spec p5/11 → The connected app).
     pub fn is_portal(&self) -> bool {
         self.active && self.sign_in_links && self.allows_grant("authorization_code")
+    }
+
+    /// Whether the app is an active public app with the code flow: a browser app on its own
+    /// origin may call the token endpoints (kn-dev spec p10/15 R8).
+    pub fn is_public_code(&self) -> bool {
+        self.active && self.client_type == crate::clients::ClientType::Public && self.allows_grant("authorization_code")
     }
 
     /// Whether the app is an active portal app that offers self-signup.

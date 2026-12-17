@@ -780,6 +780,8 @@ mod tests {
             false,
         ),
         ("bulk.max-concurrent-creates", r#"2"#, "P", "platform", false),
+        // Kn-dev spec p10/15 R23.
+        ("core.openapi.max-bytes", r#"8388608"#, "P", "platform", false),
         (
             "bulk.xlsx.max-uncompressed-bytes",
             r#"104857600"#,

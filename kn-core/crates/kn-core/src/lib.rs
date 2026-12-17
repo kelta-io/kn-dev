@@ -12,6 +12,7 @@
 pub mod admission;
 pub mod analytics;
 pub mod api_calls;
+pub mod app_registry;
 pub mod audit;
 pub mod audit_chain;
 pub mod audit_writer;
@@ -483,8 +484,12 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         .with_cascade_authority(Arc::new(core_authz::records::BundleCascadeAuthority(
             authorization.clone(),
         )));
+    // Kn-dev spec p10/15 R13, R17: core's view of the connected apps (active, `realtime`, budget),
+    // changed only by `ConfigChanged` on `connected-apps` (rule 3).
+    let app_registry = app_registry::AppRegistry::new(db.clone(), tenants.clone());
     let realtime = realtime::service(
         RecordGate::new(auth.clone(), db.clone())
+            .with_apps(Arc::new(app_registry.clone()))
             .with_authorization(authorization.clone(), settings.clone())
             .with_security_preparation(preparation.clone()),
         engine.clone(),
@@ -510,6 +515,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let connector_registry = connectors::registry::Registry::new(db.clone(), tenants.clone());
     let dispatcher = connectors::runtime::follow(dispatcher, connector_registry.clone());
     let dispatcher = host_data.follow(dispatcher);
+    let dispatcher = app_registry.follow(dispatcher);
     // Kn-dev spec p4/11 → Warm-up: after the user-collection registry applied a `tenant-modules`
     // change, the tenant's enabled bindings' code is compiled in the background.
     let dispatcher = extensions::follow(dispatcher, &module_bindings, &collections);

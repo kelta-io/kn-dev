@@ -2697,6 +2697,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/openapi.json",
+      "method": "GET",
+      "operationId": "getTenantOpenApi",
+      "file": "openapi/core/openapi.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/operation-plans",
       "method": "GET",
       "operationId": "listOperationPlans",

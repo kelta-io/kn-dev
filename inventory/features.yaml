@@ -9434,12 +9434,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:kn-core/crates/core-identity-data/src/connected_apps/tests.rs › first_party_validation"
+    - "kn-dev:kn-identity/crates/kn-identity/src/preflight.rs › public_app_origins_get_cors_without_credentials"
+    - "kn-dev:acceptance/app-profile (written, not run)"
+  notes: "Built: connected-apps customer-app members (R1-R7), CORS for public code-flow apps (R8), the profile doc (R31). Remaining: R9 API_ORIGIN_NOT_ALLOWED warning, R30 push seam, R32 reference client run."
 
 - id: api.tenant-openapi
   name: "Headless customer apps (tenant-openapi)"
@@ -9448,12 +9451,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:kn-core/crates/core-api/src/openapi.rs › tests"
+    - "kn-dev:kn-protocol/scripts/deprecations.test.mjs"
+  notes: "Built: GET /api/openapi.json generator and handler (R19-R23, R25), app-surface generation. Remaining: kn-sdk-types --from-openapi (R24)."
 
 - id: api.deprecation
   name: "Headless customer apps (deprecation)"
@@ -9462,12 +9467,13 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:kn-protocol/scripts/deprecations.test.mjs"
+  notes: "Built: policy, x-kn-sunset lint, generated deprecations.json (R26, R27, R29). Remaining: Deprecation/Sunset/Link headers at the owning services, kn_api_deprecated_calls_total (R28), deprecated attribute on collections and fields."
 
 - id: realtime.app-tokens
   name: "Headless customer apps (app-tokens)"
@@ -9476,12 +9482,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:kn-core/crates/kn-core/src/app_registry.rs › admits_only_an_active_realtime_app"
+    - "kn-dev:kn-edge/crates/kn-edge-core/src/assertion.rs › app_ws_carries_capp"
+    - "kn-dev:kn-sdk-rust/crates/kn-service/src/assertion.rs › app_with_ws_route_admits_cexp_and_cjti"
+  notes: "R12-R15: edge signs capp on every app route and rk ws, core admits an app token only for an active realtime app (AppRegistry on ConfigChanged)."
 
 - id: edge.app-rate-limits
   name: "Headless customer apps (app-rate-limits)"
@@ -9494,8 +9503,9 @@
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
-  tests: []
-  notes: ""
+  tests:
+
+  notes: "Not built in this pass (R16-R18): needs the kn_rate app key, the admission ledger Postauth key and the edge finiteness decision."
 
 - id: analytics.extraction-schemas
   name: "Analytics extraction (extraction-schemas)"

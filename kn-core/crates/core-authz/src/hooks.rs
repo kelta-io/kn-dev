@@ -456,7 +456,14 @@ const APP_WIDENING: [&str; 7] = [
 
 /// The portal flags (kn-dev spec p5/11 → The connected app): turning one on widens the app,
 /// turning it off is a kill switch a PAT may use, like `active: false`.
-const APP_SWITCHES: [&str; 3] = ["active", "signInLinks", "selfSignup"];
+///
+/// Kn-dev spec p10/15 adds `firstParty` (no consent) and `realtime` (the socket) to them, and
+/// [`APP_UNBINDERS`] below: turning one on widens a customer app.
+const APP_SWITCHES: [&str; 5] = ["active", "signInLinks", "selfSignup", "firstParty", "realtime"];
+
+/// The members whose `false` widens the app (kn-dev spec p10/15 R3): a grant that is not tied to
+/// a browser session outlives the browser's sign-out.
+const APP_UNBINDERS: [&str; 1] = ["browserSessionBound"];
 
 /// Kn-dev spec p5/08 C3a: only a signed-in admin widens an app. A user's create, and an update
 /// that changes [`APP_WIDENING`] against the stored row, turns one of [`APP_SWITCHES`] on (from
@@ -485,6 +492,10 @@ pub fn widens_app(access: Access, stored: Option<&Record>, body: Option<&Record>
                 || APP_SWITCHES.iter().any(|name| {
                     body.get(*name) == Some(&Value::Bool(true))
                         && stored.and_then(|s| s.get(*name)) != Some(&Value::Bool(true))
+                })
+                || APP_UNBINDERS.iter().any(|name| {
+                    body.get(*name) == Some(&Value::Bool(false))
+                        && stored.and_then(|s| s.get(*name)) != Some(&Value::Bool(false))
                 })
                 || (body.get("requireConsent") == Some(&Value::Bool(false))
                     && stored.and_then(|s| s.get("requireConsent")) != Some(&Value::Bool(false)))
@@ -519,6 +530,7 @@ impl AccessHook for ConnectedAppSession {
         APP_WIDENING
             .iter()
             .chain(APP_SWITCHES.iter())
+            .chain(APP_UNBINDERS.iter())
             .chain(["requireConsent"].iter())
             .map(|name| StoredRead::new(Trigger::Field((*name).to_owned()), collection.name(), name))
             .collect()

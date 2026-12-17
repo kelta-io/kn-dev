@@ -4438,6 +4438,15 @@
       "detail": "A decision table decides amounts, levels and rates that rules and approvals act on: an agent drafts plans a person approves (spec p10/05 R17)."
     },
     {
+      "name": "defined-value-revalidation-results",
+      "kind": "log",
+      "readOnly": true,
+      "read": true,
+      "write": "never",
+      "reason": "platform",
+      "detail": "A re-validation run records the records it could not move."
+    },
+    {
       "name": "document-assets",
       "kind": "config",
       "readOnly": false,
