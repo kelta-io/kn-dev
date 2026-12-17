@@ -118,18 +118,8 @@ async fn other_user_branches_ask_core(pool: PgPoolOptions, connect: PgConnectOpt
         let s = &s;
         async move { s.send_claims(method, &path, admin.user_id, held.jti, extra, body).await }
     };
-    let factors = |user: Uuid| {
-        format!(
-            "/{SLUG}/mfa-factors?filter%5Buser%5D={}",
-            crate::wire::wire(crate::wire::USER, user)
-        )
-    };
-    let links = |user: Uuid| {
-        format!(
-            "/{SLUG}/federated-identities?filter%5Buser%5D={}",
-            crate::wire::wire(crate::wire::USER, user)
-        )
-    };
+    let factors = |user: Uuid| format!("/{SLUG}/mfa-factors?filter%5Buser%5D={user}");
+    let links = |user: Uuid| format!("/{SLUG}/federated-identities?filter%5Buser%5D={user}");
     let sessions = |user: Uuid| {
         format!(
             "/{SLUG}/device-sessions?filter%5Buser%5D={}",

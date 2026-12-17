@@ -48,7 +48,7 @@ fn assert_unlocked(answer: &Answer, user: Uuid, was_locked: bool) {
     assert_eq!(answer.headers["content-type"], "application/vnd.api+json");
     let data = &answer.json()["data"];
     assert_eq!(data["type"], "account-unlocks");
-    let id = Uuid::parse_str(data["id"].as_str().unwrap()).unwrap();
+    let id = crate::wire::stored(crate::wire::UNLOCK, data["id"].as_str().unwrap()).unwrap();
     assert_eq!(id.get_version_num(), 7);
     assert_eq!(data["attributes"]["userId"], crate::wire::wire(crate::wire::USER, user));
     assert_eq!(data["attributes"]["wasLocked"], was_locked);
