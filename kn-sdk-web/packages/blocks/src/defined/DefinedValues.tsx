@@ -131,25 +131,26 @@ function ItemControl({
       break;
     case 'multiselect':
       control = (
-        <div role="group" aria-labelledby={`${id}-label`} className="flex flex-col gap-1">
-          {item.options.map((option) => (
-            <label key={option.value} className="flex items-center gap-2 text-sm">
+        <fieldset aria-labelledby={`${id}-label`} className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
+          {item.options.map((option, index) => (
+            <div key={option.value} className="flex items-center gap-2 text-sm">
               <Checkbox
+                id={`${id}-option-${index}`}
                 checked={picked.includes(option.value)}
                 disabled={disabled}
                 testId="kn-defined-values-control"
                 onCheckedChange={(checked) =>
                   onChange(
-                    checked === true
-                      ? [...picked, option.value]
-                      : picked.filter((value) => value !== option.value),
+                    checked === true ? [...picked, option.value] : picked.filter((value) => value !== option.value),
                   )
                 }
               />
-              {option.label}
-            </label>
+              <Label htmlFor={`${id}-option-${index}`} className="font-normal">
+                {option.label}
+              </Label>
+            </div>
           ))}
-        </div>
+        </fieldset>
       );
       break;
     default:

@@ -75,9 +75,9 @@ export const definedValuesDescriptor: ComponentDescriptor = {
   testIds: {
     root: 'kn-defined-values',
     parts: [
+      { id: 'kn-defined-values-control', description: "An item's control." },
       { id: 'kn-defined-values-group', description: 'One group of items; data-group holds its heading.' },
       { id: 'kn-defined-values-item', description: 'One item; data-key holds its key.' },
-      { id: 'kn-defined-values-control', description: "An item's control." },
     ],
   },
   a11y: {
