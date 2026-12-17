@@ -38,6 +38,11 @@ export const shellMessages = {
   'shell.search.failed': 'Records could not be searched',
   'shell.search.none': 'No results',
   'shell.error.title': 'This page could not be shown',
+  'shell.impersonation.banner': 'Acting as {user}, for {actor}.',
+  'shell.impersonation.bannerTimed': 'Acting as {user}, for {minutes} min, by {actor}.',
+  'shell.impersonation.end': 'End',
+  'shell.impersonation.readOnly': 'Read only.',
+  'shell.impersonation.readWrite': 'Changes are made as this user.',
   'shell.safeMode.banner': 'Safe mode: these admin screens are the packaged defaults, not your changes.',
   'shell.managedByGit.warn':
     "This workspace's configuration is managed in git. A change made here is drift: pull it into the repository, or the next apply removes it.",

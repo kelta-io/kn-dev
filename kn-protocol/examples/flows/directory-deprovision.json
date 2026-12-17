@@ -1,0 +1,54 @@
+{
+  "$comment": "Example, not seeded into any tenant (kn-dev spec p10/14 R31, rule 1). A `flows` item's attributes: a directory event from the upstream broker (a Standard Webhooks delivery to POST /{slug}/hooks/directory-deprovision) names a person by email; the flow finds the user with that email and sets `status` to INACTIVE, which revokes the user's grants and tokens (spec p5/06 W8). Replace `runAs` with a user whose profile holds MANAGE_USERS and `trigger.config.secret` with the name of a webhook-secret credential whose `flow` property names this flow.",
+  "name": "directory-deprovision",
+  "description": "Deactivates the user a directory removal event names.",
+  "active": true,
+  "trigger": {
+    "type": "webhook",
+    "config": { "secret": "directory-webhook-secret" }
+  },
+  "runAs": { "type": "users", "id": "00000000-0000-7000-8000-000000000001" },
+  "inputSchema": {
+    "type": "object",
+    "required": ["email"],
+    "properties": { "email": { "type": "string", "minLength": 3, "maxLength": 320 } }
+  },
+  "definition": {
+    "startAt": "FindUser",
+    "states": {
+      "FindUser": {
+        "type": "task",
+        "tool": "record.query",
+        "parameters": {
+          "collection": "users",
+          "filter": { "email": { "ieq.$": "$.input.email" } },
+          "fields": ["status"],
+          "pageSize": 1
+        },
+        "timeoutSeconds": 30,
+        "resultPath": "$.found",
+        "next": "Anyone"
+      },
+      "Anyone": {
+        "type": "choice",
+        "choices": [
+          { "variable": "$.found.records[0].id", "operator": "isPresent", "value": true, "next": "Deactivate" }
+        ],
+        "default": "Done"
+      },
+      "Deactivate": {
+        "type": "task",
+        "tool": "record.update",
+        "parameters": {
+          "collection": "users",
+          "id.$": "$.found.records[0].id",
+          "attributes": { "status": "INACTIVE" }
+        },
+        "timeoutSeconds": 30,
+        "resultPath": "$.deactivated",
+        "end": true
+      },
+      "Done": { "type": "succeed" }
+    }
+  }
+}

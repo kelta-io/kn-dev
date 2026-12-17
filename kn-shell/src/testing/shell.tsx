@@ -387,6 +387,8 @@ export interface ShellOptions {
   readonly messagesVersion?: string | null;
   /** The data catalog boot read (`GET /api/ui/messages`): the app's copy, such as the approval actions'. */
   readonly messages?: Readonly<Record<string, string>>;
+  /** `/api/me`'s `meta.impersonation` (kn-dev spec p10/14 R50). */
+  impersonation?: NonNullable<ShellValue['principal']['impersonation']>;
   /** The principal's user id; null as for a principal without a user row. */
   readonly userId?: string | null;
   /** `/api/me`'s `orgAssignment` (kn-dev spec p9/02 R27). */
@@ -460,6 +462,7 @@ export function testShell(options: ShellOptions = {}) {
       bindingNodeId: options.bindingNodeId ?? null,
       timeZone: options.timeZone ?? null,
       locale: options.locale ?? null,
+      ...(options.impersonation === undefined ? {} : { impersonation: options.impersonation }),
     },
     email: options.email === undefined ? 'admin@example.com' : options.email,
     permissions: {

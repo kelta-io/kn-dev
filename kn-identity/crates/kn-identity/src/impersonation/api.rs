@@ -440,7 +440,7 @@ async fn mint(
     let ttl = Duration::from_secs(
         request
             .ttl
-            .unwrap_or_else(|| settings.max_ttl.as_secs())
+            .unwrap_or(settings.max_ttl.as_secs())
             .min(settings.max_ttl.as_secs())
             .min(remaining),
     );

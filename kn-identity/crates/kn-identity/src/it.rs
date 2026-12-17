@@ -978,6 +978,7 @@ mod federation;
 mod headless;
 pub(crate) mod hosts;
 mod id_token;
+mod impersonation;
 mod logout;
 mod mfa;
 mod oauth_resources;

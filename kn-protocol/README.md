@@ -195,6 +195,17 @@ Planned:
 | `crates/kn-protocol-types` | Generated Rust types |
 | `crates/kn-conformance` | A CLI that checks a running module against the protocol |
 
+## Example items (`examples/`)
+
+Documentation and test fixtures, never seeded into a tenant (kn-dev rule 1); `scripts/examples.test.mjs`
+validates each against the contracts a tenant's write meets.
+
+- `examples/flows/directory-deprovision.json` (kn-dev spec p10/14 R31): a `flows` item that a directory
+  removal event from the upstream broker starts through a signed webhook. It finds the `users` record with
+  the event's email (`record.query`) and sets its `status` to `INACTIVE` (`record.update`), which revokes the
+  user's grants and tokens (spec p5/06 W8). Set `runAs` to a user whose profile holds `MANAGE_USERS` and bind a
+  `webhook-secret` credential to the flow.
+
 ## Rules
 
 - **Change order:** a protocol change and the code that uses it land in one kn-dev PR: consumers

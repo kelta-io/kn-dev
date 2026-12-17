@@ -40,6 +40,12 @@ export interface Principal {
    * default; null for the browser's.
    */
   readonly locale: string | null;
+  /**
+   * Set only on an impersonation token (`/api/me`'s `meta.impersonation`, kn-dev spec p10/14 R50):
+   * who acts as the caller and in which mode. `expiresAt` is not served; the tab that opened the
+   * impersonation holds it (`auth/impersonation.ts`).
+   */
+  readonly impersonation?: { readonly by: string | null; readonly mode: 'read-only' | 'read-write' };
 }
 
 /** The `principal-permissions` attributes, as loaded: the object and field maps are checked later. */
@@ -402,6 +408,17 @@ export function readUiManifest(document: unknown): {
   };
 }
 
+/** `meta.impersonation` of `/api/me` (kn-dev spec p10/14 R50): nothing unless it is well formed. */
+function readImpersonation(value: unknown): Pick<Principal, 'impersonation'> {
+  const found = record(value);
+  const mode = found.mode;
+  if (mode !== 'read-only' && mode !== 'read-write') {
+    return {};
+  }
+  const by = record(found.by);
+  return { impersonation: { by: str(by.displayName) ?? str(by.id), mode } };
+}
+
 /**
  * `GET /api/me?include=permissions` (spec p2/40): `data` is the caller's `principals` resource,
  * its `permissions` relationship names the `principal-permissions` resource in `included`. An
@@ -438,6 +455,7 @@ export function readMe(document: unknown): {
       bindingNodeId: node,
       timeZone: str(a.timeZone),
       locale: str(a.locale),
+      ...readImpersonation(record(doc.meta).impersonation),
     },
     permissions: toPermissions(permissions.attributes),
   };
