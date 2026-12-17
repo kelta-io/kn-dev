@@ -247,13 +247,7 @@ impl PlanHandler {
         if run.mode == "VERIFY" && verified.is_none() {
             return Ok(Planning::Fail(codes::INPUTS_PURGED));
         }
-        let recorded = verified
-            .as_ref()
-            .unwrap_or(run)
-            .engine
-            .as_ref()
-            .and_then(|e| e.get("digest"))
-            .and_then(Value::as_str);
+        let recorded = verified.as_ref().unwrap_or(run).engine.as_ref();
         let Some(engine) = self.state.engines.engine(job.tenant.id(), &kind.engine, recorded).await else {
             return Ok(Planning::Fail(codes::ENGINE_UNAVAILABLE));
         };
@@ -271,12 +265,29 @@ impl PlanHandler {
                 Err(Unavailable::Busy(code)) => return Ok(Planning::Done(Outcome::Retry(code))),
             }
         }
-        let mut engine_doc = kind.engine.as_object().cloned().unwrap_or_default();
+        let mut engine_doc = recorded
+            .and_then(Value::as_object)
+            .or_else(|| kind.engine.as_object())
+            .cloned()
+            .unwrap_or_default();
+        engine_doc.remove("moduleVersionId");
+        engine_doc.remove("moduleVersion");
         engine_doc.insert("digest".to_owned(), json!(engine.digest()));
+        if let Some(id) = engine.module_version_id() {
+            engine_doc.insert("moduleVersionId".to_owned(), json!(id));
+        }
         if let Some(version) = engine.module_version() {
             engine_doc.insert("moduleVersion".to_owned(), json!(version));
         }
         if let Some(verified) = verified.filter(|_| run.mode == "VERIFY") {
+            if let Some(id) = verified.snapshot_id {
+                let snapshots = crate::data_snapshots::Snapshots::new(records.clone(), self.state.emitter.clone());
+                match crate::data_snapshots::read::pin(&snapshots, &acting.identity, &job.tenant, id).await {
+                    Ok(_) => {}
+                    Err(error) if busy(&error) => return Ok(Planning::Done(Outcome::Retry(error.code().to_owned()))),
+                    Err(_) => return Ok(Planning::Fail(codes::PIN_UNREADABLE)),
+                }
+            }
             // R30: the verified run's pin, engine digest and stored inputs; nothing is assembled.
             let copied = {
                 let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
@@ -334,8 +345,14 @@ impl PlanHandler {
         };
         let pinned = match run.snapshot_id {
             Some(id) => {
-                let mut tx = db.begin_tenant_read(&job.tenant, job.binding()).await?;
-                crate::data_snapshots::store::pinned_document(&mut tx, id).await?
+                let snapshots = crate::data_snapshots::Snapshots::new(records.clone(), self.state.emitter.clone());
+                match crate::data_snapshots::read::pinned_document(&snapshots, acting.identity.clone(), &job.tenant, id)
+                    .await
+                {
+                    Ok(document) => document,
+                    Err(error) if busy(&error) => return Ok(Planning::Done(Outcome::Retry(error.code().to_owned()))),
+                    Err(_) => return Ok(Planning::Fail(codes::PIN_UNREADABLE)),
+                }
             }
             None => Value::Null,
         };
@@ -532,7 +549,7 @@ impl PlanHandler {
         if let Some(ids) = run.subjects.get("ids").and_then(Value::as_array) {
             let mut wanted: Vec<Uuid> = ids
                 .iter()
-                .filter_map(|id| id.as_str().and_then(|s| s.parse().ok()))
+                .filter_map(|id| id.as_str().and_then(|id| prefixes.stored_or_bare(collection, id).ok()))
                 .collect();
             wanted.sort();
             wanted.dedup();

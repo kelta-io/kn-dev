@@ -1428,7 +1428,7 @@ async fn serve<G: Gate>(
     };
     let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     let ready = records::tool_ready(state, &identity).await?;
-    let session = core_metadata::extensions::WriteSession::new();
+    let session = core_metadata::extensions::WriteSession::new().with_dry_run(dry);
     // Kn-dev spec p4/11 → Before the transaction: each written collection's bound code is compiled
     // and pinned before a connection is taken.
     let mut prepared = BTreeSet::new();

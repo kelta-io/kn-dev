@@ -89,6 +89,7 @@ fn attributes(row: &Value, skip: &[&str]) -> Map<String, Value> {
 pub async fn serve_set(
     tx: &mut Tx<'_, '_>,
     slug: &str,
+    prefixes: &core_model::Prefixes,
     set: Uuid,
     may: &(dyn Holds + Sync),
     draft_ok: bool,
@@ -128,6 +129,7 @@ pub async fn serve_set(
         "updated_at",
         "updated_by",
     ];
+    let set_id = prefixes.wire(SETS, &set.to_string());
     let mut included = Vec::new();
     for row in &rows {
         let readable = row
@@ -144,9 +146,9 @@ pub async fn serve_set(
         let id = row.get("id").and_then(Value::as_str).unwrap_or_default();
         included.push(json!({
             "type": ITEMS,
-            "id": id,
+            "id": prefixes.wire(ITEMS, id),
             "attributes": item,
-            "relationships": {"set": {"data": {"type": SETS, "id": set.to_string()}}},
+            "relationships": {"set": {"data": {"type": SETS, "id": set_id}}},
         }));
     }
     let mut resource = attributes(&row, &skip);
@@ -158,14 +160,14 @@ pub async fn serve_set(
     resource.remove("fieldId");
     let data = json!({
         "type": SETS,
-        "id": set.to_string(),
+        "id": set_id,
         "attributes": resource,
-        "relationships": {"field": {"data": {"type": "fields", "id": field}}},
-        "links": {"self": format!("/{slug}/api/{SETS}/{set}")},
+        "relationships": {"field": {"data": {"type": "fields", "id": prefixes.wire("fields", &field)}}},
+        "links": {"self": format!("/{slug}/api/{SETS}/{set_id}")},
     });
     Ok(Some(json!({
         "data": data,
         "included": included,
-        "links": {"self": format!("/{slug}/api/{SETS}/{set}")},
+        "links": {"self": format!("/{slug}/api/{SETS}/{set_id}")},
     })))
 }

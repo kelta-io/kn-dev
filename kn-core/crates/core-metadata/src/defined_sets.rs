@@ -673,19 +673,19 @@ const DEPENDANTS: u64 = 50;
 
 /// The records of the field's collection that pin `set`, by the field's expression index on
 /// `(<f> ->> 'set')` (R16, R34): the collection, the field's name and up to [`DEPENDANTS`] ids.
-async fn pinning(tx: &mut Tx<'_, '_>, set: Uuid, field: Uuid) -> Result<(String, String, Vec<Uuid>), WriteError> {
+async fn pinning(tx: &mut Tx<'_, '_>, set: Uuid, field: Uuid) -> Result<(String, String, Vec<String>), WriteError> {
     use sea_query::{Alias, Expr, ExprTrait as _, PostgresQueryBuilder, Query};
     use sea_query_sqlx::SqlxBinder as _;
     use sqlx::{Postgres, QueryBuilder, Row as _};
     let tenant = tenant_id(tx).await?;
-    let query = sqlx::query_as::<_, (String, String, String)>(
-        "SELECT c.name, f.name, coalesce(nullif(f.column_name, ''), f.name) FROM field f \
+    let query = sqlx::query_as::<_, (String, String, String, Option<String>)>(
+        "SELECT c.name, f.name, coalesce(nullif(f.column_name, ''), f.name), c.id_prefix FROM field f \
          JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
          WHERE f.tenant_id = $1 AND f.id = $2",
     )
     .bind(tenant)
     .bind(field);
-    let Some((collection, name, column)) = run!(tx, query, fetch_optional, "pinned field read") else {
+    let Some((collection, name, column, prefix)) = run!(tx, query, fetch_optional, "pinned field read") else {
         return Ok((String::new(), String::new(), Vec::new()));
     };
     let Tx::Tenant(t) = tx else {
@@ -707,7 +707,12 @@ async fn pinning(tx: &mut Tx<'_, '_>, set: Uuid, field: Uuid) -> Result<(String,
         .fetch_all(t.conn())
         .await
         .map_err(failed("pinning records read"))?;
-    let ids = rows.iter().filter_map(|row| row.try_get::<Uuid, _>(0).ok()).collect();
+    let prefix = prefix.as_deref().and_then(kn_wire_id::Prefix::parse);
+    let ids = rows
+        .iter()
+        .filter_map(|row| row.try_get::<Uuid, _>(0).ok())
+        .map(|id| prefix.map_or_else(|| id.to_string(), |prefix| kn_wire_id::encode(prefix, id)))
+        .collect();
     Ok((collection, name, ids))
 }
 

@@ -1012,3 +1012,23 @@ fn the_write_counts_its_bytes() {
     assert_eq!(NOW.as_micros(), 1_794_216_600_123_456);
     assert!(PROBE.len() < 1 << 20);
 }
+
+/// Old writes and new previews use the same component ABI, with per-call request context.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_reads_the_dry_run_flag() {
+    let (sandbox, _) = shared();
+    let code = probe(&sandbox);
+    for (dry_run, note) in [(true, "preview"), (false, "committed")] {
+        let input = Call {
+            dry_run,
+            ..call("dry-run", "")
+        };
+        let report = sandbox.run(&code, input).await;
+        assert_eq!(
+            report.outcome,
+            Ok(Verdict::Change(
+                serde_json::json!({"note": note}).as_object().unwrap().clone()
+            ))
+        );
+    }
+}

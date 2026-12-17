@@ -1,6 +1,7 @@
 import type { RenderModelDefinedValues } from '@kn/protocol';
-import { Checkbox, ErrorMessage, Input, Label, NativeSelect, Switch, Textarea } from '@kn/ui';
+import { Checkbox, ErrorMessage, Input, Label, NativeSelect, Switch, Textarea, useT } from '@kn/ui';
 import { type ReactNode, useId } from 'react';
+import { formatDate, formatDateTime, formatNumber } from '../FieldValue.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
 type Ready = Extract<RenderModelDefinedValues, { status: 'ready' }>;
@@ -47,7 +48,11 @@ function DefinedValuesReady({
           className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0"
         >
           {group.label === null ? null : <legend className="font-medium text-sm">{group.label}</legend>}
-          {group.items.map((item) => (
+          {model.readOnly ? (
+            <dl className="flex min-w-0 flex-col gap-2">
+              {group.items.map((item) => <ItemValue key={item.key} item={item} />)}
+            </dl>
+          ) : group.items.map((item) => (
             <ItemControl
               key={item.key}
               item={item}
@@ -57,6 +62,46 @@ function DefinedValuesReady({
           ))}
         </fieldset>
       ))}
+    </div>
+  );
+}
+
+function ItemValue({ item }: { readonly item: Item }): ReactNode {
+  const t = useT();
+  const value = item.value;
+  const label = (key: unknown) => item.options.find((option) => option.value === key)?.label ?? String(key);
+  let shown: string;
+  if (value === null || value === '' || (Array.isArray(value) && value.length === 0)) {
+    shown = t('blocks.value.empty');
+  } else {
+    switch (item.control) {
+      case 'select':
+        shown = label(value);
+        break;
+      case 'multiselect':
+        shown = Array.isArray(value) ? value.map(label).join(', ') : label(value);
+        break;
+      case 'toggle':
+        shown = t(value === true ? 'blocks.value.yes' : 'blocks.value.no');
+        break;
+      case 'date':
+        shown = formatDate(value);
+        break;
+      case 'datetime':
+        shown = formatDateTime(value);
+        break;
+      case 'integer':
+      case 'number':
+        shown = formatNumber(value);
+        break;
+      default:
+        shown = String(value);
+    }
+  }
+  return (
+    <div data-testid="kn-defined-values-item" data-key={item.key}>
+      <dt className="text-muted-fg text-sm">{item.label}</dt>
+      <dd>{shown}</dd>
     </div>
   );
 }

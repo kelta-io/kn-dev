@@ -2,16 +2,46 @@
  * P10.06 calculation runs (spec: kn-dev/specs/p10/06-calculation-runs.md, §6).
  *
  * Kelta Next only. Black-box through `/api/calculation-kinds` and `/api/calculation-runs`.
- * Status: written with the slice, not run on a stack yet; every case skips until slice p10/06 is
- * built on a stack. The cases here need no installed module: a run of a kind with an engine needs
- * a calculator module in the stack (the in-process proofs are kn-core `authz_it::calculations` and
- * `authz_it::module_installs::wasm::a_wasm_calculator_of_an_installed_module_computes_a_run`).
- * Environment: support/api.ts.
+ * Set CALC_ACCEPTANCE_KIND to a fixture kind with an installed deterministic calculator and a
+ * snapshot spec, and CALC_ACCEPTANCE_SUBJECT to one readable subject's prefixed ID. The calculator
+ * must produce one result for the subject and the kind must allow an omitted as-of date.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { admin, call, expectError, member, need, resourcesOf, show } from '../support/api';
+import { admin, call, expectError, member, need, resourceOf, resourcesOf, RUN_WAIT_MS, show, tenantB, uniqueName, until } from '../support/api';
 import { forSlice } from '../support/slices';
+
+const RUNS = '/api/calculation-runs';
+const TERMINAL = ['CALCULATED', 'FAILED', 'CANCELLED', 'CLOSED'];
+
+function run(request: APIRequestContext, attributes: Record<string, unknown>, verifies?: string) {
+  return call(request, admin, 'POST', RUNS, {
+    data: {
+      type: 'calculation-runs',
+      attributes,
+      ...(verifies && { relationships: { verifies: { data: { type: 'calculation-runs', id: verifies } } } }),
+    },
+  });
+}
+
+async function calculated(request: APIRequestContext, id: string) {
+  const response = await until(
+    () => call(request, admin, 'GET', `${RUNS}/${id}`),
+    (result) => result.status === 200 && TERMINAL.includes(String(resourceOf(result).attributes.status)),
+    RUN_WAIT_MS,
+  );
+  expect(response.status, show(response)).toBe(200);
+  const row = resourceOf(response);
+  expect(row.attributes.status, show(response)).toBe('CALCULATED');
+  return row;
+}
+
+function fixture() {
+  const kind = process.env.CALC_ACCEPTANCE_KIND;
+  const subject = process.env.CALC_ACCEPTANCE_SUBJECT;
+  test.skip(!kind || !subject, 'needs CALC_ACCEPTANCE_KIND and CALC_ACCEPTANCE_SUBJECT');
+  return { kind, key: uniqueName('acc-calc'), subjects: { ids: [subject] } };
+}
 
 test.describe('P10.06 calculation runs', forSlice('p10/06'), () => {
   test('the catalog of kinds is readable and read-only', async ({ request }) => {
@@ -45,10 +75,96 @@ test.describe('P10.06 calculation runs', forSlice('p10/06'), () => {
     expectError(result, 400, 'required', '/data/attributes/subjects');
   });
 
-  test('a member without RUN_CALCULATIONS cannot start a run', async ({ request }) => {
-    const result = await call(request, need(member, 'needs MEMBER_TOKEN'), 'POST', '/api/calculation-runs', {
-      data: { type: 'calculation-runs', attributes: { kind: 'x', key: 'k', subjects: { ids: [] } } },
+  test('a wire subject ID produces one result and a later version can reuse its original snapshot', async ({ request }) => {
+    const input = fixture();
+    const created = await run(request, input);
+    expect(created.status, show(created)).toBe(201);
+    const first = await calculated(request, resourceOf(created).id);
+    expect(first.attributes).toMatchObject({ version: 1, subjectsSucceeded: 1, resultRecords: 1 });
+    const snapshot = first.relationships?.snapshot?.data;
+    expect(snapshot).toMatchObject({ type: 'data-snapshots', id: expect.any(String) });
+
+    const missingReason = await run(request, input);
+    expectError(missingReason, 400, 'required', '/data/attributes/reason');
+
+    const wrongKey = await run(request, { ...input, key: uniqueName('other'), snapshotFrom: first.id });
+    expectError(wrongKey, 400, 'reference', '/data/attributes/snapshotFrom');
+
+    const createdAgain = await run(request, { ...input, reason: 'Same configuration', snapshotFrom: first.id });
+    expect(createdAgain.status, show(createdAgain)).toBe(201);
+    const second = await calculated(request, resourceOf(createdAgain).id);
+    expect(second.attributes).toMatchObject({ version: 2, subjectsSucceeded: 1, resultRecords: 1 });
+    expect(second.relationships?.snapshot?.data).toEqual(snapshot);
+  });
+
+  test('VERIFY replays stored inputs with the recorded engine and writes no result records', async ({ request }) => {
+    const input = fixture();
+    const created = await run(request, input);
+    expect(created.status, show(created)).toBe(201);
+    const original = await calculated(request, resourceOf(created).id);
+    const close = await call(request, admin, 'PATCH', `${RUNS}/${original.id}`, {
+      data: { type: 'calculation-runs', attributes: { status: 'CLOSED' } },
     });
-    expect([403, 404], show(result)).toContain(result.status);
+    expect(close.status, show(close)).toBe(200);
+    expect(resourceOf(close).attributes.status).toBe('CLOSED');
+
+    const snapshot = original.relationships?.snapshot?.data as { id: string };
+    const pin = await call(request, admin, 'GET', `/api/data-snapshots/${snapshot.id}`);
+    expect(pin.status, show(pin)).toBe(200);
+    if (process.env.CALC_ACCEPTANCE_DELETE_PIN === '1') {
+      const dropPin = await call(request, admin, 'DELETE', `/api/data-snapshots/${snapshot.id}`);
+      expectError(dropPin, 409, 'IN_USE');
+    }
+    const cancel = await call(request, admin, 'PATCH', `${RUNS}/${original.id}`, {
+      data: { type: 'calculation-runs', attributes: { status: 'CANCELLED', reason: 'Acceptance' } },
+    });
+    expect(cancel.status, show(cancel)).toBe(409);
+
+    const replay = await run(request, { kind: input.kind, key: input.key, mode: 'VERIFY', snapshotFrom: original.id }, original.id);
+    expect(replay.status, show(replay)).toBe(201);
+    const verified = await calculated(request, resourceOf(replay).id);
+    expect(verified.attributes).toMatchObject({ subjectsMatched: 1, subjectsDiffer: 0, resultRecords: 0 });
+    expect(verified.attributes.engine).toEqual(original.attributes.engine);
+    expect(verified.relationships?.snapshot?.data).toEqual(original.relationships?.snapshot?.data);
+  });
+
+  test('the engine sets result relationships and the output collection refuses direct writes', async ({ request }) => {
+    const collection = process.env.CALC_ACCEPTANCE_RESULT_COLLECTION;
+    test.skip(!collection, 'needs CALC_ACCEPTANCE_RESULT_COLLECTION with run and person lookup fields');
+    const input = fixture();
+    const created = await run(request, input);
+    expect(created.status, show(created)).toBe(201);
+    const original = await calculated(request, resourceOf(created).id);
+    const outputs = await call(request, admin, 'GET', `/api/${collection}?filter[run][eq]=${original.id}`);
+    expect(outputs.status, show(outputs)).toBe(200);
+    const [output] = resourcesOf(outputs);
+    expect(resourcesOf(outputs)).toHaveLength(1);
+    expect(output?.relationships?.run?.data).toEqual({ type: 'calculation-runs', id: original.id });
+    expect(output?.relationships?.person?.data).toMatchObject({ id: input.subjects.ids[0] });
+
+    const edit = await call(request, admin, 'PATCH', `/api/${collection}/${output?.id}`, {
+      data: { type: collection, id: output?.id, attributes: { total: '1.00' } },
+    });
+    expectError(edit, 403, 'derivedRow');
+  });
+
+  test('another tenant cannot read a run or its subjects', async ({ request }) => {
+    const outsider = need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
+    const created = await run(request, fixture());
+    expect(created.status, show(created)).toBe(201);
+    const id = resourceOf(created).id;
+    for (const path of [`${RUNS}/${id}`, `${RUNS}/${id}/subjects`]) {
+      const response = await call(request, outsider, 'GET', path);
+      expect(response.status, show(response)).toBe(404);
+    }
+  });
+
+  test('a member without RUN_CALCULATIONS cannot start a run', async ({ request }) => {
+    const client = need(member, 'needs MEMBER_TOKEN');
+    const input = fixture();
+    const result = await call(request, client, 'POST', RUNS, {
+      data: { type: 'calculation-runs', attributes: input },
+    });
+    expect(result.status, show(result)).toBe(403);
   });
 });

@@ -27,6 +27,9 @@
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
+import { withCollectionPrefix } from '../../support/wire';
+import { sliceBuilt } from './slices';
 import { registerSecret } from './run-secrets';
 
 function optional(name: string): string | null {
@@ -225,6 +228,7 @@ export function uniqueName(prefix: string): string {
 // ---------------------------------------------------------------------------------------------
 
 export interface Scratch {
+  readonly recordAccessGrant?: string;
   readonly id: string;
   readonly name: string;
 }
@@ -241,11 +245,19 @@ export async function scratchCollection(
   request: APIRequestContext,
   client: Client,
   fields: readonly ScratchField[],
+  recordAccess?: RecordAccess,
 ): Promise<Scratch> {
   const name = uniqueName('acc_p3');
-  const created = await create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}` });
+  const created = await withCollectionPrefix(name, (idPrefix) =>
+    create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}`, idPrefix }),
+  );
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;
+  const recordAccessGrant = await grantOwnedRecordAccess(
+    (method, path, body) => call(request, client, method, path, body),
+    async (_what, check) => { await until(check, (ok) => ok, 60_000); },
+    sliceBuilt('p2/14'), { id, name }, recordAccess,
+  );
   for (const { name: fieldName, type, ...attributes } of fields) {
     const added = await create(
       request,
@@ -263,10 +275,21 @@ export async function scratchCollection(
     60_000,
   );
   expect(ready.status, show(ready)).toBe(200);
-  return { id, name };
+  return { id, name, recordAccessGrant };
 }
 
 /** Deletes a scratch collection; any status is accepted (cleanup). */
 export async function dropScratch(request: APIRequestContext, client: Client, scratch: Scratch | null): Promise<void> {
-  if (scratch !== null) await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  if (scratch === null) return;
+  try {
+    if (scratch.recordAccessGrant) {
+      await releaseOwnedRecordAccess(
+        (method, path, body) => call(request, client, method, path, body),
+        async (_what, check) => { await until(check, (ok) => ok, 60_000); },
+        scratch.recordAccessGrant,
+      );
+    }
+  } finally {
+    await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  }
 }

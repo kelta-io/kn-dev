@@ -34,7 +34,7 @@ package ${pkg} {
 const COMPONENTS = [
   {
     name: 'write',
-    about: 'The world as written: both exports, the two kn imports.',
+    about: 'The world as written: Both exports and the log, record and write-context imports.',
     world: 'write',
     expect: 'ok',
   },

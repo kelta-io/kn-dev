@@ -46,6 +46,12 @@ pub fn wire_values(collection: &Collection, values: &Map<String, Value>) -> Map<
 }
 
 fn wire_value(collection: &Collection, name: &str, value: &Value, siblings: &Map<String, Value>) -> Value {
+    if collection
+        .field(name)
+        .is_some_and(|field| field.entry.is_defined_values())
+    {
+        return core_metadata::resource::wire_defined_value(&collection.prefixes, value);
+    }
     let Value::String(id) = value else {
         return value.clone();
     };

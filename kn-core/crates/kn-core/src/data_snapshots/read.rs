@@ -108,6 +108,27 @@ pub(crate) async fn pin(
     Ok((id, snap.digest.clone()))
 }
 
+/// A calculation's configuration pin, projected in the transaction that checks its visibility.
+pub(crate) async fn pinned_document(
+    state: &Snapshots,
+    identity: Identity,
+    scope: &kn_db::TenantScope,
+    id: Uuid,
+) -> Result<Value, ApiError> {
+    let (mut opened, snap, slug) = open_visible(state, identity, scope, id).await?;
+    let items = all_items(&mut opened, &snap).await?;
+    if !content_visible(state, &mut opened, &slug, &items).await? {
+        return Err(withheld());
+    }
+    Ok(json!({
+        "snapshot": id,
+        "digest": snap.digest,
+        "items": items.iter().map(|item| json!({
+            "kind": item.kind.as_str(), "key": item.key, "value": item.value,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
 /// `snapshot.read` (R23): the items of snapshot `id` the identity may read, under R16 and R17.
 /// `Err(404)` for a snapshot the identity may not see, `403 SNAPSHOT_CONTENT_WITHHELD` for content
 /// it may not read.

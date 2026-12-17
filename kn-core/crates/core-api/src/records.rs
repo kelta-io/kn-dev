@@ -2684,7 +2684,25 @@ async fn perform<G: Gate>(
             return Ok(Done::Read(Answer::of(document).at(rows)));
         }
         Op::Get(id) => {
-            let included = scanned(call, tx, collection, caller, scope, params, &[]).await?;
+            // The set's items have per-key visibility (kn-dev spec p10/11 R28, R35).
+            let include_items = collection.name() == core_metadata::defined_sets::SETS
+                && params
+                    .iter()
+                    .filter(|(name, _)| name == "include")
+                    .map(|(_, value)| value.as_str())
+                    .eq(["items"]);
+            let ordinary_params;
+            let scan_params = if include_items {
+                ordinary_params = params
+                    .iter()
+                    .filter(|(name, _)| name != "include")
+                    .cloned()
+                    .collect::<Vec<_>>();
+                ordinary_params.as_slice()
+            } else {
+                params
+            };
+            let included = scanned(call, tx, collection, caller, scope, scan_params, &[]).await?;
             let fields = grammar::get_params(params, collection).map_err(ApiError::from)?;
             let (record, sealed) = state.engine.get_sealed(tx, collection, id, scope).await?;
             let data = call
@@ -2759,6 +2777,34 @@ async fn perform<G: Gate>(
                         &mut rows,
                     )
                     .await?;
+            }
+            if include_items {
+                let set = document
+                    .pointer("/data/id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| collection.prefixes.stored_or_bare(collection.name(), id).ok())
+                    .ok_or_else(|| ApiError::internal(&"a definition set has no valid id"))?;
+                let holds = |permission: &str| state.gate.holds(caller, permission);
+                let set_document = core_metadata::defined_serve::serve_set(
+                    &mut core_metadata::store::Tx::Tenant(tx),
+                    slug_of(call.head.uri.path()),
+                    &collection.prefixes,
+                    set,
+                    &holds,
+                    holds("CUSTOMIZE_APPLICATION"),
+                )
+                .await
+                .map_err(ApiError::from)?
+                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "no such definition set"))?;
+                let items = set_document["included"]
+                    .as_array()
+                    .ok_or_else(|| ApiError::internal(&"definition set items are missing"))?;
+                if fields.is_none() {
+                    document["data"]["relationships"]["items"] = json!({"data": items.iter().map(|item| {
+                        json!({"type": item["type"], "id": item["id"]})
+                    }).collect::<Vec<_>>()});
+                }
+                document["included"] = set_document["included"].clone();
             }
             // A record read without `updatedAt` has no tag (R12): its column was not selected.
             return Ok(Done::Read(Answer {

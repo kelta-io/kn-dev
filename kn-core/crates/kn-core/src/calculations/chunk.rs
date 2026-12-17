@@ -215,11 +215,7 @@ impl ChunkHandler {
                 Err(Unavailable::Busy(code)) => return Ok(Outcome::Retry(code)),
             }
         }
-        let recorded = run
-            .engine
-            .as_ref()
-            .and_then(|e| e.get("digest"))
-            .and_then(Value::as_str);
+        let recorded = run.engine.as_ref();
         let Some(engine) = self.state.engines.engine(job.tenant.id(), &kind.engine, recorded).await else {
             return self.end(job, run_id, codes::ENGINE_UNAVAILABLE).await;
         };

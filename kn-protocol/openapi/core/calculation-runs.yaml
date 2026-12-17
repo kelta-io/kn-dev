@@ -306,6 +306,7 @@ components:
                 subjects: { type: object }
                 failurePolicy: { type: object }
                 reason: { type: string }
+                snapshotFrom: { type: string, description: "Completed run whose configuration snapshot is reused." }
             relationships:
               type: object
     patch:

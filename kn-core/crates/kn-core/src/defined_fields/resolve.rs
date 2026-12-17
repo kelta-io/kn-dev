@@ -11,8 +11,8 @@ use core_api::error::ApiError;
 use core_api::records::Operation;
 use core_api::{Gate, RecordsState};
 use core_metadata::defined::{self, Holds};
+use core_metadata::defined_serve;
 use core_metadata::store::Tx;
-use core_metadata::{defined_serve, defined_write};
 use core_query::Fresh;
 use core_settings::api::RequestHead;
 use kn_service::RequestId;
@@ -116,18 +116,24 @@ pub(crate) async fn resolve<G: Gate>(
                 .to_string()
         });
         let node = node.or_else(|| gate.bound(&identity).map(|(node, _)| node));
+        let set = defined_serve::resolve(
+            &mut Tx::Tenant(&mut tx),
+            field_id,
+            &config,
+            selector.as_ref(),
+            &as_of,
+            node,
+        )
+        .await
+        .map_err(ApiError::from)?
+        .ok_or_else(no_set)?;
         let mut stage = Tx::Tenant(&mut tx);
-        let set = defined_serve::resolve(&mut stage, field_id, &config, selector.as_ref(), &as_of, node)
-            .await
-            .map_err(ApiError::from)?
-            .ok_or_else(no_set)?;
         let may = CallerHolds { gate, caller: &caller };
         let draft_ok = gate.holds(&caller, "CUSTOMIZE_APPLICATION");
-        let document = defined_serve::serve_set(&mut stage, &slug, set, &may, draft_ok)
+        let document = defined_serve::serve_set(&mut stage, &slug, &resolved.collection.prefixes, set, &may, draft_ok)
             .await
             .map_err(ApiError::from)?
             .ok_or_else(no_set)?;
-        let _ = defined_write::MAX_VALUE_BYTES;
         Ok(document)
     }
     .await;

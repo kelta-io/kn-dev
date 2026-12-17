@@ -120,7 +120,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/record-tools.spec.ts` | Playwright `request` spec | spec p3/06 §6 |
 | `tests/record-transaction.spec.ts` | Playwright `request` spec, kn-dev spec p10/02 (every case `forSlice('p10/02')`); written with the slice, not run on a stack yet | spec p10/02 R25, R26 |
 | `tests/calendars.spec.ts` | Playwright `request` spec, kn-dev spec p10/20 (every case `forSlice('p10/20')`); written with the slice, not run on a stack yet | spec p10/20 R1–R24 |
-| `tests/calculation-runs.spec.ts` | Playwright `request` spec, kn-dev spec p10/06 (every case `forSlice('p10/06')`); written with the slice, not run on a stack yet; the engine cases are kn-core `authz_it::calculations` | spec p10/06 R1, R6, R7 |
+| `tests/calculation-runs.spec.ts` | Playwright `request` spec, kn-dev spec p10/06. Set `CALC_ACCEPTANCE_KIND` and `CALC_ACCEPTANCE_SUBJECT` to a kind with a deterministic installed engine, a snapshot spec, and a readable subject's prefixed ID. The kind must allow an omitted as-of date and produce one result for that subject. Set `CALC_ACCEPTANCE_RESULT_COLLECTION` to its result collection with `run` and `person` lookups for the derived-row case. Set `CALC_ACCEPTANCE_DELETE_PIN=1` on a disposable tenant with `snapshots.min-age-before-delete-days=0` to check that a closed run holds its snapshot. | spec p10/06 R1, R5–R7, R10–R14, R21, R25, R30, R35 |
 | `tests/record-triggers.spec.ts` | Playwright `request` spec | spec p3/07 §6 |
 | `tests/wait-resume.spec.ts` | Playwright `request` spec | spec p3/08 §6 |
 | `tests/event-triggers.spec.ts` | Playwright `request` spec | spec p3/09 §6 |

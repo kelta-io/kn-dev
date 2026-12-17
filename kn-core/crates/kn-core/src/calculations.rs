@@ -36,6 +36,7 @@ use kn_jobs::JobQueue;
 use kn_service::Routes;
 use kn_settings::View;
 use serde_json::Value;
+use uuid::Uuid;
 
 /// The plan queue kind (R15).
 pub const PURGE_KIND: &str = "core.calculation.purge";
@@ -72,6 +73,11 @@ pub trait Engine: Send + Sync {
         None
     }
 
+    /// The immutable module artifact version a wasm run can reopen after an upgrade.
+    fn module_version_id(&self) -> Option<Uuid> {
+        None
+    }
+
     /// Calls the function with `input` (the document's JSON text), within `timeout`.
     fn calculate<'a>(&'a self, input: &'a str, timeout: Duration) -> BoxFuture<'a, Verdict>;
 }
@@ -84,7 +90,7 @@ pub trait Engines: Send + Sync + 'static {
         &'a self,
         tenant: kn_db::TenantId,
         engine: &'a Value,
-        recorded: Option<&'a str>,
+        recorded: Option<&'a Value>,
     ) -> BoxFuture<'a, Option<Arc<dyn Engine>>>;
 }
 
@@ -97,7 +103,7 @@ impl Engines for NoEngines {
         &'a self,
         _: kn_db::TenantId,
         _: &'a Value,
-        _: Option<&'a str>,
+        _: Option<&'a Value>,
     ) -> BoxFuture<'a, Option<Arc<dyn Engine>>> {
         Box::pin(async { None })
     }
@@ -280,7 +286,7 @@ impl Engines for FirstOf {
         &'a self,
         tenant: kn_db::TenantId,
         engine: &'a Value,
-        recorded: Option<&'a str>,
+        recorded: Option<&'a Value>,
     ) -> BoxFuture<'a, Option<Arc<dyn Engine>>> {
         Box::pin(async move {
             for source in &self.0 {

@@ -540,6 +540,7 @@ impl<'a> Stage<'a> {
         let sandbox_call = Call {
             entry,
             write,
+            dry_run: self.call.session.is_dry_run(),
             now: since_epoch,
             limits,
             share: wasm_settings::share(&self.view, self.tenant.as_uuid()),

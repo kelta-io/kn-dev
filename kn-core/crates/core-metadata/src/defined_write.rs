@@ -76,6 +76,13 @@ fn text(value: Option<&Value>) -> Option<String> {
     }
 }
 
+/// Match the requested subset of a field's selector inputs using the same encoding as resolution.
+pub fn matches_selector(record: &Record, inputs: &BTreeMap<&str, &str>) -> bool {
+    inputs
+        .iter()
+        .all(|(field, expected)| text(record.get(*field)).as_deref() == Some(*expected))
+}
+
 /// The selector a record resolves with (R11): one string per `select` key; `None` when an input
 /// is null (no exact match).
 fn selector_of(config: &FieldConfig, merged: &Record) -> Option<BTreeMap<String, String>> {
@@ -313,7 +320,11 @@ pub async fn stage(
             continue;
         };
         if let Some(client) = &client_set
-            && client != &set
+            && collection
+                .prefixes
+                .stored_or_bare(defined_sets::SETS, client)
+                .ok()
+                .is_none_or(|id| id.to_string() != set)
         {
             errors.push(FieldError::new(
                 &at("set"),

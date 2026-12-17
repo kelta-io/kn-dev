@@ -9,6 +9,8 @@
 //! `meta.failures`. With `dryRun` (the default) the transaction is rolled back and only the counts
 //! are served. `meta.next` is the cursor to send as `after` for the next call.
 
+use std::collections::BTreeMap;
+
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -42,7 +44,8 @@ struct Ask {
     collection: String,
     field: String,
     dry_run: bool,
-    after: Option<Uuid>,
+    after: Option<String>,
+    selector: BTreeMap<String, String>,
 }
 
 fn parse(bytes: &[u8]) -> Result<Ask, ApiError> {
@@ -62,15 +65,27 @@ fn parse(bytes: &[u8]) -> Result<Ask, ApiError> {
         None | Some(Value::Null) => None,
         Some(v) => Some(
             v.as_str()
-                .and_then(|s| kn_wire_id::decode(s).ok().map(|(_, id)| id))
+                .map(str::to_owned)
                 .ok_or_else(|| invalid("/data/attributes/after", "a record id is required"))?,
         ),
     };
+    let selector = attributes.get("selector").map_or_else(
+        || Ok(BTreeMap::new()),
+        |value| {
+            serde_json::from_value(value.clone()).map_err(|_| {
+                invalid(
+                    "/data/attributes/selector",
+                    "selector must be an object of string values",
+                )
+            })
+        },
+    )?;
     Ok(Ask {
         collection: text("collection")?,
         field: text("field")?,
         dry_run: attributes.get("dryRun").and_then(Value::as_bool).unwrap_or(true),
         after,
+        selector,
     })
 }
 
@@ -137,6 +152,7 @@ pub(crate) async fn after_publish<G: Gate>(state: &RecordsState<G>, head: &Reque
                 field,
                 dry_run: false,
                 after: None,
+                selector: BTreeMap::new(),
             },
         )
         .await
@@ -201,6 +217,7 @@ async fn run<G: Gate>(
             .begin_tenant(&scope, gate.binding(&identity))
             .await
             .map_err(|e| ApiError::internal(&e))?;
+        gate.lock_caller(&identity, &mut tx).await?;
         let caller = gate.caller(&identity, &mut tx).await?;
         if !gate.holds(&caller, "CUSTOMIZE_APPLICATION") {
             return Err(ApiError::forbidden("create", REVALIDATIONS));
@@ -215,8 +232,30 @@ async fn run<G: Gate>(
             .filter(|f| f.entry.is_defined_values())
             .ok_or_else(|| invalid("/data/attributes/field", "no such defined-values field"))?;
         let read = gate.access(&caller, &mut tx, &collection, Operation::Update).await?;
+        let config = defined::parse_config(field.spec.type_config.clone().map(Value::Object).as_ref())
+            .map_err(|_| ApiError::internal(&"a DEFINED_VALUES field's config is malformed"))?;
+        let mut selector = BTreeMap::new();
+        for (key, value) in &ask.selector {
+            let source = config.select.get(key).ok_or_else(|| {
+                invalid(
+                    "/data/attributes/selector",
+                    "a selector key is not declared for this field",
+                )
+            })?;
+            if !read.admits_field(source) {
+                return Err(ApiError::forbidden("create", REVALIDATIONS));
+            }
+            selector.insert(source.as_str(), value.as_str());
+        }
         let admissions = gate.admissions(&caller, &collection, Operation::Update)?;
         let actor = gate.actor(&caller).ok_or_else(ApiError::unauthorized)?;
+        let evidence = gate.authorization(&identity, &caller);
+        if evidence.is_none() && gate.authorization_converging(&caller) {
+            return Err(ApiError::busy("authorization snapshot unavailable"));
+        }
+        let engine = state.engine().with_user_authorization(evidence);
+        let session = core_metadata::extensions::WriteSession::new().with_dry_run(ask.dry_run);
+        let record_id = |id: Uuid| collection.prefixes.wire(collection.name(), &id.to_string());
         let batch = state
             .settings()
             .tenant(scope.id())
@@ -237,7 +276,11 @@ async fn run<G: Gate>(
             .and_where(Expr::cust(format!("(\"{}\") IS NOT NULL", column.replace('"', ""))))
             .order_by(Alias::new("id"), Order::Asc)
             .limit(batch + 1);
-        if let Some(after) = ask.after {
+        if let Some(after) = &ask.after {
+            let after = collection
+                .prefixes
+                .stored(collection.name(), after)
+                .map_err(|_| invalid("/data/attributes/after", "a record id of this collection is required"))?;
             select.and_where(Expr::col(Alias::new("id")).gt(after));
         }
         let (text, values) = select.build_sqlx(PostgresQueryBuilder);
@@ -267,6 +310,9 @@ async fn run<G: Gate>(
             else {
                 continue;
             };
+            if !core_metadata::defined_write::matches_selector(&before, &selector) {
+                continue;
+            }
             let Some(stored) = before.get(field.name()).filter(|v| !v.is_null()) else {
                 continue;
             };
@@ -276,10 +322,11 @@ async fn run<G: Gate>(
             let pinned = pinned.map(str::to_owned);
             let mut body = core_metadata::store::Record::new();
             body.insert(field.name().to_owned(), json!({"values": values}));
-            let request = Request::caller(&actor, &admissions, Some(request_id), None).revalidating();
+            let request = Request::caller(&actor, &admissions, Some(request_id), None)
+                .revalidating()
+                .within(&session);
             let savepoint = tx.savepoint().await.map_err(|e| ApiError::internal(&e))?;
-            match state
-                .engine()
+            match engine
                 .update(
                     &mut tx,
                     &request,
@@ -322,8 +369,8 @@ async fn run<G: Gate>(
                     }
                     if failures.len() < FAILURES {
                         failures.push(json!({
-                            "record": id,
-                            "fromSet": pinned,
+                            "record": record_id(id),
+                            "fromSet": pinned.as_ref().map(|id| collection.prefixes.wire(core_metadata::defined_sets::SETS, id)),
                             "status": api.status().as_u16(),
                             "code": api.code(),
                             "errors": api.errors(),
@@ -335,6 +382,7 @@ async fn run<G: Gate>(
         if ask.dry_run {
             tx.rollback().await.map_err(|e| ApiError::internal(&e))?;
         } else {
+            gate.fence(&mut tx, admissions.stamp()).await?;
             tx.commit().await.map_err(|e| ApiError::internal(&e))?;
         }
         Ok(json!({
@@ -352,7 +400,7 @@ async fn run<G: Gate>(
                 "unchanged": unchanged,
                 "fail": fail,
                 "failures": failures,
-                "next": next,
+                "next": next.map(record_id),
             },
         }))
     }

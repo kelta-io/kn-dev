@@ -127,11 +127,12 @@ async fn visible(state: &Calculations, opened: &mut Opened<'_>, id: &str) -> Res
 }
 
 /// `run` as a `calculation-runs` resource (R6).
-pub(crate) fn resource(slug: &str, run: &Run, current: bool) -> Value {
+fn resource(state: &Calculations, slug: &str, run: &Run, current: bool) -> Value {
+    let id = state.records.wire_id(CALCULATION_RUNS, run.id);
     let mut relationships = Map::new();
     relationships.insert(
         "owner".to_owned(),
-        json!({"data": {"type": "users", "id": run.owner_id.to_string()}}),
+        json!({"data": {"type": "users", "id": state.records.wire_id("users", run.owner_id)}}),
     );
     for (name, id) in [
         ("snapshot", run.snapshot_id.map(|i| ("data-snapshots", i))),
@@ -139,12 +140,15 @@ pub(crate) fn resource(slug: &str, run: &Run, current: bool) -> Value {
         ("verifies", run.verifies_id.map(|i| (CALCULATION_RUNS, i))),
     ] {
         if let Some((kind, id)) = id {
-            relationships.insert(name.to_owned(), json!({"data": {"type": kind, "id": id.to_string()}}));
+            relationships.insert(
+                name.to_owned(),
+                json!({"data": {"type": kind, "id": state.records.wire_id(kind, id)}}),
+            );
         }
     }
     json!({
         "type": CALCULATION_RUNS,
-        "id": run.id.to_string(),
+        "id": id,
         "attributes": {
             "kind": run.kind,
             "key": run.key,
@@ -171,7 +175,7 @@ pub(crate) fn resource(slug: &str, run: &Run, current: bool) -> Value {
             "current": current,
         },
         "relationships": relationships,
-        "links": {"self": format!("/{slug}/api/calculation-runs/{}", run.id)},
+        "links": {"self": format!("/{slug}/api/calculation-runs/{id}")},
     })
 }
 
@@ -226,6 +230,12 @@ fn parse_create(state: &Calculations, bytes: &[u8]) -> Result<Request, ApiError>
             .unwrap_or_else(|| json!({"mode": "stop"})),
         reason: text("reason", false)?,
         verifies: relation("verifies"),
+        snapshot_from: text("snapshotFrom", false)?
+            .map(|id| {
+                parse_id(state, &id)
+                    .map_err(|_| invalid("snapshotFrom", "type", "snapshotFrom is a calculation run id"))
+            })
+            .transpose()?,
     })
 }
 
@@ -272,6 +282,7 @@ pub(crate) async fn add(
         let limits = opened.limits;
         let creator = Creator {
             user,
+            identity: &opened.identity,
             context: &context,
             permitted,
         };
@@ -301,11 +312,14 @@ pub(crate) async fn add(
         Err(error) => ctx.error(error),
         Ok(run) => {
             let document = json!({
-                "links": {"self": format!("/{slug}/api/calculation-runs/{}", run.id)},
-                "data": resource(&slug, &run, false),
+                "links": {"self": format!("/{slug}/api/calculation-runs/{}", state.records.wire_id(CALCULATION_RUNS, run.id))},
+                "data": resource(&state, &slug, &run, false),
             });
             let mut response = ctx.document(StatusCode::CREATED, &document);
-            if let Ok(location) = HeaderValue::from_str(&format!("/{slug}/api/calculation-runs/{}", run.id)) {
+            if let Ok(location) = HeaderValue::from_str(&format!(
+                "/{slug}/api/calculation-runs/{}",
+                state.records.wire_id(CALCULATION_RUNS, run.id)
+            )) {
                 response.headers_mut().insert(header::LOCATION, location);
             }
             response
@@ -397,7 +411,7 @@ pub(crate) async fn list(
                 .await
                 .map_err(|e| ApiError::internal(&e))?
                 == Some(run.id);
-            data.push(resource(&slug, run, current));
+            data.push(resource(&state, &slug, run, current));
         }
         let mut links = Map::new();
         links.insert("self".to_owned(), json!(format!("/{slug}/api/calculation-runs")));
@@ -435,8 +449,8 @@ pub(crate) async fn get(
             .map_err(|e| ApiError::internal(&e))?
             == Some(run.id);
         Ok(json!({
-            "links": {"self": format!("/{slug}/api/calculation-runs/{}", run.id)},
-            "data": resource(&slug, &run, current),
+            "links": {"self": format!("/{slug}/api/calculation-runs/{}", state.records.wire_id(CALCULATION_RUNS, run.id))},
+            "data": resource(&state, &slug, &run, current),
         }))
     }
     .await;
@@ -524,7 +538,10 @@ pub(crate) async fn subjects(
         let more = i64::try_from(rows.len()).unwrap_or(0) > size;
         let page: Vec<_> = rows.into_iter().take(usize::try_from(size).unwrap_or(100)).collect();
         let mut links = Map::new();
-        let base = format!("/{slug}/api/calculation-runs/{}/subjects", run.id);
+        let base = format!(
+            "/{slug}/api/calculation-runs/{}/subjects",
+            state.records.wire_id(CALCULATION_RUNS, run.id)
+        );
         links.insert("self".to_owned(), json!(base));
         if more && let Some(last) = page.last() {
             links.insert(
@@ -670,8 +687,8 @@ pub(crate) async fn patch(
         Ok(run) => ctx.document(
             StatusCode::OK,
             &json!({
-                "links": {"self": format!("/{slug}/api/calculation-runs/{}", run.id)},
-                "data": resource(&slug, &run, false),
+                "links": {"self": format!("/{slug}/api/calculation-runs/{}", state.records.wire_id(CALCULATION_RUNS, run.id))},
+                "data": resource(&state, &slug, &run, false),
             }),
         ),
         Err(error) => ctx.error(error),

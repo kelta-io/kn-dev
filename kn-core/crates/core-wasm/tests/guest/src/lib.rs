@@ -22,11 +22,19 @@ struct Probe;
 static CANARY: AtomicU64 = AtomicU64::new(0);
 
 fn say(message: impl Into<String>) -> SaveVerdict {
-    SaveVerdict::Reject(vec![Problem { field: None, code: None, message: message.into() }])
+    SaveVerdict::Reject(vec![Problem {
+        field: None,
+        code: None,
+        message: message.into(),
+    }])
 }
 
 fn problem(field: Option<&str>, code: Option<&str>, message: &str) -> Problem {
-    Problem { field: field.map(str::to_owned), code: code.map(str::to_owned), message: message.to_owned() }
+    Problem {
+        field: field.map(str::to_owned),
+        code: code.map(str::to_owned),
+        message: message.to_owned(),
+    }
 }
 
 fn read_error(error: &ReadError) -> String {
@@ -41,7 +49,11 @@ fn read_error(error: &ReadError) -> String {
 
 #[inline(never)]
 fn deep(n: u64) -> u64 {
-    if black_box(n) == u64::MAX { 0 } else { deep(n + 1) + black_box(1) }
+    if black_box(n) == u64::MAX {
+        0
+    } else {
+        deep(n + 1) + black_box(1)
+    }
 }
 
 fn spin(rounds: u64) -> u64 {
@@ -58,10 +70,22 @@ impl Hooks for Probe {
         let arg = |n: usize| args.get(n).copied().unwrap_or("");
         let number = |n: usize| arg(n).parse::<usize>().unwrap_or(0);
         match write.capability.as_str() {
+            "dry-run" => {
+                let value = if kn::extension::write_context::dry_run() {
+                    r#"{"note":"preview"}"#
+                } else {
+                    r#"{"note":"committed"}"#
+                };
+                SaveVerdict::Change(value.to_owned())
+            }
             "allow" => SaveVerdict::Allow,
             "change" => SaveVerdict::Change(r#"{"note":"set by the probe"}"#.to_owned()),
             "change-text" => SaveVerdict::Change(arg(0).to_owned()),
-            "reject" => SaveVerdict::Reject(vec![problem(Some("name"), Some("PROBE_REJECTED"), "The probe rejects this record")]),
+            "reject" => SaveVerdict::Reject(vec![problem(
+                Some("name"),
+                Some("PROBE_REJECTED"),
+                "The probe rejects this record",
+            )]),
             "reject-none" => SaveVerdict::Reject(Vec::new()),
             "conflict" => SaveVerdict::Conflict(problem(None, Some("PROBE_CONFLICT"), "The probe has a conflict")),
             "echo" => say(format!(
@@ -132,9 +156,12 @@ impl Hooks for Probe {
                 std::env::current_dir().map_or_else(|_| "none".to_owned(), |d| d.display().to_string())
             )),
             "fs" => {
-                let root = std::fs::read_dir("/").map_or_else(|e| format!("{:?}", e.kind()), |d| format!("{} entries", d.count()));
-                let open = std::fs::File::open(arg(0)).map_or_else(|e| format!("{:?}", e.kind()), |_| "opened".to_owned());
-                let write = std::fs::write("out.txt", "x").map_or_else(|e| format!("{:?}", e.kind()), |()| "written".to_owned());
+                let root = std::fs::read_dir("/")
+                    .map_or_else(|e| format!("{:?}", e.kind()), |d| format!("{} entries", d.count()));
+                let open =
+                    std::fs::File::open(arg(0)).map_or_else(|e| format!("{:?}", e.kind()), |_| "opened".to_owned());
+                let write = std::fs::write("out.txt", "x")
+                    .map_or_else(|e| format!("{:?}", e.kind()), |()| "written".to_owned());
                 say(format!("root={root} open={open} write={write}"))
             }
             "stdout" => {
@@ -169,11 +196,18 @@ impl Hooks for Probe {
                 log::write(Level::Info, "again");
             },
             "clock" => {
-                let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros());
+                let wall = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_micros());
                 let start = std::time::Instant::now();
                 std::thread::sleep(std::time::Duration::from_secs(3600));
-                let again = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros());
-                say(format!("wall={wall} again={again} elapsed={}", start.elapsed().as_nanos()))
+                let again = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_micros());
+                say(format!(
+                    "wall={wall} again={again} elapsed={}",
+                    start.elapsed().as_nanos()
+                ))
             }
             "sleep-loop" => loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
@@ -245,7 +279,9 @@ impl Validators for Probe {
     fn validate(write: Write) -> Vec<Problem> {
         match write.capability.as_str() {
             "bad-code" => vec![problem(Some("code"), Some("PROBE_BAD_CODE"), "The code is bad")],
-            "many" => (0..write.settings.parse::<usize>().unwrap_or(0)).map(|_| problem(None, None, "x")).collect(),
+            "many" => (0..write.settings.parse::<usize>().unwrap_or(0))
+                .map(|_| problem(None, None, "x"))
+                .collect(),
             "trap" => panic!("probe panic"),
             _ => Vec::new(),
         }

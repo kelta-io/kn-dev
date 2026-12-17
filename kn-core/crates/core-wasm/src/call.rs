@@ -46,6 +46,8 @@ pub struct Call {
     pub entry: Entry,
     /// The write.
     pub write: Write,
+    /// Whether the enclosing atomic write will roll back on success.
+    pub dry_run: bool,
     /// The write's instant, since the Unix epoch: what the guest's clocks read.
     pub now: Duration,
     /// The call's effective limits.
@@ -214,6 +216,7 @@ pub(crate) fn store(
         host,
         limits,
         now,
+        dry_run: false,
         logs,
         memory: permit.memory(),
         deadline_tick: sandbox.ticks.now().saturating_add(deadline_ticks),
@@ -275,12 +278,14 @@ async fn execute(sandbox: Arc<Sandbox>, code: Arc<Compiled>, call: Call, permit:
     let Call {
         entry,
         write,
+        dry_run,
         now,
         limits,
         host,
         ..
     } = call;
     let mut store = store(&sandbox, limits, now, host, &permit, logs);
+    store.data_mut().dry_run = dry_run;
 
     let result = match store.set_fuel(limits.fuel) {
         Ok(()) => run_entry(&mut store, &code, entry, write, limits.output_bytes).await,

@@ -146,6 +146,7 @@ impl Ready {
                 .unwrap_or_else(|| json!({"mode": "stop"})),
             reason: self.text("reason"),
             verifies: None,
+            snapshot_from: None,
         };
         let kind = store::kind(tx, &request.kind)
             .await
@@ -155,6 +156,7 @@ impl Ready {
         let limits = CalcSettings::of(self.state.records.settings(), tx.tenant()).await;
         let creator = Creator {
             user: self.user,
+            identity: &self.identity,
             context: &self.context,
             permitted: true,
         };

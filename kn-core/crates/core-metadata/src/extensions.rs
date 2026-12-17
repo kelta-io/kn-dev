@@ -48,6 +48,7 @@ pub struct WriteSession {
     /// that waited before it (kn-dev spec p10/17 R17): one instant for the guests' clocks and the
     /// stamp (spec p4/11 C18).
     now: std::sync::OnceLock<jiff::Timestamp>,
+    dry_run: bool,
     started: Instant,
     calls: AtomicU64,
     state: Mutex<Option<Arc<dyn Any + Send + Sync>>>,
@@ -87,12 +88,25 @@ impl WriteSession {
     pub fn at(now: jiff::Timestamp) -> Self {
         Self {
             now: std::sync::OnceLock::from(now),
+            dry_run: false,
             started: Instant::now(),
             calls: AtomicU64::new(0),
             state: Mutex::new(None),
             ledger: Mutex::new(None),
             deferred: Mutex::new(crate::rollups::Parents::new()),
         }
+    }
+
+    /// Configures the request-scoped preview flag before handing the session to the write pipeline.
+    #[must_use]
+    pub fn with_dry_run(mut self, dry_run: bool) -> Self {
+        self.dry_run = dry_run;
+        self
+    }
+
+    /// Whether the request will roll back even when every write succeeds.
+    pub fn is_dry_run(&self) -> bool {
+        self.dry_run
     }
 
     /// Sets (or clears) the stamp the next ledger entry create takes (kn-dev spec p10/04 R10).

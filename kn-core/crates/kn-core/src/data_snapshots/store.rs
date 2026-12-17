@@ -345,23 +345,3 @@ pub(crate) async fn held(tx: &mut TenantTx<'_>, id: Uuid) -> Result<bool, sqlx::
         .fetch_one(tx.conn())
         .await
 }
-
-/// The configuration pin a calculation run hands its function (kn-dev spec p10/06 R9, R11):
-/// `{snapshot, digest, items: [{kind, key, value}]}`, a snapshot's items in stored order.
-pub(crate) async fn pinned_document(tx: &mut TenantTx<'_>, snapshot: Uuid) -> Result<Value, sqlx::Error> {
-    let digest: Option<String> =
-        sqlx::query_scalar("SELECT digest FROM data_snapshot WHERE tenant_id = $1 AND id = $2")
-            .bind(tx.tenant().as_uuid())
-            .bind(snapshot)
-            .fetch_optional(tx.conn())
-            .await?;
-    let items = items(tx, snapshot, None, None, 0, 5000).await?;
-    Ok(serde_json::json!({
-        "snapshot": snapshot.to_string(),
-        "digest": digest,
-        "items": items
-            .iter()
-            .map(|i| serde_json::json!({"kind": i.kind.as_str(), "key": i.key, "value": i.value}))
-            .collect::<Vec<_>>(),
-    }))
-}

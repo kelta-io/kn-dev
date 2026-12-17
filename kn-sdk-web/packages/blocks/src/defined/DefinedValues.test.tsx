@@ -85,6 +85,42 @@ describe('kn.defined-values through the core (kn-dev spec p10/11 R36)', () => {
     expect(keys()).toEqual(['married', 'taxId']);
   });
 
+  it('renders read-only labels and option names as text without editable controls', async () => {
+    await renderCoreView({
+      registry: createViewRegistry(),
+      definition: {
+        state: {
+          details: {
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                taxId: { type: 'string', maxLength: 100 },
+                category: { type: 'string', maxLength: 100 },
+              },
+            },
+            default: { taxId: 'DE1', category: 'reduced' },
+          },
+        },
+        nodes: [component('form', 'kn.defined-values', {
+          state: 'details',
+          label: 'Details',
+          readOnly: true,
+          definition: {
+            data: DEFINITION.data,
+            included: [item('taxId', 'STRING'), item('category', 'PICKLIST', {
+              options: [{ value: 'reduced', label: 'Reduced rate' }],
+            })],
+          },
+        })],
+      },
+    });
+    expect(screen.getByText('Tax id')).toBeVisible();
+    expect(screen.getByText('DE1')).toBeVisible();
+    expect(screen.getByText('Reduced rate')).toBeVisible();
+    expect(screen.queryByTestId('kn-defined-values-control')).not.toBeInTheDocument();
+  });
+
   it('says so when no set applies', async () => {
     await renderCoreView({
       registry: createViewRegistry(),

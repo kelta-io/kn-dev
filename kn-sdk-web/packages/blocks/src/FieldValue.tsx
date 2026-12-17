@@ -45,7 +45,7 @@ function isEmpty(value: unknown): boolean {
   return value === null || value === undefined || value === '';
 }
 
-function formatNumber(value: unknown): string {
+export function formatNumber(value: unknown): string {
   const number = numericValue(value);
   return typeof number === 'string' || Number.isFinite(number)
     ? formatDecimal(new Intl.NumberFormat(), number)
@@ -152,7 +152,7 @@ function localDay(value: unknown): string | null {
     : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function formatDate(value: unknown): string {
+export function formatDate(value: unknown): string {
   // A DATE is a calendar day: format it in UTC so no time zone moves it.
   const date = new Date(`${String(value)}T00:00:00Z`);
   return Number.isNaN(date.getTime())
@@ -160,7 +160,7 @@ function formatDate(value: unknown): string {
     : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
 }
 
-function formatDateTime(value: unknown): string {
+export function formatDateTime(value: unknown): string {
   const date = new Date(String(value));
   return Number.isNaN(date.getTime())
     ? String(value)

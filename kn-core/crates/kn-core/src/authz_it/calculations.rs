@@ -42,7 +42,7 @@ impl Engines for Fake {
         &'a self,
         _: kn_db::TenantId,
         _: &'a Value,
-        _: Option<&'a str>,
+        _: Option<&'a Value>,
     ) -> Pin<Box<dyn Future<Output = Option<Arc<dyn Engine>>> + Send + 'a>> {
         Box::pin(async { Some(Arc::new(Doubling) as Arc<dyn Engine>) })
     }
@@ -333,7 +333,7 @@ impl Engines for Churn {
         &'a self,
         _: kn_db::TenantId,
         _: &'a Value,
-        _: Option<&'a str>,
+        _: Option<&'a Value>,
     ) -> Pin<Box<dyn Future<Output = Option<Arc<dyn Engine>>> + Send + 'a>> {
         Box::pin(async {
             Some(Arc::new(ChurnEngine(Arc::new(Churn(std::sync::atomic::AtomicI64::new(0))))) as Arc<dyn Engine>)
