@@ -161,7 +161,16 @@ impl Fixture {
 
     /// Creates as `user`, a user of `scope` (the pipeline's `collection-permission` stage reads
     /// the user's permissions in `scope`).
-    async fn create_in(&self, scope: &TenantScope, user: Uuid, kind: &str, body: Value) -> Result<Record, WriteError> {
+    async fn create_in(
+        &self,
+        scope: &TenantScope,
+        user: Uuid,
+        kind: &str,
+        mut body: Value,
+    ) -> Result<Record, WriteError> {
+        if kind == COLLECTIONS {
+            crate::testing::add_id_prefix(&mut body);
+        }
         let actor = Actor::User {
             tenant_id: scope.id(),
             user_id: user,

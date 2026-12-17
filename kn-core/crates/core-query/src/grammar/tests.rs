@@ -202,8 +202,9 @@ fn filter_value_forms() {
         Typed::Instant("2026-03-01T00:00:00Z".into())
     );
     assert_eq!(value("filter[data][contains]", "{\"a\""), Typed::Json("{\"a\"".into()));
-    let id = "0192F1A2-B3C4-7D5E-8F70-8192A3B4C5D6";
-    assert_eq!(value("filter[owner]", id), Typed::Uuid(Uuid::parse_str(id).unwrap()));
+    let owner = "usr_02y92jMBzpuyVNAm2mKVwk";
+    let id = Uuid::parse_str("0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6").unwrap();
+    assert_eq!(value("filter[owner]", owner), Typed::Uuid(id));
     // Out of range and fractional integers are wrong values.
     assert!(parse_with(&[("filter[size][eq]", "3000000000")]).is_err());
     assert!(parse_with(&[("filter[size][eq]", "1.5")]).is_err());

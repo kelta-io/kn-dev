@@ -76,7 +76,7 @@ use crate::store::Tx;
 
 /// `tools` (config kind): one field per write rule the pipeline knows.
 pub(crate) const TOOLS: &str = r#"{
-  "name": "tools", "displayName": "Tools", "table": "tool", "immutableFields": ["code"],
+  "name": "tools", "displayName": "Tools", "table": "tool", "idPrefix": "xtl", "immutableFields": ["code"],
   "fields": [
     {"name": "name", "type": "STRING", "required": true, "unique": true},
     {"name": "code", "type": "STRING"},
@@ -88,10 +88,10 @@ pub(crate) const TOOLS: &str = r#"{
 }"#;
 
 /// `gadgets` (data kind).
-pub(crate) const GADGETS: &str = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget", "kind": "data", "fields": [{"name": "name", "type": "STRING"}]}"#;
+pub(crate) const GADGETS: &str = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget", "idPrefix": "xgd", "kind": "data", "fields": [{"name": "name", "type": "STRING"}]}"#;
 
 /// `entries` (log kind).
-pub(crate) const ENTRIES: &str = r#"{"name": "entries", "displayName": "Entries", "table": "entry", "kind": "log", "fields": [{"name": "name", "type": "STRING"}]}"#;
+pub(crate) const ENTRIES: &str = r#"{"name": "entries", "displayName": "Entries", "table": "entry", "idPrefix": "xen", "kind": "log", "fields": [{"name": "name", "type": "STRING"}]}"#;
 
 /// The tables of the test collections, with spec p1/02's conventions.
 pub(crate) const TEST_TABLES: &str = include_str!("../tests/fixtures/test_tables.sql");

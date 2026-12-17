@@ -564,8 +564,8 @@ mod tests {
                 .await
                 .unwrap();
             sqlx::query(
-                "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at) \
-                VALUES ($1, $2, 'items', true, false, 1, now())",
+                "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at, id_prefix) \
+                VALUES ($1, $2, 'items', true, false, 1, now(), 'itm')",
             )
             .bind(collection)
             .bind(tenant.as_uuid())
@@ -693,8 +693,8 @@ mod tests {
             .await
             .unwrap();
         sqlx::query(
-            "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at) \
-            VALUES ($1, $2, 'items', true, false, 1, now())",
+            "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at, id_prefix) \
+            VALUES ($1, $2, 'items', true, false, 1, now(), 'itm')",
         )
         .bind(Uuid::now_v7())
         .bind(other.as_uuid())

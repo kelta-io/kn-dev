@@ -1541,14 +1541,32 @@ pub(crate) fn wire_path(prefixes: &core_model::Prefixes, path: &str) -> String {
     }
     let head = out.join("/");
     match query {
-        Some(query) => format!("{head}?{}", rewire(query)),
+        Some(query) => {
+            let query = query
+                .split('&')
+                .map(|part| {
+                    // Setup audit's recordUUID is an event attribute, not a record identifier.
+                    if part.starts_with("filter[recordUUID]") || part.starts_with("filter%5BrecordUUID%5D") {
+                        part.to_owned()
+                    } else {
+                        rewire(part)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("&");
+            format!("{head}?{query}")
+        }
         None => head,
     }
 }
 
 fn wire_one(prefixes: &core_model::Prefixes, collection: &str, id: Uuid) -> String {
+    // The standalone module-version handlers still parse UUID paths and plan linkages.
+    if collection == "module-versions" {
+        return id.to_string();
+    }
     let learned = LEARNED.lock().unwrap().get(&id).cloned();
-    // A platform resource with no prefix (module versions, bulk jobs, …) keeps its bare id.
+    // A resource with no prefix keeps its bare id.
     let Some(prefix) = learned.or_else(|| prefixes.prefix_of(collection).map(|p| p.to_string())) else {
         return id.to_string();
     };
@@ -1586,7 +1604,17 @@ pub(crate) fn wire_body(prefixes: &core_model::Prefixes, body: &serde_json::Valu
         }
     }
     let mut body = body.clone();
+    let uuid_params = body
+        .pointer("/data/type")
+        .and_then(serde_json::Value::as_str)
+        .filter(|kind| *kind == "data-snapshots")
+        .and_then(|_| body.pointer("/data/attributes/params"))
+        .cloned();
     walk(prefixes, &mut body);
+    if let Some(params) = uuid_params {
+        // Snapshot specs declare their own parameter types, including plain UUID values.
+        body["data"]["attributes"]["params"] = params;
+    }
     body
 }
 

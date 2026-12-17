@@ -73,8 +73,8 @@ impl Fixture {
             // A provisioned tenant's definition row of `setting-values`: a tenant `clear` writes
             // the value's `record_version` against it.
             sqlx::query(
-                "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at) \
-                 VALUES ($1, $2, 'setting-values', true, true, 1, now())",
+                "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at, id_prefix) \
+                 VALUES ($1, $2, 'setting-values', true, true, 1, now(), 'sva')",
             )
             .bind(Uuid::now_v7())
             .bind(id.as_uuid())

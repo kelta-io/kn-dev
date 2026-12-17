@@ -101,9 +101,14 @@ impl RequestHooks {
         let processes = system(context, PROCESSES)?;
         let candidates = match named {
             Some(id) => {
-                let found = match Uuid::parse_str(id) {
-                    Ok(id) => store::find(tx, processes, id, false).await?,
-                    Err(_) => None,
+                let found = match processes
+                    .prefixes
+                    .stored(PROCESSES, id)
+                    .ok()
+                    .or_else(|| Uuid::try_parse(id).ok())
+                {
+                    Some(id) => store::find(tx, processes, id, false).await?,
+                    None => None,
                 };
                 match found.filter(|p| text(p, "collection") == Some(collection.name())) {
                     Some(process) => vec![process],
@@ -155,9 +160,7 @@ impl RequestHooks {
         let writer = caller(&self.0, &context, tx).await?;
         let user = writer.user();
         self.0.comment_length(tx.tenant(), body, "comment").await?;
-        let Some(record_id) = id_of(body, "record") else {
-            return Err(required("record", "a submit names its record"));
-        };
+        let record_id = text(body, "record").ok_or_else(|| required("record", "a submit names its record"))?;
         let Some(name) = text(body, "collection").map(str::to_owned) else {
             return Err(required("record", "a submit names its record's collection"));
         };
@@ -166,6 +169,12 @@ impl RequestHooks {
             Some(collection) if collection.origin == core_model::Origin::User => collection,
             _ => return Err(WriteError::NotFound),
         };
+        let record_id = collection
+            .prefixes
+            .stored_or_bare(&name, record_id)
+            .ok()
+            .or_else(|| Uuid::try_parse(record_id).ok())
+            .ok_or_else(|| required("record", "a submit names its record"))?;
         let record = self
             .0
             .authority
@@ -198,6 +207,7 @@ impl RequestHooks {
             core_model::tree::ORG_NODE_FIELD.into(),
             node.map_or(Value::Null, |node| json!(node.to_string())),
         );
+        body.insert("record".into(), json!(record_id.to_string()));
         body.insert("process".into(), process.get("id").cloned().unwrap_or(Value::Null));
         body.insert("submittedBy".into(), user_id.clone());
         body.insert("submittedAt".into(), now());
