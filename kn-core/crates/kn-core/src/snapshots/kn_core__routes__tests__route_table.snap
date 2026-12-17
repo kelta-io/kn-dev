@@ -243,6 +243,7 @@ POST /{slug}/api/connector-calls
 POST /{slug}/api/connector-inbound
 POST /{slug}/api/connector-tests
 POST /internal/connector-calls
+POST /internal/notify/connector-calls
 GET /{slug}/api/module-versions
 POST /{slug}/api/module-versions
 GET /{slug}/api/module-versions/{id}

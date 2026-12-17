@@ -30,7 +30,13 @@ expression: to_canonical_pretty(schema)
       "title": "model",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 8
+      "x-kn-order": 8,
+      "x-kn-ref": {
+        "by": "key",
+        "onDelete": "restrict",
+        "scope": "tenant",
+        "type": "llm-models"
+      }
     },
     "name": {
       "description": "The prompt's name. Immutable.",
