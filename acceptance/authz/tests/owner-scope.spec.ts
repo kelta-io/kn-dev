@@ -6,6 +6,7 @@ import {
 } from '../support/authz';
 import { cleanUp, ownedCollection, profileWith, setOwnerScope } from '../support/owner';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const path = (collection: UserCollection) => `/api/${collection.name}`;
 
@@ -72,7 +73,7 @@ test.describe('owner scope draft', forSlice('p2/25'), () => {
   test("another member's row answers as a missing row on get, update and delete", async ({ playwright, request }) => {
     const f = await twoMembers(playwright, request);
     try {
-      const missing = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101';
+      const missing = wire('rec', '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101');
       for (const id of [f.rowOfA, missing]) {
         const url = `${path(f.collection)}/${id}`;
         expectMissing(await call(request, f.b.client, 'GET', url), id);
@@ -249,7 +250,7 @@ test.describe('owner scope draft', forSlice('p2/25'), () => {
       const send = (id: string) => call(request, hanger.client, 'POST', path(child), {
         data: { type: child.name, attributes: { title: 'x' }, relationships: { parent: { data: { type: f.collection.name, id } } } },
       });
-      const absent = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101';
+      const absent = wire('rec', '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0101');
       const [foreign, missing] = [await send(f.rowOfA), await send(absent)];
       expect(foreign.status, show(foreign)).toBe(400);
       expect(JSON.stringify(foreign.body).replaceAll(f.rowOfA, 'ID').replace(/"requestId":"[^"]*"/, ''))

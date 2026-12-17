@@ -10,6 +10,7 @@ import { forSlice } from '../support/slices';
 import { invitationMailIds } from '../support/invitation-mail';
 import { awaitPatSuppressedCreation } from '../support/invitation-work';
 import { registerRunSecret } from '../support/run-secrets';
+import { wire } from '../../support/wire';
 
 const commands = ['user-invitations', 'admin-password-resets'] as const;
 async function invoke(request: APIRequestContext, api: ApiClient, command: string, attributes: Record<string, string>) {
@@ -28,8 +29,8 @@ test.describe('P2.17 explicit management permission and tenant boundary', forSli
       if (!api.token) throw new Error('tenant manager fixture requires an access token');
       const own = await identityOf(request, api.token);
       if (!own.tenantId) throw new Error('tenant manager fixture must name its tenant');
-      const first = '00000000-0000-7000-8000-000000000001';
-      const otherTenant = own.tenantId === first ? '00000000-0000-7000-8000-000000000002' : first;
+      const first = wire('tnt', '00000000-0000-7000-8000-000000000001');
+      const otherTenant = own.tenantId === first ? wire('tnt', '00000000-0000-7000-8000-000000000002') : first;
       const answer = await invoke(request, api, command, { userId: randomUUID(), tenantId: otherTenant });
       expect(answer.status(), 'cross-tenant permission is checked before target tenant/user existence').toBe(403);
     });

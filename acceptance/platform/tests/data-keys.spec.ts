@@ -187,7 +187,7 @@ test.describe('P10.18 data keys', forSlice('p10/18'), () => {
     // A stale list is a confirmation mismatch; so is a fresh revoke under the seven-day minimum.
     const stale = await act(request, {
       action: 'destroy',
-      confirmDekIds: ['00000000-0000-7000-8000-000000000000'],
+      confirmDekIds: ['00000000-0000-7000-8000-000000000000'], // internal
     });
     expect(stale.status, show(stale)).toBe(409);
     expect(JSON.stringify(stale.body)).toContain('CONFIRMATION_MISMATCH');

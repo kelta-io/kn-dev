@@ -11,6 +11,7 @@ import { admin, call, checkHeadroom, createNode, deleteNode, expectError, expect
 import { buildWorld, nodeOf, patchRecord, postRecord, recordAt, tearDown, toNode, toRecord, type World } from '../support/reach';
 import { issuer, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 test.describe('P9.03 placement', forSlice('p9/03'), () => {
   test.skip(issuer === null || oidcClient === null, SIGN_IN_WAIT);
@@ -47,7 +48,7 @@ test.describe('P9.03 placement', forSlice('p9/03'), () => {
 
   test('a create outside reach is refused', async ({ request }) => {
     // R24: B (a sibling of A), the root (A's ancestor) and an id that is no node all answer the same
-    for (const node of [w().tree.b, w().tree.root, '01900000-0000-7000-8000-000000000000']) {
+    for (const node of [w().tree.b, w().tree.root, wire('org', '01900000-0000-7000-8000-000000000000')]) {
       const created = await postRecord(request, w().atA, w().nodeCol, `outside ${RUN}`, toNode(node));
       expectError(created, 400, 'orgNodeNotInReach', '/data/relationships/orgNode');
     }
@@ -107,9 +108,9 @@ test.describe('P9.03 placement', forSlice('p9/03'), () => {
     const target = await recordAt(request, w().nodeCol, `a2-target ${RUN}`, w().tree.a2);
     const created = await postRecord(request, w().atA1, w().nodeCol, `a1-ref ${RUN}`, toRecord(w().nodeCol, target));
     const error = expectError(created, 400, 'reference', '/data/relationships/ref');
-    const missing = await postRecord(request, w().atA1, w().nodeCol, `a1-ref2 ${RUN}`, toRecord(w().nodeCol, '01900000-0000-7000-8000-000000000001'));
+    const missing = await postRecord(request, w().atA1, w().nodeCol, `a1-ref2 ${RUN}`, toRecord(w().nodeCol, wire('org', '01900000-0000-7000-8000-000000000001')));
     const missingError = expectError(missing, 400, 'reference', '/data/relationships/ref');
-    expect(error.detail?.replace(target, '<id>')).toBe(missingError.detail?.replace('01900000-0000-7000-8000-000000000001', '<id>'));
+    expect(error.detail?.replace(target, '<id>')).toBe(missingError.detail?.replace(wire('org', '01900000-0000-7000-8000-000000000001'), '<id>'));
   });
 
   test('a reference the record\'s node cannot see is refused', async ({ request }) => {

@@ -44,6 +44,7 @@ import {
   tenantB,
   type Client,
 } from './tenancy';
+import { idPrefixFor, wire } from '../../support/wire';
 
 export { anonymous, isRecord, KN_PHASE, runsWhen, slicesBuilt, tenantB, uniqueName, type Client };
 
@@ -383,13 +384,15 @@ export function linksOf(result: ApiResult): Record<string, unknown> {
   return links as Record<string, unknown>;
 }
 
-/** A UUID in its canonical 36-character form. */
+/** A wire id (kn-dev spec p10/09 R1): three lowercase letters, `_`, 22 base-62 characters. */
+export const WIRE_ID = /^[a-z]{3}_[0-9A-Za-z]{22}$/;
+/** A UUID in its canonical 36-character form (a claim, a plain UUID field). */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A quoted opaque entity tag. */
 export const ETAG = /^"[A-Za-z0-9_-]+"$/;
 
 /** A UUID no record has. */
-export const MISSING_ID = '00000000-0000-4000-8000-000000000999';
+export const MISSING_ID = wire('rec', '00000000-0000-4000-8000-000000000999');
 
 // ---------------------------------------------------------------------------------------------
 // Collections and fields
@@ -479,9 +482,15 @@ export async function createNamedCollection(
   wait = true,
   recordAccess?: RecordAccess,
 ): Promise<UserCollection> {
-  const created = await call(request, client, 'POST', '/api/collections', {
-    body: { data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } } },
-  });
+  // Kn-dev spec p10/09 R7: a collection's `idPrefix` is required; a clash with another is retried.
+  let created: ApiResult | undefined;
+  for (let salt = 0; salt < 8; salt += 1) {
+    created = await call(request, client, 'POST', '/api/collections', {
+      body: { data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix: idPrefixFor(name, salt) } } },
+    });
+    if (created.status !== 409) break;
+  }
+  if (!created) throw new Error('unreachable');
   expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
   const id = resourceOf(created).id;
   const getDefinition = (path: string, timeout: number) => call(request, client, 'GET', path, { timeout });

@@ -161,7 +161,7 @@ test.describe('P9.02 switch', forSlice('p9/02'), () => {
       const answers = [
         await switchTo(request, client(), refreshToken, othersRoot.id),
         await switchTo(request, client(), refreshToken, setup.atReseller),
-        await switchTo(request, client(), refreshToken, '019a0000-0000-7000-8000-000000000000'),
+        await switchTo(request, client(), refreshToken, '019a0000-0000-7000-8000-000000000000'), // claim
       ];
       for (const answer of answers) {
         expect(answer.status, JSON.stringify(answer.json)).toBe(400);

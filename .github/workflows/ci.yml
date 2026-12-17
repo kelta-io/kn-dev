@@ -251,6 +251,9 @@ jobs:
       - name: Wire ids in the contracts are classified (p10/09 R41)
         timeout-minutes: 2
         run: python3 scripts/lint-ids.py
+      - name: No bare UUID literal in the acceptance suites (p10/09 R44)
+        timeout-minutes: 2
+        run: python3 scripts/lint-ids.py --tests
       - name: GitHub reports no CODEOWNERS error
         timeout-minutes: 2
         env:

@@ -32,6 +32,7 @@ import {
 import { buildWorld, tearDown, type World } from '../support/reach';
 import { asBearer, issuer, issuerCall, oidcClient, SIGN_IN_WAIT } from '../support/sign-in';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 /** One entry of `tree-operations.json` (spec R6). */
 interface TreeOperation {
@@ -56,7 +57,7 @@ function treeOperations(): TreeOperation[] {
 }
 
 /** A well-formed id that names nothing: the refusal comes before any lookup (spec R11, R14). */
-const NOBODY = '00000000-0000-7000-8000-000000000000';
+const NOBODY = wire('org', '00000000-0000-7000-8000-000000000000');
 
 /** The owners the sweep calls directly, as the registry names them (spec Terms, R6). */
 const CORE = 'core';

@@ -9,6 +9,7 @@ import { admin, call, resourceOf, show, uniqueName } from "../support/api";
 import { callTool, dropScratch, ensureLatest, scratchCollection, type Scratch, type ToolResult } from "../support/mcp";
 import { openView, type HostedView } from "../support/mcp-view-host";
 import { forSlice } from "../support/slices";
+import { wire } from '../../support/wire';
 
 const WORKSPACE_CAPTION = "From your Kelta workspace";
 const READ_ONLY = "This view only reads here. Open it in Kelta to make changes.";
@@ -126,7 +127,7 @@ test.describe("P8.10 saved views and record pages in a host", forSlice("p8/10"),
   });
 
   test("a missing id draws the not-found state", async ({ page, request }) => {
-    const hosted = await host(page, request, await record(request, "00000000-0000-4000-8000-000000000999"));
+    const hosted = await host(page, request, await record(request, wire('rec', "00000000-0000-4000-8000-000000000999")));
     await expect(hosted.view.getByTestId("record-detail")).toContainText(/not found|no longer exists|cannot/i, { timeout: DRAWN_MS });
   });
 

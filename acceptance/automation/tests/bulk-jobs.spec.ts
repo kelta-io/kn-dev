@@ -57,6 +57,7 @@ import {
 } from '../support/bulk';
 import { relatedId } from '../support/flows';
 import { forSlice, sliceBuilt } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const FIELDS: readonly ScratchField[] = [
   { name: 'title', type: 'STRING' },
@@ -176,7 +177,7 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
   test('a delete job deletes by id and fails a missing id', async ({ request }) => {
     const into = await target(request);
     const doomed = await postRecord(request, admin, into, { title: 'doomed' });
-    const missing = '01890000-0000-7000-8000-000000000000';
+    const missing = wire('rec', '01890000-0000-7000-8000-000000000000');
     const job = await runJob(request, admin, { operation: 'delete', collection: into.name, file: csvFile(`id\n${doomed.id}\n${missing}\n`) });
     expect(job.attributes).toMatchObject({ status: 'COMPLETED', rowsSucceeded: 1, rowsFailed: 1 });
     expect((await call(request, admin, 'GET', `/api/${into.name}/${doomed.id}`)).status).toBe(404);
@@ -245,7 +246,7 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
 
   test('upsert by id never creates a chosen id', async ({ request }) => {
     const into = await target(request);
-    const chosen = '01890000-0000-7000-8000-0000000000aa';
+    const chosen = wire('rec', '01890000-0000-7000-8000-0000000000aa');
     const job = await runJob(request, admin, { operation: 'upsert', collection: into.name, file: csvFile(`id,title\n${chosen},chosen\n,fresh\n`) });
     expect(job.attributes).toMatchObject({ rowsSucceeded: 1, rowsFailed: 1 });
     const [first, second] = await resultsOf(request, admin, job.id);

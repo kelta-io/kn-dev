@@ -49,6 +49,7 @@ import {
 } from '../support/flows';
 import { registerSecret } from '../support/run-secrets';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const TOOLS = ['record.create', 'record.update', 'record.delete', 'record.query', 'record.aggregate'] as const;
 const WRITE_TOOLS = ['record.create', 'record.update', 'record.delete'] as const;
@@ -332,7 +333,7 @@ test.describe('P3.06 record tools', forSlice('p3/06'), () => {
     const target = await scratch(request, [{ name: 'title', type: 'STRING' }]);
     const run = await runTool(request, 'record.update', {
       collection: target.name,
-      id: '01890000-0000-7000-8000-000000000000',
+      id: wire('rec', '01890000-0000-7000-8000-000000000000'),
       attributes: { title: 'x' },
     });
     expect(run.attributes.status).toBe('FAILED');

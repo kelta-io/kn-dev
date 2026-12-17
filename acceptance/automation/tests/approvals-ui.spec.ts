@@ -59,6 +59,7 @@ import {
 import { signIn, test, uiPath } from '../support/browser';
 import { createFlow, deleteFlow, finishedRun, outputOf, relatedId } from '../support/flows';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 type Json = Record<string, unknown>;
 
@@ -476,7 +477,7 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     expect(json(outputOf(run).seen).title).toBe('claim');
 
     // Spec p3/07 C9's one rule: unknown or unreadable 404, another collection reference, no collection recordNotAllowed.
-    const missing = await launchOn(request, admin, made.id, { type: target.name, id: '01900000-0000-7000-8000-000000000000' });
+    const missing = await launchOn(request, admin, made.id, { type: target.name, id: wire('rec', '01900000-0000-7000-8000-000000000000') });
     expect(missing.status, show(missing)).toBe(404);
     expectError(await launchOn(request, admin, made.id, { type: elsewhere.name, id: stranger.id }), 400, 'reference', '/data/relationships/record');
     expectError(await launchOn(request, admin, made.id, { type: `${target.name}_absent`, id: record.id }), 400, 'reference', '/data/relationships/record');

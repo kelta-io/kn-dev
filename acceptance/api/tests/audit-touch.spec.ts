@@ -10,6 +10,7 @@
 import { expect, test } from '@playwright/test';
 import { UUID_PATTERN, admin, call, expectError } from '../support/tenancy';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const WAIT_MS = Number(process.env.AUDIT_TOUCH_WAIT_MS ?? '30000');
 
@@ -171,7 +172,7 @@ test.describe('P10.19 recording and touch', forSlice('p10/19'), () => {
   test('a record’s trail needs read access to the record, else 404', async ({ request }) => {
     const trail = (collection: string, id: string) =>
       `/api/audit-events?filter[targetType]=record&filter[targetId]=${id}&filter[targetName]=${collection}`;
-    const missing = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f99';
+    const missing = wire('rec', '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0f99');
     expectError(await call(request, admin, 'GET', trail('users', missing)), 404);
     expectError(await call(request, admin, 'GET', trail('no-such-collection', missing)), 404);
     const nameless = await call(

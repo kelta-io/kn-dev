@@ -4,6 +4,7 @@ import { createUserCollection, deleteCollection, tenantA, uniqueName, type UserC
 import { createRecord, patchRecord } from '../support/records';
 import { call, errorsOf, resourceOf } from '../support/tenancy';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const ACCESS = { recordAccess: { canRead: true, canCreate: true, canEdit: true, canDelete: true } };
 
@@ -93,7 +94,7 @@ test.describe('P10.08 erasure', forSlice('p10/08'), () => {
 
   test('a user is anonymized, never deleted; an administrator and the requester are refused (R18)', async ({ request }) => {
     const refused = await call(request, tenantA, 'POST', '/api/erasure-requests', {
-      data: { type: 'erasure-requests', attributes: { subjectCollection: 'users', subjectId: '00000000-0000-7000-8000-000000000001', mode: 'delete', reasonKey: 'subject-request' } },
+      data: { type: 'erasure-requests', attributes: { subjectCollection: 'users', subjectId: wire('usr', '00000000-0000-7000-8000-000000000001'), mode: 'delete', reasonKey: 'subject-request' } },
     });
     expect([400, 404, 409]).toContain(refused.status);
   });

@@ -25,6 +25,7 @@ import {
   type UserCollection,
 } from '../support/records';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const SPECS = '/api/snapshot-specs';
 const SNAPSHOTS = '/api/data-snapshots';
@@ -93,7 +94,7 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     expect(made.status, show(made)).toBe(201);
     expect((await capture(request, uniqueName('acc-none'))).status).toBe(400);
     expect((await capture(request, name)).status).toBe(400);
-    const hidden = await capture(request, name, { invoice: '01900000-0000-7000-8000-000000000000' });
+    const hidden = await capture(request, name, { invoice: wire('rec', '01900000-0000-7000-8000-000000000000') });
     expectError(hidden, 422, 'SNAPSHOT_ITEM_HIDDEN');
     const listed = await call(request, tenantA, 'GET', `${SNAPSHOTS}?filter[spec]=${name}`);
     expect(listed.body.data, show(listed)).toHaveLength(0);

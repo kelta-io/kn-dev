@@ -31,6 +31,7 @@ import {
   type ApiResult,
   type Client,
 } from '../support/tenancy';
+import { wire } from '../../support/wire';
 
 const DEVICES = '/api/notify/push-devices';
 const APP_IDS = 'native.apple.app-ids';
@@ -65,7 +66,7 @@ test.describe('P8.02 push devices', forSlice('p8/02'), () => {
     );
     // A client id is never taken.
     const withId = await call(request, admin, 'POST', DEVICES, {
-      data: { type: 'push-devices', id: '0192f0c0-0000-7000-8000-000000000000', attributes: { platform: 'apple', token: newToken(), environment: 'sandbox', appId: APP, locale: 'en' } },
+      data: { type: 'push-devices', id: wire('pdv', '0192f0c0-0000-7000-8000-000000000000'), attributes: { platform: 'apple', token: newToken(), environment: 'sandbox', appId: APP, locale: 'en' } },
     });
     expect(withId.status).toBe(403);
   });

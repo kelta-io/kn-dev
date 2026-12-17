@@ -14,6 +14,7 @@
 import { expect, test } from '@playwright/test';
 import { UUID_PATTERN, admin, call, expectError } from '../support/tenancy';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 const WAIT_MS = Number(process.env.AUDIT_CHAIN_WAIT_MS ?? '150000');
 
@@ -65,7 +66,7 @@ test.describe('P10.19 the audit chain', forSlice('p10/19'), () => {
 
   test('a body naming anything else is 400', async ({ request }) => {
     const refused = await call(request, admin, 'POST', '/api/audit-verifications', {
-      data: { type: 'audit-verifications', attributes: { tenantId: '00000000-0000-0000-0000-000000000000' } },
+      data: { type: 'audit-verifications', attributes: { tenantId: wire('tnt', '00000000-0000-0000-0000-000000000000') } },
     });
     expectError(refused, 400);
   });

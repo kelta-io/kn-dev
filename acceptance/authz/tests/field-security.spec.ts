@@ -10,6 +10,7 @@ import {
   resourceOf, resourcesOf, show, token, userOn, type ApiResult, type Client,
 } from '../support/authz';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 
 /** A reply's bytes, less the one value that differs per request. */
 function bytes(body: unknown): string {
@@ -294,7 +295,7 @@ test.describe('field security', forSlice('p2/24'), () => {
           expectError(reply, 403, 'FORBIDDEN');
           expect(bytes(reply.body)).toBe(bytes(replies[0]?.body));
         }
-        const missing = await patch(request, f.client, f.collection.name, '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0000', { [key]: 'x' });
+        const missing = await patch(request, f.client, f.collection.name, wire('rec', '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0000'), { [key]: 'x' });
         expectError(missing, 403, 'FORBIDDEN');
       }
     } finally { await f.cleanup(); }
