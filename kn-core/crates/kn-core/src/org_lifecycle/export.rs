@@ -837,7 +837,8 @@ impl Export {
                 self.records.engine().pipeline().registry(),
                 self.records.settings(),
                 row.node,
-            ).await?;
+            )
+            .await?;
             tx.commit().await?;
             found
         };

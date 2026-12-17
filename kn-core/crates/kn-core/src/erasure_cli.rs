@@ -179,7 +179,11 @@ pub async fn reapply(
             tally.tombstones,
             tally.deleted,
             tally.anonymized,
-            if tally.problems.is_empty() { "" } else { " (nothing written)" }
+            if tally.problems.is_empty() {
+                ""
+            } else {
+                " (nothing written)"
+            }
         )?;
     }
     Ok(ok)

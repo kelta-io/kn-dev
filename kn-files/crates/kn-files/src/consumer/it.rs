@@ -182,6 +182,40 @@ async fn records_erased_deletes_each_parent(pool: PgPoolOptions, connect: PgConn
     assert_eq!(s.status(kept.id).await.as_deref(), Some("STORED"));
 }
 
+/// p10/08 R15: an erasure's `records.erased` acts only when `attachments` is `true`; `false` leaves
+/// the parent's attachments in place, still stored.
+#[sqlx::test(migrations = false)]
+async fn records_erased_acts_only_when_attachments_is_true(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let s = Stack::new(pool, connect).await;
+    let (keep, go) = (Uuid::now_v7().to_string(), Uuid::now_v7().to_string());
+    let kept = s.stored("cases", &keep, PDF).await;
+    let gone = s.stored("cases", &go, PDF).await;
+    let handler = RecordDeletes::new(s.files.clone());
+    let erasure = |ids: &[&str], attachments: bool| {
+        let mut message = records_message("erased", s.tenant.as_uuid(), "cases", ids);
+        let mut value: serde_json::Value = serde_json::from_slice(&message.payload).unwrap();
+        value["payload"] = json!({"collection": "cases", "ids": ids, "mode": "anonymize", "attachments": attachments,
+            "request": Uuid::now_v7()});
+        message.payload = Bytes::from(serde_json::to_vec(&value).unwrap());
+        message
+    };
+    assert!(
+        handler
+            .handle_one(&erasure(&[&keep], false))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(s.status(kept.id).await.as_deref(), Some("STORED"));
+    let ids = handler.handle_one(&erasure(&[&go], true)).await.unwrap();
+    assert_eq!(ids, vec![gone.id]);
+    assert_eq!(s.status(gone.id).await.as_deref(), Some("DELETING"));
+    assert_eq!(s.status(kept.id).await.as_deref(), Some("STORED"));
+}
+
 /// p9/12 R47: the durable's filter subjects are `changed` and `erased`, never `purged`, so the
 /// broker never delivers a `records.purged`; and one handed to the handler anyway is acked with
 /// no table touched.

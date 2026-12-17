@@ -113,14 +113,22 @@ impl Erasure {
             key: PartitionKey::new([tenant, collection.to_owned(), ids[0].to_string()]),
             event_type: RECORDS_ERASED,
             org_node: None,
-            payload: json!({
-                "collection": collection,
-                "ids": ids,
-                "mode": mode,
-                "attachments": attachments,
-                "request": cause.request,
-                "policy": cause.policy,
-            }),
+            payload: {
+                // Keys in the schema's order (kn-protocol `records-erased.v1`).
+                let mut payload = serde_json::Map::new();
+                payload.insert("collection".into(), json!(collection));
+                payload.insert("ids".into(), json!(ids));
+                payload.insert("mode".into(), json!(mode));
+                // R15: attachments go for a delete, and for an anonymize that says `delete`.
+                payload.insert("attachments".into(), json!(mode == "delete" || attachments == "delete"));
+                if let Some(request) = cause.request {
+                    payload.insert("request".into(), json!(request));
+                }
+                if let Some(policy) = cause.policy {
+                    payload.insert("policy".into(), json!(policy));
+                }
+                Value::Object(payload)
+            },
         };
         let emitter = self.records.engine().pipeline().emitter();
         Ok(Some(emitter.emit(tx, &EventContext::default(), event).await?))
@@ -141,19 +149,42 @@ impl Erasure {
         let mut tx = self.begin(tenant).await?;
         let mut outcomes = Vec::with_capacity(ids.len());
         let mut done = Vec::new();
+        // A delete a ledger turned into an anonymization (R44, R15) announces an anonymize.
+        let mut instead = Vec::new();
         let mut pending = Vec::new();
         for id in ids {
             let outcome = pipeline
-                .erase(&mut Tx::Tenant(&mut tx), &request, collection, *id, mode, cause, &mut pending)
+                .erase(
+                    &mut Tx::Tenant(&mut tx),
+                    &request,
+                    collection,
+                    *id,
+                    mode,
+                    cause,
+                    &mut pending,
+                )
                 .await?;
-            if matches!(outcome, Outcome::Erased | Outcome::AnonymizedInstead) {
-                done.push(*id);
+            match outcome {
+                Outcome::Erased => done.push(*id),
+                Outcome::AnonymizedInstead => instead.push(*id),
+                _ => {}
             }
             outcomes.push((*id, outcome));
         }
         pending.extend(
             self.event(&mut tx, collection.name(), &done, mode.as_str(), attachments, cause)
                 .await?,
+        );
+        pending.extend(
+            self.event(
+                &mut tx,
+                collection.name(),
+                &instead,
+                Mode::Anonymize.as_str(),
+                attachments,
+                cause,
+            )
+            .await?,
         );
         self.commit(tx, pending).await?;
         Ok(outcomes)
@@ -213,7 +244,12 @@ impl Erasure {
                         .map_err(|e| format!("anonymizing a user: {e:?}"))?;
                     pending.extend(written.pending);
                     let inval = core_identity_data::users::principal_inval(*user).map_err(|e| e.to_string())?;
-                    pending.push(pipeline.emitter().emit(&mut tx, &EventContext::default(), inval).await?);
+                    pending.push(
+                        pipeline
+                            .emitter()
+                            .emit(&mut tx, &EventContext::default(), inval)
+                            .await?,
+                    );
                     // R46: the audit rows of this user keep their commitments and lose the members.
                     let (_, changed) = crate::audit_chain::cli::redact_in(&mut tx, tenant_id, *user, None).await?;
                     rows_changed += changed;
@@ -222,8 +258,16 @@ impl Erasure {
                         policy: None,
                         overrides: None,
                     };
-                    erasure::tombstone(&mut Tx::Tenant(&mut tx), collection, *user, None, "anonymize", &names, cause)
-                        .await?;
+                    erasure::tombstone(
+                        &mut Tx::Tenant(&mut tx),
+                        collection,
+                        *user,
+                        None,
+                        "anonymize",
+                        &names,
+                        cause,
+                    )
+                    .await?;
                     Outcome::Erased
                 }
             };
@@ -481,9 +525,7 @@ impl Erasure {
                 let collection = self.collection(&mut read, &first).await?;
                 read.commit().await?;
                 let outcomes = match collection {
-                    _ if first == core_model::kernel::USERS => {
-                        self.erase_users(tenant, id, requester, &ids).await?
-                    }
+                    _ if first == core_model::kernel::USERS => self.erase_users(tenant, id, requester, &ids).await?,
                     Some(collection) => {
                         let cause = Cause {
                             request: Some(id),

@@ -56,10 +56,7 @@ pub fn effective_action(field: &Field) -> ErasureAction {
 /// `replace` and only on a string-storage type (`400 VALIDATION_FAILED` at it), `keep` never on a
 /// `secret` (`400` at `erasureAction`), and a `required` field whose effective action is `clear`
 /// without a replacement is `400 ERASURE_REQUIRED_FIELD` at `erasureAction` (`meta.field`).
-pub fn field_problems(
-    entry: Option<&core_catalogs::FieldTypeEntry>,
-    after: &Record,
-) -> Vec<crate::error::FieldError> {
+pub fn field_problems(entry: Option<&core_catalogs::FieldTypeEntry>, after: &Record) -> Vec<crate::error::FieldError> {
     use crate::definitions::{flag, invalid, text};
     use crate::error::FieldError;
     let class = text(after, "classification").and_then(core_model::Classification::parse);
@@ -73,7 +70,10 @@ pub fn field_problems(
         return errors;
     }
     if replacement.is_some() && action != Some("replace") {
-        errors.push(invalid("erasureReplacement", "erasureReplacement needs erasureAction replace"));
+        errors.push(invalid(
+            "erasureReplacement",
+            "erasureReplacement needs erasureAction replace",
+        ));
     }
     if action == Some("replace") {
         let stringy = entry.is_none_or(|e| {
@@ -89,7 +89,10 @@ pub fn field_problems(
             )),
             None | Some("") => errors.push(invalid("erasureReplacement", "replace needs an erasureReplacement")),
             Some(r) if r.chars().count() > 200 => {
-                errors.push(invalid("erasureReplacement", "erasureReplacement is at most 200 characters"));
+                errors.push(invalid(
+                    "erasureReplacement",
+                    "erasureReplacement is at most 200 characters",
+                ));
             }
             Some(r) => {
                 let sample = r.replace("{id}", &Uuid::nil().to_string());
@@ -106,7 +109,10 @@ pub fn field_problems(
     }
     let secret = class == Some(core_model::Classification::Secret);
     if secret && action == Some("keep") {
-        errors.push(invalid("erasureAction", "A secret field is always cleared; it cannot be kept"));
+        errors.push(invalid(
+            "erasureAction",
+            "A secret field is always cleared; it cannot be kept",
+        ));
     }
     let clears = secret || action == Some("clear") || (action.is_none() && class.is_some());
     if clears && flag(after, "required") {

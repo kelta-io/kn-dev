@@ -659,9 +659,14 @@ async fn confirm(
             .begin_tenant_read(tx.scope(), kn_db::NodeBinding::root(super::blockers::LABEL))
             .await
             .map_err(database)?;
-        let found = super::blockers::find(&mut read, records.engine().pipeline().registry(), records.settings(), node)
-            .await
-            .map_err(database)?;
+        let found = super::blockers::find(
+            &mut read,
+            records.engine().pipeline().registry(),
+            records.settings(),
+            node,
+        )
+        .await
+        .map_err(database)?;
         read.commit().await.map_err(database)?;
         found
     };

@@ -2778,7 +2778,10 @@ impl Pipeline {
             .await?
             .ok_or(WriteError::NotFound)?;
         // Spec p10/08 R12: a formula reads the cleared row, and the parents' rollups recompute.
-        pending.extend(self.rollups(tx, request, collection, Some(&before), Some(&after)).await?);
+        pending.extend(
+            self.rollups(tx, request, collection, Some(&before), Some(&after))
+                .await?,
+        );
         if history::data::tracked(collection) {
             let tenant = tx
                 .tenant()

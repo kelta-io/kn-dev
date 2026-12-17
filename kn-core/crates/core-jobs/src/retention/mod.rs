@@ -321,7 +321,11 @@ impl<L: Log> Retention<L> {
             deleted: 0,
             remaining: false,
         };
-        let held = self.log.held(&self.db, &self.settings, tenant).await?.unwrap_or_default();
+        let held = self
+            .log
+            .held(&self.db, &self.settings, tenant)
+            .await?
+            .unwrap_or_default();
         // Passes over one table share its budget of batches (the history type's age and cap).
         let mut used: Vec<(&'static str, u64)> = Vec::new();
         for table in self.log.tables() {

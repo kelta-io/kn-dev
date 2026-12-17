@@ -341,8 +341,7 @@ pub fn erasure_with(command: crate::erasure_cli::ErasureCommand, declared: &[Ser
     };
     run_command(async move {
         let db = Db::connect(&config.database, DbOptions::default())?;
-        let done =
-            crate::erasure_cli::reapply(&db, &registry, tenant.as_deref(), &mut std::io::stdout().lock()).await;
+        let done = crate::erasure_cli::reapply(&db, &registry, tenant.as_deref(), &mut std::io::stdout().lock()).await;
         db.close().await;
         done
     })

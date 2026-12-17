@@ -111,7 +111,10 @@ macro_rules! tables {
 
 const TABLES: &[Table] = &{
     let [config_age, config_cap] = tables!("record_version", "");
-    let [record_age, record_cap] = tables!("data_record_version", " AND NOT (v.record_id = ANY($7::uuid[]) OR v.collection_id = ANY($8::uuid[]))");
+    let [record_age, record_cap] = tables!(
+        "data_record_version",
+        " AND NOT (v.record_id = ANY($7::uuid[]) OR v.collection_id = ANY($8::uuid[]))"
+    );
     [config_age, config_cap, record_age, record_cap]
 };
 

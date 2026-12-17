@@ -234,9 +234,8 @@ async fn holds(
     for collection in collections.iter().filter(|c| c.tree.scope == TreeScope::Node) {
         let table = tx.user_table(collection.table())?.quoted();
         let collection_held = set.collections.iter().any(|c| c == collection.name());
-        let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
-            "SELECT count(*) FROM {table} r WHERE r.tenant_id = "
-        ));
+        let mut qb =
+            sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT count(*) FROM {table} r WHERE r.tenant_id = "));
         qb.push_bind(tenant).push(format!(
             " AND EXISTS (SELECT 1 FROM org_node_closure c WHERE c.tenant_id = r.tenant_id \
              AND c.descendant_id = r.{} AND c.ancestor_id = ",

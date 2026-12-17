@@ -394,7 +394,9 @@ async fn override_permissions(
     context: &HookContext<'_>,
     request: Option<Uuid>,
 ) -> Result<Value, WriteError> {
-    let Some(tenant) = tx.tenant() else { return Ok(json!({})) };
+    let Some(tenant) = tx.tenant() else {
+        return Ok(json!({}));
+    };
     let query = sqlx::query_as::<_, (String, String)>(
         "SELECT DISTINCT c.name, r.override_by FROM seal_rule r \
          JOIN collection c ON c.tenant_id = r.tenant_id AND c.id = r.collection_id \
