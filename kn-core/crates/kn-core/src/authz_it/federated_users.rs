@@ -172,7 +172,8 @@ async fn profile_of(h: &Harness, tenant: &T, user: Uuid) -> Option<Uuid> {
         .unwrap()
 }
 
-/// Turns `user` into a `SERVICE` row, a state only the module host writes (triggers off).
+/// Turns `user` into a `SERVICE` row, a state only the module host writes (triggers off). A service
+/// row is never `PENDING_ACTIVATION` (`platform_user_service_status`), so a pending one becomes active.
 async fn make_service(h: &Harness, tenant: &T, user: Uuid) {
     let mut admin = h.tdb.admin().await;
     sqlx::query("SET session_replication_role = replica")
@@ -180,7 +181,8 @@ async fn make_service(h: &Harness, tenant: &T, user: Uuid) {
         .await
         .unwrap();
     sqlx::query(
-        "UPDATE platform_user SET user_type = 'SERVICE', email = NULL, username = NULL \
+        "UPDATE platform_user SET user_type = 'SERVICE', email = NULL, username = NULL, \
+         status = CASE WHEN status = 'PENDING_ACTIVATION' THEN 'ACTIVE' ELSE status END \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant.uuid())

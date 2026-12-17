@@ -9,6 +9,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "attributes": {
           "amount": 100.5,
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "Acme",
           "slug": "acme",
           "updatedAt": "<time>"
@@ -57,6 +58,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "attributes": {
           "amount": null,
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "Beta",
           "slug": "beta",
           "updatedAt": "<time>"
@@ -102,6 +104,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "attributes": {
           "amount": null,
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "Gamma",
           "slug": "gamma",
           "updatedAt": "<time>"
@@ -151,6 +154,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
       {
         "attributes": {
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "North",
           "updatedAt": "<time>"
         },
@@ -186,6 +190,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
       {
         "attributes": {
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "South",
           "updatedAt": "<time>"
         },

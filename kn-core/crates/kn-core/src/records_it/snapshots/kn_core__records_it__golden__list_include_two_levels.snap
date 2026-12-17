@@ -9,6 +9,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "attributes": {
           "amount": 100.5,
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "Acme",
           "slug": "acme",
           "updatedAt": "<time>"
@@ -67,6 +68,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "attributes": {
           "amount": null,
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "Beta",
           "slug": "beta",
           "updatedAt": "<time>"
@@ -113,6 +115,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "attributes": {
           "amount": null,
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "Gamma",
           "slug": "gamma",
           "updatedAt": "<time>"
@@ -172,6 +175,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
       {
         "attributes": {
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "Ann",
           "updatedAt": "<time>"
         },
@@ -234,6 +238,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
       {
         "attributes": {
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "Bob",
           "updatedAt": "<time>"
         },
@@ -284,6 +289,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
       {
         "attributes": {
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "Cid",
           "updatedAt": "<time>"
         },
@@ -337,6 +343,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
       {
         "attributes": {
           "createdAt": "<time>",
+          "erasedAt": null,
           "name": "Dee",
           "updatedAt": "<time>"
         },
@@ -388,6 +395,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "attributes": {
           "body": "first",
           "createdAt": "<time>",
+          "erasedAt": null,
           "updatedAt": "<time>"
         },
         "id": "note-1",
@@ -429,6 +437,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "attributes": {
           "body": "second",
           "createdAt": "<time>",
+          "erasedAt": null,
           "updatedAt": "<time>"
         },
         "id": "note-2",

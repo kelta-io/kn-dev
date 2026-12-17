@@ -44,7 +44,10 @@ pub const INVALID_CHANGE: &str = "invalid-change";
 /// What one request's writes share (C18, → One budget per write). The record entry makes one per
 /// request, before its transaction; a write with none gets its own.
 pub struct WriteSession {
-    now: jiff::Timestamp,
+    /// Taken at the first read, so it is the instant of the write itself, never of the request
+    /// that waited before it (kn-dev spec p10/17 R17): one instant for the guests' clocks and the
+    /// stamp (spec p4/11 C18).
+    now: std::sync::OnceLock<jiff::Timestamp>,
     started: Instant,
     calls: AtomicU64,
     state: Mutex<Option<Arc<dyn Any + Send + Sync>>>,
@@ -59,7 +62,7 @@ pub struct WriteSession {
 impl std::fmt::Debug for WriteSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WriteSession")
-            .field("now", &self.now)
+            .field("now", &self.now.get())
             .field("calls", &self.calls.load(Ordering::Relaxed))
             .finish_non_exhaustive()
     }
@@ -72,16 +75,18 @@ impl Default for WriteSession {
 }
 
 impl WriteSession {
-    /// A session at the clock's instant, to the microsecond PostgreSQL keeps.
+    /// A session whose instant is the clock's at its first read, to the microsecond PostgreSQL
+    /// keeps.
     pub fn new() -> Self {
-        let now = jiff::Timestamp::now();
-        Self::at(jiff::Timestamp::from_microsecond(now.as_microsecond()).unwrap_or(now))
+        let mut session = Self::at(jiff::Timestamp::UNIX_EPOCH);
+        session.now = std::sync::OnceLock::new();
+        session
     }
 
     /// A session at `now`.
     pub fn at(now: jiff::Timestamp) -> Self {
         Self {
-            now,
+            now: std::sync::OnceLock::from(now),
             started: Instant::now(),
             calls: AtomicU64::new(0),
             state: Mutex::new(None),
@@ -116,9 +121,12 @@ impl WriteSession {
         std::mem::take(&mut *self.deferred.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
     }
 
-    /// The request's instant: what every guest's clock reads and what stage 9 stamps.
+    /// The write's instant: what every guest's clock reads and what stage 9 stamps.
     pub fn now(&self) -> jiff::Timestamp {
-        self.now
+        *self.now.get_or_init(|| {
+            let now = jiff::Timestamp::now();
+            jiff::Timestamp::from_microsecond(now.as_microsecond()).unwrap_or(now)
+        })
     }
 
     /// The wall clock spent since the session began: what the write's budget is taken from.

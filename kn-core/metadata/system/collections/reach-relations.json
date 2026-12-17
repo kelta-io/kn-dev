@@ -13,7 +13,8 @@
   ],
   "readPermission": [
     "MANAGE_APPROVALS",
-    "CUSTOMIZE_APPLICATION"
+    "CUSTOMIZE_APPLICATION",
+    "MODIFY_ALL_DATA"
   ],
   "writePermission": [
     "MANAGE_APPROVALS",

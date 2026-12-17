@@ -230,6 +230,29 @@ impl Protected {
             })
     }
 
+    /// [`Self::seal`], asking for the key once more when the cache lost it since [`Self::ensure_key`]
+    /// (spec p10/18 R19: a broadcast evicts a pod's keys, the pod's own first key included, so a
+    /// seal can meet an evicted cache between the two). A write that still cannot get the key
+    /// commits nothing, `503 KEY_UNAVAILABLE`.
+    pub async fn seal_ready(
+        &self,
+        keys: Option<&FieldKeys>,
+        tenant: Option<Uuid>,
+        collection: &Collection,
+        id: Uuid,
+    ) -> Result<Vec<SealedColumn>, WriteError> {
+        match self.seal(keys, tenant, collection, id) {
+            Err(WriteError::Unavailable {
+                code: "KEY_UNAVAILABLE",
+                ..
+            }) => {
+                self.ensure_key(keys, tenant).await?;
+                self.seal(keys, tenant, collection, id)
+            }
+            other => other,
+        }
+    }
+
     /// The map as columns of record `id`, each value sealed to its slot (R18). A failed seal is
     /// an internal error, and commits nothing (R3).
     pub fn seal(

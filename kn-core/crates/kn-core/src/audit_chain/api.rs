@@ -116,9 +116,6 @@ impl Scope {
     }
 }
 
-/// The label of the platform admin's transaction on its home tenant.
-const ADMIN_BINDING: &str = "kn-core:audit_chain/admin";
-
 /// The caller of a route of `scope`, in the request's own transaction. `acts` is a request that
 /// needs a signed-in session and no delegation (`agent`: why an agent is refused).
 pub(super) async fn enter<'a>(
@@ -153,7 +150,10 @@ pub(super) async fn enter<'a>(
             }
             let tx = records
                 .db()
-                .begin_tenant(&admin.tenant.scope(), kn_db::NodeBinding::root(ADMIN_BINDING))
+                .begin_tenant(
+                    &admin.tenant.scope(),
+                    kn_db::NodeBinding::root("kn-core:audit_chain/admin"),
+                )
                 .await
                 .map_err(database)?;
             Ok(Admitted {
@@ -587,7 +587,10 @@ async fn list_verifications_in(
     .map_err(database)?;
     a.tx.rollback().await.map_err(database)?;
     let data: Vec<Value> = rows.into_iter().map(verification_resource).collect();
-    Ok(document(StatusCode::OK, json!({ "data": data })))
+    Ok(document(
+        StatusCode::OK,
+        json!({ "links": {"self": head.uri.path()}, "data": data }),
+    ))
 }
 
 // -------------------------------------------------------------------------------------- exports
@@ -877,7 +880,10 @@ async fn list_exports_in(
     .map_err(database)?;
     a.tx.rollback().await.map_err(database)?;
     let data: Vec<Value> = rows.into_iter().map(export_resource).collect();
-    Ok(document(StatusCode::OK, json!({ "data": data })))
+    Ok(document(
+        StatusCode::OK,
+        json!({ "links": {"self": head.uri.path()}, "data": data }),
+    ))
 }
 
 /// `GET /{slug}/api/audit-exports/{id}/parts/{n}`: one stored part (R36), audited before the body.
@@ -1100,5 +1106,8 @@ async fn list_keys_in(
             })
         })
         .collect();
-    Ok(document(StatusCode::OK, json!({ "data": data })))
+    Ok(document(
+        StatusCode::OK,
+        json!({ "links": {"self": head.uri.path()}, "data": data }),
+    ))
 }

@@ -264,7 +264,10 @@ pub(crate) async fn list_types(
     .map_err(database)?;
     a.tx.rollback().await.map_err(database)?;
     let data: Vec<Value> = rows.into_iter().map(type_resource).collect();
-    Ok(document(StatusCode::OK, json!({ "data": data })))
+    Ok(document(
+        StatusCode::OK,
+        json!({ "links": {"self": head.uri.path()}, "data": data }),
+    ))
 }
 
 /// `GET /{slug}/api/audit-custom-types/{id}`.

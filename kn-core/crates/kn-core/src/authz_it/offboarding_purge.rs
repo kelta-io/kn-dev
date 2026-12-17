@@ -1450,6 +1450,9 @@ async fn seed_each_purged_table(h: &Harness, tree: &Tree, stored: i64) {
     let run = Uuid::now_v7();
     let job = Uuid::now_v7();
     let request = Uuid::now_v7();
+    let snapshot = Uuid::now_v7();
+    let calc = Uuid::now_v7();
+    let definitions = Uuid::now_v7();
     let generation = "g".repeat(130);
     let statements: Vec<String> = vec![
         format!(
@@ -1544,6 +1547,73 @@ async fn seed_each_purged_table(h: &Harness, tree: &Tree, stored: i64) {
         format!(
             "INSERT INTO org_node_period_usage (id, tenant_id, org_node_id, key, period_start, used, updated_at) \
              VALUES ('{}', '{t}', '{n}', 'seeded', date_trunc('month', now()), 1, now())",
+            Uuid::now_v7()
+        ),
+        // Kn-dev spec p10/01-p10/19: the tables the later slices added (R46).
+        format!(
+            "INSERT INTO data_snapshot (id, tenant_id, org_node_id, spec, algorithm, digest, item_count, byte_size, \
+             captured_at) VALUES ('{snapshot}', '{t}', '{n}', 'seeded', 'sha256', '{}', 1, 1, now())",
+            "0".repeat(64)
+        ),
+        format!(
+            "INSERT INTO data_snapshot_item (id, tenant_id, org_node_id, snapshot_id, ordinal, kind, item_key, \
+             digest) VALUES ('{}', '{t}', '{n}', '{snapshot}', 1, 'record', '{{}}', '{}')",
+            Uuid::now_v7(),
+            "0".repeat(64)
+        ),
+        format!(
+            "INSERT INTO calculation_run (id, tenant_id, org_node_id, kind, key, version, mode, subjects, status, \
+             owner_id) VALUES ('{calc}', '{t}', '{n}', 'seeded', 'seeded', 1, 'CALCULATE', '[]', 'CLOSED', '{u}')"
+        ),
+        format!(
+            "INSERT INTO calculation_subject (id, tenant_id, org_node_id, run_id, ordinal, subject_id, status) \
+             VALUES ('{}', '{t}', '{n}', '{calc}', 1, '{}', 'SUCCEEDED')",
+            Uuid::now_v7(),
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO calculation_subject_input (id, tenant_id, org_node_id, run_id, ordinal, document, bytes) \
+             VALUES ('{}', '{t}', '{n}', '{calc}', 1, '{{}}', 2)",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO defined_value_revalidation_result (id, tenant_id, org_node_id, run, record_collection, \
+             record_id, field) VALUES ('{}', '{t}', '{n}', 'seeded', 'cases', '{}', 'seeded')",
+            Uuid::now_v7(),
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO field_definition_set (id, tenant_id, org_node_id, field_id, selector_hash, effective_from) \
+             VALUES ('{definitions}', '{t}', '{n}', '{}', 'seeded', current_date)",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO field_definition (id, tenant_id, org_node_id, set_id, key, label, type) \
+             VALUES ('{}', '{t}', '{n}', '{definitions}', 'seeded', 'Seeded', 'STRING')",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO llm_call (id, tenant_id, org_node_id, status) VALUES ('{}', '{t}', '{n}', 'SUCCEEDED')",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO record_transition (id, tenant_id, org_node_id, collection_name, record_id, lifecycle, \
+             to_state, change_source) VALUES ('{}', '{t}', '{n}', 'cases', '{}', 'seeded', 'done', 'API')",
+            Uuid::now_v7(),
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO audit_touch_window (id, tenant_id, actor_id, collection, record_id, window_id, \
+             first_event_id, org_node_id, window_ends_at) VALUES ('{}', '{t}', '{u}', 'cases', '{}', '{}', '{}', \
+             '{n}', now())",
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO org_assignment_node (id, tenant_id, org_node_id, assignment_id, node_id) \
+             VALUES ('{}', '{t}', '{n}', '{a}', '{n}')",
             Uuid::now_v7()
         ),
     ];

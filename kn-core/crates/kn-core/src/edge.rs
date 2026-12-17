@@ -885,6 +885,8 @@ mod tests {
             [
                 "core.api",
                 "core.api.manifest",
+                // Kn-dev spec p10/15: the tenant's OpenAPI document, a guest route.
+                "core.api.openapi",
                 "core.api.definition",
                 "core.api.admin",
                 "core.api.tenants",
@@ -1013,7 +1015,7 @@ mod tests {
                 Auth::Optional
             } else if matches!(
                 route.id.as_str(),
-                "core.api" | "core.api.manifest" | "core.api.definition"
+                "core.api" | "core.api.manifest" | "core.api.openapi" | "core.api.definition"
             ) {
                 // Spec p2/18: guests reach the API, including metadata reads, under their own budgets.
                 Auth::Guest

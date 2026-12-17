@@ -711,6 +711,12 @@ mod tests {
                 "KN_PREVIEW_SLOTS",
                 "KN_RENDER_MEMORY_MIB",
                 "KN_DOMAINS_ACME_CA_FILE",
+                // Kn-dev spec p10/18: the key provider and the KMS adapter; p10/17: the replica monitor.
+                "KN_KEY_PROVIDER",
+                "KN_KMS_ENDPOINT",
+                "KN_KMS_TOKEN",
+                "KN_KMS_CA_FILE",
+                "KN_ANALYTICS_REPLICA_URL",
             ]
         );
         egress_roots_from(None).unwrap();

@@ -25,9 +25,6 @@ use kn_service::BoxError;
 use serde_json::Value;
 use uuid::Uuid;
 
-/// The binding label.
-pub const BINDING: &str = "kn-core:erasure_reapply";
-
 /// `kn-core erasure …`: `DATABASE_*` only.
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum ErasureCommand {
@@ -61,7 +58,9 @@ pub async fn reapply_tenant(
     registry: &SystemCollectionRegistry,
     scope: &TenantScope,
 ) -> Result<Tally, BoxError> {
-    let mut tx = db.begin_tenant(scope, NodeBinding::root(BINDING)).await?;
+    let mut tx = db
+        .begin_tenant(scope, NodeBinding::root("kn-core:erasure_reapply"))
+        .await?;
     let mut collections: BTreeMap<String, Collection> = BTreeMap::new();
     for user in core_storage::definition::load_all(&mut tx).await? {
         if user.active

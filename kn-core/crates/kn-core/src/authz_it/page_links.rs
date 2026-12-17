@@ -10,11 +10,22 @@ const TOP_PAGE_ONLY: &[&str] = &["/{slug}/api/_search"];
 const COLLECTION: &str = "projects";
 
 /// The lists paged by a cursor (kn-dev spec p6/12 → Documents, p8/10 R7 → agent views, p8/19
-/// R15 → launchable flows): `self`, and `next` while more follow; a cursor has no `last`.
+/// R15 → launchable flows, p10/05, p10/06): `self`, and `next` while more follow; a cursor has no `last`.
 const CURSOR_PAGES: &[&str] = &[
     "/{slug}/api/documents",
     "/{slug}/api/agent-views",
     "/{slug}/api/launchable-flows",
+    // Kn-dev spec p10/05 and p10/06: snapshots and calculation runs page by `page[after]`.
+    "/{slug}/api/data-snapshots",
+    "/{slug}/api/calculation-runs",
+    // Kn-dev spec p10/19: the audit lists give their newest page and `self`.
+    "/{slug}/api/audit-custom-types",
+    "/{slug}/api/audit-verifications",
+    "/{slug}/api/audit-exports",
+    "/{slug}/api/audit-signing-keys",
+    "/{slug}/api/admin/audit-verifications",
+    "/{slug}/api/admin/audit-exports",
+    "/{slug}/api/admin/audit-signing-keys",
 ];
 
 /// The query a list needs besides the page: search takes its text, a record's documents name
@@ -58,6 +69,16 @@ fn refuses_page(body: &Value) -> bool {
 #[sqlx::test(migrations = false)]
 async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
+    // The audit lists read `audit-events`, which a tenant admin holds only with VIEW_AUDIT
+    // (kn-dev spec p10/19 R21).
+    let profile = h.profile(&h.a, "System Administrator").await;
+    h.execute(
+        "INSERT INTO profile_system_permission (id, tenant_id, profile_id, permission_name, updated_at) \
+         VALUES (gen_random_uuid(), $1, $2, 'VIEW_AUDIT', now())",
+        h.a.uuid(),
+        profile,
+    )
+    .await;
     let projects = definition(COLLECTION, json!([{"name": "title", "type": "STRING"}]));
     let define = definitions_path(&h.a, None);
     let (status, body) = h

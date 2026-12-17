@@ -70,6 +70,8 @@ fn runs_bindings_classifies_every_purpose_and_source() {
         ("sandbox-limits", false),
         ("sandbox-lifecycle", false),
         ("api-tools", false),
+        // Kn-dev spec p10/12: the model-call rows the llm.complete tool and the retention write.
+        ("llm-calls", false),
         ("bulk-jobs", false),
         ("org-invitations", false),
         ("org-node-provision", false),

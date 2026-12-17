@@ -24,8 +24,6 @@ use super::record::{schema_problem, target_of, validate_details};
 
 /// The port.
 pub const PORT: &str = "kn-core.audit";
-/// The label of the port's root binding (`scans::ROOT_BINDINGS`).
-const BINDING: &str = "kn-core:audit_chain/port";
 const MAX_DETAILS_BYTES: usize = 8 * 1024;
 const MAX_SCHEMA_BYTES: usize = 16 * 1024;
 
@@ -100,7 +98,7 @@ impl AuditPort {
             .map_err(PortError::Core)?;
         let mut tx = self
             .db
-            .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root(BINDING))
+            .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:audit_chain/port"))
             .await
             .map_err(internal)?;
         let schema: Option<Value> = sqlx::query_scalar(
@@ -203,7 +201,7 @@ impl AuditPort {
         let tenant_id = tenant.id.as_uuid();
         let mut tx = self
             .db
-            .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root(BINDING))
+            .begin_tenant(&tenant.scope(), kn_db::NodeBinding::root("kn-core:audit_chain/port"))
             .await
             .map_err(internal)?;
         let existing: Option<(Option<String>, Value)> = sqlx::query_as(

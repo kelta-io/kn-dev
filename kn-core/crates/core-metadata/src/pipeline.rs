@@ -728,22 +728,6 @@ impl std::fmt::Debug for Pipeline {
     }
 }
 
-/// The instant a record write is stamped (kn-dev spec p10/17 R17): the clock at the write, never
-/// earlier than the request's own instant. A session is created when a request arrives, so a slow
-/// request's stamp used to precede commits of other writes that an extraction cursor had already
-/// passed; stamping at the write, with the extraction watermark's lag for the commit gap, keeps a
-/// cursor safe. Truncated to microseconds, the precision the column stores.
-pub(crate) fn write_time(session_now: jiff::Timestamp) -> jiff::Timestamp {
-    let now = jiff::Timestamp::now()
-        .round(
-            jiff::TimestampRound::new()
-                .smallest(jiff::Unit::Microsecond)
-                .mode(jiff::RoundMode::Trunc),
-        )
-        .unwrap_or_else(|_| jiff::Timestamp::now());
-    now.max(session_now)
-}
-
 /// The `updatedAt` of an update (spec p1/08 C6; kn-dev spec p4/11 C18): the later of `now`, the
 /// request's instant, and the stored value plus one microsecond, so two updates never share an
 /// `ETag` and `updatedAt` still moves forward.
@@ -2148,7 +2132,7 @@ impl Pipeline {
         };
         body.insert("id".into(), Value::String(id.to_string()));
         if collection.field("createdAt").is_some() {
-            let now = Value::String(write_time(session.now()).to_string());
+            let now = Value::String(session.now().to_string());
             body.insert("createdAt".into(), now.clone());
             body.insert("updatedAt".into(), now);
             body.insert("createdBy".into(), actor_id.clone());
@@ -2174,7 +2158,9 @@ impl Pipeline {
             }
         }
         // 10.
-        let sealed = protected.seal(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)?;
+        let sealed = protected
+            .seal_ready(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)
+            .await?;
         let mut stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
         // 10a.
         if !withheld.is_empty() {
@@ -2454,7 +2440,7 @@ impl Pipeline {
                 .map_or(Value::Null, |u| Value::String(u.to_string()));
             body.insert(
                 "updatedAt".into(),
-                next_updated_at(before.get("updatedAt"), write_time(session.now())),
+                next_updated_at(before.get("updatedAt"), session.now()),
             );
             body.insert("updatedBy".into(), actor_id);
         }
@@ -2469,12 +2455,14 @@ impl Pipeline {
         )
         .await?;
         // 10.
-        let sealed = protected.seal(
-            self.field_keys.as_deref(),
-            tx.tenant().map(|t| t.as_uuid()),
-            collection,
-            id,
-        )?;
+        let sealed = protected
+            .seal_ready(
+                self.field_keys.as_deref(),
+                tx.tenant().map(|t| t.as_uuid()),
+                collection,
+                id,
+            )
+            .await?;
         let stored = store::update_sealed(tx, collection, id, &body, &sealed)
             .await?
             .ok_or(WriteError::NotFound)?;

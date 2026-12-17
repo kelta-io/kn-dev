@@ -441,7 +441,21 @@ impl Purge {
         size: i64,
     ) -> Result<Vec<PendingReceipt>, BoxError> {
         // Children before parents where a foreign key would cascade anyway.
-        const TABLES: [&str; 11] = [
+        const TABLES: [&str; 23] = [
+            // Calculation runs, snapshots and the p10 logs (R46): leaves first, a run before the
+            // snapshot it read.
+            "calculation_subject_input",
+            "calculation_subject",
+            "calculation_run",
+            "data_snapshot_item",
+            "data_snapshot",
+            "defined_value_revalidation_result",
+            "field_definition",
+            "field_definition_set",
+            "llm_call",
+            "record_transition",
+            "audit_touch_window",
+            "org_assignment_node",
             "flow_signal",
             "flow_run_step",
             "flow_run",
@@ -481,6 +495,37 @@ impl Purge {
                 }
                 bump(tx, id, "purgedDocuments", bytes.len() as i64).await?;
                 bytes.len() as u64
+            }
+            // A run another run supersedes or verifies goes after it (`ON DELETE RESTRICT`).
+            i if i < TABLES.len() && TABLES[i] == "calculation_run" => {
+                sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+                    "DELETE FROM calculation_run WHERE ctid IN (SELECT r.ctid FROM calculation_run r \
+                 WHERE r.tenant_id = $1 AND r.org_node_id IN {SUBTREE} \
+                 AND NOT EXISTS (SELECT 1 FROM calculation_run c WHERE c.tenant_id = r.tenant_id \
+                     AND (c.supersedes_id = r.id OR c.verifies_id = r.id)) LIMIT $3)"
+                ))
+                .build()
+                .bind(tenant)
+                .bind(row.node)
+                .bind(size)
+                .execute(tx.conn())
+                .await?
+                .rows_affected()
+            }
+            // The reach of an assignment held outside S that names a node of S blocks the node's
+            // deletion (`ON DELETE RESTRICT`), so those rows go too (p10/10).
+            i if i < TABLES.len() && TABLES[i] == "org_assignment_node" => {
+                sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+                    "DELETE FROM org_assignment_node WHERE ctid IN (SELECT ctid FROM org_assignment_node \
+                 WHERE tenant_id = $1 AND (org_node_id IN {SUBTREE} OR node_id IN {SUBTREE}) LIMIT $3)"
+                ))
+                .build()
+                .bind(tenant)
+                .bind(row.node)
+                .bind(size)
+                .execute(tx.conn())
+                .await?
+                .rows_affected()
             }
             i if i < TABLES.len() => delete_at(tx, TABLES[i], row.node, size).await?,
             // Plans of an assignment at S (06 R33).

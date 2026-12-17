@@ -35,8 +35,6 @@ pub const RETENTION_TYPE: &str = "core.retention.apply";
 pub const PLAN_TYPE: &str = "core.erasure.plan";
 /// See [`RETENTION_TYPE`].
 pub const EXECUTE_TYPE: &str = "core.erasure.execute";
-/// The jobs' root binding label (`scans::ROOT_BINDINGS`).
-const BINDING: &str = "kn-core:erasure_jobs";
 /// The event a batch of erased records raises (R19): ids only.
 const RECORDS_ERASED: &str = "records.erased";
 
@@ -64,7 +62,7 @@ impl Erasure {
         Ok(self
             .records
             .db()
-            .begin_tenant(tenant, NodeBinding::root(BINDING))
+            .begin_tenant(tenant, NodeBinding::root("kn-core:erasure_jobs"))
             .await?)
     }
 

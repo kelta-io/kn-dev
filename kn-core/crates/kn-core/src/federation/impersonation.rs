@@ -46,7 +46,6 @@ pub const PROFILE_NOT_ASSIGNABLE: &str = "PROFILE_NOT_ASSIGNABLE";
 const ENABLED: &str = "identity.impersonation.enabled";
 const ALLOWED_MODES: &str = "identity.impersonation.allowed-modes";
 const MAX_BODY: usize = 4096;
-const ROOT_LABEL: &str = "kn-core:federation/impersonation";
 
 /// The mode of an impersonation.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -177,7 +176,7 @@ async fn check(
         .map_err(|e| ApiError::busy(&e))?;
     let mut tx = state
         .db()
-        .begin_tenant(&scope, kn_db::NodeBinding::root(ROOT_LABEL))
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-core:federation/impersonation"))
         .await
         .map_err(|e| ApiError::busy(&e))?;
     let answer = decide(&mut tx, body, &modes, grant_held).await;

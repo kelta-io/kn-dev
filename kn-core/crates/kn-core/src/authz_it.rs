@@ -2798,8 +2798,8 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS;
         // p8/02 R52: one row of SEND_PUSH; p9/01 C9: System Administrator's MANAGE_ORG_TREE;
         // p9/10 R4: System Administrator's MANAGE_DOMAINS; p9/11 R25: its VIEW_NODE_USAGE;
-        // p9/12 R22: its OFFBOARD_ORG_NODES.
-        48
+        // p9/12 R22: its OFFBOARD_ORG_NODES; the p10 slices' grants (spec p10/03 to p10/19).
+        61
     );
 }
 
@@ -3042,7 +3042,9 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
             // `trigger-types` key is named by `flows`, which need MANAGE_WORKFLOWS.
             // Kn-dev spec p3/11 B15: `approval-processes` name fields and collections by key and
             // are read by approvals admins and definers, which this reader is not.
-            "collections": {"name": "READ_ONLY", "ownerField": "READ_ONLY"},
+            // Kn-dev spec p10/04 R1: the `ledger` attribute's check reads `seal-rules`, which need
+            // CUSTOMIZE_APPLICATION.
+            "collections": {"ledger": "READ_ONLY", "name": "READ_ONLY", "ownerField": "READ_ONLY"},
             "components": {"key": "READ_ONLY"},
             // Spec p3/05: the `credentials` reference check reads the catalog's key.
             "credential-types": {"key": "READ_ONLY"},

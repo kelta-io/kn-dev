@@ -119,6 +119,18 @@ async fn the_catalog_is_by_locale_and_setup_access(pool: PgPoolOptions, connect:
     let app: serde_json::Map<String, Value> =
         serde_json::from_str(include_str!("../../../../metadata/ui-messages.app.en.json")).unwrap();
     let seeded = h.catalog(&h.a, member).await;
+    // Kn-dev spec p10/13: the inbox page's two `app` messages come with kn-notify's package.
+    let mut own = messages(&seeded).clone();
+    let mut app = app;
+    for key in ["module.kn-notify.inbox.title", "module.kn-notify.inbox.unread"] {
+        let text = own.remove(key).unwrap_or_else(|| panic!("{key}"));
+        app.insert(key.to_owned(), text);
+    }
+    assert_eq!(
+        own.len() + 2,
+        app.len(),
+        "a member's catalog is the app copy and the inbox's two"
+    );
     assert_eq!(messages(&seeded), &app, "a member's catalog is the app copy alone");
     let (status, body) = h
         .post(

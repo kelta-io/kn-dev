@@ -347,9 +347,11 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
     // `VIEW_NODE_USAGE`; 44: kn-dev spec p9/12 R22 gives it `OFFBOARD_ORG_NODES`; 45: kn-dev spec p2/47 R9 gives it `OVERRIDE_SEAL`. kn-notify's `SEND_EMAIL` and `VIEW_EMAIL_LOG`
     // come with its registered
     // version (kn-dev spec p4/07 C27), which this stack does not have.
-    assert_eq!(grants.len(), 45, "the row is the grant (spec p2/04 R3): only held rows");
+    // 56: the p10 slices' grants (kn-dev spec p10/03 to p10/19) are seeded rows of System Administrator and the
+    // other seeded profiles.
+    assert_eq!(grants.len(), 56, "the row is the grant (spec p2/04 R3): only held rows");
     let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
-    assert_eq!(admin_grants, 26);
+    assert_eq!(admin_grants, 37);
     assert!(
         grants.iter().all(|(_, name)| name != "MANAGE_TENANTS"),
         "no profile row names the grant (C10)"

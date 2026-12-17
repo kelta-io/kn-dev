@@ -14,7 +14,8 @@
     "collectionId"
   ],
   "readPermission": [
-    "CUSTOMIZE_APPLICATION"
+    "CUSTOMIZE_APPLICATION",
+    "MODIFY_ALL_DATA"
   ],
   "writePermission": [
     "CUSTOMIZE_APPLICATION"
