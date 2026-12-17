@@ -292,7 +292,7 @@ assertion parser, so it waits for Craig's review.
 
 Built, with tests named in the §6 map unless noted:
 
-- R1-R7: `connected-apps` members and migration `0400_headless_app_profile.sql`; validator codes
+- R1-R7: `connected-apps` members and migration `0410_headless_app_profile.sql`; validator codes
   `FIRST_PARTY_NEEDS_PUBLIC_CODE`, `REQUIRE_DPOP_NEEDS_PUBLIC_REFRESH`, `SESSION_UNBOUND_NEEDS_DPOP`,
   `REALTIME_NEEDS_FIRST_PARTY`; `firstParty`, `realtime` widen an app and `browserSessionBound=false`
   unbinds one (core-authz `APP_SWITCHES`, `APP_UNBINDERS`); kn-identity maps the members into
