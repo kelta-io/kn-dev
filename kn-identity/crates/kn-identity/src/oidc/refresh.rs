@@ -1063,6 +1063,35 @@ mod tests {
 
     const DAY: Duration = Duration::from_secs(86_400);
 
+    /// Kn-dev spec p10/14 R59 (W11): the refresh grant has no federation step. The source of the
+    /// grant, its token-endpoint dispatch and the family store names no provider, outbound client
+    /// or key cache, so a broker outage ends no live session and `kn_identity_refresh_total` has no
+    /// `provider` outcome.
+    #[test]
+    fn no_provider_call() {
+        for (name, source) in [
+            ("oidc/refresh.rs", include_str!("refresh.rs")),
+            ("oidc/token.rs", include_str!("token.rs")),
+        ] {
+            let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+            for call in [
+                "federation::",
+                ".federation.",
+                "Outbound",
+                "outbound(",
+                "kn_egress",
+                "jwks::",
+            ] {
+                assert!(!code.contains(call), "{name} names {call}");
+            }
+        }
+        let code = include_str!("refresh.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or_default();
+        assert!(!code.contains("\"provider"), "a refresh outcome named for a provider");
+    }
+
     /// C19: `__Secure-kn_rt` with `Secure` on an `https` base, `kn_rt` without it on an `http`
     /// loopback base; `Path=<path of I>/oauth2/`, `HttpOnly`, `SameSite=Strict`, no `Domain`,
     /// `Max-Age` = the seconds until the refresh expiry; the clear has `Max-Age=0`.

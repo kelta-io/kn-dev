@@ -30,10 +30,10 @@ test('notify templates use the shared collection definition and separate permiss
   for (const name of ['name', 'subject', 'html']) assert.equal(definition.fields.find(field => field.name === name).validation.minLength, 1)
 })
 
-test('fourteen English identity defaults validate with optional firstName and secret action links', () => {
+test('fifteen English identity defaults validate with optional firstName and secret action links', () => {
   const seeds = read(`${root}/records/message-templates.json`)
   assert.equal(seeds.collection, 'message-templates')
-  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'user.access_granted', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable', 'notify.destination_code'])
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'user.access_granted', 'user.impersonation_notice', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable', 'notify.destination_code'])
   for (const row of seeds.records.filter(record => record.key.startsWith('user.'))) {
     assert.equal(template(row), true, JSON.stringify(template.errors))
     assert.equal(row.locale, 'en')
@@ -75,6 +75,23 @@ test('the access-granted notice is linkless and names the node and the sign-in p
   assert.equal(validateVariables(example), true, JSON.stringify(validateVariables.errors))
   assert.equal(validateVariables({ ...example, actionUrl: 'https://example.com/claim#secret' }), false)
   assert.equal(validateVariables({ ...example, nodeName: '' }), false)
+})
+
+test('the impersonation notice names no actor and no reason (kn-dev spec p10/14 R52)', () => {
+  const rows = Object.fromEntries(read(`${root}/records/message-templates.json`).records.map(record => [record.key, record]))
+  const notice = rows['user.impersonation_notice']
+  assert.equal(template(notice), true, JSON.stringify(template.errors))
+  assert.deepEqual(notice.variables.required, ['openedAt', 'until', 'mode'])
+  assert.ok(!('actionUrl' in notice.variables.properties), 'no authorization link')
+  for (const body of [notice.subject, notice.html, notice.text]) {
+    assert.ok(!/actor|reason|staffName/.test(body.replace(/staff opened/, '')), body)
+  }
+  for (const body of [notice.html, notice.text]) {
+    for (const name of ['openedAt', 'until', 'mode']) assert.match(body, new RegExp(`\\{\\{ ${name}|${name} ==`))
+  }
+  const validateVariables = ajv.compile(notice.variables)
+  assert.equal(validateVariables({ openedAt: '2030-01-01T00:00:00Z', until: '2030-01-01T01:00:00Z', mode: 'read-only' }), true)
+  assert.equal(validateVariables({ openedAt: '2030-01-01T00:00:00Z', until: '2030-01-01T01:00:00Z', mode: 'read-only', actor: 'x' }), false)
 })
 
 test('the recovery and verification mails name the tenant and keep the link out of the subject (kn-dev spec p5/03 C17)', () => {

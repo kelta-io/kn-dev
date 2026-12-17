@@ -234,6 +234,21 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 63}}}
     since: p10/14
     examples: [examples/audit.impersonation.refused.json]
+  - eventType: impersonation.notice-failed
+    displayName: "Impersonation notice failed"
+    description: "The mail telling an impersonated user that a staff user opened a support session as them could not be staged (kn-dev spec p10/14 R52); the impersonation itself is not affected. The user is the target; the actor is `system`. Never the address."
+    category: session
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.impersonation.notice-failed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "enum": ["recipient-missing", "not-deliverable", "unavailable"]}}}
+    since: p10/14
+    examples: [examples/audit.impersonation.notice-failed.json]
   - eventType: federated-user.activated
     displayName: "Federated user activated"
     description: "A federated sign-in activated an invited (PENDING_ACTIVATION) user because the provider has activatePending and the verified email matched exactly that user (kn-dev spec p10/14 R3, R4). The actor is `system`, the user the entry's user. Never the email, the subject or its hash."

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::core_client::impersonation::{Allowed, AllowedTarget, CheckError};
-use crate::settings::{IMPERSONATION_ENABLED, IMPERSONATION_MAX_CONCURRENT};
+use crate::settings::{IMPERSONATION_ENABLED, IMPERSONATION_MAX_CONCURRENT, IMPERSONATION_NOTIFY_USER};
 
 fn allow() -> crate::testing::ImpersonationAnswer {
     Arc::new(|tenant, check| {
@@ -127,6 +127,116 @@ async fn mint_is_read_only_by_default_and_hidden_from_sessions(pool: PgPoolOptio
     }
 }
 
+/// All the audit and outbox rows as text.
+async fn written(s: &Stack) -> Vec<String> {
+    let mut admin = s.tdb.admin().await;
+    let mut rows = Vec::new();
+    for statement in [
+        "SELECT convert_from(payload, 'UTF8') FROM identity_audit_queue.outbox",
+        "SELECT payload::text FROM identity.outbox",
+        "SELECT row_to_json(t)::text FROM identity.audit_pending t",
+        "SELECT row_to_json(t)::text FROM identity.audit_window t",
+    ] {
+        rows.extend(
+            sqlx::query_scalar::<_, String>(statement)
+                .fetch_all(&mut admin)
+                .await
+                .unwrap_or_default(),
+        );
+    }
+    rows
+}
+
+/// R52: with `notify-user` (default true) the target gets one linkless notice, sent once, that
+/// names the mode and the end and neither the staff user nor the reason; a second impersonation is
+/// a second notice, a staff user gets none.
+#[sqlx::test(migrations = false)]
+async fn the_notice_mail_is_sent_once_and_names_no_actor(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (s, staff, grant, target) = staff_stack(pool, connect, 1).await;
+    let opened = s
+        .impersonate(&staff, &grant, target.user_id, Some("read-only"), None)
+        .await;
+    assert_eq!(opened.status, 201, "{}", opened.body);
+    let mut admin = s.tdb.admin().await;
+    let notices = |user: Uuid| {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM identity.delivery_intent WHERE user_id = $1 AND purpose = 'IMPERSONATION_NOTICE'",
+        )
+        .bind(user)
+    };
+    assert_eq!(notices(target.user_id).fetch_one(&mut admin).await.unwrap(), 1);
+    assert_eq!(notices(staff.user_id).fetch_one(&mut admin).await.unwrap(), 0);
+    let template: String =
+        sqlx::query_scalar("SELECT template_key FROM identity.delivery_intent WHERE purpose = 'IMPERSONATION_NOTICE'")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(template, "user.impersonation_notice");
+    let failed = written(&s)
+        .await
+        .iter()
+        .filter(|row| row.contains("impersonation.notice-failed"))
+        .count();
+    assert_eq!(failed, 0);
+}
+
+/// R52: `notify-user` false sends nothing.
+#[sqlx::test(migrations = false)]
+async fn notify_user_false_sends_no_notice(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack_with(
+        pool,
+        connect,
+        vec![
+            (IMPERSONATION_ENABLED, json!(true)),
+            (IMPERSONATION_NOTIFY_USER, json!(false)),
+        ],
+        false,
+    )
+    .await;
+    let staff = s.user_with_password("staff@example.test", PASSWORD).await;
+    let target = s.user_with_password("ada@example.test", PASSWORD).await;
+    let grant = s.seed_grant(&staff, CLIENT, None).await;
+    s.h.core.answer_impersonation(allow());
+    let opened = s.impersonate(&staff, &grant, target.user_id, None, None).await;
+    assert_eq!(opened.status, 201, "{}", opened.body);
+    let mut admin = s.tdb.admin().await;
+    let sent: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity.delivery_intent WHERE purpose = 'IMPERSONATION_NOTICE'")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(sent, 0);
+}
+
+/// R52: a notice that cannot be staged (core's observation of the target is down) is audited
+/// `impersonation.notice-failed`, and the impersonation is opened all the same.
+#[sqlx::test(migrations = false)]
+async fn a_notice_failure_does_not_block(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (s, staff, grant, target) = staff_stack(pool, connect, 1).await;
+    s.h.core.fail_security_subjects(true);
+    let opened = s.impersonate(&staff, &grant, target.user_id, None, None).await;
+    assert_eq!(opened.status, 201, "{}", opened.body);
+    let mut admin = s.tdb.admin().await;
+    let sent: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity.delivery_intent WHERE purpose = 'IMPERSONATION_NOTICE'")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(sent, 0);
+    let audit = written(&s).await;
+    assert!(
+        audit.iter().any(|row| row.contains("impersonation.notice-failed")),
+        "the failure is audited: {audit:?}"
+    );
+    assert!(
+        audit
+            .iter()
+            .filter(|row| row.contains("impersonation.notice-failed"))
+            .all(|row| !row.contains("Ticket 4411") && !row.contains("ada@example.test")),
+        "the reason is not in the failure entry"
+    );
+}
+
 /// R42: the list and the audit rows hold no token.
 #[sqlx::test(migrations = false)]
 async fn impersonation_entries_hold_no_token(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -154,6 +264,20 @@ async fn impersonation_entries_hold_no_token(pool: PgPoolOptions, connect: PgCon
         .await
         .unwrap();
     assert!(outbox.iter().all(|row| !row.contains(&token)));
+    // R49: nor does any audit row, which names the grant and never the token or its `jti`.
+    let claims = claims_of(&token);
+    let jti = claims["jti"].as_str().unwrap().to_owned();
+    let audit = written(&s).await;
+    assert!(
+        audit.iter().any(|row| row.contains("impersonation.started")),
+        "started is audited"
+    );
+    for row in &audit {
+        assert!(
+            !row.contains(&token) && !row.contains(&jti),
+            "an audit row holds the token or its jti"
+        );
+    }
 }
 
 /// R41: `exp` is the earliest of the lifetime asked, the setting's and the staff grant's end.

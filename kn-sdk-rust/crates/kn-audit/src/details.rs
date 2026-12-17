@@ -945,6 +945,10 @@ details! {
     /// `impersonation.refused` (kn-dev spec p10/14 R49): the refusal's code, coalesced per actor
     /// per minute.
     "impersonation.refused" => ImpersonationRefused { reason: String }
+    /// `impersonation.notice-failed` (kn-dev spec p10/14 R52): the notice mail to the target could
+    /// not be staged (`recipient-missing`, `not-deliverable` or `unavailable`); the impersonation
+    /// is unaffected.
+    "impersonation.notice-failed" => ImpersonationNoticeFailed { reason: String }
     /// `federated-user.remapped` (kn-dev spec p5/07 C14): the changed fields, the profile names
     /// when the profile changed, the skipped attributes.
     "federated-user.remapped" => FederatedUserRemapped {

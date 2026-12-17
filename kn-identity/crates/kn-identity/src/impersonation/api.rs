@@ -546,6 +546,19 @@ async fn mint(
         .await
         .map_err(storage)?;
     crate::metrics::impersonation("opened");
+    if settings.notify_user {
+        super::notice::send(
+            state,
+            tenant,
+            target,
+            super::notice::Opened {
+                at,
+                until: issued.access_expires_at,
+                mode: request.mode,
+            },
+        )
+        .await;
+    }
     tracing::info!(
         target: "security",
         action = "impersonation.opened",

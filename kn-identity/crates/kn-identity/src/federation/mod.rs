@@ -339,6 +339,85 @@ mod tests {
     use super::*;
     use crate::settings::SameSite;
 
+    /// The non-test code of `source`.
+    fn code(source: &str) -> &str {
+        source.split("#[cfg(test)]").next().unwrap_or_default()
+    }
+
+    /// What a path that reaches the provider names in its code.
+    const PROVIDER_CALLS: [&str; 6] = [
+        "federation::",
+        ".federation.",
+        "Outbound",
+        "outbound(",
+        "kn_egress",
+        "jwks::",
+    ];
+
+    /// Kn-dev spec p10/14 R26: Kelta's own sign-out, the RP-initiated logout, revocation and the
+    /// device-session end touch Kelta's session only: no front-channel or RP-initiated logout to
+    /// the broker, no call to it at all. The source of each names no outbound client, key cache or
+    /// the federation module.
+    #[test]
+    fn sign_out_does_not_call_the_provider() {
+        for (name, source) in [
+            ("oidc/logout.rs", include_str!("../oidc/logout.rs")),
+            ("oidc/revocation.rs", include_str!("../oidc/revocation.rs")),
+            ("device_sessions.rs", include_str!("../device_sessions.rs")),
+            ("session.rs", include_str!("../session.rs")),
+            ("store/revoke.rs", include_str!("../store/revoke.rs")),
+        ] {
+            for call in PROVIDER_CALLS {
+                assert!(!code(source).contains(call), "{name} names {call}");
+            }
+        }
+    }
+
+    /// Kn-dev spec p10/14 R59 to R65: the one place a broker's outage shows is a new sign-in, and
+    /// it shows by a closed reason and a counted outcome, never by a hidden fallback. Only the
+    /// federation callback and the back-channel endpoint own an outbound client.
+    #[test]
+    fn only_the_callback_and_the_back_channel_reach_the_provider() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut reaching = std::collections::BTreeSet::new();
+        let mut stack = vec![root.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    if path.file_name().is_some_and(|n| n != "it") {
+                        stack.push(path);
+                    }
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    if code(&text).contains(".outbound(") {
+                        reaching.insert(path.strip_prefix(&root).unwrap().display().to_string());
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            reaching.into_iter().collect::<Vec<_>>(),
+            ["federation/backchannel.rs", "federation/flow.rs"]
+        );
+    }
+
+    /// Kn-dev spec p10/14 R60, R65: a callback that cannot reach the token endpoint or the keys
+    /// writes `idp-token-refused` or `provider-unavailable`; both are closed members of the
+    /// `sign-in.failed` entry, so the alert source is a fixed vocabulary.
+    #[test]
+    fn broker_outage_reasons_are_closed_audit_reasons() {
+        let entries = kn_audit::catalog::file_entries().unwrap();
+        let failed = entries.iter().find(|e| e.event_type == "sign-in.failed").unwrap();
+        let reasons = failed.details_schema.as_ref().unwrap()["properties"]["reason"]["enum"]
+            .as_array()
+            .unwrap()
+            .clone();
+        for reason in [reasons::TOKEN_REFUSED, reasons::PROVIDER_UNAVAILABLE] {
+            assert!(reasons.iter().any(|r| r == reason), "{reason}");
+        }
+    }
+
     /// C6: the exact `Set-Cookie` on https, whatever the session cookie's `SameSite`.
     #[test]
     fn cookie_is_host_prefixed_lax_and_path_root() {

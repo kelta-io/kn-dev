@@ -162,6 +162,8 @@ pub struct Impersonation {
     pub max_auth_age: i64,
     /// `identity.impersonation.max-concurrent-per-actor`.
     pub max_concurrent: usize,
+    /// `identity.impersonation.notify-user` (R52).
+    pub notify_user: bool,
 }
 
 /// `identity.impersonation.enabled` (kn-dev spec p10/14 R38).
@@ -172,6 +174,8 @@ pub const IMPERSONATION_MAX_TTL: &str = "identity.impersonation.max-ttl-seconds"
 pub const IMPERSONATION_MAX_AUTH_AGE: &str = "identity.impersonation.max-auth-age-seconds";
 /// `identity.impersonation.max-concurrent-per-actor`.
 pub const IMPERSONATION_MAX_CONCURRENT: &str = "identity.impersonation.max-concurrent-per-actor";
+/// `identity.impersonation.notify-user`.
+pub const IMPERSONATION_NOTIFY_USER: &str = "identity.impersonation.notify-user";
 /// `identity.impersonation.sweep-seconds` (platform).
 pub const IMPERSONATION_SWEEP: &str = "identity.impersonation.sweep-seconds";
 
@@ -880,6 +884,7 @@ impl Values {
             max_ttl: Duration::from_secs(self.get_u64(IMPERSONATION_MAX_TTL)),
             max_auth_age: i64::try_from(self.get_u64(IMPERSONATION_MAX_AUTH_AGE)).unwrap_or(300),
             max_concurrent: usize::try_from(self.get_u64(IMPERSONATION_MAX_CONCURRENT)).unwrap_or(1),
+            notify_user: self.get::<bool>(IMPERSONATION_NOTIFY_USER),
         }
     }
 

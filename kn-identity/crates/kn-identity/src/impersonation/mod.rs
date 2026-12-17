@@ -18,11 +18,15 @@
 //!   without one (`expired`, or the reason the revoke cascade left, [`ended_reason`]). The token is
 //!   dead at `exp` and at a revoke's marker whether or not the entry exists.
 //!
+//! - [`notice`]: with `identity.impersonation.notify-user`, one linkless mail to the target after the
+//!   impersonation committed (R52); its failure is audited and never blocks.
+//!
 //! The cascade itself is the revoke procedure's ([`crate::store::revoke`]): a staff user's
 //! sign-out, revoke or inactivity ends the impersonations their grant opened, and a target's
 //! revoke ends the ones made as them, each with a `j.<jti>` marker.
 
 pub mod api;
+pub mod notice;
 pub mod sweep;
 
 use crate::store::sql::impersonation::Impersonation;

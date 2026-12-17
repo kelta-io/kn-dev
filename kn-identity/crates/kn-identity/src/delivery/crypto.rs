@@ -64,6 +64,9 @@ pub enum Purpose {
     /// Linkless notice of a node invitation to a user who can already sign in (kn-dev spec p9/07
     /// R22): "You now have access to {node}", with the tenant's sign-in page.
     AccessGranted = 14,
+    /// Linkless notice to the target of a staff impersonation (kn-dev spec p10/14 R52): "A member of
+    /// this organization's staff opened a support session as you". It names no actor and no reason.
+    ImpersonationNotice = 15,
 }
 
 impl Purpose {
@@ -84,6 +87,7 @@ impl Purpose {
             Self::MfaLocked => "user.mfa_locked",
             Self::PortalSignup => "user.portal_signup",
             Self::AccessGranted => "user.access_granted",
+            Self::ImpersonationNotice => "user.impersonation_notice",
         }
     }
 
@@ -104,6 +108,7 @@ impl Purpose {
             Self::MfaLocked => "MFA_LOCKED",
             Self::PortalSignup => "PORTAL_SIGNUP",
             Self::AccessGranted => "ACCESS_GRANTED",
+            Self::ImpersonationNotice => "IMPERSONATION_NOTICE",
         }
     }
     /// Parses only the closed persisted purpose vocabulary.
@@ -123,6 +128,7 @@ impl Purpose {
             "MFA_LOCKED" => Ok(Self::MfaLocked),
             "PORTAL_SIGNUP" => Ok(Self::PortalSignup),
             "ACCESS_GRANTED" => Ok(Self::AccessGranted),
+            "IMPERSONATION_NOTICE" => Ok(Self::ImpersonationNotice),
             _ => Err(Error),
         }
     }
@@ -157,7 +163,8 @@ impl Purpose {
             | Self::MfaReset
             | Self::MfaLocked
             | Self::PortalSignup
-            | Self::AccessGranted => false,
+            | Self::AccessGranted
+            | Self::ImpersonationNotice => false,
         }
     }
 
@@ -186,6 +193,7 @@ impl TryFrom<u8> for Purpose {
             12 => Ok(Self::MfaLocked),
             13 => Ok(Self::PortalSignup),
             14 => Ok(Self::AccessGranted),
+            15 => Ok(Self::ImpersonationNotice),
             _ => Err(Error),
         }
     }
@@ -342,6 +350,14 @@ struct Variables {
     node_name: Option<String>,
     #[serde(default, deserialize_with = "optional_string")]
     sign_in_url: Option<String>,
+    /// `IMPERSONATION_NOTICE` only (kn-dev spec p10/14 R52): when it opened and when it ends.
+    #[serde(default, deserialize_with = "optional_string")]
+    opened_at: Option<String>,
+    #[serde(default, deserialize_with = "optional_string")]
+    until: Option<String>,
+    /// `read-only` or `read-write`.
+    #[serde(default, deserialize_with = "optional_string")]
+    mode: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -473,7 +489,21 @@ fn check_input(
                 && variables.unlocked_at.is_none()
                 && variables.locked_until.is_none()
         }
+        // Kn-dev spec p10/14 R52: when it opened, when it ends and its mode. No actor, no reason.
+        Purpose::ImpersonationNotice => {
+            timestamp(&variables.opened_at)
+                && timestamp(&variables.until)
+                && matches!(variables.mode.as_deref(), Some("read-only" | "read-write"))
+                && variables.action_url.is_none()
+                && variables.expires_at.is_none()
+                && variables.changed_at.is_none()
+                && variables.unlock_at.is_none()
+                && variables.unlocked_at.is_none()
+                && variables.locked_until.is_none()
+        }
     } && (identity.purpose == Purpose::EmailVerification || variables.email.is_none())
+        && (identity.purpose == Purpose::ImpersonationNotice
+            || (variables.opened_at.is_none() && variables.until.is_none() && variables.mode.is_none()))
         && (identity.purpose == Purpose::AccessGranted
             || (variables.node_name.is_none() && variables.sign_in_url.is_none()));
     // Parse optional fields as concrete strings; null is never an admitted optional variable.

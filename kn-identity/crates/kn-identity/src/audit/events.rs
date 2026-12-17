@@ -5,9 +5,10 @@ use kn_audit::details::{
     Coalescing, CredentialReset, DelegatedTokenIssued, DelegationSource, DeviceAuthorizationApproved,
     DeviceAuthorizationDenied, DeviceSessionRevoked, EmailVerificationRequested, EmailVerified,
     FederatedIdentityLinked, FederatedIdentityUnlinked, FederationBackchannelLogout, ImpersonationEnded,
-    ImpersonationRefused, ImpersonationStarted, MfaEnrolled, MfaLocked, MfaReset, PasswordChangeFailed,
-    PasswordChanged, PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionAssignmentSwitched,
-    SessionEnded, SignInFailed, SignInSucceeded, TokenDpopMismatch, TokenReuseDetected, UserSignedOutEverywhere,
+    ImpersonationNoticeFailed, ImpersonationRefused, ImpersonationStarted, MfaEnrolled, MfaLocked, MfaReset,
+    PasswordChangeFailed, PasswordChanged, PasswordExpired, PortalSignupCompleted, ServiceTokenIssued,
+    SessionAssignmentSwitched, SessionEnded, SignInFailed, SignInSucceeded, TokenDpopMismatch, TokenReuseDetected,
+    UserSignedOutEverywhere,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -284,6 +285,17 @@ pub fn impersonation_refused(actor: Uuid, user: Option<Uuid>, reason: &str) -> A
         .actor(Actor::user(actor))
         .user(user)
         .details(&ImpersonationRefused {
+            reason: reason.to_owned(),
+        })
+}
+
+/// `impersonation.notice-failed` (kn-dev spec p10/14 R52): the notice mail to `user`, the
+/// impersonated user, could not be staged. `reason` is a closed word; never the address.
+pub fn impersonation_notice_failed(user: Uuid, reason: &str) -> AuditEventBuilder {
+    AuditEvent::builder("impersonation.notice-failed")
+        .actor(Actor::system())
+        .user(Some(user))
+        .details(&ImpersonationNoticeFailed {
             reason: reason.to_owned(),
         })
 }

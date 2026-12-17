@@ -519,6 +519,9 @@ mod tests {
             "lockedUntil": "2030-01-01T00:00:00Z",
             "nodeName": "Northwind",
             "signInUrl": "https://acme.example.com/sign-in",
+            "openedAt": "2030-01-01T00:00:00Z",
+            "until": "2030-01-01T01:00:00Z",
+            "mode": "read-only",
         });
         let (html, text) = packaged(key);
         render(
@@ -539,7 +542,7 @@ mod tests {
         )
         .unwrap()
     }
-    const IDENTITY: [&str; 14] = [
+    const IDENTITY: [&str; 15] = [
         "user.invite",
         "user.password_reset",
         "user.password_changed",
@@ -554,6 +557,7 @@ mod tests {
         "user.mfa_reset",
         "user.mfa_locked",
         "user.access_granted",
+        "user.impersonation_notice",
     ];
     /// kn-dev spec p6/07 C16: the UI base URL first, else the public one, then the slug.
     #[test]
@@ -693,6 +697,47 @@ mod tests {
                 "{key}"
             );
             assert_eq!(branded.text.unwrap().expose(), plain.text.unwrap().expose());
+        }
+    }
+    /// Kn-dev spec p10/14 R52: the notice says what the staff user could do, in both modes, and
+    /// names no actor and no reason (it is given neither).
+    #[test]
+    fn impersonation_notice_states_the_mode() {
+        let (html, text) = packaged("user.impersonation_notice");
+        let recipient = Secret::new("ada@example.com".to_owned());
+        for (mode, said, other) in [
+            ("read-only", "view only", "view and change"),
+            ("read-write", "view and change", "view only"),
+        ] {
+            let variables = json!({
+                "openedAt": "2030-01-01T00:00:00Z",
+                "until": "2030-01-01T01:00:00Z",
+                "mode": mode,
+            });
+            let rendered = render(
+                Sources {
+                    subject: "x",
+                    html: &html,
+                    text: text.as_deref(),
+                },
+                Context {
+                    tenant_name: "Acme",
+                    tenant_slug: "acme",
+                    tenant_brand: &Brand::default(),
+                    tenant_app_url: "",
+                    recipient: &recipient,
+                    variables: &variables,
+                },
+                limits(),
+            )
+            .unwrap();
+            let body = rendered.text.unwrap();
+            let body = body.expose();
+            assert!(
+                body.contains(said) && !body.contains(other),
+                "{mode}: {body}"
+            );
+            assert!(body.contains("2030-01-01T00:00:00Z") && body.contains("2030-01-01T01:00:00Z"));
         }
     }
     /// Kn-dev spec p9/08 R18: the brand's name at the message's node is `tenant.brand.name`,

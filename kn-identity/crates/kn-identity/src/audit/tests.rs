@@ -282,3 +282,58 @@ fn headless_entries_name_the_app() {
     let no_route = coalesce::Extra { route: None, ..extra };
     assert!(coalesce::phase(coalesce::CHALLENGE_FAILED, "missing", window, None, None, &no_route).is_err());
 }
+
+/// Kn-dev spec p10/14 R17: `sign-in.succeeded` says whether the broker's `acr` was accepted
+/// (`idpAcrMatched`, a boolean, present only when true) and never holds the value: the details
+/// schema names no `acr`, and no tracing call in the federation code names one.
+#[test]
+fn acr_value_is_never_logged() {
+    let entries = kn_audit::catalog::file_entries().unwrap();
+    let entry = entries.iter().find(|e| e.event_type == "sign-in.succeeded").unwrap();
+    let properties = entry.details_schema.as_ref().unwrap()["properties"]
+        .as_object()
+        .unwrap();
+    assert_eq!(properties["idpAcrMatched"]["type"], "boolean");
+    assert!(
+        properties
+            .keys()
+            .all(|key| key != "acr" && key != "idpAcr" && key != "acrValue"),
+        "the entry holds an acr value"
+    );
+    for matched in [true, false] {
+        let event = events::federated_sign_in_succeeded(
+            uuid::Uuid::now_v7(),
+            "kn-shell",
+            "corp",
+            "corp",
+            None,
+            (None, None),
+            matched,
+        )
+        .build()
+        .unwrap();
+        let details: serde_json::Value = serde_json::from_str(event.payload().details.get()).unwrap();
+        assert_eq!(details.get("idpAcrMatched"), matched.then(|| &serde_json::json!(true)));
+        assert!(!details.to_string().contains("acr\":\""), "{details}");
+    }
+    let sources = [
+        ("federation/flow.rs", include_str!("../federation/flow.rs")),
+        ("federation/idtoken.rs", include_str!("../federation/idtoken.rs")),
+        ("federation/link.rs", include_str!("../federation/link.rs")),
+        (
+            "federation/backchannel.rs",
+            include_str!("../federation/backchannel.rs"),
+        ),
+    ];
+    for (name, source) in sources {
+        let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let mut rest = code;
+        while let Some(at) = rest.find("tracing::") {
+            rest = &rest[at..];
+            let end = rest.find(");").map_or(rest.len(), |e| e + 2);
+            let call = &rest[..end];
+            assert!(!call.to_ascii_lowercase().contains("acr"), "{name} logs an acr: {call}");
+            rest = &rest[end.min(rest.len())..];
+        }
+    }
+}

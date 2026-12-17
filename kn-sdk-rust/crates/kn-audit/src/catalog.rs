@@ -1111,6 +1111,14 @@ pub const ENTRIES: &[CatalogEntry] = &[
         producers: &["kn-identity"],
     },
     CatalogEntry {
+        name: "impersonation.notice-failed",
+        category: "session",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
         name: "federated-user.activated",
         category: "sign-in",
         severity: Severity::Info,
