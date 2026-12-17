@@ -185,6 +185,7 @@ mod tests {
                 "VIEW_CREDENTIALS",
                 "VIEW_ALL_DATA",
                 "VIEW_NODE_USAGE",
+                "VIEW_NOTIFICATION_LOG",
                 "VIEW_EMAIL_LOG",
                 "SEND_EMAIL",
                 "KN_FILES__USE",
