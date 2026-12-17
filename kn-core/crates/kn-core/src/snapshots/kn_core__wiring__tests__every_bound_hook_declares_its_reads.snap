@@ -1449,14 +1449,18 @@ auth-methods on Delete: auth-methods.name
 connected-apps on write name: connected-apps.name
 connected-apps on write permissions: connected-apps.permissions
 connected-apps on AnyUpdate: connected-apps.active
+connected-apps on AnyUpdate: connected-apps.browserSessionBound
 connected-apps on AnyUpdate: connected-apps.clientType
 connected-apps on AnyUpdate: connected-apps.displayName
+connected-apps on AnyUpdate: connected-apps.firstParty
 connected-apps on AnyUpdate: connected-apps.grantTypes
 connected-apps on AnyUpdate: connected-apps.initiateLoginUri
 connected-apps on AnyUpdate: connected-apps.name
 connected-apps on AnyUpdate: connected-apps.permissions
 connected-apps on AnyUpdate: connected-apps.principalId
+connected-apps on AnyUpdate: connected-apps.realtime
 connected-apps on AnyUpdate: connected-apps.redirectUris
+connected-apps on AnyUpdate: connected-apps.requireDpop
 connected-apps on AnyUpdate: connected-apps.scopes
 connected-apps on AnyUpdate: connected-apps.selfSignup
 connected-apps on AnyUpdate: connected-apps.signInLinks

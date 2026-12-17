@@ -244,6 +244,13 @@ pub trait Log: Send + Sync + 'static {
     }
 }
 
+/// What one sweep hands each table's pass.
+struct Pass<'a> {
+    cutoff_us: i64,
+    extra: &'a Extra,
+    held: &'a Held,
+}
+
 /// The handler of a [`Log`].
 pub struct Retention<L> {
     db: Db,
@@ -337,7 +344,17 @@ impl<L: Log> Retention<L> {
                 }
             };
             used[index].1 = self
-                .table(tenant, table, cutoff_us, extra, &held, used[index].1, &mut summary)
+                .table(
+                    tenant,
+                    table,
+                    Pass {
+                        cutoff_us,
+                        extra,
+                        held: &held,
+                    },
+                    used[index].1,
+                    &mut summary,
+                )
                 .await?;
         }
         let labels = |outcome: &'static str| [KeyValue::new("type", self.log.key()), KeyValue::new("outcome", outcome)];
@@ -362,12 +379,11 @@ impl<L: Log> Retention<L> {
         &self,
         tenant: &TenantScope,
         table: &Table,
-        cutoff_us: i64,
-        extra: &Extra,
-        held: &Held,
+        pass: Pass<'_>,
         used: u64,
         summary: &mut Summary,
     ) -> Result<u64, SweepError> {
+        let Pass { cutoff_us, extra, held } = pass;
         let bounds = summary.bounds;
         let limit = i64::try_from(bounds.batch_size).unwrap_or(1000);
         let mut cursor: (i64, Uuid) = (BEFORE_EVERY_ROW, Uuid::nil());

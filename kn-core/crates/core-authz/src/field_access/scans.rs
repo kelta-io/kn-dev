@@ -836,6 +836,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/admission/operator.rs",
             "kn-core/src/admission/recovery.rs",
             "kn-core/src/api_calls/caller.rs",
+            // Kn-dev spec p10/15 R13, R17: core's view of the connected apps (active, realtime,
+            // per-minute budget) loaded for the config registry; no record field is served.
+            "kn-core/src/app_registry.rs",
             "kn-core/src/audit/capacity.rs",
             "kn-core/src/audit/intake.rs",
             "kn-core/src/audit/receipts.rs",
@@ -897,6 +900,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/domains/store.rs",
             "kn-core/src/edge.rs",
             "kn-core/src/edge/internal.rs",
+            // Kn-dev spec p10/14 R38-R58: the impersonation checks read the grant, the target's
+            // status and type and the assignments; they answer a verdict, never a record field.
+            "kn-core/src/federation/impersonation.rs",
             // Kn-dev spec p5/06 C4: the discovery cooldown (`oidc_provider_state`, no collection)
             // and the job's lock of the provider's issuer; the result is written through the
             // pipeline.
@@ -915,6 +921,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p10/12 R12: the model call reads the prompt and the model rows it runs
             // and counts the run tree's calls; its answer is a model's text, never a record field.
             "kn-core/src/llm/mod.rs",
+            // Kn-dev spec p10/12: the retention sweep of the call and recording tables of a model
+            // run; it deletes by age and answers no record field.
+            "kn-core/src/llm/retention.rs",
             // Kn-dev spec p9/02 C8: migrate reads each tenant's users without a root assignment
             // and its unbound PATs; it serves no record field.
             "kn-core/src/migrate/org_tree.rs",
