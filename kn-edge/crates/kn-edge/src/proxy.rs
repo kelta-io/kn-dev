@@ -608,6 +608,13 @@ impl ProxyHttp for EdgeProxy {
         if response.status.is_informational() {
             return Ok(());
         }
+        // Kn-dev spec p10/15 R28: the service marked the operation deprecated; the entry span, the
+        // request log's record, names its route.
+        if response.headers.contains_key("deprecation")
+            && let (Some(span), Some(label)) = (&ctx.span, ctx.label.as_deref())
+        {
+            trace::deprecated(span, label);
+        }
         if let Some(plan) = ctx.plan.as_ref() {
             // The upstream's `Kn-*` headers go; `{scriptHashes}` is filled from its
             // `Kn-Script-Hashes` (spec p2/09a C5).

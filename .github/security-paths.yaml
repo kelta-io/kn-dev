@@ -198,6 +198,9 @@ paths:
   - path: /kn-core/crates/core-wasm/
     spec: rule 10
     reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/app_registry.rs
+    spec: p10/15
+    reason: "core's view of the connected apps (active, realtime, per-app budget): it admits a realtime socket and sets an app's rate key, changed only by ConfigChanged (R13, R17)"
   - path: /kn-core/crates/kn-core/src/module_signing.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"

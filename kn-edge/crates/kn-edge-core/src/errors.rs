@@ -308,7 +308,14 @@ pub fn answers_json_api(target: Option<&[u8]>, headers: Option<&HeaderMap>) -> b
 /// with the same document).
 pub fn render(error: &EdgeError, request_id: &str, path: &str, json_api: bool) -> Reply {
     let status = error.status();
-    let object = ErrorObject::new(status, error.code(), error.detail());
+    let mut object = ErrorObject::new(status, error.code(), error.detail());
+    // Kn-dev spec p10/15 R17: a per-app denial names its budget, so the app tells it from the
+    // tenant's and the member's.
+    if let EdgeError::RateLimited(denial) = error
+        && denial.key == kn_rate::wire::LimitingKey::App
+    {
+        object = object.with_meta("budget", serde_json::json!("app"));
+    }
     let meta = ErrorMeta {
         request_id: Some(request_id),
         path: Some(path),
@@ -384,6 +391,26 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use serde_json::json;
+
+    /// Kn-dev spec p10/15 R17: an app's own denial names its budget; the tenant's does not.
+    #[test]
+    fn an_app_denial_names_its_budget() {
+        use crate::admission::Denial;
+        use kn_rate::wire::LimitingKey;
+        let denial = |key| {
+            let error = EdgeError::RateLimited(Denial {
+                key,
+                burst: 10,
+                retry_after_ms: Some(1500),
+            });
+            let reply = render(&error, "req-1", "/api/x", true);
+            serde_json::from_slice::<serde_json::Value>(&reply.body).unwrap()
+        };
+        let app = denial(LimitingKey::App);
+        assert_eq!(app["errors"][0]["code"], "RATE_LIMIT_EXCEEDED");
+        assert_eq!(app["errors"][0]["meta"]["budget"], "app");
+        assert!(denial(LimitingKey::Tenant)["errors"][0]["meta"].get("budget").is_none());
+    }
 
     use super::*;
 

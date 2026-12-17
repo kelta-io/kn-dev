@@ -140,6 +140,14 @@ impl AppRealtime for AppRegistry {
     }
 }
 
+/// Kn-dev spec p10/15 R17: the admission ledger reads an app's own budget from this registry.
+impl crate::admission::ledger::AppBudgets for AppRegistry {
+    fn rate_limit_per_minute(&self, tenant: uuid::Uuid, client_id: &str) -> Option<u32> {
+        let tenant = TenantId::from_uuid(tenant).ok()?;
+        self.get(tenant, client_id)?.rate_limit_per_minute
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

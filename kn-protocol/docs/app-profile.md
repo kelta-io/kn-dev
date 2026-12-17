@@ -52,6 +52,14 @@ Send `Authorization: Bearer`, `Accept: application/vnd.api+json`, `If-Match` on 
 and `X-Request-Id`. Read `Retry-After` and `X-RateLimit-*` on a `429`, and `Deprecation`, `Sunset`
 and `Link: <…>; rel="successor-version"` on a deprecated operation.
 
+A per-app budget (R16-R18): the setting `edge.rate-limit.app-per-minute` is the switch and the
+default, in calls a minute for every app of the tenant; `null` (the default) means no per-app budget
+and an app's own `rateLimitPerMinute` does nothing. An app's own number replaces the default for
+that app. The budget is one more key of the same admission call as the tenant's and the member's:
+all must admit, and a denial of the app's names itself in `meta.budget` (`app`) with `Retry-After`.
+A tenant that limits one app only sets the default to the largest allowed value (1000000) and the
+app's own number lower.
+
 Test: `app › limits › a per-app budget answers 429 with Retry-After and meta.budget app`.
 
 ## 5. Refresh handling

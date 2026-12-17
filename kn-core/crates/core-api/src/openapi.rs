@@ -256,6 +256,16 @@ fn collection(served: &Served, schemas: &mut Map<String, Value>, paths: &mut Map
     if !required.is_empty() {
         attribute_schema["required"] = Value::Array(required);
     }
+    // R24: what `kn-sdk-types --from-openapi` needs to rebuild the collection's schema as
+    // `collection-definitions` serves it: the type, its schema hash and the relationship
+    // properties that the attributes leave out.
+    attribute_schema["x-kn-type"] = json!(name);
+    if let Some(hash) = attributes.get("schemaHash").and_then(Value::as_str) {
+        attribute_schema["x-kn-schema-hash"] = json!(hash);
+    }
+    if !relationship_properties.is_empty() {
+        attribute_schema["x-kn-relationship-properties"] = json!(relationship_properties);
+    }
     schemas.insert(format!("{type_name}Attributes"), attribute_schema);
     let mut relationships = Map::new();
     for (field, property) in &relationship_properties {
@@ -333,7 +343,7 @@ fn collection(served: &Served, schemas: &mut Map<String, Value>, paths: &mut Map
     let mut list = operation(&format!("list_{}", sanitize(name)), &format!("List {name}"));
     list["parameters"] = Value::Array(list_parameters(
         name,
-        &attribute_properties_of(&schemas, &type_name),
+        &attribute_properties_of(schemas, &type_name),
         &relationship_properties,
     ));
     let mut list_responses = errors();

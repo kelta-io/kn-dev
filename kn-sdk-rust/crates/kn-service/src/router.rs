@@ -30,8 +30,17 @@ pub(crate) fn listener_router(
     limits: Limits,
     health: Arc<HealthState>,
     trace_keys: Option<Arc<AssertionKeys>>,
+    deprecations: Option<Arc<crate::deprecation::Deprecations>>,
 ) -> Router {
     let router = services.into_router();
+    // Kn-dev spec p10/15 R27: inside the trace layer, so the span names the operation.
+    let router = match deprecations.filter(|table| !table.is_empty()) {
+        Some(table) => router.layer(axum::middleware::from_fn_with_state(
+            crate::deprecation::DeprecationState::new(table),
+            crate::deprecation::layer,
+        )),
+        None => router,
+    };
     let router = match fallback {
         Some(fallback) => router.fallback_service(fallback),
         None => router,
@@ -74,6 +83,7 @@ fn request_span(request: &Request, trace_keys: Option<&AssertionKeys>) -> Span {
         request_id = id,
         kn.user.id = Empty,
         http.response.status_code = Empty,
+        kn.api.deprecated = Empty,
     );
     if let Some(keys) = trace_keys
         && let Some(traceparent) = request.headers().get("traceparent").and_then(|v| v.to_str().ok())
@@ -148,7 +158,7 @@ mod tests {
         let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
         let state = Arc::new(HealthState::default());
         state.readiness.mark_ready();
-        let router = listener_router(testing::routes(), None, Limits::default(), state, None);
+        let router = listener_router(testing::routes(), None, Limits::default(), state, None, None);
 
         let call = |path: &'static str| {
             let router = router.clone();
@@ -185,7 +195,7 @@ mod tests {
             .get("/api/echo", |id: RequestId| async move { id.to_string() })
             .method_not_allowed_fallback(|| async { (axum::http::StatusCode::METHOD_NOT_ALLOWED, "custom 405") });
         let fallback = axum::routing::any(|| async { (axum::http::StatusCode::NOT_FOUND, "custom 404") });
-        let router = listener_router(routes, Some(fallback), Limits::default(), state, None);
+        let router = listener_router(routes, Some(fallback), Limits::default(), state, None, None);
         let call = |method: Method, path: &'static str, id: Option<&'static str>| {
             let router = router.clone();
             async move {
@@ -251,7 +261,7 @@ mod tests {
         let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(fields.clone()));
         let state = Arc::new(HealthState::default());
         state.readiness.mark_ready();
-        let router = listener_router(testing::routes(), None, Limits::default(), state, None);
+        let router = listener_router(testing::routes(), None, Limits::default(), state, None, None);
         let response = router
             .oneshot(Request::get("/api/test?token=secret").body(Body::empty()).unwrap())
             .await
@@ -289,7 +299,14 @@ mod tests {
         });
         let state = Arc::new(HealthState::default());
         state.readiness.mark_ready();
-        let router = listener_router(routes, None, Limits::default(), state, Some(Arc::new(signer.keys())));
+        let router = listener_router(
+            routes,
+            None,
+            Limits::default(),
+            state,
+            Some(Arc::new(signer.keys())),
+            None,
+        );
         const TRACE: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
         let traceparent = format!("00-{TRACE}-00f067aa0ba902b7-01");
         let call = |assertion: Option<String>| {

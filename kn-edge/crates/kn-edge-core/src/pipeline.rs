@@ -1571,6 +1571,7 @@ impl Edge {
                     doc.id,
                     verified.user,
                     verified.binding.node,
+                    verified.app.as_deref().filter(|_| verified.amr == "app"),
                     &values,
                     &platform,
                     client,
@@ -1972,6 +1973,7 @@ impl Edge {
         tenant: Uuid,
         user: Uuid,
         node: Uuid,
+        app: Option<&str>,
         values: &Values,
         platform: &Values,
         client: IpAddr,
@@ -1986,7 +1988,21 @@ impl Edge {
         };
         let policy = kn_rate::TenantPolicy::read(tenant, &per_day, &share, &burst)
             .map_err(|_| EdgeError::RateLimitUnavailable)?;
-        if !policy.is_finite() || is_exempt(platform, client)? {
+        // Kn-dev spec p10/15 R17: an `app` token also takes the app budget, when the setting is a
+        // number. Core reads the app's own number from its registry (rule 3); the edge only
+        // decides that the call is needed, so an unlimited path still makes none.
+        let app = match app {
+            Some(app) => {
+                let default = view
+                    .effective(kn_rate::policy::APP_PER_MINUTE)
+                    .map_err(|_| EdgeError::RateLimitUnavailable)?;
+                kn_rate::policy::app_per_minute(kn_rate::policy::APP_PER_MINUTE, default.value)
+                    .map_err(|_| EdgeError::RateLimitUnavailable)?
+                    .map(|_| app)
+            }
+            None => None,
+        };
+        if (!policy.is_finite() && app.is_none()) || is_exempt(platform, client)? {
             return Ok(None);
         }
         let keys = kn_rate::tenant_keys(&policy, user);
@@ -1999,7 +2015,7 @@ impl Edge {
         match self
             .inner
             .admission
-            .postauth(&keys, &policy.revision(), &request, user, node)
+            .postauth(&keys, &policy.revision(), &request, user, node, app)
             .await
         {
             RateAnswer::Allow(allowance) => Ok(Some(allowance)),

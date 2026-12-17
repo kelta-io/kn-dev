@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use core_settings::layers::TenantScopes;
 use kn_db::{Db, PlatformTx, TenantId, TenantScope, TenantTx};
-use kn_rate::policy::{GUEST_KEYS, IP_KEYS, NODE_SHARE, TENANT_KEYS};
+use kn_rate::app_key;
+use kn_rate::policy::{APP_PER_MINUTE, GUEST_KEYS, IP_KEYS, NODE_SHARE, TENANT_KEYS, app_per_minute};
 use kn_rate::wire::{
     Admission, CONTEXT_LIFETIME_MS, CloseThrough, Context, Decision, DecisionKind, LimitingKey, Realm, Verdict, WINDOW,
 };
@@ -37,6 +38,24 @@ pub const MAX_TOMBSTONES: i64 = 1 << 20;
 const MAX_SEQUENCE: u64 = (1 << 53) - 1;
 const MAX_PATH_BYTES: usize = 4096;
 const MAX_TIMEOUT_MS: u64 = 5000;
+const MAX_APP_ID_BYTES: usize = 128;
+
+/// The connected apps' own per-minute budgets (kn-dev spec p10/15 R17), read from core's registry
+/// in memory, never from the database.
+pub trait AppBudgets: Send + Sync {
+    /// `tenant`'s app `client_id`'s own `rateLimitPerMinute`; `None` when it has none or is not
+    /// known (the setting's default then applies).
+    fn rate_limit_per_minute(&self, tenant: Uuid, client_id: &str) -> Option<u32>;
+}
+
+/// No registry: every app takes the setting's default.
+pub struct NoApps;
+
+impl AppBudgets for NoApps {
+    fn rate_limit_per_minute(&self, _tenant: Uuid, _client_id: &str) -> Option<u32> {
+        None
+    }
+}
 
 /// The statements of a realm: the global-IP tables or the tenant tables. A tenant statement names
 /// the tenant for its RLS check; the IP twins take the same binds and ignore it.
@@ -217,7 +236,16 @@ fn valid(body: &Admission) -> Result<(), Refusal> {
                 return Err(Refusal::Invalid("a login page is not a PAT lookup"));
             }
         }
-        Admission::Postauth(body) => valid_path(&body.path)?,
+        Admission::Postauth(body) => {
+            valid_path(&body.path)?;
+            if body
+                .app_id
+                .as_deref()
+                .is_some_and(|app| app.is_empty() || app.len() > MAX_APP_ID_BYTES)
+            {
+                return Err(Refusal::Invalid("appId is empty or too long"));
+            }
+        }
         Admission::Guest(body) => valid_path(&body.path)?,
     }
     Ok(())
@@ -265,7 +293,7 @@ async fn settings(tx: &mut Ledger<'_>, keys: &[&str]) -> Result<HashMap<String, 
 
 /// The keys of this bundle under the current policy. A revision other than the caller's, a policy
 /// that is not finite here, or a set with no key answers stale: Edge's view has not caught up.
-async fn current_keys(tx: &mut Ledger<'_>, body: &Admission) -> Result<Vec<Key>, Refusal> {
+async fn current_keys(tx: &mut Ledger<'_>, apps: &dyn AppBudgets, body: &Admission) -> Result<Vec<Key>, Refusal> {
     let stale = |_| Refusal::Unavailable(Unavailable::Stale);
     let (revision, keys) = match body {
         Admission::Preauth(body) => {
@@ -295,7 +323,23 @@ async fn current_keys(tx: &mut Ledger<'_>, body: &Admission) -> Result<Vec<Key>,
                 return Err(Unavailable::Stale.into());
             };
             let policy = TenantPolicy::read(body.tenant_id, per_day, share, burst).map_err(stale)?;
-            if !policy.is_finite() {
+            // Kn-dev spec p10/15 R17: an `app` token's own budget. Read here and never in the
+            // edge's revision, as the node key is; the setting is the switch, the registry the
+            // app's own number.
+            let app = match &body.app_id {
+                Some(client) => {
+                    let values = settings(tx, &[APP_PER_MINUTE]).await?;
+                    let default = values.get(APP_PER_MINUTE).ok_or(Unavailable::Stale)?;
+                    let default = app_per_minute(APP_PER_MINUTE, default).map_err(stale)?;
+                    default.map(|default| {
+                        let own = apps.rate_limit_per_minute(body.tenant_id, client);
+                        app_key(client, own.map_or(default, u64::from), policy.burst_seconds)
+                    })
+                }
+                None => None,
+            };
+            // A tenant with no finite daily budget still admits an app's budget, and only it.
+            if !policy.is_finite() && app.is_none() {
                 return Err(Unavailable::Stale.into());
             }
             let mut keys = tenant_keys(&policy, body.user_id);
@@ -303,6 +347,7 @@ async fn current_keys(tx: &mut Ledger<'_>, body: &Admission) -> Result<Vec<Key>,
             if let Some(node) = body.org_node_id {
                 keys.extend(node_keys(tx, &policy, node).await?);
             }
+            keys.extend(app);
             (policy.revision(), keys)
         }
         Admission::Guest(body) => {
@@ -373,14 +418,29 @@ async fn node_keys(tx: &mut Ledger<'_>, policy: &TenantPolicy, node: Uuid) -> Re
 /// One bundle, whole, within the caller's deadline: a call past it answers `503` and whatever
 /// committed stays spent.
 pub async fn admit(db: &Db, tenants: &dyn TenantScopes, body: &Admission) -> Result<Decision, Refusal> {
+    admit_with(db, tenants, &NoApps, body).await
+}
+
+/// [`admit`], with the connected apps' own budgets (kn-dev spec p10/15 R17).
+pub async fn admit_with(
+    db: &Db,
+    tenants: &dyn TenantScopes,
+    apps: &dyn AppBudgets,
+    body: &Admission,
+) -> Result<Decision, Refusal> {
     valid(body)?;
     let deadline = Duration::from_millis(body.timeout_ms());
-    tokio::time::timeout(deadline, admit_within(db, tenants, body))
+    tokio::time::timeout(deadline, admit_within(db, tenants, apps, body))
         .await
         .map_err(|_| Unavailable::Storage)?
 }
 
-async fn admit_within(db: &Db, tenants: &dyn TenantScopes, body: &Admission) -> Result<Decision, Refusal> {
+async fn admit_within(
+    db: &Db,
+    tenants: &dyn TenantScopes,
+    apps: &dyn AppBudgets,
+    body: &Admission,
+) -> Result<Decision, Refusal> {
     let mut ledger = Ledger::begin(db, tenants, body.realm()).await?;
     let tx = &mut ledger;
     let sql = tx.statements();
@@ -449,7 +509,7 @@ async fn admit_within(db: &Db, tenants: &dyn TenantScopes, body: &Admission) -> 
         return Ok(decision);
     }
 
-    let mut keys = current_keys(tx, body).await?;
+    let mut keys = current_keys(tx, apps, body).await?;
     keys.sort_by(|a, b| a.hash.cmp(&b.hash));
     let heads = lock_heads(tx, &gate, &keys).await?;
 

@@ -25,7 +25,7 @@ pub const TARGET: &str = "security";
 /// the credential's `amr` and a delegated token's acting principal (kn-dev spec p5/01 C18),
 /// duration, the request id and the path without its query. Never a body (C27), never a query
 /// string (spec 09b X19: end-session's `GET` carries `id_token_hint`).
-pub const REQUEST_SPAN_FIELDS: [&str; 9] = [
+pub const REQUEST_SPAN_FIELDS: [&str; 10] = [
     "route",
     "status",
     "tenant",
@@ -35,6 +35,8 @@ pub const REQUEST_SPAN_FIELDS: [&str; 9] = [
     "duration_ms",
     "request_id",
     "path",
+    // Kn-dev spec p10/15 R28: the route of a deprecated operation.
+    "deprecated",
 ];
 
 /// The path of `target` without its query: what logs and spans record.

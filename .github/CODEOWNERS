@@ -131,6 +131,8 @@
 /kn-core/crates/core-modules/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-wasm/ @cklinker
+# spec p10/15: core's view of the connected apps (active, realtime, per-app budget): it admits a realtime socket and sets an app's rate key, changed only by ConfigChanged (R13, R17)
+/kn-core/crates/kn-core/src/app_registry.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/kn-core/src/module_signing.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)

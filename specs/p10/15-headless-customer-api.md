@@ -1,6 +1,6 @@
 # P10.15 — Headless customer apps: what the public API must give a first-party app
 
-> **Status:** 🟡 Partly built (2026-12-16): R1-R8, R10-R15, R19-R23, R25-R27, R29, R31 built; R9, R16-R18, R24, R28, R30, R32 remain (see Implementation notes). **Security slice**: it changes which tokens an app receives,
+> **Status:** 🟡 Built except three items (2026-12-16, second pass): R1-R29, R31 and R32's suite are built; **remain:** R28's `deprecated` attribute on collection and field definitions (the document already reads it), R30 (b) a tenant's own app ids for push, and a run of the app-profile suite on a stack (see Implementation notes). **Security slice**: it changes which tokens an app receives,
 > which origins may call the identity endpoints, which callers may open the realtime socket, and
 > adds a claim to the signed assertion and a budget to the edge. Craig reviews the spec; the
 > reviewer bot reviews it too. Its code PRs touch security paths (all of `kn-identity/` and
@@ -121,7 +121,7 @@ override; no tiers. A per-app budget follows that rule.
 |---|---|
 | R15 | **The assertion names the app on every route** for `amr` `app`: `capp` (today only on `credential-source` routes, `assertion.rs` field `app`) is present on every route the edge forwards for an `app` token, signed with the rest. It is an identifier, not a secret; no log or metric label carries it except R17's. |
 | R16 | `connected-apps` gains `rateLimitPerMinute` (integer 1–1000000 or null, default null: no per-app cap, an access attribute). The platform setting `edge.rate-limit.app-per-minute` (platform and tenant scope, default **null**, spec p2/18's definition rules: a number or null, never `0` as "off") is the default for every app that sets none. |
-| R17 | **Admission.** A finite per-app budget is a budget key `(tenant, app)` in spec p2/18's synchronous admission, taken in the same Core call as the tenant and member keys (no extra call), after authentication, for requests whose assertion has `capp`. Past it the answer is `429 RATE_LIMIT_EXCEEDED` with `Retry-After` and `X-RateLimit-Remaining: 0`, and `meta.budget` `app`. An unlimited path makes no admission call (p2/18's rule stands). Core reads the app's value from its own registry (rule 3). To confirm while implementing: p2/18's "at most two Core calls" bound still holds with the added key. Metric `kn_edge_rate_limited_total{budget}` gains the label value `app`; no label carries an app id. |
+| R17 | **Admission.** (Resolved, second pass: the setting `edge.rate-limit.app-per-minute` is the switch and the default. The edge, which holds no app registry, calls admission for an `app` token only when the setting is a number, sending `appId`; core adds the key from its registry's value, else the default. An app's own `rateLimitPerMinute` on a tenant whose setting is `null` does nothing, so the edge never needs the registry.) A finite per-app budget is a budget key `(tenant, app)` in spec p2/18's synchronous admission, taken in the same Core call as the tenant and member keys (no extra call), after authentication, for requests whose assertion has `capp`. Past it the answer is `429 RATE_LIMIT_EXCEEDED` with `Retry-After` and `X-RateLimit-Remaining: 0`, and `meta.budget` `app`. An unlimited path makes no admission call (p2/18's rule stands). Core reads the app's value from its own registry (rule 3). To confirm while implementing: p2/18's "at most two Core calls" bound still holds with the added key. Metric `kn_edge_rate_limited_total{budget}` gains the label value `app`; no label carries an app id. |
 | R18 | The app's budget never raises the tenant's or the member's: all applicable keys must admit (p2/18). Turning `rateLimitPerMinute` to null removes only the app key. |
 
 ### F. G5: a typed contract per tenant
@@ -329,3 +329,59 @@ Not built (each needs a decision or work beyond this pass; the rows stay planned
   `acceptance/app-profile/`: written as a plan in `docs/app-profile.md` tests, not yet executable).
 - Tests of the §6 map that need a database or the compose stack (`authz_it::connected_apps::first_party_validation`
   as a DB test, `realtime::app_handshake_reads_the_registry`, `it::connected_apps::require_dpop_maps_onto_the_client`).
+
+## Implementation notes (2026-12-16, second implementer pass)
+
+Built, with the tests named:
+
+- **R16-R18, R17's open decision.** Resolved as above: no flag in a bundle and no registry in the
+  edge; the setting is the switch (`edge.rate-limit.app-per-minute`, kn-edge package 1.15.0, default
+  `null`, platform and tenant scope). kn-rate gains `KeyKind::App`, `LimitingKey::App`, `app_key`
+  (per minute, `burst_seconds` of burst, hashed client id) and `Postauth.appId`;
+  `rate-admission.v1` gains `appId` and the limiting key `app`; migration `0415_rate_app_key.sql`
+  widens the head table's `key_kind`. Core's ledger reads the setting in the admission transaction
+  and the app's own number from `AppRegistry` (rule 3) through the `AppBudgets` trait; a tenant with
+  no daily budget still admits the app key alone (`app_key_alone_on_an_unlimited_tenant`). "At most
+  two Core calls" holds: the app key joins the one postauth call. A `429` of the app's key carries
+  `meta.budget: app` (`errors.yaml` meta `budget`; kn-edge-core `errors::tests::an_app_denial_names_its_budget`).
+  Tests: kn-core `admission::it::app_key_shares_the_one_admission_call`,
+  `::app_budget_is_off_while_the_setting_is_null`, `::app_key_alone_on_an_unlimited_tenant`;
+  kn-rate `keys::tests::an_app_key_is_per_minute_and_per_client`. Not tested: the edge's choice to
+  call (an `app` token with the setting a number and an unlimited tenant) in a pipeline test; the
+  black-box case `app › limits` covers it.
+- **R9, R10.** `kn-core/src/app_origin_warnings.rs`, a `RecordMeta` (`meta.warnings`) of a
+  single-record read of `connected-apps`, from the tenant's effective `edge.cors.allowed-origin-patterns`
+  (tenant, else platform, else default) read in the read's transaction; `API_ORIGIN_NOT_ALLOWED` is a
+  `findings` code of `errors.yaml`. Units: `app_origin_warnings::tests`. The black-box cases are in
+  the suite.
+- **R24.** `kn-sdk-types --from-openapi <workspace url>` (like `--base-url`, token from
+  `--token-env`) rebuilds each collection's schema from the document: `<Type>Attributes` now carries
+  `x-kn-type`, `x-kn-schema-hash` and `x-kn-relationship-properties`. Test:
+  `codegen/sources.test.ts › tenant OpenAPI source`. The fixture-tenant equality case needs a stack
+  and is in the suite.
+- **R28 (all but the attribute).** `kn_service::Deprecations` (`kn-service/src/deprecation.rs`):
+  a layer inside the trace layer adds `Deprecation: true`, `Sunset` (HTTP-date) and
+  `Link: <successor>; rel="successor-version"` from `generated/deprecations.json` (symlinked into
+  kn-core and passed with `Service::deprecations`), counts `kn_api_deprecated_calls_total{operation}`
+  and records `kn.api.deprecated` on the service's request span; the edge records the route of a
+  deprecated answer on its entry span (`kn.api.deprecated`, `audit::REQUEST_SPAN_FIELDS`). Test:
+  `deprecation::tests`. The edge names its route label, not the operation id, because it holds no
+  operation ids: the service's span names the operation.
+- **R30.** Checked against kn-notify as built: (a) the edge admits an `app` token on a `member`
+  route, and kn-notify takes it, so registration is admitted (not yet run on a stack); (c) the
+  `android` platform and `native.android.app-ids` exist. **Not built (b):** a tenant's own app ids.
+  `native.apple.app-ids` and `native.android.app-ids` are platform-scope and are also the platform
+  client's redirect-scheme list (spec p8/03 R3), so widening them to tenants would let a tenant
+  extend the platform client's schemes. It needs its own key read by kn-notify's registration
+  check (`push/api.rs`, a listed path); left to a slice that touches kn-notify.
+- **R32.** `acceptance/app-profile/` (package, config, `support/reference-client.ts`,
+  `tests/profile.spec.ts`): written, not typechecked with an install and not run on a stack. It
+  borrows the org-tree suite's sign-in driver. The DPoP and private-use-scheme cases of the profile
+  are not in the file yet.
+- **Fixed on the way:** the setting `core.openapi.max-bytes` was in a namespace the core package does
+  not own (`core`), which failed `migrate` in every DB test; it is `api.openapi-max-bytes` (fixed upstream in the same way).
+
+**Remains:** R28's `deprecated` attribute on collection and field definitions (a column on
+`collection` and `field`, the kernel spec, `collection-definitions`, config plan and the
+generated types; the document generator already reads it from the served definition); R30 (b);
+running the suite; `x-kn-sunset` fixture operations to prove the headers on a stack.

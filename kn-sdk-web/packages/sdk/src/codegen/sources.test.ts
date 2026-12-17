@@ -7,7 +7,7 @@ import { createApiClient } from '../http/client.ts';
 import vectors from '../schemas/canonical-vectors.json' with { type: 'json' };
 import { canonicalJson } from './canonical.ts';
 import { main } from './cli.ts';
-import { schemasFromApi, schemasFromDir } from './sources.ts';
+import { schemasFromApi, schemasFromDir, schemasFromOpenApiDocument } from './sources.ts';
 
 const directories: string[] = [];
 async function directory() {
@@ -137,5 +137,53 @@ describe('generator CLI', () => {
     ).toBe(1);
     expect(logged.mock.calls.flat().join(' ')).not.toContain(token);
     expect(logged.mock.calls.flat().join(' ')).toContain('[redacted]');
+  });
+});
+
+describe('tenant OpenAPI source (kn-dev spec p10/15 R24)', () => {
+  const schema = {
+    'x-kn-type': 'orders',
+    type: 'object',
+    properties: {
+      title: { type: 'string', maxLength: 80, 'x-kn-field-type': 'STRING' },
+      customer: { type: 'string', 'x-kn-field-type': 'LOOKUP', 'x-kn-ref': { type: 'accounts', by: 'id' } },
+      status: { $ref: '#/$defs/status' },
+    },
+    $defs: { status: { enum: ['open', 'closed'] } },
+  };
+  const hash = 'a'.repeat(64);
+  const document = {
+    openapi: '3.1.0',
+    components: {
+      schemas: {
+        Orders: { type: 'object' },
+        OrdersAttributes: {
+          type: 'object',
+          'x-kn-type': 'orders',
+          'x-kn-schema-hash': hash,
+          'x-kn-relationship-properties': { customer: schema.properties.customer },
+          properties: {
+            title: schema.properties.title,
+            status: { $ref: '#/components/schemas/Orders_status' },
+          },
+        },
+        Orders_status: schema.$defs.status,
+        Error: { type: 'object' },
+      },
+    },
+  };
+  it('rebuilds the schema `collection-definitions` serves, so the types are the same', () => {
+    const [orders, ...rest] = schemasFromOpenApiDocument(document);
+    expect(rest).toEqual([]);
+    expect(orders?.name).toBe('orders');
+    expect(orders?.schemaHash).toBe(hash);
+    expect(orders?.schema.properties).toEqual(schema.properties);
+    expect(orders?.schema.$defs).toEqual(schema.$defs);
+  });
+  it('refuses a collection with no hash and a document with no schemas', () => {
+    expect(() => schemasFromOpenApiDocument({})).toThrow('components.schemas');
+    expect(() =>
+      schemasFromOpenApiDocument({ components: { schemas: { XAttributes: { 'x-kn-type': 'x' } } } }),
+    ).toThrow('x-kn-schema-hash');
   });
 });

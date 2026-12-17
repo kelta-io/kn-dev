@@ -3208,6 +3208,9 @@ constraints:
     since: p10/05
     description: "A `unique` decision table with two rows whose `when` are the same expression, pointer `/data/attributes/rows/<i>/when` (kn-dev spec p10/05 R23). The check is sound but incomplete: other overlaps are `Decision.Ambiguous` at evaluation."
 meta:
+  - key: budget
+    since: p10/15
+    description: "Which budget a `429 RATE_LIMIT_EXCEEDED` came from when it was a connected app's own: `app` (kn-dev spec p10/15 R17). Absent on the tenant's, a member's and an address's."
   - key: children
     since: p9/01
     description: "The number of children of an org node a delete was refused for (`ORG_NODE_HAS_CHILDREN`, kn-dev spec p9/01 R13)."
@@ -3595,6 +3598,11 @@ findings:
     detail: "Validation rule '<key>' names <collection>, which this package does not create"
     since: p6/01
     description: "A packaged `validation-rules` row whose `collectionId` is not a collection the same package creates (kn-dev spec p6/01 C9): a module never adds a rule to core's, another module's or the tenant's collection. `meta.type`, `meta.key`, `meta.file` and `meta.collection`."
+  - code: API_ORIGIN_NOT_ALLOWED
+    kinds: [warning]
+    detail: "The tenant API's CORS does not allow this origin"
+    since: p10/15
+    description: "(kn-dev spec p10/15 R9) A web redirect origin of a connected app that the tenant's effective `edge.cors.allowed-origin-patterns` do not match, on `meta.warnings` of a single-record read of the `connected-apps` item, with the origin. Never a refusal: a native app's redirect is not a web origin. Listing the origin clears it."
   - code: ADOPTED
     kinds: [warning]
     detail: "The module adopts the tenant's '<type>' '<key>'"

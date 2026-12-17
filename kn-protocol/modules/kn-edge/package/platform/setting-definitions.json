@@ -965,6 +965,27 @@
       "protected": true
     },
     {
+      "key": "edge.rate-limit.app-per-minute",
+      "label": "Per-app request budget (per minute)",
+      "description": "The calls a minute each connected app's tokens may make in the tenant (kn-dev spec p10/15 R16), the default for every app whose own rateLimitPerMinute is empty. Empty (null) is no per-app budget at all: the edge makes no app admission call, and an app's own rateLimitPerMinute does nothing. An app's budget never raises the tenant's or a member's: every applicable budget must admit.",
+      "category": "edge",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
       "key": "edge.rate-limit.burst-seconds",
       "label": "Rate burst",
       "description": "How many seconds of a finite rate may arrive at once, shared by every replica (kn-dev spec p2/18). A value of D calls a day allows D / 86400 a second with a burst of about D x this / 86400. A shape, not a budget.",
