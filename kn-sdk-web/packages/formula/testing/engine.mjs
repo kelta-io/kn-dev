@@ -23,7 +23,7 @@ test('all457 frozen vectors pass in the exact committed WASM on a fresh module',
     [
       [44, 44],
       [91, 91],
-      [184, 184],
+      [190, 190],
       [138, 138],
     ],
   );

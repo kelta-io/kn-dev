@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { component, renderCoreView, text } from '../testing/coreView.tsx';
+import { component, renderCoreView } from '../testing/coreView.tsx';
 import { createViewRegistry } from '../view-runtime/registry.tsx';
 import { DefinedValuesNode } from './DefinedValues.tsx';
 
@@ -33,7 +33,22 @@ describe('kn.defined-values through the core (kn-dev spec p10/11 R36)', () => {
       registry,
       manifest: { messages: MESSAGES },
       definition: {
-        state: { details: { schema: { type: 'object' }, default: {} } },
+        state: {
+          // A state object names its members and refuses the rest (kn-dev spec p2/05): the view's
+          // author lists the keys of the set the field uses.
+          details: {
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                married: { type: 'boolean' },
+                spouse: { type: 'string', maxLength: 100 },
+                taxId: { type: 'string', maxLength: 100 },
+              },
+            },
+            default: {},
+          },
+        },
         nodes: [
           component('form', 'kn.defined-values', {
             state: 'details',
@@ -41,7 +56,6 @@ describe('kn.defined-values through the core (kn-dev spec p10/11 R36)', () => {
             label: 'Details',
             showErrors: true,
           }),
-          text('echo', { $state: 'details' }),
         ],
       },
     });
@@ -53,10 +67,19 @@ describe('kn.defined-values through the core (kn-dev spec p10/11 R36)', () => {
     await user.click(screen.getByRole('switch', { name: 'married' }));
     await harness.settle();
     expect(keys()).toEqual(['married', 'spouse', 'taxId']);
+    // The control reads the values object back from the state entry the core wrote.
     await user.type(screen.getByLabelText(/Tax id/), 'DE1');
-    await waitFor(() => expect(screen.getByTestId('view-node-echo').textContent).toContain('"taxId":"DE1"'));
-    expect(screen.getByTestId('view-node-echo').textContent).not.toContain('set');
+    await waitFor(() => expect(screen.getByLabelText(/Tax id/)).toHaveValue('DE1'));
+    await user.type(screen.getByLabelText('spouse'), 'Ana');
+    await waitFor(() => expect(screen.getByLabelText('spouse')).toHaveValue('Ana'));
     // Turning `married` off drops the hidden key's value with it.
+    await user.click(screen.getByRole('switch', { name: 'married' }));
+    await harness.settle();
+    expect(keys()).toEqual(['married', 'taxId']);
+    await user.click(screen.getByRole('switch', { name: 'married' }));
+    await harness.settle();
+    expect(screen.getByLabelText('spouse')).toHaveValue('');
+    expect(screen.getByLabelText(/Tax id/)).toHaveValue('DE1');
     await user.click(screen.getByRole('switch', { name: 'married' }));
     await harness.settle();
     expect(keys()).toEqual(['married', 'taxId']);
@@ -66,7 +89,9 @@ describe('kn.defined-values through the core (kn-dev spec p10/11 R36)', () => {
     await renderCoreView({
       registry: createViewRegistry(),
       definition: {
-        state: { details: { schema: { type: 'object' }, default: {} } },
+        state: {
+          details: { schema: { type: 'object', additionalProperties: false, properties: {} }, default: {} },
+        },
         nodes: [component('form', 'kn.defined-values', { state: 'details', definition: null })],
       },
     });

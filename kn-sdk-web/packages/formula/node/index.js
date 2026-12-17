@@ -66,6 +66,7 @@ var codes = /* @__PURE__ */ new Set([
 	"LOOKUP_TIMEOUT",
 	"LOOKUP_AMBIGUOUS",
 	"DECIDE_UNAVAILABLE",
+	"CALENDAR_UNAVAILABLE",
 	"DECIDE_LITERAL",
 	"DECIDE_INPUTS",
 	"DECIDE_INPUT_TYPE",
@@ -254,7 +255,7 @@ function fixedDiagnostics(transport) {
 	}
 }
 var manifest_default = {
-	sourceCommit: "6474238e3368dd09597501dfdefa2a8d77192e1d",
+	sourceCommit: "5dcb47a86c1ac496cde3fb44294c95819f70219d",
 	engineVersion: "1.0.0",
 	tzdbVersion: "2026e",
 	rustc: "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
@@ -262,11 +263,11 @@ var manifest_default = {
 	files: {
 		"core_formula_wasm.d.ts": "4659bd3d297ce0626a63c46a5d42757e731c5dfdab94a1ffc58b8b9331551a6c",
 		"core_formula_wasm.js": "7aabd218a1a4338b9915b601c673679c9f29835b2305187f3368ad9ed4f0a691",
-		"core_formula_wasm_bg.wasm": "2575af6844e473100751c89b51bf508f860efac1c443d87f36260ff6cdfb92a2",
+		"core_formula_wasm_bg.wasm": "17ba5e8cd97e8d39622b5903613d7a1d6d94cfa8a2386703e2d5bc5a44bf71de",
 		"core_formula_wasm_bg.wasm.d.ts": "8c02eab23e4709f7055974b8dcc94b05ea768df1f1c08bd161d2825e8aa4bec2"
 	},
-	wasmBytes: 2784458,
-	totalVectors: 457
+	wasmBytes: 2793574,
+	totalVectors: 463
 };
 // packages/formula/src/transport.ts
 /** Load only on explicit initialization; importing @kn/formula does not fetch/compile WASM. */

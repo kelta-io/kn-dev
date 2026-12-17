@@ -14,8 +14,8 @@
     },
     {
       "file": "shared-parity.vectors.json",
-      "passed": 184,
-      "total": 184
+      "passed": 190,
+      "total": 190
     },
     {
       "file": "ts-unit.vectors.json",
