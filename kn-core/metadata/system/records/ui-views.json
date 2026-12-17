@@ -8538,6 +8538,200 @@
         ]
       },
       "systemView": true
+    },
+    {
+      "name": "core.seal-rules",
+      "displayName": "Seal rules",
+      "description": "Manage rules that protect records from updates and deletes.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "seal-rules",
+              "listRoute": "core.seal-rules",
+              "newRoute": "core.seal-rules.new",
+              "recordRoute": "core.seal-rules.edit"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.seal-rules.new",
+      "displayName": "New seal rule",
+      "description": "Manage rules that protect records from updates and deletes.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "seal-rules",
+              "listRoute": "core.seal-rules",
+              "newRoute": "core.seal-rules.new",
+              "recordRoute": "core.seal-rules.edit",
+              "mode": "new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.seal-rules.edit",
+      "displayName": "Seal rule",
+      "description": "Manage rules that protect records from updates and deletes.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "seal-rules",
+              "listRoute": "core.seal-rules",
+              "newRoute": "core.seal-rules.new",
+              "recordRoute": "core.seal-rules.edit",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.lifecycles",
+      "displayName": "Lifecycles",
+      "description": "Manage record states and their allowed transitions.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "lifecycles",
+              "listRoute": "core.lifecycles",
+              "newRoute": "core.lifecycles.new",
+              "recordRoute": "core.lifecycles.edit"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.lifecycles.new",
+      "displayName": "New lifecycle",
+      "description": "Manage record states and their allowed transitions.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "lifecycles",
+              "listRoute": "core.lifecycles",
+              "newRoute": "core.lifecycles.new",
+              "recordRoute": "core.lifecycles.edit",
+              "mode": "new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.lifecycles.edit",
+      "displayName": "Lifecycle",
+      "description": "Manage record states and their allowed transitions.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "lifecycles",
+              "listRoute": "core.lifecycles",
+              "newRoute": "core.lifecycles.new",
+              "recordRoute": "core.lifecycles.edit",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
     }
   ]
 }

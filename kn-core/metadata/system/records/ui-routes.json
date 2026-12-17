@@ -2673,6 +2673,108 @@
       "sortOrder": 37,
       "description": "The cutoffs that stop records changing at a calendar time",
       "icon": "calendar"
+    },
+    {
+      "name": "core.seal-rules",
+      "path": "/seal-rules",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.seal-rules"
+      },
+      "title": "Seal rules",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 58,
+      "description": "Manage rules that protect records from updates and deletes.",
+      "icon": "lock",
+      "setupCategory": "dataModel"
+    },
+    {
+      "name": "core.seal-rules.new",
+      "path": "/seal-rules/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.seal-rules.new"
+      },
+      "title": "New seal rule",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.seal-rules.edit",
+      "path": "/seal-rules/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.seal-rules.edit"
+      },
+      "title": "Seal rule",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.lifecycles",
+      "path": "/lifecycles",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.lifecycles"
+      },
+      "title": "Lifecycles",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 59,
+      "description": "Manage record states and their allowed transitions.",
+      "icon": "workflow",
+      "setupCategory": "dataModel"
+    },
+    {
+      "name": "core.lifecycles.new",
+      "path": "/lifecycles/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.lifecycles.new"
+      },
+      "title": "New lifecycle",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.lifecycles.edit",
+      "path": "/lifecycles/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.lifecycles.edit"
+      },
+      "title": "Lifecycle",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

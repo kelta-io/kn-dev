@@ -133,5 +133,6 @@ line. A **security PR** (`kn-db/src/ddl.rs`), so it waits for Craig's review.
 - The limit error (R2) is `400 VALIDATION_FAILED` with `meta.limit`.
 - `rangeInverted` is also the answer when the rows already held inverted periods as a key is added
   (Postgres `22000` from the build), at `/data/attributes/rangeKeys/<i>`.
-- A change of `required` or of the type of a field a range key names is not guarded here (a follow-up
-  with the plan-time data check of §5).
+- A range start cannot become optional while a range key uses it (`400 rangeKeyFromRequired` on
+  `required`). Field types remain immutable under p1/07 C9. The plan-time data check in §5 is
+  still a follow-up.

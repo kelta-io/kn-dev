@@ -194,6 +194,6 @@ Where the build settled what the draft left open; none changes a rule's meaning.
   so the evaluator, the shared vectors' `evalRule` and `validateRule` ops and the wasm run the same
   code. The vector count goes 365 to 384; the wasm package and its manifest are rebuilt by the CI
   `Formula WASM` job.
-- **Not built here:** a setup page of kn-shell for seal rules (the API and the config tree carry
-  the type; the page is a follow-up). A module package may ship seal rules like validation rules:
+- **Setup:** the shell exposes a dedicated Seal rules list and create and edit forms.
+  A module package may ship seal rules like validation rules:
   `plan::packaged_rules` covers both types.

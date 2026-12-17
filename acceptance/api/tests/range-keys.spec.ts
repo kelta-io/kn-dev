@@ -108,6 +108,25 @@ test.describe('P2.48 range keys', forSlice('p2/48'), () => {
     expect(deleted.status, show(deleted)).toBe(204);
   });
 
+  test('a range start stays required until its key is removed', async ({ request }) => {
+    const owner = await collection(request);
+    await setKeys(request, owner, [dates]);
+    const id = owner.fieldIds.startsOn;
+    const change = { data: { type: 'fields', id, attributes: { required: false } } };
+    const refused = await call(request, tenantA, 'PATCH', `/api/fields/${id}`, change);
+    expect(errorAtPointer(refused, '/data/attributes/required', 'rangeKeyFromRequired').code)
+      .toBe('rangeKeyFromRequired');
+
+    const current = await call(request, tenantA, 'GET', `/api/fields/${id}`);
+    expect(current.status, show(current)).toBe(200);
+    expect((current.body.data as { attributes: { required: boolean } }).attributes.required).toBe(true);
+
+    await setKeys(request, owner, []);
+    const allowed = await call(request, tenantA, 'PATCH', `/api/fields/${id}`, change);
+    expect(allowed.status, show(allowed)).toBe(200);
+    expect((allowed.body.data as { attributes: { required: boolean } }).attributes.required).toBe(false);
+  });
+
   test('adjacent dates do not overlap, a shared end date does (DATE); half-open (DATETIME)', async ({ request }) => {
     const owner = await collection(request);
     await setKeys(request, owner, [dates, times]);
