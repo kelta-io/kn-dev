@@ -143,6 +143,13 @@ pub const CLASSIFIED: &[Classified] = &[
     plan(FIELDS, "reference-guard", "the plan's own graph (spec p2/31: G1–G5)"),
     apply_only(
         FIELDS,
+        "lookup-refs",
+        "kn-dev spec p10/05 R12: a rename of a field a lookup names reads the tenant's stored definitions; \
+         a plan judges the same by the by-key edges of a host call in its own graph \
+         (`core_config::plan::tests::lookup_refs_are_graph_edges`)",
+    ),
+    apply_only(
+        FIELDS,
         "analytics-field-guard",
         "it reads the published analytics declarations: deactivating or retyping a field a published column names is refused when the apply runs (kn-dev spec p10/17 R29)",
     ),
