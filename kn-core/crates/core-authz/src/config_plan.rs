@@ -1869,6 +1869,28 @@ async fn planned(
     )
     .await?;
     problems.extend(saved);
+    for step in &plan.steps {
+        if step.node.kind != core_model::kernel::COLLECTIONS
+            || !matches!(step.action, Action::Update | Action::Replace)
+            || for_this.unwritable.iter().any(|entry| entry.node == step.node)
+        {
+            continue;
+        }
+        let (Some(before), Some(after)) = (snapshot.items.get(&step.node), desired.items.get(&step.node)) else {
+            continue;
+        };
+        let registry = state.pipeline.registry();
+        let errors =
+            core_metadata::range_keys::plan_problems(tx, registry, &step.node.key, &before.content, after).await?;
+        if !errors.is_empty() {
+            problems.extend(write_problems(
+                registry,
+                &request.source,
+                &step.node,
+                WriteError::Validation(errors),
+            )?);
+        }
+    }
     refuse(state, problems)?;
     annotate_counts(tx, &mut plan).await?;
     let violations = condition_violations(state, tx, &plan).await?;

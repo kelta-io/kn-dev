@@ -22,8 +22,8 @@ use std::time::Duration;
 use core_model::{Collection, RangeItem, RangeKind, SystemCollectionRegistry, UniqueScope};
 use core_storage::engine::{self, StorageError};
 use kn_db::ColumnType;
-use kn_db::DdlOp;
 use kn_db::ddl::RANGE_KEY_MAX_COLUMNS;
+use kn_db::{DdlOp, TenantTx};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -250,6 +250,76 @@ pub async fn problems(
         }
         if let Some(k) = items[..i].iter().position(|earlier| earlier == item) {
             errors.push(invalid(&at(""), format!("Range key {i} repeats range key {k}")));
+        }
+    }
+    Ok(errors)
+}
+
+/// Check the existing rows of a collection for the keys its plan proposes adding. A key with a
+/// field that is not yet stored is checked when it is applied after the field has been created.
+pub async fn plan_problems(
+    tx: &mut TenantTx<'_>,
+    registry: &SystemCollectionRegistry,
+    collection: &str,
+    before: &Record,
+    after: &Record,
+) -> Result<Vec<FieldError>, WriteError> {
+    let (Some(old), Some(new)) = (items(before), items(after)) else {
+        return Ok(Vec::new());
+    };
+    let added: Vec<_> = new.iter().enumerate().filter(|(_, item)| !old.contains(item)).collect();
+    if added.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(stored) = core_storage::definition::load_by_name(tx, collection, false).await? else {
+        return Ok(Vec::new());
+    };
+    let mut write = Tx::Tenant(tx);
+    let catalog = crate::fields::tenant_catalog(registry, &mut write).await?;
+    let fields = fields_of(&mut write, &catalog, Some(stored.id)).await?;
+    let mut errors = Vec::new();
+    for (i, item) in added {
+        let Some(key) = item
+            .key
+            .iter()
+            .map(|name| {
+                let field = fields.get(name)?;
+                (!field.protected && field.column_type.is_some_and(comparable))
+                    .then_some(field.column.as_ref()?)
+                    .cloned()
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        let (Some(from), Some(to)) = (fields.get(&item.from), fields.get(&item.to)) else {
+            continue;
+        };
+        let (Some(from_col), Some(to_col), Some(kind)) = (&from.column, &to.column, kind_of(from)) else {
+            continue;
+        };
+        if from.protected || to.protected || kind_of(to) != Some(kind) {
+            continue;
+        }
+        let kind = match kind {
+            RangeKind::Date => kn_db::RangeKind::Date,
+            RangeKind::DateTime => kn_db::RangeKind::DateTime,
+        };
+        let scope = core_storage::plan::unique_scope(item.scope);
+        let (inverted, overlaps) =
+            engine::range_conflicts(tenant_tx(&mut write)?, collection, &key, from_col, to_col, kind, scope).await?;
+        if inverted {
+            errors.push(FieldError::new(
+                &format!("{ATTRIBUTE}/{i}"),
+                INVERTED,
+                "Existing records have inverted periods; fix them before adding the range key",
+            ));
+        } else if overlaps {
+            errors.push(FieldError::new(
+                &format!("{ATTRIBUTE}/{i}"),
+                OVERLAP,
+                "Existing records have overlapping periods; fix them before adding the range key",
+            ));
         }
     }
     Ok(errors)
