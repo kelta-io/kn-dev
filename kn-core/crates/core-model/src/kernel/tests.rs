@@ -162,6 +162,20 @@ fn kernel_matches_reference() {
                 }
                 // Spec p2/05 C10: composite unique constraints are an attribute (after captureGeo).
                 let added = reference_shape(&kernel(&registry, "collections"));
+                expected["immutableFields"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("idPrefix"));
+                let prefix = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|field| field["name"] == "idPrefix")
+                    .unwrap()
+                    .clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let after_name = fields.iter().position(|field| field["name"] == "name").unwrap() + 1;
+                fields.insert(after_name, prefix);
                 let field = added["fields"]
                     .as_array()
                     .unwrap()

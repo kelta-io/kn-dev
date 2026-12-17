@@ -432,7 +432,7 @@ fn hierarchy_operators_refused_elsewhere() {
 #[test]
 fn org_node_operators() {
     let collection = crate::testing::user_gadgets();
-    let node = "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6";
+    let node = "org_02y92jMBzpuyVNAm2mKVwk";
     for op in ["eq", "neq", "in"] {
         let key = format!("filter[orgNode][{op}]");
         let query =

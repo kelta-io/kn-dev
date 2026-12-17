@@ -786,14 +786,20 @@ mod tests {
 
     /// `timeoutMs` stays in core's bounds; the frozen members are untouched.
     #[test]
-    fn the_body_appends_only_the_timeout() {
+    fn the_body_translates_only_the_user_linkage_and_adds_the_timeout() {
         let request = frozen();
+        let expected: serde_json::Value = serde_json::from_slice(request.bytes()).unwrap();
+        let stored = expected["input"]["record"]["id"].as_str().unwrap();
         for (budget, millis) in [(10, 100), (5000, 5000), (60_000, 30_000)] {
             let body = body(&request, Duration::from_millis(budget)).unwrap();
             let mut value: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&body).unwrap();
             assert_eq!(value.remove("timeoutMs").unwrap(), millis);
-            assert!(serde_json::to_vec(&value).unwrap() == request.bytes());
-            assert!(body.starts_with(&request.bytes()[..request.bytes().len() - 1]));
+            let mut value = serde_json::Value::Object(value);
+            let record_id = &mut value["input"]["record"]["id"];
+            let user = crate::wire::stored(crate::wire::USER, record_id.as_str().unwrap()).unwrap();
+            assert_eq!(user.to_string(), stored);
+            *record_id = serde_json::json!(stored);
+            assert!(value == expected);
         }
     }
 }

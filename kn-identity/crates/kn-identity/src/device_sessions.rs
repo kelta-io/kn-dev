@@ -418,7 +418,7 @@ fn parse_sign_out(body: &str) -> Result<(Uuid, bool), ErrorObject> {
     let user = attributes
         .get("userId")
         .and_then(Value::as_str)
-        .and_then(|text| Uuid::parse_str(text).ok())
+        .and_then(|text| crate::wire::stored(crate::wire::USER, text))
         .ok_or_else(|| invalid("userId", "userId is a user id"))?;
     let include_current = match attributes.get("includeCurrent") {
         None => false,
@@ -553,14 +553,16 @@ mod tests {
     #[test]
     fn sign_out_body() {
         let user = Uuid::now_v7();
+        let id = crate::wire::wire(crate::wire::USER, user);
         let body = |attrs: Value| json!({"data": {"type": SIGN_OUT_TYPE, "attributes": attrs}}).to_string();
-        assert_eq!(parse_sign_out(&body(json!({"userId": user}))).unwrap(), (user, false));
+        assert_eq!(parse_sign_out(&body(json!({"userId": id}))).unwrap(), (user, false));
         assert_eq!(
-            parse_sign_out(&body(json!({"userId": user, "includeCurrent": true}))).unwrap(),
+            parse_sign_out(&body(json!({"userId": id, "includeCurrent": true}))).unwrap(),
             (user, true)
         );
         assert!(parse_sign_out(&body(json!({"userId": "x"}))).is_err());
-        assert!(parse_sign_out(&body(json!({"userId": user, "includeCurrent": "yes"}))).is_err());
-        assert!(parse_sign_out(&body(json!({"userId": user, "other": 1}))).is_err());
+        assert!(parse_sign_out(&body(json!({"userId": user}))).is_err());
+        assert!(parse_sign_out(&body(json!({"userId": id, "includeCurrent": "yes"}))).is_err());
+        assert!(parse_sign_out(&body(json!({"userId": id, "other": 1}))).is_err());
     }
 }

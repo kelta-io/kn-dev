@@ -53,3 +53,11 @@ where
         .get(PART_PATH, download::part)
         .delete(EXPORT_PATH, download::delete)
 }
+
+/// Accepts wire IDs from the record API while preserving UUIDs from existing command clients.
+fn stored_id(prefixes: &core_model::Prefixes, collection: &str, id: &str) -> Option<uuid::Uuid> {
+    prefixes
+        .stored(collection, id)
+        .ok()
+        .or_else(|| uuid::Uuid::try_parse(id).ok())
+}

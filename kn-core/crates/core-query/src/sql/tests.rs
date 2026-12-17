@@ -51,7 +51,7 @@ fn operator_sql() {
         ("filter[data][eq]", "{}"),
         ("filter[data][contains]", "a"),
         ("filter[id][eq]", "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6"),
-        ("filter[owner][in]", "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6"),
+        ("filter[owner][in]", "usr_02y92jMBzpuyVNAm2mKVwk"),
         ("filter[owner][eq]", "nobody"),
         ("filter[colour][eq]", "RED"),
     ];

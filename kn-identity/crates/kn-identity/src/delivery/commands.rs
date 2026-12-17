@@ -60,12 +60,13 @@ struct Data {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Attributes {
-    user_id: Uuid,
-    #[serde(default, deserialize_with = "optional_uuid")]
-    tenant_id: Option<Uuid>,
+    #[serde(default)]
+    user_id: serde_json::Value,
+    #[serde(default, deserialize_with = "optional_id")]
+    tenant_id: Option<serde_json::Value>,
 }
-fn optional_uuid<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
-    Uuid::deserialize(d).map(Some)
+fn optional_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(d).map(Some)
 }
 /// Secret-free validated target tuple, with no caller-controlled delivery content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,54 +87,38 @@ pub fn parse(body: &str, command: Command) -> Result<Target, ErrorObject> {
 /// `account-unlocks`, whose body is the same).
 #[allow(clippy::result_large_err)]
 pub fn parse_as(body: &str, kind: &str) -> Result<Target, ErrorObject> {
-    let attributes = crate::web::create_attributes(body, kind)?;
-    for name in ["userId", "tenantId"] {
-        let value = attributes.get(name);
-        if name == "tenantId" && value.is_none() {
-            continue;
-        }
-        let prefix = if name == "userId" {
-            crate::wire::USER
-        } else {
-            crate::wire::TENANT
-        };
-        if value
-            .and_then(serde_json::Value::as_str)
-            .and_then(|value| crate::wire::stored(prefix, value))
-            .is_none_or(|id| id.is_nil())
-        {
-            return Err(ErrorObject::new(
-                StatusCode::BAD_REQUEST,
-                "INVALID_ID",
-                format!("A wire id with the prefix {prefix} is required"),
-            )
-            .with_source(Source::Pointer(format!("/data/attributes/{name}"))));
-        }
-    }
+    crate::web::create_attributes(body, kind)?;
     let invalid = || {
         ErrorObject::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", "Invalid command payload")
             .with_source(Source::Pointer("/data/attributes".to_owned()))
     };
-    // Kn-dev spec p10/09 R40: the ids are wire ids; the closed decoder reads the stored UUIDs.
-    let mut document: serde_json::Value = serde_json::from_str(body).map_err(|_| invalid())?;
-    for (name, prefix) in [("userId", crate::wire::USER), ("tenantId", crate::wire::TENANT)] {
-        if let Some(slot) = document.pointer_mut(&format!("/data/attributes/{name}"))
-            && let Some(id) = slot.as_str().and_then(|text| crate::wire::stored(prefix, text))
-        {
-            *slot = serde_json::Value::String(id.to_string());
-        }
-    }
-    let request: Document = serde_json::from_value(document).map_err(|_| invalid())?;
+    // Decode the original document directly so duplicate members cannot be discarded by a JSON map.
+    let request: Document = serde_json::from_str(body).map_err(|_| invalid())?;
+    let id = |name: &str, prefix: &str, value: &serde_json::Value| {
+        value
+            .as_str()
+            .and_then(|text| crate::wire::stored(prefix, text))
+            .filter(|id| !id.is_nil())
+            .ok_or_else(|| {
+                ErrorObject::new(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_ID",
+                    format!("A wire id with the prefix {prefix} is required"),
+                )
+                .with_source(Source::Pointer(format!("/data/attributes/{name}")))
+            })
+    };
     if request.data.kind != kind {
         return Err(invalid());
     }
     let attributes = request.data.attributes;
-    if attributes.user_id.is_nil() || attributes.tenant_id.is_some_and(|id| id.is_nil()) {
-        return Err(invalid());
-    }
     Ok(Target {
-        user: attributes.user_id,
-        tenant: attributes.tenant_id,
+        user: id("userId", crate::wire::USER, &attributes.user_id)?,
+        tenant: attributes
+            .tenant_id
+            .as_ref()
+            .map(|value| id("tenantId", crate::wire::TENANT, value))
+            .transpose()?,
     })
 }
 #[cfg(test)]

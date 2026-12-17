@@ -178,6 +178,16 @@ fn token_problem(collection: &Collection, name: &str, op: &str, value: &Value) -
     Some(Ok(match kind {
         relative::FieldKind::Date => json!("2000-01-01"),
         relative::FieldKind::DateTime => json!("2000-01-01T00:00:00Z"),
+        relative::FieldKind::UserLookup => json!(
+            collection
+                .prefixes
+                .wire("users", "00000000-0000-4000-8000-000000000000")
+        ),
+        relative::FieldKind::OrgNodeLookup | relative::FieldKind::Id { org_nodes: true } => json!(
+            collection
+                .prefixes
+                .wire("org-nodes", "00000000-0000-4000-8000-000000000000")
+        ),
         _ => json!("00000000-0000-4000-8000-000000000000"),
     }))
 }

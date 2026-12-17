@@ -452,11 +452,14 @@ mod tests {
         }
         let ok = create(
             &json!({"data": {"type": "gadgets", "attributes": {"name": "a"}, "relationships": {
-                "owner": {"data": {"type": "users", "id": "u1"}},
+                "owner": {"data": {"type": "users", "id": "usr_02y92jMBzpuyVNAm2mKVwk"}},
             }}}),
         )
         .unwrap();
-        assert_eq!(Value::Object(ok.attributes), json!({"name": "a", "owner": "u1"}));
+        assert_eq!(
+            Value::Object(ok.attributes),
+            json!({"name": "a", "owner": "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6"})
+        );
         assert_eq!(ok.relationships, ["owner".to_owned()].into());
         assert!(reference_fields(&gadgets()).contains("owner"));
         assert!(!reference_fields(&gadgets()).contains("name"));
