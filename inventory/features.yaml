@@ -9240,12 +9240,12 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/09"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/09-wire-ids.md"
   tests: []
-  notes: ""
+  notes: "Built (partly): kn-wire-id, the idPrefix attribute and table, wire ids on records, relationships, path, body linkage and query values of the core record API, INVALID_ID. Not built: see the spec status line."
 
 - id: core.protocol.id-register
   name: "Wire ids (id-register)"
@@ -9254,12 +9254,12 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/09"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/09-wire-ids.md"
   tests: []
-  notes: ""
+  notes: "Built: ids.yaml, ids.vectors.json, wire-id.v1.schema.json, scripts/lint-ids.py with a baseline. Not built: classifying every format: uuid (R41)."
 
 - id: core.authz.reach-relations
   name: "Relationship-based reach (reach-relations)"

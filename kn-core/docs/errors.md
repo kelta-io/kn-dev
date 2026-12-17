@@ -115,6 +115,10 @@ the edge).
 
 `crates/core-api/src/error/snapshots/` holds every row rendered (`envelope_per_code`).
 
+## Wire ids (kn-dev spec p10/09)
+
+A path id that is no wire id of its collection is `404 NOT_FOUND` with `meta.reason` (`malformed`, `wrongIdPrefix`, `bareUuid`) and `meta.expectedPrefix`. A body linkage id that is not one is `400 INVALID_ID` on its pointer (`meta.reason`, `meta.expectedPrefix`). A filter value on `id` or a reference field is `400 INVALID_QUERY` with the same two members. A bare UUID is refused everywhere.
+
 ## Database errors (C23)
 
 `core_query::constraint::kind` maps a `kn_db::DbError`: statement timeout → `QUERY_TIMEOUT`;

@@ -248,6 +248,9 @@ jobs:
       - name: CODEOWNERS is generated and every path matches (D11, T15)
         timeout-minutes: 2
         run: python3 scripts/codeowners.py --check
+      - name: Wire ids in the contracts are classified (p10/09 R41)
+        timeout-minutes: 2
+        run: python3 scripts/lint-ids.py
       - name: GitHub reports no CODEOWNERS error
         timeout-minutes: 2
         env:

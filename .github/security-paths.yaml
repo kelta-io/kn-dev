@@ -138,6 +138,12 @@ paths:
   - path: /kn-core/crates/core-query/src/scope.rs
     spec: p9/03
     reason: "Condition::Reach in every read scope (R20)"
+  - path: /kn-core/crates/core-model/src/prefixes.rs
+    spec: p10/09
+    reason: "the one table that decodes a request's id against its collection's prefix (R21-R23, R30)"
+  - path: /kn-core/crates/core-api/src/body.rs
+    spec: p10/09
+    reason: "a body linkage id is decoded against its target's prefix before any write (R22)"
   - path: /kn-core/crates/core-query/src/grammar.rs
     spec: p9/03
     reason: "the reach condition and orgNode's filters, sort and include refusals (R16, R20)"

@@ -200,6 +200,10 @@ made with the field by `core_storage::plan::field_objects`, found by reconcile).
 (`grammar::hidden_names`). Cursor pages order by `createdAt` and `id` only, so a sort on a key
 takes number pages. An in-memory evaluation (realtime) reads the key from the image's `values`.
 
+## Wire ids in the grammar (kn-dev spec p10/09 R23)
+
+`filter[id]`, a reference field's filter and a hierarchy operator's start take the wire id of the field's own or target collection (`<prefix>_<22 characters>`). `core_query::grammar::IdRule` decodes it; a value of another prefix, a bare UUID or a malformed one is `400 INVALID_QUERY` with `meta.reason` and `meta.expectedPrefix`. A plain `UUID` field keeps bare UUIDs (R16).
+
 ## Documents
 
 A record is a JSON:API resource (`core_metadata::resource`, spec p2/40): every served field but

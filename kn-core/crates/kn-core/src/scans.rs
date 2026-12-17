@@ -655,3 +655,49 @@ fn org_node_usage_has_no_rust_writer() {
         "only the database writes the node counters: {writers:?}"
     );
 }
+
+/// Kn-dev spec p10/09 R6: every `Uuid::parse_str` and `Uuid::try_parse` in the record API's crates
+/// that does not read a request's id. A request's id (a path, a body linkage, a query value) goes
+/// through `kn-wire-id` by way of `core_model::Prefixes`; a call that stays is listed with its
+/// reason and the number of calls, and a new one fails here.
+const ID_PARSES: &[(&str, usize, &str)] = &[
+    ("core-api/src/formula_checks.rs", 3, "a stored record id the check's own reads returned"),
+    ("core-api/src/formulas.rs", 1, "a stored id of a resolved record"),
+    ("core-api/src/extension.rs", 2, "a stored id of a resource the response already holds"),
+    ("core-api/src/atomic/ledger.rs", 2, "a stored id of a ledger entry"),
+    ("core-api/src/records.rs", 9, "stored ids: the written record, the actor, a locked row; never the request's"),
+    ("core-query/src/cascade.rs", 1, "a stored id of a row the cascade read"),
+    ("core-query/src/cursor.rs", 1, "the cursor's own stored key"),
+    ("core-query/src/eval.rs", 2, "an in-memory record's stored id and a filter operand already typed"),
+    ("core-query/src/get.rs", 2, "the id shapes R25 distinguishes: bare UUID (refused by R26) and wire id"),
+    ("core-query/src/scope.rs", 1, "a stored owner value"),
+    ("core-query/src/running.rs", 1, "a stored id"),
+    ("core-query/src/include.rs", 1, "a stored parent id of a row the level read"),
+    ("core-query/src/grammar.rs", 1, "a plain UUID field's value (R16: not an id of a collection)"),
+    ("core-query/src/engine.rs", 2, "a stored id of a record the engine wrote or read"),
+];
+
+#[test]
+fn no_ad_hoc_id_parsing() {
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    for (path, text) in sources() {
+        if !(path.starts_with("core-api/src/") || path.starts_with("core-query/src/")) {
+            continue;
+        }
+        let n = text.matches("Uuid::parse_str(").count() + text.matches("Uuid::try_parse(").count();
+        if n > 0 {
+            seen.insert(path, n);
+        }
+    }
+    let listed: BTreeMap<&str, usize> = ID_PARSES.iter().map(|(p, n, _)| (*p, *n)).collect();
+    for (path, n) in &seen {
+        let allowed = listed.get(path.as_str()).copied().unwrap_or(0);
+        assert!(
+            *n <= allowed,
+            "{path} parses {n} ids with Uuid::parse_str/try_parse, {allowed} are listed: route a request's id through kn-wire-id (core_model::Prefixes) or list the call with its reason"
+        );
+    }
+    for (path, _, _) in ID_PARSES {
+        assert!(seen.contains_key(*path), "{path} no longer parses an id: drop it from ID_PARSES");
+    }
+}

@@ -2766,7 +2766,7 @@ async fn perform<G: Gate>(
             let data = found
                 .versions
                 .iter()
-                .map(|v| jsonapi::version(collection, &v.record_id.to_string(), v, &ctx.links))
+                .map(|v| jsonapi::version(collection, &collection.prefixes.wire(collection.name(), &v.record_id.to_string()), v, &ctx.links))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(document_error)?;
             let data = omit_versions(collection, data);

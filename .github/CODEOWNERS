@@ -91,6 +91,10 @@
 /kn-sdk-rust/crates/kn-db/src/migrate.rs @cklinker
 # spec p9/03: Condition::Reach in every read scope (R20)
 /kn-core/crates/core-query/src/scope.rs @cklinker
+# spec p10/09: the one table that decodes a request's id against its collection's prefix (R21-R23, R30)
+/kn-core/crates/core-model/src/prefixes.rs @cklinker
+# spec p10/09: a body linkage id is decoded against its target's prefix before any write (R22)
+/kn-core/crates/core-api/src/body.rs @cklinker
 # spec p9/03: the reach condition and orgNode's filters, sort and include refusals (R16, R20)
 /kn-core/crates/core-query/src/grammar.rs @cklinker
 # spec p9/03: how a reach renders: the array or the closure subquery (R20)

@@ -1,6 +1,6 @@
 # P10.09 — Wire ids: typed ids on every API, event and tool surface
 
-> **Status:** ⚪ Draft (2026-12-15). Security slice by path: it changes `core-query`'s `grammar.rs`,
+> **Status:** 🟡 Partly built (2026-12-17; draft spec, recommendations taken). Built: R1-R5, R7-R10 (the attribute, migration 0417, the prefix table; no `by_prefix` ConfigChanged test yet), R11-R12 (register, schema, `scripts/lint-ids.py` with a baseline of unclassified `format: uuid`), R14-R16 and R18 for records, relationships and record versions, R17, R21-R23, R25, R26, R29, R30 and R42 for the core record API, R6 (`scans::no_ad_hoc_id_parsing` for core-api and core-query). Not built: R13, R19, R20, R24, R27, R28, R31-R41 (rest), R43 beyond the migration, R44. Draft written 2026-12-15. Security slice by path: it changes `core-query`'s `grammar.rs`,
 > `get.rs`, `include.rs`, `engine.rs` and `core-authz/` (`.github/security-paths.yaml`), and the
 > record-access internal route. Craig reviews the spec; the reviewer bot reviews it too.
 > **Repos:** kn-protocol, kn-sdk-rust (new crate `kn-wire-id`; `kn-jsonapi`, `kn-audit`), kn-core
