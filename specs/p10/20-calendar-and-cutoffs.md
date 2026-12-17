@@ -1,7 +1,7 @@
 # P10.20 — Calendars and cutoffs: working days, holidays, periods and cutoff times as effective-dated data
 
 > **Status:** 🟡 Part 1 built (2026-12-16; R1–R24, R28–R30), on the branch `feature/p10-all`. Part 2 (R25–R27, the
-> formula functions) is built (2026-12-16; 5 functions in the Rust engine, the shared vectors, the validation rule and seal condition hosts; the wasm and `@kn/formula` copies come from CI's rebuild; not built: the client rules evaluator's skip of a rule using one, `calendar-formulas.spec.ts`, the seeded views' create and edit forms). A security slice: it touches `core-jobs`
+> formula functions) is built (2026-12-16; 5 functions in the Rust engine, the shared vectors, the validation rule and seal condition hosts; the wasm and `@kn/formula` copies come from CI's rebuild; the client rules evaluator defers these functions to the server; the seeded views' create and edit forms remain pending). A security slice: it touches `core-jobs`
 > (already a security path) and adds `core-calendars`, `core-api/src/calendars.rs` and `kn-core/src/calendar_tools.rs`
 > to `.github/security-paths.yaml`, so Craig reviews it. A calendar write is admin-grade (R4).
 >
@@ -238,3 +238,7 @@ bulk job; reading `meta.chain`), `kn-sdk-web` formula docs (part 2), `specs/p3/0
 reason and the `calendar` columns, as an "Amended by spec p10/20" note), `inventory/features.yaml` (four rows),
 `specs/p10/README.md` index, this status line. Not a security PR: it changes no path in
 `.github/security-paths.yaml`; part 2's change to `core-formula` is not listed there either.
+
+- The standalone `formula-checks` endpoint returns its normal `201` diagnostic resource with
+  `valid: false` and `CALENDAR_UNAVAILABLE`. Saving a derived field using the same formula returns
+  `400 FORMULA_INVALID`. The API acceptance cases exercise these responses and cutoff-based seals.

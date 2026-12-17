@@ -67,6 +67,34 @@ describe('failedClientRules', () => {
     expect(beside.map((failure) => failure.rule)).toEqual(['plain']);
   });
 
+  it('defers calendar calls to the server while evaluating ordinary rules', async () => {
+    const compile = vi.fn().mockReturnValue({ dispose: vi.fn() });
+    const evaluate = vi.fn().mockReturnValue(true);
+    const calls = [
+      "isworkingday (due)",
+      "ADDWORKINGDAYS(due, 1) = due",
+      "ROLLDATE(due, 'following') = due",
+      "WORKINGDAYSBETWEEN(due, due) > 1",
+      "NOT(CUTOFFREACHED('entry', due))",
+    ];
+    const literal = "title = 'ISWORKINGDAY(due)'";
+    const failed = await failedClientRules({
+      schema: {
+        ...schema,
+        validationRules: [
+          ...calls.map((errorConditionFormula) => ({ ...RULE, errorConditionFormula })),
+          { ...RULE, name: 'quoted', errorConditionFormula: literal },
+        ],
+      },
+      values: {},
+      create: true,
+      storageTypeOf: () => 'text',
+      load: async () => ({ compile, evaluate }) as never,
+    });
+    expect(compile).toHaveBeenCalledExactlyOnceWith(literal, expect.anything());
+    expect(failed.map((failure) => failure.rule)).toEqual(['quoted']);
+  });
+
   it('evaluates with the browser clock, the tenant zone and typed fields, and a blank result passes', async () => {
     const dispose = vi.fn();
     const compile = vi.fn().mockReturnValue({ dispose });
