@@ -35,6 +35,7 @@ Field-type catalog contract). A field's `type` is a key; code works per storage 
 | `ROLLUP_SUMMARY` | Rollup summary | `decimal` | `{"precision":28,"scale":10}` |  | rollup_summary |  | number |
 | `ROLLUP_SUMMARY_DATE` | Rollup summary (date) | `date` |  |  | rollup_summary_date |  | date |
 | `ROLLUP_SUMMARY_DATETIME` | Rollup summary (date and time) | `datetime` |  |  | rollup_summary_datetime |  | datetime |
+| `ROLLUP_SUMMARY_MONEY` | Rollup summary (money) | `money` |  |  | rollup_summary_money |  | money |
 | `STRING` | String | `string` |  |  | string |  | text |
 | `TEXT` | Text | `text` |  |  | text |  | textarea |
 | `URL` | URL | `string` |  | `{"maxLength":2048,"pattern":"^((https?|ftp)://.*)?$"}` | url |  | url |
