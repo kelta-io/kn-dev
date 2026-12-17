@@ -31,6 +31,9 @@ pub enum StorageTag {
     Datetime = 8,
     /// `json`: UTF-8 JSON text of the coerced value.
     Json = 9,
+    /// `money`: UTF-8 JSON text of the wire object `{amount, currency}`; the amount and the
+    /// currency are one value, sealed in one envelope under one field key (spec p10/03 R38).
+    Money = 10,
 }
 
 impl StorageTag {
@@ -46,12 +49,8 @@ impl StorageTag {
             StorageType::Date => Self::Date,
             StorageType::Datetime => Self::Datetime,
             StorageType::Json => Self::Json,
-            StorageType::Uuid
-            | StorageType::Reference
-            | StorageType::Vector
-            | StorageType::Bytes
-            // Spec p10/03 R38 (sealing the money pair together) is not built: refused until it is.
-            | StorageType::Money => return None,
+            StorageType::Money => Self::Money,
+            StorageType::Uuid | StorageType::Reference | StorageType::Vector | StorageType::Bytes => return None,
         })
     }
 }
@@ -84,7 +83,19 @@ pub fn encode(tag: StorageTag, value: &Value) -> Result<Vec<u8>, SealFailure> {
             .ok_or(SealFailure::Value),
         StorageTag::Boolean => value.as_bool().map(|b| vec![u8::from(b)]).ok_or(SealFailure::Value),
         StorageTag::Json => serde_json::to_vec(value).map_err(|_| SealFailure::Value),
+        StorageTag::Money => match value {
+            Value::Object(members) if is_wire(members) => serde_json::to_vec(value).map_err(|_| SealFailure::Value),
+            _ => Err(SealFailure::Value),
+        },
     }
+}
+
+/// Whether `members` are exactly the wire object of a money value: an amount text and a
+/// currency code, nothing else.
+fn is_wire(members: &serde_json::Map<String, Value>) -> bool {
+    members.len() == 2
+        && members.get("amount").is_some_and(Value::is_string)
+        && members.get("currency").is_some_and(Value::is_string)
 }
 
 /// A normalized instant rounded to microseconds, as `timestamptz` keeps it (R2).
@@ -120,6 +131,9 @@ pub fn decode(tag: StorageTag, bytes: &[u8]) -> Option<Value> {
             _ => None,
         },
         StorageTag::Json => serde_json::from_slice(bytes).ok(),
+        StorageTag::Money => serde_json::from_slice(bytes)
+            .ok()
+            .filter(|value: &Value| value.as_object().is_some_and(is_wire)),
     }
 }
 

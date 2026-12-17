@@ -8963,7 +8963,9 @@
     - "kn-core:records_it::money::history_carries_the_money_object"
     - "kn-core:core_query::aggregate::tests::a_money_measure_is_a_money_object"
     - "kn-core:authz_it::record_tools::money_convert_answers_the_evidence"
-  notes: "Built: storage type, two columns, wire object, exponent validation, the money attribute, currencies and fx-rates collections with the per-tenant overlay, MANAGE_FX_RATES, catalog, kn-db char(3), display and edit controls, query names and the currency-closed rule (R25, R27). Also built: the money-shaped _aggregate result, money.convert, live formula-field rates, history and the CSV/XLSX text cell. Not built: see the spec status line (ROLLUP_SUMMARY_MONEY, quotas, export, sealing, the shell currencies)."
+    - "kn-core:records_it::rollups::money_rollup_is_exact_and_overflow_is_422"
+    - "kn-core:records_it::protection::an_encrypted_money_field_reads_back_as_its_plain_twin"
+  notes: "Built: storage type, two columns, wire object, exponent validation, the money attribute, currencies and fx-rates collections with the per-tenant overlay, MANAGE_FX_RATES, catalog, kn-db char(3), display and edit controls, query names and the currency-closed rule (R25, R27). Also built: the money-shaped _aggregate result, money.convert, live formula-field rates, history and the CSV/XLSX text cell. Also built: ROLLUP_SUMMARY_MONEY (R26) and an encrypted MONEY field sealed as one envelope (R38). Not built: see the spec status line (quotas, export, the manifest currencies member)."
 
 - id: core.formula.money
   name: "MONEY (money)"

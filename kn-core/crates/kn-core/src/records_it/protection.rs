@@ -231,8 +231,8 @@ async fn a_write_overwrites_an_unreadable_value(pool: PgPoolOptions, connect: Pg
 }
 
 /// R2: a decimal field reads back as its plain twin does. Its column is `bytea`, so the write binds
-/// no `numeric`. (Sealing a `MONEY` pair, kn-dev spec p10/03 R38, is not built: the type is refused
-/// `encrypted` until it is.)
+/// no `numeric`. (A `MONEY` field is
+/// the next test.)
 #[sqlx::test(migrations = false)]
 async fn a_decimal_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -271,6 +271,55 @@ async fn a_decimal_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, conne
         assert_eq!(served["rate"], served["plain_rate"], "{reply}");
     }
     assert!(stored(&h, "prices", "amount", &id).await.is_some());
+}
+
+/// Kn-dev spec p10/03 R38: an encrypted `MONEY` field seals its amount and currency as one
+/// value, reads back as its plain twin, and has no filter, sort or aggregate.
+#[sqlx::test(migrations = false)]
+async fn an_encrypted_money_field_reads_back_as_its_plain_twin(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define(
+        "invoices",
+        None,
+        json!([
+            {"name": "label", "type": "STRING"},
+            {"name": "total", "type": "MONEY", "encrypted": true},
+            {"name": "plain_total", "type": "MONEY"},
+        ]),
+        true,
+    )
+    .await;
+    let value = json!({"amount": "19.99", "currency": "USD"});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "invoices",
+            Some(document(json!({"label": "one", "total": value, "plain_total": value}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    let (status, read) = h.call(Method::GET, &format!("invoices/{id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    for reply in [&body, &read] {
+        let served = &reply["data"]["attributes"];
+        assert_eq!(served["total"], served["plain_total"], "{reply}");
+        assert_eq!(served["total"], value, "{reply}");
+    }
+    let sealed = stored(&h, "invoices", "total", &id).await.unwrap();
+    assert!(
+        !sealed.windows(5).any(|window| window == b"19.99"),
+        "the amount is not in the column"
+    );
+    let (status, body) = h
+        .call(
+            Method::GET,
+            "invoices?filter[total.amount][gt]=1&filter[total.currency][eq]=USD",
+            None,
+        )
+        .await;
+    assert_ne!(status, StatusCode::OK, "no filter on a protected field: {body}");
+    h.stop().await;
 }
 
 /// C11: a value that does not open never holds its record in place.
