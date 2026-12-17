@@ -1589,6 +1589,15 @@ pub(crate) fn wire_body(prefixes: &core_model::Prefixes, body: &serde_json::Valu
                 {
                     add_id_prefix(attributes);
                 }
+                if object.get("type").and_then(Value::as_str) == Some("platform-admins")
+                    && let Some(attributes) = object.get_mut("attributes").and_then(Value::as_object_mut)
+                {
+                    for (member, collection) in [("granteeTenantId", "tenants"), ("granteeUserId", "users")] {
+                        if let Some(Value::String(id)) = attributes.get_mut(member) {
+                            *id = prefixes.wire(collection, id);
+                        }
+                    }
+                }
                 if object.get("configType").and_then(Value::as_str) == Some("collections")
                     && let Some(content) = object.get_mut("content")
                 {

@@ -2660,7 +2660,7 @@ async fn every_write_path_checks_the_permission(pool: PgPoolOptions, connect: Pg
                 &mut Tx::Tenant(&mut tx),
                 &request,
                 collections,
-                record(json!({"name": "widgets", "displayName": "Widgets"})),
+                record(json!({"name": "widgets", "displayName": "Widgets", "idPrefix": "wdg"})),
             )
             .await;
         tx.rollback().await.unwrap();

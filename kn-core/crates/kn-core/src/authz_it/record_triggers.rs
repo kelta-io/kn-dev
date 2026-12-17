@@ -844,7 +844,9 @@ async fn a_launch_runs_against_a_named_record(pool: PgPoolOptions, connect: PgCo
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(code(&body), "recordNotAllowed", "{body}");
 
-    let unknown = Uuid::now_v7().to_string();
+    let prefix = crate::testing::test_prefix("invoices");
+    let prefixes = core_model::Prefixes::of([("invoices", prefix.as_str())]);
+    let unknown = prefixes.wire("invoices", &Uuid::now_v7().to_string());
     let cases = [
         (launch(&flow, "invoices", &unknown), StatusCode::NOT_FOUND, "NOT_FOUND"),
         (

@@ -338,8 +338,12 @@ pub(crate) async fn reset_other(
 ) -> Result<Response, ApiError> {
     let caller = state.platform_admin(&head).await?;
     let not_found = || ApiError::not_found(format!("Tenant '{id}' not found"));
-    let tenant = Uuid::parse_str(&id).map_err(|_| not_found())?;
-    let tenant = kn_db::TenantId::from_uuid(tenant).map_err(|_| not_found())?;
+    let tenant = state
+        .pipeline
+        .stored_id("tenants", &id)
+        .or_else(|| Uuid::try_parse(&id).ok())
+        .and_then(|uuid| kn_db::TenantId::from_uuid(uuid).ok())
+        .ok_or_else(not_found)?;
     let asked = parse(&bytes)?;
     if let Scope::One { config_type, key } = &asked.scope
         && !ui_type(config_type)

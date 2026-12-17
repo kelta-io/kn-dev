@@ -647,7 +647,10 @@ async fn definition_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
     // R4, R6.
     let duplicate = f.create(COLLECTIONS, json!({"name": "projects"})).await;
     assert!(duplicate.is_ok());
-    let error = f.create(COLLECTIONS, json!({"name": "projects"})).await.unwrap_err();
+    let error = f
+        .create(COLLECTIONS, json!({"name": "projects", "idPrefix": "xpr"}))
+        .await
+        .unwrap_err();
     assert_eq!(fields(&error), [("name".to_owned(), "unique".to_owned())]);
     let error = f.create(COLLECTIONS, json!({"name": "users"})).await.unwrap_err();
     assert_eq!(
@@ -1075,7 +1078,7 @@ async fn a_create_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
             f.db.begin_tenant(&f.scope, kn_db::NodeBinding::root("test"))
                 .await
                 .unwrap();
-        let body = record(json!({"name": "fresh", "displayName": "fresh"}));
+        let body = record(json!({"name": "fresh", "displayName": "fresh", "idPrefix": "xfr"}));
         let written = f
             .pipeline
             .create(&mut Tx::Tenant(&mut tx), &request, collections, body)

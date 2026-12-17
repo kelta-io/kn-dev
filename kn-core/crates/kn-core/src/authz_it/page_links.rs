@@ -89,7 +89,7 @@ async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect:
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let record = body["data"]["id"].as_str().unwrap().to_owned();
     // The root's id is the tenant's (kn-dev spec p9/01).
-    let root = h.a.id.as_uuid().to_string();
+    let root = h.registry.prefixes().wire("org-nodes", &h.a.uuid().to_string());
     let table = include_str!("../snapshots/kn_core__routes__tests__route_table.snap");
     let mut paged = Vec::new();
     let mut problems = Vec::new();

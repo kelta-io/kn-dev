@@ -435,7 +435,10 @@ async fn a_child_cannot_be_hung_on_a_foreign_parent(pool: PgPoolOptions, connect
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let (status, answer) = w.part(w.first, &foreign).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
-    let (status, missing) = w.part(w.first, &Uuid::now_v7().to_string()).await;
+    let prefix = crate::testing::test_prefix("notes");
+    let prefixes = core_model::Prefixes::of([("notes", prefix.as_str())]);
+    let missing_id = prefixes.wire("notes", &Uuid::now_v7().to_string());
+    let (status, missing) = w.part(w.first, &missing_id).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{missing}");
     assert_eq!(code(&answer), code(&missing));
     assert_eq!(
@@ -1180,6 +1183,8 @@ async fn name_pass_then_scope_then_if_match_then_owner(pool: PgPoolOptions, conn
     assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
 
     let (path, body) = update(&own, json!({"title": "x"}), Some(w.second));
+    let path = crate::testing::wire_path(w.h.registry.prefixes(), &path);
+    let body = crate::testing::wire_body(w.h.registry.prefixes(), &body);
     let assertion = w.h.running.assertion(w.h.b.uuid(), Some(w.first), "PATCH", &path);
     let response =
         w.h.http

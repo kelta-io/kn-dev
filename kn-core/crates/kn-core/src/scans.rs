@@ -668,9 +668,9 @@ const ID_PARSES: &[(&str, usize, &str)] = &[
     ),
     ("core-api/src/formulas.rs", 1, "a stored id of a resolved record"),
     (
-        "core-api/src/extension.rs",
-        2,
-        "a stored id of a resource the response already holds",
+        "core-api/src/body.rs",
+        1,
+        "a flow tool parameter that explicitly accepts a stored UUID or a wire id",
     ),
     ("core-api/src/atomic/ledger.rs", 2, "a stored id of a ledger entry"),
     (

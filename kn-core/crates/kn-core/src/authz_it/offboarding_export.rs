@@ -178,16 +178,21 @@ async fn export_holds_only_the_subtree_and_only_the_requester_fetches(pool: PgPo
     assert_eq!(core_vault::seal::jcs(&manifest).unwrap().as_bytes(), &file.bytes[..]);
 
     let nodes = h.part_rows(id, &manifest, "nodes").await;
-    let ids: Vec<&str> = nodes.iter().map(|n| n["id"].as_str().unwrap()).collect();
-    assert!(ids.contains(&tree.north.to_string().as_str()), "{ids:?}");
-    assert!(ids.contains(&tree.north_1.to_string().as_str()), "{ids:?}");
-    assert!(!ids.contains(&tree.south.to_string().as_str()), "{ids:?}");
-    assert!(!ids.contains(&h.b.uuid().to_string().as_str()), "{ids:?}");
+    let prefixes = h.registry.prefixes();
+    let ids: Vec<Uuid> = nodes
+        .iter()
+        .map(|node| prefixes.stored("org-nodes", node["id"].as_str().unwrap()).unwrap())
+        .collect();
+    assert!(ids.contains(&tree.north), "{ids:?}");
+    assert!(ids.contains(&tree.north_1), "{ids:?}");
+    assert!(!ids.contains(&tree.south), "{ids:?}");
+    assert!(!ids.contains(&h.b.uuid()), "{ids:?}");
     let assignments = h.part_rows(id, &manifest, "assignments").await;
+    let excluded_node = prefixes.wire("org-nodes", &tree.south.to_string());
     assert!(
         assignments
             .iter()
-            .all(|a| a["relationships"]["orgNode"]["data"]["id"] != json!(tree.south)),
+            .all(|a| a["relationships"]["orgNode"]["data"]["id"] != json!(excluded_node)),
         "{assignments:?}"
     );
 

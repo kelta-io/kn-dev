@@ -127,7 +127,11 @@ async fn check_route(
     if caller.principal.user_type == "PORTAL" || !caller.principal.has(core_settings::authz::VIEW_SETUP) {
         return Err(ApiError::forbidden(REFUSAL));
     }
-    let id = Uuid::try_parse(&raw).map_err(|_| versions::not_found(&raw))?;
+    let id = state
+        .records
+        .stored_id(TYPE, &raw)
+        .or_else(|| Uuid::try_parse(&raw).ok())
+        .ok_or_else(|| versions::not_found(&raw))?;
     let scope = caller.tenant.scope();
     let monitor = Monitor::new(state.clone());
 

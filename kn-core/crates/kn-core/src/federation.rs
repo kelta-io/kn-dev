@@ -242,6 +242,10 @@ async fn rediscover(
 
 /// The relationship id of an `oidc-provider-discoveries` document's `provider`, checked.
 pub fn parse(bytes: &[u8]) -> Result<Uuid, ApiError> {
+    parse_with_prefixes(bytes, &core_model::Prefixes::default())
+}
+
+fn parse_with_prefixes(bytes: &[u8], prefixes: &core_model::Prefixes) -> Result<Uuid, ApiError> {
     let malformed = |pointer: &str| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -278,7 +282,12 @@ pub fn parse(bytes: &[u8]) -> Result<Uuid, ApiError> {
     linkage
         .get("id")
         .and_then(Value::as_str)
-        .and_then(|id| Uuid::try_parse(id).ok())
+        .and_then(|id| {
+            prefixes
+                .stored(OIDC_PROVIDERS, id)
+                .ok()
+                .or_else(|| Uuid::try_parse(id).ok())
+        })
         .ok_or_else(|| malformed("/data/relationships/provider/data/id"))
 }
 
@@ -336,7 +345,7 @@ async fn request(
     if gate.subject(&identity).is_none() {
         return Err(ApiError::no_credential());
     }
-    let provider = parse(bytes)?;
+    let provider = parse_with_prefixes(bytes, records.engine().pipeline().registry().prefixes())?;
     let scope = gate.scope(&identity);
     let mut tx = records
         .db()
@@ -357,7 +366,7 @@ async fn request(
     let ip = gate.client_ip(&identity);
     let client = (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent));
     let read = gate.access(&caller, &mut tx, &collection, Operation::Read).await?;
-    let id = provider.to_string();
+    let id = records.wire_id(OIDC_PROVIDERS, provider);
     engine.get(&mut tx, &collection, &id, &read).await?;
     let stored = core_api::records::admit_update(
         gate,

@@ -53,6 +53,8 @@ pub struct ThroughRecord<'a> {
 /// A record-scoped request's parameters.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Scoped {
+    /// A stored subject id supplied by the route after reading the row.
+    pub(crate) subject_id: Option<Uuid>,
     /// The request's own parameters (a route's defaults are the admin path's): the page links'.
     pub(crate) request: Vec<(String, String)>,
     /// The two filters, as sent.
@@ -63,12 +65,13 @@ pub(crate) struct Scoped {
 
 impl Scoped {
     /// The scope of one row's subject, named by the row itself (kn-dev spec p10/01 R28).
-    pub(crate) fn row(collection: &str, record: &str) -> Self {
+    pub(crate) fn row(collection: &str, record: Uuid) -> Self {
         Self {
+            subject_id: Some(record),
             request: Vec::new(),
             consumed: vec![
                 ("filter[collection]".to_owned(), collection.to_owned()),
-                ("filter[record]".to_owned(), record.to_owned()),
+                ("filter[record]".to_owned(), record.to_string()),
             ],
             rest: Vec::new(),
         }
@@ -155,6 +158,7 @@ pub(crate) fn scoped(params: &[(String, String)], pair: RecordPair) -> Option<Re
         .cloned()
         .collect();
     Some(Ok(Scoped {
+        subject_id: None,
         request: params.to_vec(),
         consumed,
         rest,

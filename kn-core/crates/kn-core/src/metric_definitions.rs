@@ -360,15 +360,20 @@ impl<G: Gate> Session<'_, G> {
             .collection
             .field(field)
             .map(|f| (f.spec.picklist.clone(), f.target().map(str::to_owned)));
+        let reference_id = |text: &str| {
+            let (_, target) = spec.as_ref()?;
+            decision
+                .collection
+                .prefixes
+                .stored_or_bare(target.as_deref()?, text)
+                .ok()
+        };
         let mut options = Vec::new();
         let mut displays = BTreeMap::new();
         match &spec {
             Some((Some(picklist), _)) => options = self.options(picklist).await?,
             Some((None, Some(target))) => {
-                let ids: Vec<Uuid> = keys
-                    .iter()
-                    .filter_map(|key| key.as_str()?.parse::<Uuid>().ok())
-                    .collect();
+                let ids: Vec<Uuid> = keys.iter().filter_map(|key| reference_id(key.as_str()?)).collect();
                 if !ids.is_empty() {
                     displays = self.display_values(target, &ids).await?;
                 }
@@ -385,8 +390,7 @@ impl<G: Gate> Session<'_, G> {
                     if let Some(option) = options.iter().find(|o| o.value == *text) {
                         return option.label.clone().unwrap_or_else(|| option.value.clone());
                     }
-                    text.parse::<Uuid>()
-                        .ok()
+                    reference_id(text)
                         .and_then(|id| displays.get(&id).cloned())
                         .unwrap_or_else(|| text.clone())
                 }

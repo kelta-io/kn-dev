@@ -514,7 +514,7 @@ mod tests {
     /// R24: exactly one filter; pages only with the children's.
     #[test]
     fn a_filter_is_required() {
-        let id = Uuid::from_u128(7).to_string();
+        let id = kn_wire_id::encode(kn_wire_id::Prefix::parse("org").unwrap(), Uuid::from_u128(7));
         assert_eq!(
             parse(&params(&[("filter[orgNode][eq]", &id)])).unwrap(),
             Asked::One(Uuid::from_u128(7))

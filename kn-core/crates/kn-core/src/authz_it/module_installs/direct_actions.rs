@@ -458,11 +458,12 @@ pub(crate) async fn an_unreadable_record_is_404(pool: PgPoolOptions, connect: Pg
     }
     assert!(d.calls().is_empty());
     d.f.module.answer(output());
-    document["data"]["relationships"] = named("users", &d.caller.to_string());
+    let expected = d.f.h.registry.prefixes().wire("users", &d.caller.to_string());
+    document["data"]["relationships"] = named("users", &expected);
     let answer = d.call(d.caller, &document).await;
     assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.body);
     let [(_, _, body)] = d.calls().try_into().unwrap();
-    assert_eq!(body["record"], json!({"type": "users", "id": d.caller.to_string()}));
+    assert_eq!(body["record"], json!({"type": "users", "id": expected}));
 }
 
 /// C4: with an `idempotencyKey` the call id is the same for the same caller and action (and sent

@@ -267,6 +267,9 @@ fn a_route_call_names_the_callers_binding() {
 fn purged_record_answers_from_the_ledger() {
     let purged = Uuid::now_v7();
     let other_id = Uuid::now_v7();
+    let prefix = kn_wire_id::Prefix::parse("doc").unwrap();
+    let purged_id = kn_wire_id::encode(prefix, purged);
+    let other_wire_id = kn_wire_id::encode(prefix, other_id);
     let requester = crate::testing::parse_any(USER).unwrap();
     let assignment = crate::testing::parse_any(ASSIGNMENT).unwrap();
     let node = crate::testing::parse_any(NODE).unwrap();
@@ -278,7 +281,7 @@ fn purged_record_answers_from_the_ledger() {
         via,
         binding: Some(kn_service::assertion::Binding { node, assignment }),
     };
-    let decided = || json!({"records": [{"id": purged, "allowed": false}, {"id": other_id, "allowed": true}]});
+    let decided = || json!({"records": [{"id": purged_id, "allowed": false}, {"id": other_wire_id, "allowed": true}]});
     let answer = |action: Action, f: &Forwarded| {
         let mut body = decided();
         apply_ledger(&mut body, &held, action, f);
@@ -299,7 +302,7 @@ fn purged_record_answers_from_the_ledger() {
     let install = forwarded(Principal::Service(Uuid::now_v7()), None, assignment);
     assert_eq!(answer(Action::Read, &install).0, json!(false));
     // A job's `exists`.
-    let mut body = json!({"collectionExists": false, "records": [{"id": purged, "exists": false}, {"id": other_id, "exists": false}]});
+    let mut body = json!({"collectionExists": false, "records": [{"id": purged_id, "exists": false}, {"id": other_wire_id, "exists": false}]});
     apply_ledger(
         &mut body,
         &held,

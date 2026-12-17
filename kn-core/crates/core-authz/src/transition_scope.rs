@@ -81,7 +81,7 @@ pub(crate) async fn subject_of(
     if collection.name() != core_model::RECORD_TRANSITIONS {
         return Ok(None);
     }
-    let Ok(id) = Uuid::try_parse(id) else {
+    let Ok(id) = collection.prefixes.stored_or_bare(collection.name(), id) else {
         return Ok(None);
     };
     sqlx::query_as("SELECT collection_name, record_id FROM record_transition WHERE tenant_id = $1 AND id = $2")

@@ -598,9 +598,11 @@ async fn one_flow(
 ) -> Result<Response, ApiError> {
     let fields = one_query(query)?;
     let (caller, reach) = open(state, head).await?;
-    let Ok(id) = Uuid::parse_str(id) else {
-        return Err(not_found());
-    };
+    let id = state
+        .pipeline
+        .stored_id(LAUNCHABLE_FLOWS, id)
+        .or_else(|| Uuid::try_parse(id).ok())
+        .ok_or_else(not_found)?;
     let mut tx = state
         .db
         .begin_tenant(

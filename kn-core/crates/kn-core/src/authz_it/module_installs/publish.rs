@@ -61,6 +61,8 @@ impl Fixture {
         path: &str,
         document: Option<&Value>,
     ) -> Answered {
+        let path = &crate::testing::wire_path(self.h.registry.prefixes(), path);
+        let document = document.map(|body| crate::testing::wire_body(self.h.registry.prefixes(), body));
         let now = jiff::Timestamp::now().as_second();
         let assertion = self.h.running.sign_bound(&json!({
             "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
@@ -379,7 +381,10 @@ async fn one_modules_event_is_delivered_to_another_and_not_back(pool: PgPoolOpti
     let seen = f.delivered(1).await;
     assert_eq!(seen[0].target(), "/events/paid");
     let body: Value = serde_json::from_slice(&seen[0].body).unwrap();
-    assert_eq!(body["event"]["id"], json!(id));
+    let delivered_id = body["event"]["id"]
+        .as_str()
+        .and_then(|id| crate::testing::parse_any(id).ok());
+    assert_eq!(delivered_id, Some(id));
     assert_eq!(body["event"]["type"], PAID);
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(f.deliveries().len(), 1, "the publisher's own subscription gets nothing");

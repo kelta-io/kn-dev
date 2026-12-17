@@ -1225,7 +1225,7 @@ async fn admit<G: Gate>(
                     Some(id) if gate.record_scope_of(name).is_some() => {
                         match gate.subject_of(tx, &resolved.collection, id).await? {
                             Some((subject, record)) => {
-                                let scoped = record_scope::Scoped::row(&subject, &record.to_string());
+                                let scoped = record_scope::Scoped::row(&subject, record);
                                 through(gate, engine, tx, &caller, name, fresh, &scoped).await
                             }
                             None => Err(Failure::Api(refused)),
@@ -1303,7 +1303,15 @@ async fn through<G: Gate>(
         Err(error) => return Err(error.into()),
     };
     let mut readable = None;
-    if let (Some(target), Ok(uuid)) = (&target, Uuid::try_parse(id)) {
+    if let Some(target) = &target
+        && let Some(uuid) = scoped.subject_id.or_else(|| {
+            target
+                .collection
+                .prefixes
+                .stored_or_bare(target.collection.name(), id)
+                .ok()
+        })
+    {
         match gate.access(caller, tx, &target.collection, Operation::Read).await {
             Ok(scope) => {
                 if engine.readable(tx, &target.collection, &scope, uuid).await? {

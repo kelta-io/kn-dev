@@ -2309,6 +2309,7 @@ async fn profile_change_rescopes_a_node_socket(pool: PgPoolOptions, connect: PgC
     subscribed(&mut root, "gadgets").await;
     settle(&h, tenant, &mut node, t.north).await;
     let (_, bare) = h.bare_profile(tenant).await;
+    let bare = crate::testing::parse_any(&bare).unwrap();
     h.write(
         tenant,
         &PLATFORM,

@@ -13,7 +13,7 @@ fn items(entries: Vec<Value>) -> Value {
 }
 
 fn collection() -> Value {
-    json!({"configType": "collections", "content": {"name": "orders", "displayName": "Orders"}})
+    json!({"configType": "collections", "content": {"name": "orders", "displayName": "Orders", "idPrefix": crate::testing::test_prefix("orders")}})
 }
 
 fn field(name: &str, kind: &str, extra: Value) -> Value {

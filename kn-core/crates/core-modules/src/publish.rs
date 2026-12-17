@@ -262,6 +262,16 @@ pub fn owned(entry: Option<&Entry>, module_id: &str) -> Result<(), ApiError> {
 /// # Errors
 /// The first failing check's.
 pub fn checked(raw: &Raw, entry: &Entry, max_bytes: u64, now: Timestamp) -> Result<Checked, ApiError> {
+    checked_with_prefixes(raw, entry, max_bytes, now, &core_model::Prefixes::default())
+}
+
+fn checked_with_prefixes(
+    raw: &Raw,
+    entry: &Entry,
+    max_bytes: u64,
+    now: Timestamp,
+    prefixes: &core_model::Prefixes,
+) -> Result<Checked, ApiError> {
     let id = match &raw.id {
         None => Uuid::now_v7(),
         Some(Value::String(text)) => {
@@ -297,7 +307,7 @@ pub fn checked(raw: &Raw, entry: &Entry, max_bytes: u64, now: Timestamp) -> Resu
         Some(value) => Some(
             value
                 .as_str()
-                .and_then(|text| Uuid::try_parse(text).ok())
+                .and_then(|text| prefixes.stored(RUNS, text).ok().or_else(|| Uuid::try_parse(text).ok()))
                 .ok_or_else(reference)?,
         ),
     };
@@ -306,7 +316,7 @@ pub fn checked(raw: &Raw, entry: &Entry, max_bytes: u64, now: Timestamp) -> Resu
         Some(value) => Some(
             value
                 .as_str()
-                .and_then(|text| Uuid::try_parse(text).ok())
+                .and_then(|text| prefixes.stored(NODES, text).ok().or_else(|| Uuid::try_parse(text).ok()))
                 .ok_or_else(node_reference)?,
         ),
     };
@@ -433,7 +443,8 @@ async fn publish_route(
 
     // (4) The body, then the named run.
     let now = Timestamp::now();
-    let body = checked(&raw, &entry, max_bytes, now)?;
+    let prefixes = state.records.engine().pipeline().registry().prefixes();
+    let body = checked_with_prefixes(&raw, &entry, max_bytes, now, prefixes)?;
     let tenant = tx.tenant().as_uuid();
     let root = match body.run {
         None => None,
