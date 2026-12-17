@@ -1177,6 +1177,7 @@ async fn a_wasm_calculator_of_an_installed_module_computes_a_run(pool: PgPoolOpt
         h,
         "statements",
         json!([
+            {"name": "title", "type": "STRING"},
             {"name": "total", "type": "STRING"},
             {"name": "count", "type": "INTEGER"},
             {"name": "run", "type": "LOOKUP", "reference": {"collection": RUNS}},

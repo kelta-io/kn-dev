@@ -150,7 +150,7 @@ impl CalcSettings {
             max_trace_bytes: get("calc.max-trace-bytes", 65_536, 1024, 1_048_576),
             plan_batch_size: get("calc.plan-batch-size", 2000, 100, 10_000),
             max_explicit_subjects: get("calc.max-explicit-subjects", 10_000, 1, 100_000),
-            sample_percent: get("calc.verify.sample-percent", 0, 0, 100),
+            sample_percent: get("calc.verify.sample-percent", 1, 0, 100),
             queue_timeout_seconds: get("calc.queue-timeout-minutes", 1440, 1, 525_600) * 60,
             max_differences: get("calc.verify.max-differences", 50, 1, 1000),
             retention_max_age_days: get("calc.retention.max-age-days", 0, 0, 3650),

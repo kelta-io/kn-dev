@@ -132,8 +132,9 @@ struct Computed {
     result: Result<(String, Rows), (String, String)>,
 }
 
+/// Ordinals start at 1, so the first subject is ordinal 0 of the hash and any percent above 0 takes it.
 fn sampled(ordinal: i32, percent: u64) -> bool {
-    u64::from(u32::try_from(ordinal).unwrap_or(0)).wrapping_mul(2_654_435_761) % 100 < percent
+    u64::from(u32::try_from(ordinal.saturating_sub(1)).unwrap_or(0)).wrapping_mul(2_654_435_761) % 100 < percent
 }
 
 enum Flush {
