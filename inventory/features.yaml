@@ -9353,7 +9353,8 @@
   tests:
     - "kn-acc:auth/tests/upstream-broker.spec.ts › *"
     - "kn-identity:federation::backchannel::tests"
-  notes: "Built: activatePending (R1-R4), placement (R5-R12), acr (R13-R17), session cap (R28-R30). Remains: G6 example flow, DB integration tests, broker-down tests (R59-R65)."
+    - "kn-protocol:scripts/examples.test.mjs › directory-deprovision"
+  notes: "Built: activatePending (R1-R4), placement (R5-R12), acr (R13-R17), session cap (R28-R30), G6 example flow (R31). Remains: DB integration tests, broker-down tests (R59-R65)."
 
 - id: identity.backchannel-logout
   name: "Federated sign-in through one upstream OIDC broker (backchannel-logout)"
@@ -9378,12 +9379,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/14"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/14-upstream-oidc-broker.md"
-  tests: []
-  notes: "Not built (R38-R58)."
+  tests:
+    - "kn-identity:it::impersonation::*"
+    - "kn-shell:src/chrome/ImpersonationBanner.test.tsx"
+    - "kn-acc:auth/tests/impersonation.spec.ts › *"
+  notes: "Built: kn-edge admission, core Amr::Impersonation, read-only write refusal, impersonation-checks, kn-identity mint, list and end routes, sweep, audit events, banner (R38-R51, R53-R58). Remains: R52 notice mail, more DB cases (cascade, sweep, anonymize)."
 
 - id: api.app-profile
   name: "Headless customer apps (app-profile)"

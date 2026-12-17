@@ -1,13 +1,21 @@
 # P10.14 — Federated sign-in through one upstream OIDC broker
 
-> **Status:** 🟡 Partly built (2026-12-16): G1 to G5 and the back-channel endpoint are built (core
-> `activate` and placement, identity `activatePending`, `acr`, `sid` session cap, back-channel logout, the
-> contracts, events, settings and tests). **Not built:** G6's example flow and G7 impersonation
-> (R38 to R58: edge admission, `Amr::Impersonation`, `impersonation-checks`, pipeline read-only,
-> shell banner, permissions and settings), the broker-down rule tests (R59 to R65), and the DB
-> integration tests of the test map. Deviations: R3 reuses core's existing `anyStatus` lookup
-> (`lookup_any`) instead of a new `statuses` member; the migration numbers are kn-core `0400` and
-> kn-identity `0060`. (Was ⚪ Draft 2026-12-15.) **Security slice**: it changes who may sign in, how a broker's
+> **Status:** 🟡 Partly built (2026-12-16): G1 to G6 are built, the back-channel endpoint is built, and
+> G7 impersonation is built except the R52 notice mail (core `activate` and placement, identity
+> `activatePending`, `acr`, `sid` session cap, back-channel logout, the example flow, the impersonation
+> mint, list, end and sweep, kn-edge admission, `Amr::Impersonation`, the read-only refusal, the
+> `impersonation-checks` route, the shell banner, contracts, events, settings and tests). **Not built:**
+> R52 (the notice mail), the broker-down rule tests (R59 to R65) as unit tests (the black-box specs are
+> written), and the remaining DB cases of the test map. Deviations: R3 reuses core's existing `anyStatus`
+> lookup (`lookup_any`) instead of a new `statuses` member; the migration numbers are kn-core `0400` and
+> kn-identity `0060`/`0070`; `/api/me`'s `meta.impersonation` omits `expiresAt` (no assertion names it;
+> the opening tab has it from the `201`); staff attribution rides in `actor.via` of requests, and the
+> three lifecycle events name the staff user as actor; read-only rides in the `credential` Amr variant
+> and core treats an impersonation write as a delegated write; `impersonation.refused` is written plain,
+> not coalesced; cascade endings (R53) are audited by the sweep through `impersonation_ended_audited_at`
+> and permission loss is found by the sweep's core re-check each `identity.impersonation.sweep-seconds`,
+> not by a principal-event hook; the manager's list and end use `DEVICE_SESSIONS` admission; R56's per-user
+> rate admission is the edge's generic one. (Was ⚪ Draft 2026-12-15.) **Security slice**: it changes who may sign in, how a broker's
 > claims become a profile and an assignment, how sessions end, and adds a token that acts as
 > another user. Craig reviews the spec; the reviewer bot reviews it too. Its code PRs touch
 > security paths (all of `kn-identity/` and `kn-edge/`; kn-core `crates/core-authz/`,
