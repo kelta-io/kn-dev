@@ -25,6 +25,7 @@ import { refreshGrant } from './oauth.ts';
 import { signInAgain, storeRefreshed } from './session.ts';
 
 /** An assignment id is a UUID (kn-dev spec p9/02 R1); anything else is not sent. */
+// biome-ignore lint/plugin: the refresh grant's org_assignment is a claim and stays a UUID (spec p10/09 R40).
 const ASSIGNMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isAssignmentId(value: string): boolean {

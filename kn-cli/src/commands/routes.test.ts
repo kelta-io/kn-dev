@@ -8,7 +8,7 @@ import { BASE, ISSUER, ORIGIN } from '../testing/fakes.ts';
 import { cli } from '../testing/seed.ts';
 import { world } from '../testing/world.ts';
 
-const USER = '0f9c2f50-0000-4000-8000-000000000001';
+const USER = 'usr_0TSGDS8uxt4S960m2jATon';
 
 describe('public API only (kn-dev spec p5/21 C1)', () => {
   it("every command's requests go to the tenant API or the recorded issuer", async () => {

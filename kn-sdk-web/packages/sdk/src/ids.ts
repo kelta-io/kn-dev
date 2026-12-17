@@ -7,6 +7,7 @@
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const MAX = (1n << 128n) - 1n;
 const SHAPE = /^[a-z]{3}_[0-9A-Za-z]{22}$/;
+// biome-ignore lint/plugin: the codec itself (spec p10/09 R6).
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /** A wire id of the prefix `P`. */

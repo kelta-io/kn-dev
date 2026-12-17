@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeRuntime } from '../testing/fakes.ts';
 import { fileStore } from './stores.ts';
 
-const ID = '0f8e2b0a-1111-4222-8333-444455556666';
+const ID = 'usr_0TLr49IU7qqqCVaDc5EES6';
 const RECORD = {
   kind: 'oauth',
   accessToken: 'at',

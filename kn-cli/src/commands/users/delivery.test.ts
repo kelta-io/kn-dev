@@ -4,7 +4,7 @@ import { ISSUER } from '../../testing/fakes.ts';
 import { cli } from '../../testing/seed.ts';
 import { world } from '../../testing/world.ts';
 
-const ID = '0f9c2f50-0000-4000-8000-000000000001';
+const ID = 'usr_0TSGDS8uxt4S960m2jATon';
 
 describe('invite and reset are delivery requests (kn-dev spec p5/21 C22, R14, R15)', () => {
   it('invite posts user-invitations to the issuer and prints the operation id', async () => {

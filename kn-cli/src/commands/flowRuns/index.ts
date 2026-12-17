@@ -10,7 +10,7 @@ import { CliError } from '../../errors.ts';
 import { assignment, listOption, readObject } from '../shared/input.ts';
 import { attribute, ID, LIST_OPTIONS, readList, runList } from '../shared/lists.ts';
 import { callList, callOne, type Resource } from '../shared/request.ts';
-import { segment, UUID } from '../shared/segments.ts';
+import { segment, WIRE_ID } from '../shared/segments.ts';
 import { buildInput, type InputSchema } from './input.ts';
 import { runText } from './text.ts';
 import { timeoutOf, waitForRun } from './wait.ts';
@@ -35,7 +35,7 @@ function flowOf(resource: Resource): Flow {
 
 /** C15: a flow's id, or its name resolved with `filter[name][eq]`; none is `FLOW_NOT_FOUND`. */
 export async function resolveFlow(ctx: Context, connection: Connection, raw: string): Promise<Flow> {
-  if (UUID.test(raw)) {
+  if (WIRE_ID.test(raw)) {
     const doc = await callOne(ctx, connection, {
       method: 'GET',
       path: `/api/flows/${segment(raw, 'flow id')}`,

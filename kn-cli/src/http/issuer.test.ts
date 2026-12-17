@@ -4,7 +4,7 @@ import { ISSUER, json } from '../testing/fakes.ts';
 import { cli } from '../testing/seed.ts';
 import { envWorld, world } from '../testing/world.ts';
 
-const USER = '0f9c2f50-0000-4000-8000-000000000001';
+const USER = 'usr_0TSGDS8uxt4S960m2jATon';
 
 describe('the issuer client (kn-dev spec p5/21 C3)', () => {
   it("issuer routes use the profile's recorded issuer", async () => {

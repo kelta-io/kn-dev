@@ -62,6 +62,7 @@
       }
     }
   },
+  "plugins": ["./biome-plugins/no-uuid-regex.grit"],
   "linter": {
     "enabled": true,
     "rules": {

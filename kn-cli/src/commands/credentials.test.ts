@@ -8,7 +8,7 @@ import { BASE, FakePlatform, fakeRuntime, token } from '../testing/fakes.ts';
 import { cli } from '../testing/seed.ts';
 import { envWorld, FakeWorld } from '../testing/world.ts';
 
-const USER = '0f9c2f50-0000-4000-8000-000000000001';
+const USER = 'usr_0TSGDS8uxt4S960m2jATon';
 
 function commands(): string[][] {
   const out = path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-pat-')), 'link');

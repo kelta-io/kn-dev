@@ -21,6 +21,7 @@ export type ViewFrame = {
   readonly sequence: string;
 } & ({ readonly kind: 'acked' } | { readonly kind: 'closing'; readonly event: ViewWatchEvent });
 
+// biome-ignore lint/plugin: a socket's subscriptionId is client-chosen and stays a UUID (spec p10/09 R35).
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 const SEQUENCE = /^[1-9][0-9]{0,18}$/;

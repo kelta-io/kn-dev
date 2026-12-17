@@ -101,11 +101,11 @@ describe('kelta approve (kn-dev spec p5/15 C14)', () => {
   });
 });
 
-const PLAN_ID = '0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b';
-const TENANT_ID = '0193aaaa-0000-7000-8000-000000000001';
-const ME = '0193bbbb-0000-7000-8000-000000000002';
-const INVITEE = '0193cccc-0000-7000-8000-000000000003';
-const SANDBOX = '0193dddd-0000-7000-8000-000000000004';
+const PLAN_ID = 'usr_02ybpFej9g3Uu89blVma8x';
+const TENANT_ID = 'usr_02yTWQSTeJ3oOPMqU7gCUj';
+const ME = 'usr_02yVPXQZNViuJfGhnu14eg';
+const INVITEE = 'usr_02yXIeOf6iO0EvAZ7gLwod';
+const SANDBOX = 'usr_02yZBlMkpv36AB4QRSgoya';
 const REFRESH_DIGEST = 'f'.repeat(64);
 const BASIS_DIGEST = 'b'.repeat(64);
 
@@ -180,7 +180,7 @@ async function planWorld(row: ReturnType<typeof planRow>) {
       return jsonApi({ data: { ...state.row, attributes: { ...state.row.attributes, state: 'withdrawn' } } });
     }
     if (path === `/${SLUG}/api/operation-plans` && request.method === 'GET') {
-      const other = { ...state.row, id: '0193eeee-0000-7000-8000-000000000005' };
+      const other = { ...state.row, id: 'usr_02yb4sKqZ7iC5QyHlF1h8X' };
       other.relationships = { requestedBy: { data: { type: 'users', id: INVITEE } }, via: { data: null } };
       return jsonApi({ data: [state.row, other], links: { next: null } });
     }

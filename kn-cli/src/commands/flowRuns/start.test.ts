@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cli } from '../../testing/seed.ts';
 import { bodyOf, sent, world } from '../../testing/world.ts';
 
-const FLOW_ID = '11111111-0000-4000-8000-000000000001';
+const FLOW_ID = 'usr_0WCfToZw5jeeYCkYZ7pY25';
 
 async function flows() {
   const w = await world();

@@ -5,6 +5,7 @@
 import { orgNodeKey, readKey, removeKey, writeKey } from './keys.ts';
 
 /** A node id is a UUID (C10); anything else in storage is never sent. */
+// biome-ignore lint/plugin: a token's node claim is a UUID (spec p10/09 Q1).
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Stores the bound node after a boot: its id for a non-root binding; a root binding (null) removes it. */

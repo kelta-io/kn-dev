@@ -7,6 +7,7 @@ import {
   type CollectionSchema,
   type CollectionSchemaField,
   fieldValue,
+  isWireId,
   type JsonApiResource,
   type PrincipalPermissions,
 } from '@kn/sdk';
@@ -31,7 +32,7 @@ export function collectionLabel(schema: CollectionSchema): string {
 }
 
 export function isRecordId(value: unknown): boolean {
-  return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+  return typeof value === 'string' && isWireId(value);
 }
 
 /** Prefer the display field, then the collection label when no human-readable value exists. */

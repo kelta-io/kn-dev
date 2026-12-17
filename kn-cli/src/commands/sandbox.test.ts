@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cli } from '../testing/seed.ts';
 import { bodyOf, errorOf, sent, world } from '../testing/world.ts';
 
-const ID = '01900000-0000-7000-8000-0000000000a1';
+const ID = 'usr_02wndAAHBC95f4Al8rNFnl';
 const DIGEST = 'a'.repeat(64);
 const NEW_DIGEST = 'b'.repeat(64);
 
@@ -21,7 +21,7 @@ function row(status: string, failure: { code: string; detail: string } | null = 
     attributes: {
       name: 'qa',
       slug: 'acme--qa',
-      sandboxTenantId: '01900000-0000-7000-8000-0000000000b2',
+      sandboxTenantId: 'usr_02wndAAHBC95f4Al8rNFo2',
       copyConfig: true,
       status,
       failure,
@@ -77,7 +77,7 @@ async function sandboxWorld(
         json({
           data: {
             type: 'sandbox-refreshes',
-            id: '01900000-0000-7000-8000-0000000000c3',
+            id: 'usr_02wndAAHBC95f4Al8rNFoJ',
             attributes: { outcome: 'applied' },
           },
         })),

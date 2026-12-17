@@ -70,6 +70,7 @@ describe('kn.module-route-button (kn-dev spec p4/12 C20)', () => {
     expect(first?.path).toBe(`/${slug}/modules/acc-billing/checkout-sessions`);
     expect(first?.headers?.['content-type']).toBe('application/vnd.api+json');
     expect(first?.headers?.['idempotency-key']).toMatch(
+      // biome-ignore lint/plugin: an idempotency key is a v4 UUID, not an id of a resource.
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
     expect(JSON.parse(first?.body as string)).toEqual({
