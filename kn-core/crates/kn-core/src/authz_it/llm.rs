@@ -121,6 +121,7 @@ pub(crate) mod bodies {
     pub(crate) async fn a_tenant_without_the_switch_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
         let f = Fixture::new(pool, connect, &[]).await;
         f.approve(HOST).await;
+        publish(&f, "p", json!({})).await;
         let flow = flow(&f, "ask", params()).await;
         let run = f.ended(&f.launch(&flow, json!({})).await).await;
         assert_eq!(run["status"], "FAILED", "{run}");

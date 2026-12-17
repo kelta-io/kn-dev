@@ -163,6 +163,17 @@ impl Complete {
     }
 
     /// R25: the calls of the run tree so far.
+    /// Gives back `held` tokens a call reserved and did not use.
+    async fn release(&self, tenant: &kn_db::TenantScope, binding: NodeBinding, held: i64) {
+        if held == 0 {
+            return;
+        }
+        if let Ok(mut qtx) = self.db.begin_tenant(tenant, binding).await {
+            let _ = self.meter.record(&mut qtx, TOKEN_QUOTA, -held).await;
+            let _ = qtx.commit().await;
+        }
+    }
+
     async fn tree_calls(tx: &mut TenantTx<'_>, root: uuid::Uuid) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar(
             "SELECT count(*) FROM llm_call WHERE tenant_id = $1 AND run_id IN \
@@ -232,6 +243,16 @@ impl Complete {
             .as_ref()
             .map_or_else(|| NodeBinding::root("kn-core:llm"), |c| c.binding());
         let mut tx = self.db.begin_tenant(call.tenant, binding).await.map_err(internal)?;
+        // R35: the settings as the run's node sees them (the nearest value, a combined one folded).
+        let node = tx.node();
+        let path = core_settings::nodes::path_in(&mut tx, node)
+            .await
+            .map_err(internal)?
+            .unwrap_or_default();
+        let view = view.with_nodes(path);
+        if !view.get::<bool>(PLATFORM_ENABLED).unwrap_or(true) || !view.get::<bool>(ENABLED).unwrap_or(false) {
+            return Err(error("Llm.Disabled", "the LLM step is off"));
+        }
         let Some(prompt) = Self::prompt(&mut tx, prompt_name, version).await.map_err(internal)? else {
             return Err(error(errors::PARAMETERS_INVALID, "prompt not found"));
         };
@@ -347,6 +368,21 @@ impl Complete {
                 }
                 m
             };
+            // R23: the call's worst case is held against the month's tokens before it goes, so
+            // concurrent calls cannot all pass the check; the difference is settled after.
+            let reserved = if mode == "replay" {
+                0
+            } else {
+                let held = cost::estimate_tokens(system.len() + messages.iter().map(|m| m.1.len()).sum::<usize>())
+                    + max_output;
+                let held = i64::try_from(held).unwrap_or(i64::MAX);
+                let mut qtx = self.db.begin_tenant(call.tenant, binding).await.map_err(internal)?;
+                if self.meter.consume(&mut qtx, TOKEN_QUOTA, held).await.is_err() {
+                    return Err(error("Llm.LimitExceeded", "tokens"));
+                }
+                qtx.commit().await.map_err(internal)?;
+                held
+            };
             let row = self
                 .calls
                 .started(call.tenant, binding, &who, attempt, facts(json!({})))
@@ -376,6 +412,7 @@ impl Complete {
             let (text, finish, input_tokens, output_tokens, replayed) = match answered {
                 Ok(a) => a,
                 Err(e) => {
+                    self.release(call.tenant, binding, reserved).await;
                     let _ = self
                         .calls
                         .settle(
@@ -413,9 +450,12 @@ impl Complete {
                 .unwrap_or("USD")
                 .to_owned();
             // R23: what the call used, recorded without refusing.
+            if replayed {
+                self.release(call.tenant, binding, reserved).await;
+            }
             if !replayed && let Ok(mut qtx) = self.db.begin_tenant(call.tenant, binding).await {
                 let used = i64::try_from(input_tokens + output_tokens).unwrap_or(i64::MAX);
-                let _ = self.meter.record(&mut qtx, TOKEN_QUOTA, used).await;
+                let _ = self.meter.record(&mut qtx, TOKEN_QUOTA, used - reserved).await;
                 let _ = qtx.commit().await;
             }
             let content = view

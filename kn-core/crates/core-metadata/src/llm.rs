@@ -221,6 +221,31 @@ pub fn publish_problems(record: &Record) -> Vec<FieldError> {
     errors
 }
 
+/// R8: the prompt's rendered size, each variable at its schema's `maxLength`, above `max` bytes.
+#[must_use]
+pub fn size_problem(record: &Record, max: u64) -> Option<FieldError> {
+    let user = text(record, "user").unwrap_or_default();
+    let mut size = u64::try_from(text(record, "system").unwrap_or_default().len() + user.len()).unwrap_or(u64::MAX);
+    if let Some(properties) = record
+        .get("variables")
+        .and_then(|v| v.get("properties"))
+        .and_then(Value::as_object)
+    {
+        for (name, schema) in properties {
+            let longest = schema.get("maxLength").and_then(Value::as_u64).unwrap_or(0);
+            let uses = u64::try_from(user.matches(&format!("{{{{{name}")).count()).unwrap_or(0);
+            size = size.saturating_add(longest.saturating_mul(uses));
+        }
+    }
+    (size > max).then(|| {
+        FieldError::new(
+            "user",
+            "promptTooLarge",
+            format!("The rendered prompt can reach {size} bytes; the limit is {max}"),
+        )
+    })
+}
+
 /// The attribute a published or retired version may not change, when `after` differs from
 /// `before` in one (R5). `status` may go `PUBLISHED` to `RETIRED` only.
 #[must_use]
@@ -246,13 +271,22 @@ pub fn immutable_problems(before: &Record, after: &Record) -> Vec<FieldError> {
 }
 
 /// The rules.
-#[derive(Debug)]
-pub struct Rules;
+pub struct Rules {
+    settings: kn_settings::Settings,
+}
+
+impl std::fmt::Debug for Rules {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Rules").finish_non_exhaustive()
+    }
+}
 
 impl Rules {
     /// Binds the model and prompt rules.
-    pub fn bind(builder: HooksBuilder) -> HooksBuilder {
-        let rules = Arc::new(Self);
+    pub fn bind(builder: HooksBuilder, settings: &kn_settings::Settings) -> HooksBuilder {
+        let rules = Arc::new(Self {
+            settings: settings.clone(),
+        });
         builder
             .normalize(MODELS, MODEL_RULES, rules.clone())
             .validator(MODELS, MODEL_RULES, rules.clone())
@@ -351,6 +385,13 @@ impl ValidatorHook for Rules {
                     && before.is_none_or(|b| text(b, "status") == Some("DRAFT"));
                 if publishing {
                     errors.extend(publish_problems(after));
+                    // R8: the rendered size with every variable at its maximum.
+                    if let Some(tenant) = tx.tenant()
+                        && let Ok(view) = self.settings.tenant(tenant).await
+                    {
+                        let max: u64 = view.u64_or("llm.max-input-bytes", 262_144);
+                        errors.extend(size_problem(after, max));
+                    }
                     if let Some(model) = text(after, "model")
                         && !exists(
                             tx,
@@ -543,6 +584,20 @@ impl DeleteGuard for Rules {
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         vec![StoredRead::new(Trigger::Delete, PROMPTS, "status")]
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    #[test]
+    fn a_variable_at_its_maximum_counts() {
+        let r: Record = serde_json::from_value(json!({"user": "Say {{name}} and {{name}}",
+            "variables": {"properties": {"name": {"type": "string", "maxLength": 100}}}}))
+        .unwrap();
+        assert!(size_problem(&r, 300).is_none());
+        assert_eq!(size_problem(&r, 200).unwrap().code.as_deref(), Some("promptTooLarge"));
     }
 }
 
