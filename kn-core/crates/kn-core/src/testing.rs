@@ -826,6 +826,7 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
                 "connector_usage",
                 "credential_test_budget",
                 "document_usage",
+                "llm_call_budget",
                 "member_quota_usage",
                 "module_fetch_budget",
                 "quota_usage",
