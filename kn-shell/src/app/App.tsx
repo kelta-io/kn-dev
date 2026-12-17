@@ -71,7 +71,7 @@ function BootView({ deps, catalog }: { readonly deps: AppDeps; readonly catalog:
       );
       break;
     case 'ready':
-      view = <Workspace state={state} deps={deps} catalog={catalog} />;
+      view = <Workspace state={state} deps={deps} catalog={catalog} reboot={retry} />;
       break;
   }
   return (

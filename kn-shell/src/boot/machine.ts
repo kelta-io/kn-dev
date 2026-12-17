@@ -4,6 +4,7 @@
 // is sent and a 401 is bootstrap-error, never sign-in, so a 401 during bootstrap cannot loop
 // sign-in (agent guide pitfall). Ready only when every signed-in load succeeded.
 import { completeCallback } from '../auth/callback.ts';
+import { currentImpersonation, holdImpersonation } from '../auth/impersonation.ts';
 import { tenantIssuer } from '../auth/issuer.ts';
 import { rememberReturnPath } from '../auth/login.ts';
 import type { IssuerCallError } from '../auth/oidc.ts';
@@ -268,6 +269,11 @@ export async function runBoot(deps: BootDeps, signal?: AbortSignal): Promise<Boo
       return bootError('unexpected');
     }
     if (error.status === 401) {
+      if (currentImpersonation() !== null) {
+        // An impersonation ended while this tab held it: boot again as the signed-in person.
+        holdImpersonation(null);
+        return runBoot(deps, signal);
+      }
       // The client already refreshed once; this ends the session through the loop guard.
       apiSession.unauthorized();
       return { kind: 'redirecting' };

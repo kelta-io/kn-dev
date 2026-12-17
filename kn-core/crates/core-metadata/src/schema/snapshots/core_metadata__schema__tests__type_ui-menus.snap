@@ -248,6 +248,7 @@ expression: to_canonical_pretty(schema)
                 "shell.switch-workspace",
                 "shell.switch-assignment",
                 "shell.api-tokens",
+                "shell.impersonate",
                 "shell.theme-mode",
                 "shell.density",
                 "shell.sign-out"

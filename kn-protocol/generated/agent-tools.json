@@ -19873,6 +19873,7 @@
                 "shell.switch-workspace",
                 "shell.switch-assignment",
                 "shell.api-tokens",
+                "shell.impersonate",
                 "shell.theme-mode",
                 "shell.density",
                 "shell.sign-out"
@@ -20268,6 +20269,7 @@
             "shell.switch-workspace",
             "shell.switch-assignment",
             "shell.api-tokens",
+            "shell.impersonate",
             "shell.theme-mode",
             "shell.density",
             "shell.sign-out"

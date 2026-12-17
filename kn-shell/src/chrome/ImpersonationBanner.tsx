@@ -15,12 +15,14 @@ export interface ImpersonationBannerProps {
 /** `role="status"` while `/api/me` says the caller is acted as by a staff user. */
 export function ImpersonationBanner({ onEnd, now = () => new Date() }: ImpersonationBannerProps): ReactNode {
   const t = useT();
-  const { principal } = useShell();
+  const { principal, endImpersonation } = useShell();
   const open = useSyncExternalStore(subscribeImpersonation, currentImpersonation);
   const staff = principal.impersonation;
   if (staff === undefined) {
     return null;
   }
+  // The end action is the opening tab's: only it holds the token (R50).
+  const end = onEnd ?? (open === null ? undefined : () => void endImpersonation());
   const name = open?.targetName ?? principal.displayName ?? principal.email ?? '';
   return (
     <div
@@ -38,8 +40,8 @@ export function ImpersonationBanner({ onEnd, now = () => new Date() }: Impersona
             })}{' '}
         {staff.mode === 'read-only' ? t('shell.impersonation.readOnly') : t('shell.impersonation.readWrite')}
       </span>
-      {onEnd === undefined ? null : (
-        <Button testId="impersonation-end" variant="secondary" size="sm" onClick={onEnd}>
+      {end === undefined ? null : (
+        <Button testId="impersonation-end" variant="secondary" size="sm" onClick={end}>
           {t('shell.impersonation.end')}
         </Button>
       )}

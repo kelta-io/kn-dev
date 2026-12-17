@@ -181,6 +181,7 @@
   "menuActions": [
     "shell.api-tokens",
     "shell.density",
+    "shell.impersonate",
     "shell.sign-out",
     "shell.switch-assignment",
     "shell.switch-workspace",

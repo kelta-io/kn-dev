@@ -4127,7 +4127,7 @@ export type UiMenuItemsItem = {
   /** Expanded per caller in the manifest. setup-categories is top level only. */
   source?: "collections" | "setup-categories";
   /** Shell mechanism with a stable name. The catalog is closed: a new action is a schema change. */
-  action?: "shell.switch-workspace" | "shell.switch-assignment" | "shell.api-tokens" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
+  action?: "shell.switch-workspace" | "shell.switch-assignment" | "shell.api-tokens" | "shell.impersonate" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
 } & (unknown | unknown | unknown | unknown);
 
 /**
