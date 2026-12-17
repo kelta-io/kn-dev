@@ -14,6 +14,10 @@ struct Instruments {
     retention: Counter<u64>,
     unsubscribe: Counter<u64>,
     feedback: Counter<u64>,
+    channel_deliveries: Counter<u64>,
+    inbox_reads: Counter<u64>,
+    receipts: Counter<u64>,
+    provider_calls: Counter<u64>,
 }
 fn instruments() -> &'static Instruments {
     static METRICS: OnceLock<Instruments> = OnceLock::new();
@@ -50,6 +54,22 @@ fn instruments() -> &'static Instruments {
             unsubscribe: meter
                 .u64_counter(UNSUBSCRIBE_METRIC)
                 .with_description("Unsubscribe page requests by method and outcome")
+                .build(),
+            channel_deliveries: meter
+                .u64_counter("notify_deliveries_total")
+                .with_description("Deliveries written by channel and status (kn-dev spec p10/13 R57)")
+                .build(),
+            provider_calls: meter
+                .u64_counter("notify_provider_calls_total")
+                .with_description("Provider calls by channel, provider kind and outcome (kn-dev spec p10/13 R57)")
+                .build(),
+            inbox_reads: meter
+                .u64_counter("notify_inbox_unread_reads_total")
+                .with_description("Bulk inbox reads (kn-dev spec p10/13 R57)")
+                .build(),
+            receipts: meter
+                .u64_counter("notify_receipts_total")
+                .with_description("Delivery receipts by status and outcome (kn-dev spec p10/13 R57)")
                 .build(),
             feedback: meter
                 .u64_counter(FEEDBACK_METRIC)
@@ -155,6 +175,56 @@ pub fn retention(job_type: &'static str, matched: u64, deleted: u64) {
         );
     }
 }
+/// One delivery written, by channel and status (kn-dev spec p10/13 R57): no tenant, user, address,
+/// provider name or template key is a label.
+pub fn channel_delivery(channel: &str, status: &'static str) {
+    instruments().channel_deliveries.add(
+        1,
+        &[
+            KeyValue::new("channel", channel.to_owned()),
+            KeyValue::new("status", status),
+        ],
+    );
+}
+
+/// One bulk inbox read (kn-dev spec p10/13 R32, R57).
+pub fn inbox_read() {
+    instruments().inbox_reads.add(1, &[]);
+}
+
+/// One receipt: its `status` (`DELIVERED` or `BOUNCED`) and what was done with it (R46, R57).
+pub fn receipt(status: &'static str, outcome: &'static str) {
+    instruments().receipts.add(
+        1,
+        &[
+            KeyValue::new("status", status),
+            KeyValue::new("outcome", outcome),
+        ],
+    );
+}
+
+/// One provider call (kn-dev spec p10/13 R57): the provider's kind, never its tenant-chosen name.
+pub fn provider_call(
+    channel: &str,
+    kind: &'static str,
+    outcome: crate::channels::provider::Outcome,
+) {
+    use crate::channels::provider::Outcome;
+    let outcome = match outcome {
+        Outcome::Accepted => "accepted",
+        Outcome::ProviderFailure => "provider_failure",
+        Outcome::RecipientRejected => "recipient_rejected",
+    };
+    instruments().provider_calls.add(
+        1,
+        &[
+            KeyValue::new("channel", channel.to_owned()),
+            KeyValue::new("provider_kind", kind),
+            KeyValue::new("outcome", outcome),
+        ],
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

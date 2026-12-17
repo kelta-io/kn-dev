@@ -33,6 +33,8 @@
 //!   (v1 and v2), stored as given (the tenant's own id is the root, stored as `NULL`); the brand is
 //!   read at it (R18) and each attempt's From name too (R20). Any other caller naming it is
 //!   `Notify.Invalid`, `unknown at /orgNode`.
+//! - **Version 4** (kn-dev spec p10/13 R27, `.v4.schema.json`) adds the operation `notify`
+//!   ([`crate::notifications::ops`]) and the port `kn-notify.deliveries` v1 its `report` (R46).
 //! - The input, the variables and the rendered parts are never logged, nor put in an error.
 use crate::{admission, api::Api, core_client, metrics, module_calls, store, tools};
 use core_api::ApiError;
@@ -53,9 +55,21 @@ pub const OP_STATUSES: &str = "statuses";
 /// The version kn-notify provides; it serves every version up to it (kn-dev spec p4/07 C1):
 /// version 2 (spec p6/06 C13) adds the header members and the output's `messageId`; version 3
 /// (spec p6/08 C14) adds `statuses`.
-pub const VERSION: u64 = 3;
+pub const VERSION: u64 = 4;
 /// The first version with `statuses`.
 pub const STATUSES_VERSION: u64 = 3;
+/// The operation that notifies on every channel (kn-dev spec p10/13 R27).
+pub const OP_NOTIFY: &str = "notify";
+/// The first version with `notify`.
+pub const NOTIFY_VERSION: u64 = 4;
+/// `notify`'s route below the native address.
+pub const NOTIFY_PATH: &str = "/modules/kn-notify/ports/kn-notify.send/notify";
+/// The port a module reports a delivery's later outcome through (R46).
+pub const DELIVERIES_PORT: &str = "kn-notify.deliveries";
+/// The operation that reports.
+pub const OP_REPORT: &str = "report";
+/// `report`'s route below the native address.
+pub const REPORT_PATH: &str = "/modules/kn-notify/ports/kn-notify.deliveries/report";
 /// `send`'s route below the native address.
 pub const PATH: &str = "/modules/kn-notify/ports/kn-notify.send/send";
 /// `statuses`' route below the native address.
@@ -130,6 +144,17 @@ impl Call {
         Self::parse_op(bytes, verified, OP, 1)
     }
 
+    /// Parses a `notify` call (version 4, kn-dev spec p10/13 R27) as [`Call::parse`] parses a `send`.
+    pub fn parse_notify(bytes: &[u8], verified: &module_calls::Call) -> Result<Self, ApiError> {
+        Self::parse_op(bytes, verified, OP_NOTIFY, NOTIFY_VERSION)
+    }
+
+    /// Parses a `report` call of the port `kn-notify.deliveries` (version 1, R46): the same
+    /// verification, the other port's name.
+    pub fn parse_report(bytes: &[u8], verified: &module_calls::Call) -> Result<Self, ApiError> {
+        Self::parse_as(bytes, verified, DELIVERIES_PORT, OP_REPORT, 1, 1)
+    }
+
     /// Parses a `statuses` call (version 3 or later) as [`Call::parse`] parses a `send`.
     pub fn parse_statuses(bytes: &[u8], verified: &module_calls::Call) -> Result<Self, ApiError> {
         Self::parse_op(bytes, verified, OP_STATUSES, STATUSES_VERSION)
@@ -141,10 +166,21 @@ impl Call {
         op: &str,
         since: u64,
     ) -> Result<Self, ApiError> {
+        Self::parse_as(bytes, verified, PORT, op, since, VERSION)
+    }
+
+    fn parse_as(
+        bytes: &[u8],
+        verified: &module_calls::Call,
+        port: &str,
+        op: &str,
+        since: u64,
+        until: u64,
+    ) -> Result<Self, ApiError> {
         let request: Request = serde_json::from_slice(bytes).map_err(|_| invalid())?;
-        if request.port != PORT
+        if request.port != port
             || request.op != op
-            || !(since..=VERSION).contains(&request.version)
+            || !(since..=until).contains(&request.version)
             || !(1..=MAX_TIMEOUT_MS).contains(&request.timeout_ms)
             || verified.idempotency_key.as_deref() != Some(request.call_id.to_string().as_str())
             || !kn_jose::call::is_module_id(&request.caller.module)
@@ -264,6 +300,7 @@ pub async fn send(
         version,
         rendered,
         bulk,
+        ..
     } = match api.render(&input, tenant, &values, !system).await {
         Ok(rendered) => rendered,
         Err(refusal) => {

@@ -115,7 +115,7 @@ fn payload_carries_no_record_data_and_the_route() {
 /// R41: the access token is cached in memory and dropped on demand.
 #[test]
 fn the_access_token_cache_is_in_memory_and_droppable() {
-    let roots = kn_egress::Roots::default();
+    let roots = kn_egress::Roots::webpki();
     let Some(client) = Client::new(&roots) else {
         return;
     };

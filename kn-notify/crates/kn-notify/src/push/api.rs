@@ -663,7 +663,7 @@ mod tests {
     fn a_registration_is_checked_at_its_pointers() {
         assert!(registration(&device_body(good())).is_ok());
         for (name, value) in [
-            ("platform", json!("android")),
+            ("platform", json!("windows")),
             ("token", json!("XYZ")),
             ("environment", json!("staging")),
             ("appId", json!("io.example.app")),

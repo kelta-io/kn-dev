@@ -113,7 +113,9 @@ pub fn defer_until(
         return None;
     }
     let end = quiet_until(window?, now)?;
-    let cap = now.checked_add(jiff::SignedDuration::from_hours(max_defer_hours)).ok()?;
+    let cap = now
+        .checked_add(jiff::SignedDuration::from_hours(max_defer_hours))
+        .ok()?;
     Some(end.min(cap))
 }
 
@@ -172,7 +174,10 @@ mod tests {
         Category {
             key: "activity".into(),
             mandatory,
-            defaults: defaults.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect(),
+            defaults: defaults
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), *v))
+                .collect(),
             urgent: false,
         }
     }
@@ -200,14 +205,32 @@ mod tests {
         let sms = channel("sms", true, true);
         let cat = category(false, &[("sms", false)]);
         let none: [Preference; 0] = [];
-        assert!(!enabled(&none, &sms, "activity", Some(&cat), "a.b"), "category default");
+        assert!(
+            !enabled(&none, &sms, "activity", Some(&cat), "a.b"),
+            "category default"
+        );
         let rows = [row("activity", "sms", true)];
-        assert!(enabled(&rows, &sms, "activity", Some(&cat), "a.b"), "category row");
+        assert!(
+            enabled(&rows, &sms, "activity", Some(&cat), "a.b"),
+            "category row"
+        );
         let rows = [row("activity", "sms", true), row("a.b", "sms", false)];
-        assert!(!enabled(&rows, &sms, "activity", Some(&cat), "a.b"), "template row");
+        assert!(
+            !enabled(&rows, &sms, "activity", Some(&cat), "a.b"),
+            "template row"
+        );
         let plain = category(false, &[]);
-        assert!(enabled(&none, &sms, "activity", Some(&plain), "a.b"), "channel default");
-        assert!(!enabled(&none, &channel("sms", true, false), "activity", None, "a.b"));
+        assert!(
+            enabled(&none, &sms, "activity", Some(&plain), "a.b"),
+            "channel default"
+        );
+        assert!(!enabled(
+            &none,
+            &channel("sms", true, false),
+            "activity",
+            None,
+            "a.b"
+        ));
     }
 
     fn window(start: &str, end: &str, zone: &str) -> Window {
@@ -226,11 +249,26 @@ mod tests {
     #[test]
     fn quiet_hours_hold_until_the_window_ends() {
         let w = window("22:00", "07:00", "UTC");
-        assert_eq!(quiet_until(&w, ts("2026-03-10T23:30:00Z")), Some(ts("2026-03-11T07:00:00Z")));
-        assert_eq!(quiet_until(&w, ts("2026-03-11T03:00:00Z")), Some(ts("2026-03-11T07:00:00Z")));
+        assert_eq!(
+            quiet_until(&w, ts("2026-03-10T23:30:00Z")),
+            Some(ts("2026-03-11T07:00:00Z"))
+        );
+        assert_eq!(
+            quiet_until(&w, ts("2026-03-11T03:00:00Z")),
+            Some(ts("2026-03-11T07:00:00Z"))
+        );
         assert_eq!(quiet_until(&w, ts("2026-03-11T12:00:00Z")), None);
-        assert_eq!(quiet_until(&window("08:00", "09:00", "UTC"), ts("2026-03-11T08:30:00Z")), Some(ts("2026-03-11T09:00:00Z")));
-        assert_eq!(quiet_until(&window("22:00", "07:00", "Nowhere/Land"), ts("2026-03-10T23:30:00Z")), None);
+        assert_eq!(
+            quiet_until(&window("08:00", "09:00", "UTC"), ts("2026-03-11T08:30:00Z")),
+            Some(ts("2026-03-11T09:00:00Z"))
+        );
+        assert_eq!(
+            quiet_until(
+                &window("22:00", "07:00", "Nowhere/Land"),
+                ts("2026-03-10T23:30:00Z")
+            ),
+            None
+        );
     }
 
     /// R22: the end is the wall-clock end across a DST change (New York springs forward on
@@ -239,9 +277,15 @@ mod tests {
     fn across_dst() {
         let w = window("22:00", "07:00", "America/New_York");
         // 23:00 on 7 March EST (04:00Z on the 8th) -> 07:00 EDT on the 8th is 11:00Z.
-        assert_eq!(quiet_until(&w, ts("2026-03-08T04:00:00Z")), Some(ts("2026-03-08T11:00:00Z")));
+        assert_eq!(
+            quiet_until(&w, ts("2026-03-08T04:00:00Z")),
+            Some(ts("2026-03-08T11:00:00Z"))
+        );
         // The night before: 07:00 EST on the 7th is 12:00Z.
-        assert_eq!(quiet_until(&w, ts("2026-03-07T04:00:00Z")), Some(ts("2026-03-07T12:00:00Z")));
+        assert_eq!(
+            quiet_until(&w, ts("2026-03-07T04:00:00Z")),
+            Some(ts("2026-03-07T12:00:00Z"))
+        );
     }
 
     /// R22: an urgent category and a channel without quiet hours go now; the deferral is capped.
@@ -251,10 +295,19 @@ mod tests {
         let w = window("22:00", "07:00", "UTC");
         let sms = channel("sms", true, true);
         assert_eq!(defer_until(Some(&w), &sms, true, now, 24), None);
-        assert_eq!(defer_until(Some(&w), &channel("push", false, true), false, now, 24), None);
+        assert_eq!(
+            defer_until(Some(&w), &channel("push", false, true), false, now, 24),
+            None
+        );
         assert_eq!(defer_until(None, &sms, false, now, 24), None);
-        assert_eq!(defer_until(Some(&w), &sms, false, now, 24), Some(ts("2026-03-11T07:00:00Z")));
-        assert_eq!(defer_until(Some(&w), &sms, false, now, 2), Some(ts("2026-03-11T01:30:00Z")));
+        assert_eq!(
+            defer_until(Some(&w), &sms, false, now, 24),
+            Some(ts("2026-03-11T07:00:00Z"))
+        );
+        assert_eq!(
+            defer_until(Some(&w), &sms, false, now, 2),
+            Some(ts("2026-03-11T01:30:00Z"))
+        );
     }
 
     /// R50: segments of 160 for GSM text and 70 otherwise.

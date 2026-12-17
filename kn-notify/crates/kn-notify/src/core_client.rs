@@ -139,6 +139,33 @@ struct RefusedError {
     code: String,
 }
 
+/// One call of a connector operation (kn-dev spec p10/13 R6). No Debug: the input is the
+/// recipient's data.
+pub struct ConnectorCall<'a> {
+    /// The connector key.
+    pub connector: &'a str,
+    /// The operation key.
+    pub operation: &'a str,
+    /// The operation's input, the provider's `mapping` rendered.
+    pub input: &'a serde_json::Value,
+    /// The delivery id (R55).
+    pub idempotency_key: &'a str,
+}
+
+/// What core answered: the outcome's status and error name only (no output, no cause text).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConnectorAnswer {
+    /// A `200`: the outcome's `status` and its error's `name`.
+    Done {
+        /// `SUCCEEDED`, `PENDING`, `FAILED`, `UNKNOWN`, ....
+        status: String,
+        /// The error's name, when there is one.
+        error: Option<String>,
+    },
+    /// Any other HTTP status.
+    Refused(u16),
+}
+
 /// Categorized upstream refusal without token, URL, response content, or transport details.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
@@ -618,6 +645,62 @@ impl Client {
             &answer.secret.private_key,
         )
         .ok_or(VaultError::Refused(Refusal::Unavailable))
+    }
+    /// One connector call through core's `POST /internal/notify/connector-calls` (kn-dev spec
+    /// p10/13 R6, D3): the tenant is in the body, the caller is fixed as `kn-notify`, the
+    /// delivery id is the idempotency key (R55) and the correlation lets the receipt find the
+    /// delivery (R46). Bounded by `timeout`; the answer holds no credential.
+    pub async fn connector_call(
+        &self,
+        tenant: Uuid,
+        call: &ConnectorCall<'_>,
+        timeout: Duration,
+    ) -> Result<ConnectorAnswer, Error> {
+        if timeout.is_zero() {
+            return Err(Error::Timeout);
+        }
+        let url = self.url(&["internal", "notify", "connector-calls"])?;
+        let body = serde_json::json!({
+            "tenantId": tenant,
+            "connector": call.connector,
+            "operation": call.operation,
+            "input": call.input,
+            "idempotencyKey": call.idempotency_key,
+            "correlation": {"kind": "notify.delivery", "id": call.idempotency_key},
+            "timeoutMs": u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+        })
+        .to_string();
+        tokio::time::timeout(timeout.saturating_add(Duration::from_secs(1)), async {
+            let response = self
+                .http
+                .post(url)
+                .bearer_auth(self.token.expose())
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body)
+                .send()
+                .await
+                .map_err(|_| Error::Transport)?;
+            let status = response.status().as_u16();
+            let bytes = Self::body(response, VAULT_RESPONSE_MAX).await?;
+            if status != 200 {
+                return Ok(ConnectorAnswer::Refused(status));
+            }
+            let value: serde_json::Value =
+                serde_json::from_slice(&bytes).map_err(|_| Error::Response)?;
+            Ok(ConnectorAnswer::Done {
+                status: value
+                    .get("status")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                error: value
+                    .pointer("/error/name")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+            })
+        })
+        .await
+        .map_err(|_| Error::Timeout)?
     }
     /// One capability read: the bounded `200` body, a `422`'s refusal code, else unavailable.
     async fn capability_read(

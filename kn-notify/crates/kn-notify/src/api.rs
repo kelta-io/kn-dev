@@ -3,8 +3,8 @@
 //! the `smtp-login` credential test and the health check, under [`module_calls::BASE_PATH`]. No
 //! route accepts `KN_INTERNAL_TOKEN`.
 use crate::{
-    admission, core_client, credential_test, email_log, locale, metrics, module_calls, ports, push,
-    retention,
+    admission, core_client, credential_test, email_log, locale, metrics, module_calls,
+    notifications, ports, push, retention,
     settings::{NotifySettings, Values},
     store, template, tls, tools,
 };
@@ -49,6 +49,34 @@ pub enum AgentTier {
 /// contract path (server `/{tenantSlug}`) is the request digest's `pathTemplate`. The push-device
 /// routes are `never` and absent. `tests::agent_tier_matches_the_contract` keeps this the contract.
 pub const AGENT_TIERS: &[(&str, &str, &str, AgentTier, &str)] = &[
+    (
+        "GET",
+        "/{slug}/api/notify/channel-usage",
+        "listChannelUsage",
+        AgentTier::Read,
+        "/api/notify/channel-usage",
+    ),
+    (
+        "GET",
+        "/{slug}/api/notify/deliveries",
+        "listDeliveries",
+        AgentTier::Read,
+        "/api/notify/deliveries",
+    ),
+    (
+        "GET",
+        "/{slug}/api/notify/deliveries/{id}",
+        "getDelivery",
+        AgentTier::Read,
+        "/api/notify/deliveries/{id}",
+    ),
+    (
+        "POST",
+        "/{slug}/api/notify/notifications",
+        "sendNotification",
+        AgentTier::Plan,
+        "/api/notify/notifications",
+    ),
     (
         "GET",
         "/{slug}/api/notify/email-messages",
@@ -442,11 +470,17 @@ impl Api {
                 part.into(),
             )]))
         })?;
+        let tenant_brand =
+            template::Brand::checked(brand.logo_url.as_deref(), brand.primary_color.as_deref())
+                .named(brand.name.as_deref());
         Ok(Prepared {
             locale: variant.locale.clone(),
             version: variant.version,
             rendered,
             bulk: !variant.transactional,
+            channels: variant.channels.clone(),
+            category: variant.category.clone(),
+            brand: tenant_brand,
         })
     }
     /// The suppression that stops a message to `recipient` (kn-dev spec p5/13 C3): core's
@@ -478,6 +512,12 @@ pub(crate) struct Prepared {
     pub rendered: template::Rendered,
     /// The variant is `transactional: false` (kn-dev spec p5/13 C2).
     pub bulk: bool,
+    /// The variant's per-channel part sources (kn-dev spec p10/13 R9).
+    pub channels: Option<Value>,
+    /// The variant's explicit category (R13).
+    pub category: Option<String>,
+    /// The checked brand every channel part renders with (R12).
+    pub brand: template::Brand,
 }
 pub(crate) struct Caller {
     pub(crate) tenant_id: TenantId,
@@ -614,6 +654,42 @@ pub fn public(state: Arc<Api>) -> Routes {
         .delete_api(push::api::DEVICE, &NONE, push::api::delete_device)
         .post_api(push::api::MESSAGES, &NONE, push::api::send)
         .get_api(push::api::MESSAGE, &NONE, push::api::get_message)
+        // Channels (kn-dev spec p10/13; kn-protocol `openapi/notify/{notifications,deliveries,inbox}.yaml`).
+        .post_api(
+            notifications::api::NOTIFICATIONS,
+            &NONE,
+            notifications::api::send,
+        )
+        .get_api(
+            notifications::api::DELIVERIES,
+            &NONE,
+            notifications::api::list_deliveries,
+        )
+        .get_api(
+            notifications::api::DELIVERY,
+            &NONE,
+            notifications::api::get_delivery,
+        )
+        .post_api(
+            notifications::api::INBOX_READS,
+            &NONE,
+            notifications::api::inbox_reads,
+        )
+        .get_api(
+            notifications::api::CHANNEL_USAGE,
+            &NONE,
+            notifications::api::channel_usage,
+        )
+        .post_api(
+            notifications::api::VERIFICATIONS,
+            &NONE,
+            notifications::api::start_verification,
+        )
+        .patch_api(
+            notifications::api::VERIFICATION,
+            &NONE,
+            notifications::api::confirm_verification,
+        )
         .get_api("/{slug}/api/notify", &NONE, missing)
         .post_api("/{slug}/api/notify", &NONE, missing)
         .patch_api("/{slug}/api/notify", &NONE, missing)
@@ -645,6 +721,9 @@ pub fn modules(state: Arc<Api>) -> Routes {
         .post(JOB_PATH, job_retention)
         .post(ports::PATH, port_send)
         .post(ports::STATUSES_PATH, port_statuses)
+        .post(notifications::ops::ACTION_PATH, action_notify)
+        .post(ports::NOTIFY_PATH, port_notify)
+        .post(ports::REPORT_PATH, port_report)
         .post(CREDENTIAL_TEST_PATH, credential_test)
         .with_state(state)
 }
@@ -665,6 +744,12 @@ pub fn modules_router(state: Arc<Api>) -> axum::Router {
         .route(JOB_PATH, axum::routing::post(job_retention))
         .route(ports::PATH, axum::routing::post(port_send))
         .route(ports::STATUSES_PATH, axum::routing::post(port_statuses))
+        .route(
+            notifications::ops::ACTION_PATH,
+            axum::routing::post(action_notify),
+        )
+        .route(ports::NOTIFY_PATH, axum::routing::post(port_notify))
+        .route(ports::REPORT_PATH, axum::routing::post(port_report))
         .route(CREDENTIAL_TEST_PATH, axum::routing::post(credential_test))
         .with_state(state)
 }
@@ -781,6 +866,7 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
             version,
             rendered,
             bulk,
+            ..
         } = api
             .render(&input, &caller.tenant, &caller.values, false)
             .await?;
@@ -952,6 +1038,89 @@ async fn action_email(State(api): State<Arc<Api>>, request: Request) -> Response
         let answer = tokio::time::timeout(call.deadline, api.email(&tenant, &call, actor))
             .await
             .map_err(|_| unavailable())??;
+        Ok::<_, ApiError>((StatusCode::OK, axum::Json(answer)).into_response())
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(failure) => internal_error(&context, failure),
+    }
+}
+/// The action `notify` (kn-dev spec p10/13 R27): one task visit of `kn-notify.notify`.
+async fn action_notify(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, bytes, call) = match api.module_call(request).await {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
+    let context = context(&parts, "");
+    let Some((tenant, actor)) = tenant_of(call) else {
+        return module_calls::Refused::Unauthorized.into_response();
+    };
+    let result = async {
+        let call = tools::Call::parse(&bytes)?;
+        drop(bytes);
+        let answer = tokio::time::timeout(
+            call.deadline,
+            notifications::ops::action(&api, &tenant, &call, actor),
+        )
+        .await
+        .map_err(|_| unavailable())??;
+        Ok::<_, ApiError>((StatusCode::OK, axum::Json(answer)).into_response())
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(failure) => internal_error(&context, failure),
+    }
+}
+/// The port `kn-notify.send`'s `notify` (version 4, kn-dev spec p10/13 R27).
+async fn port_notify(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, bytes, call) = match api.module_call(request).await {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
+    let context = context(&parts, "");
+    let parsed = ports::Call::parse_notify(&bytes, &call);
+    drop(bytes);
+    let Some((tenant, sent_by)) = tenant_of(call) else {
+        return module_calls::Refused::Unauthorized.into_response();
+    };
+    let result = async {
+        let call = parsed?;
+        let answer = tokio::time::timeout(
+            call.deadline,
+            notifications::ops::port_notify(&api, &tenant, &call, sent_by),
+        )
+        .await
+        .map_err(|_| unavailable())??;
+        Ok::<_, ApiError>((StatusCode::OK, axum::Json(answer)).into_response())
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(failure) => internal_error(&context, failure),
+    }
+}
+/// The port `kn-notify.deliveries`' `report` (R46).
+async fn port_report(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, bytes, call) = match api.module_call(request).await {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
+    let context = context(&parts, "");
+    let parsed = ports::Call::parse_report(&bytes, &call);
+    drop(bytes);
+    let Some((tenant, _)) = tenant_of(call) else {
+        return module_calls::Refused::Unauthorized.into_response();
+    };
+    let result = async {
+        let call = parsed?;
+        let answer = tokio::time::timeout(
+            call.deadline,
+            notifications::ops::report(&api, &tenant, &call),
+        )
+        .await
+        .map_err(|_| unavailable())??;
         Ok::<_, ApiError>((StatusCode::OK, axum::Json(answer)).into_response())
     }
     .await;
@@ -1205,6 +1374,7 @@ impl Api {
             version,
             rendered,
             bulk,
+            ..
         } = match self.render(&input.send, tenant, &values, true).await {
             Ok(rendered) => rendered,
             Err(refused) => {

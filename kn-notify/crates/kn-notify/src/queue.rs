@@ -17,6 +17,8 @@ pub const NAME: &str = "KN_NOTIFY";
 pub const CONSUMER: &str = "kn-notify-delivery";
 /// The push consumer (kn-dev spec p8/02 R52), on `kn.notify.push.queued.*` only.
 pub const PUSH_CONSUMER: &str = "kn-notify-push";
+/// The channel consumer (kn-dev spec p10/13 R26), on `kn.notify.channel.queued.*` only.
+pub const CHANNEL_CONSUMER: &str = "kn-notify-channels";
 /// Tenant-check declaration only. Generic stream provisioning imposes a nonzero retention
 /// age and Limits retention; this module intentionally uses its own WorkQueue configuration.
 pub const DECL: StreamDecl = StreamDecl {
@@ -25,6 +27,7 @@ pub const DECL: StreamDecl = StreamDecl {
     tenancy: &[
         ("kn.notify.email.queued.*", Tenancy::Tenant),
         ("kn.notify.push.queued.*", Tenancy::Tenant),
+        ("kn.notify.channel.queued.*", Tenancy::Tenant),
     ],
     max_age: Duration::ZERO,
     duplicate_window: MIN_DUPLICATE_WINDOW,
@@ -125,6 +128,13 @@ pub async fn push_consumer(
 ) -> Result<jetstream::consumer::Consumer<pull::Config>, Error> {
     durable(js, lease, PUSH_CONSUMER, "kn.notify.push.queued.*").await
 }
+/// The channel consumer: the same explicit-ack, unlimited-delivery shape as mail's.
+pub async fn channel_consumer(
+    js: &jetstream::Context,
+    lease: Duration,
+) -> Result<jetstream::consumer::Consumer<pull::Config>, Error> {
+    durable(js, lease, CHANNEL_CONSUMER, "kn.notify.channel.queued.*").await
+}
 async fn durable(
     js: &jetstream::Context,
     lease: Duration,
@@ -182,6 +192,22 @@ pub fn decode_push(
         crate::push::store::QUEUED,
     )
     .filter(|(_, queued): &(TenantId, crate::push::store::Queued)| !queued.push_id.is_nil())
+}
+/// A channel work message (kn-dev spec p10/13 R26), checked like mail's.
+pub fn decode_channel(
+    subject: &str,
+    tenant_header: Option<&str>,
+    node_header: Option<&str>,
+    payload: &[u8],
+) -> Option<(TenantId, crate::notifications::Queued)> {
+    decode_as(
+        subject,
+        tenant_header,
+        node_header,
+        payload,
+        crate::notifications::QUEUED,
+    )
+    .filter(|(_, queued): &(TenantId, crate::notifications::Queued)| !queued.delivery_id.is_nil())
 }
 fn decode_as<T: serde::de::DeserializeOwned>(
     subject: &str,

@@ -557,18 +557,46 @@ async fn notify_schema_follows_the_conventions(pool: PgPoolOptions, connect: PgC
     ));
     // The push tables stamp rows with `clock_timestamp()`, not the transaction's `now()`
     // (migration 0009): a device registered and a message queued in one transaction keep their order.
-    for table in ["notify.push_device", "notify.push_message"] {
+    for table in [
+        "notify.push_device",
+        "notify.push_message",
+        "notify.channel_message",
+    ] {
         exceptions.push(kn_db::testing::Exception::new(
             table,
             kn_db::testing::Convention::Types,
             "created_at defaults to clock_timestamp() (migration 0009)",
         ));
     }
+    // Kn-dev spec p10/13: the tenant-wide counters, idempotency answers and verification codes
+    // have no node (they never reach a node-bound read) and stamp `clock_timestamp()`.
+    for table in [
+        "notify.channel_usage",
+        "notify.notification_send",
+        "notify.destination_verification",
+    ] {
+        for convention in [
+            kn_db::testing::Convention::Types,
+            kn_db::testing::Convention::TreeScoped,
+        ] {
+            exceptions.push(kn_db::testing::Exception::new(
+                table,
+                convention,
+                "tenant-wide channel bookkeeping, root-bound, no node (kn-dev spec p10/13 R49, R51)",
+            ));
+        }
+    }
+    exceptions.push(kn_db::testing::Exception::new(
+        "notify.channel_usage",
+        kn_db::testing::Convention::Ids,
+        "keyed by (channel, span, window), counters not entities (kn-dev spec p10/13 R49)",
+    ));
     // Kn-dev spec p9/03 R12, R38: kn-notify's own tables, read and written root-bound.
     for table in [
         "notify.email_message",
         "notify.push_device",
         "notify.push_message",
+        "notify.channel_message",
     ] {
         exceptions.push(kn_db::testing::Exception::new(
             table,

@@ -684,7 +684,9 @@ mod tests {
         let definitions = definitions();
         // 22, kn-dev spec p5/12 Annex A's six relay settings, p5/13's seven feedback ones and
         // p8/02 R52's four push ones.
-        assert_eq!(definitions.len(), 39);
+        // Plus p10/13's channel, quiet-hours, sms, inbox, deliveries, destinations, fcm,
+        // idempotency and provider settings.
+        assert_eq!(definitions.len(), 81);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")
