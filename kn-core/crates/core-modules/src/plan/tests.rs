@@ -1334,8 +1334,13 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
             "CUSTOMIZE_APPLICATION",
             "MANAGE_WORKFLOWS",
             "GENERATE_DOCUMENTS",
+            "VIEW_ANALYTICS",
+            "RUN_CALCULATIONS",
+            "VIEW_CONNECTOR_LOG",
             "VIEW_CREDENTIALS",
+            "VIEW_ALL_DATA",
             "VIEW_NODE_USAGE",
+            "VIEW_NOTIFICATION_LOG",
             "VIEW_EMAIL_LOG",
             "SEND_EMAIL",
             "KN_FILES__USE",
@@ -1350,6 +1355,8 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
         "GENERATE_DOCUMENTS",
         "VIEW_CREDENTIALS",
         "VIEW_NODE_USAGE",
+        "VIEW_CONNECTOR_LOG",
+        "VIEW_NOTIFICATION_LOG",
         "SEND_EMAIL",
         "KN_FILES__USE",
     ];
@@ -1379,7 +1386,7 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
         Vec::new()
     );
     let mut caller = core_authz::access::Inputs::default();
-    let refused = delegated_findings(grants::bound_delegated(
+    let mut refused = delegated_findings(grants::bound_delegated(
         &delegated,
         &catalog,
         &grants::Owned::default(),
@@ -1391,6 +1398,7 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
         .map(|pointer| ("CONSENT_EXCEEDS_CALLER".to_owned(), Some(pointer)))
         .collect();
     expected.sort();
+    refused.sort();
     assert_eq!(refused, expected);
     caller.grants.held = delegated
         .system
