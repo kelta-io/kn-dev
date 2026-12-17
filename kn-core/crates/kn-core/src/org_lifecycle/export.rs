@@ -479,7 +479,17 @@ impl Export {
         let Some(collection) = content.collection() else {
             return self.documents_page(tx, identity, &slug, ids).await;
         };
-        let joined = ids.iter().map(Uuid::to_string).collect::<Vec<_>>().join(",");
+        let resolved = self
+            .records
+            .engine()
+            .resolve(tx, collection, core_query::Fresh::Registry)
+            .await
+            .map_err(core_api::ApiError::from)?;
+        let joined = ids
+            .iter()
+            .map(|id| resolved.collection.prefixes.wire(collection, &id.to_string()))
+            .collect::<Vec<_>>()
+            .join(",");
         let params = vec![
             ("filter[id][in]".to_owned(), joined),
             ("sort".to_owned(), "id".to_owned()),
@@ -509,12 +519,6 @@ impl Export {
             }
         }
         // R33: the fields the requester's read leaves out.
-        let resolved = self
-            .records
-            .engine()
-            .resolve(tx, collection, core_query::Fresh::Registry)
-            .await
-            .map_err(core_api::ApiError::from)?;
         let hidden =
             match core_api::records::reader_projection(&self.records, identity, tx, &resolved.collection).await? {
                 Some(projection) if !rows.is_empty() => {

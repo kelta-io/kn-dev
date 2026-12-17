@@ -199,11 +199,19 @@ impl Prepared for Ready<'_> {
 }
 
 impl Ready<'_> {
+    fn node_id(&self, text: Option<&str>, member: &str) -> Result<Uuid, FlowError> {
+        let text = text.ok_or_else(|| invalid_parameters(member))?;
+        self.records
+            .stored_id(ORG_NODES, text)
+            .or_else(|| Uuid::try_parse(text).ok())
+            .ok_or_else(|| FlowError::new(NOT_FOUND, format!("{member} names no org node")))
+    }
+
     /// R20: R7–R15 as the run's identity; the template by its key.
     async fn provision(&self, tx: &mut TenantTx<'_>) -> Result<StepAnswer, FlowError> {
         let text = |member: &str| self.parameters.get(member).and_then(Value::as_str);
         let key = text("template").ok_or_else(|| invalid_parameters("template"))?;
-        let parent = uuid(text("parent"), "parent")?;
+        let parent = self.node_id(text("parent"), "parent")?;
         let template: Option<Uuid> = sqlx::query_scalar(TEMPLATE_BY_KEY)
             .bind(tx.tenant().as_uuid())
             .bind(key)
@@ -255,8 +263,9 @@ impl Ready<'_> {
 
     /// R20: a status `PATCH` of the node through the record entry.
     async fn status(&self, tx: &mut TenantTx<'_>, to: &str) -> Result<StepAnswer, FlowError> {
-        let node = uuid(self.parameters.get("node").and_then(Value::as_str), "node")?;
-        let document = json!({"data": {"type": ORG_NODES, "id": node.to_string(), "attributes": {"status": to}}});
+        let node = self.node_id(self.parameters.get("node").and_then(Value::as_str), "node")?;
+        let wire_id = self.records.wire_id(ORG_NODES, node);
+        let document = json!({"data": {"type": ORG_NODES, "id": wire_id, "attributes": {"status": to}}});
         let answer = entry::composed_update(
             self.records,
             &self.identity,
@@ -269,7 +278,7 @@ impl Ready<'_> {
                 body: Bytes::from(document.to_string()),
                 request: self.root_run,
             },
-            &node.to_string(),
+            &wire_id,
         )
         .await
         .map_err(|error| refusal(&ApiError::from(error)))?;
@@ -287,7 +296,7 @@ impl Ready<'_> {
 
     /// R20, R22, R23: only at the root, never as a `runAs`; the start as the run's identity.
     async fn offboard(&self, tx: &mut TenantTx<'_>) -> Result<StepAnswer, FlowError> {
-        let node = uuid(self.parameters.get("node").and_then(Value::as_str), "node")?;
+        let node = self.node_id(self.parameters.get("node").and_then(Value::as_str), "node")?;
         if !tx.is_root() {
             return Err(FlowError::new(
                 FORBIDDEN,
@@ -320,12 +329,6 @@ impl Ready<'_> {
 
 fn invalid_parameters(member: &str) -> FlowError {
     FlowError::new(errors::PARAMETERS_INVALID, format!("the parameters need {member}"))
-}
-
-/// A parameter that must be a UUID: none is invalid, another text names no node.
-fn uuid(text: Option<&str>, member: &str) -> Result<Uuid, FlowError> {
-    let text = text.ok_or_else(|| invalid_parameters(member))?;
-    Uuid::parse_str(text).map_err(|_| FlowError::new(NOT_FOUND, format!("{member} names no org node")))
 }
 
 fn busy() -> FlowError {

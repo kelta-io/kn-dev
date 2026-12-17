@@ -1391,7 +1391,7 @@
           },
           "parent": {
             "type": "string",
-            "minLength": 36,
+            "minLength": 26,
             "maxLength": 36,
             "description": "The new node's parent, within the run's reach."
           },
@@ -1487,7 +1487,7 @@
         "properties": {
           "node": {
             "type": "string",
-            "minLength": 36,
+            "minLength": 26,
             "maxLength": 36,
             "description": "The node to suspend."
           }
@@ -1555,7 +1555,7 @@
         "properties": {
           "node": {
             "type": "string",
-            "minLength": 36,
+            "minLength": 26,
             "maxLength": 36,
             "description": "The node to resume."
           }
@@ -1623,7 +1623,7 @@
         "properties": {
           "node": {
             "type": "string",
-            "minLength": 36,
+            "minLength": 26,
             "maxLength": 36,
             "description": "The suspended node to offboard."
           }

@@ -626,6 +626,7 @@ impl Engine {
             }
             let mut collection = collection.clone();
             collection.authorization_version = authorized.as_ref().map(|snapshot| snapshot.version);
+            collection.prefixes = Arc::new(self.prefixes_of(tx.tenant(), registry, None));
             return Ok(Resolved {
                 collection,
                 definition: None,
@@ -673,7 +674,7 @@ impl Engine {
         }
         // Kn-dev spec p10/09 R10, R14, R15: every collection's wire id prefix, as the tenant's
         // registry holds them; the collection's own is the one just read.
-        collection.prefixes = Arc::new(self.prefixes_of(tx.tenant(), registry, &user));
+        collection.prefixes = Arc::new(self.prefixes_of(tx.tenant(), registry, Some(&user)));
         Ok(Resolved {
             collection,
             definition: Some(Definition {
@@ -708,7 +709,7 @@ impl Engine {
         &self,
         tenant: kn_db::TenantId,
         registry: &core_model::SystemCollectionRegistry,
-        own: &UserCollection,
+        own: Option<&UserCollection>,
     ) -> core_model::Prefixes {
         let mut table = (**registry.prefixes()).clone();
         let snapshot = self.users.snapshot();
@@ -717,7 +718,9 @@ impl Engine {
                 table.insert(&user.name, prefix);
             }
         }
-        if let Some(prefix) = own.id_prefix.as_deref() {
+        if let Some(own) = own
+            && let Some(prefix) = own.id_prefix.as_deref()
+        {
             table.insert(&own.name, prefix);
         }
         table

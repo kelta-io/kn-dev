@@ -76529,7 +76529,7 @@
               "parent": {
                 "description": "The new node's parent, within the run's reach.",
                 "maxLength": 36,
-                "minLength": 36,
+                "minLength": 26,
                 "type": "string"
               },
               "template": {
@@ -76621,7 +76621,7 @@
               "node": {
                 "description": "The node to suspend.",
                 "maxLength": 36,
-                "minLength": 36,
+                "minLength": 26,
                 "type": "string"
               }
             },
@@ -76689,7 +76689,7 @@
               "node": {
                 "description": "The node to resume.",
                 "maxLength": 36,
-                "minLength": 36,
+                "minLength": 26,
                 "type": "string"
               }
             },
@@ -76757,7 +76757,7 @@
               "node": {
                 "description": "The suspended node to offboard.",
                 "maxLength": 36,
-                "minLength": 36,
+                "minLength": 26,
                 "type": "string"
               }
             },

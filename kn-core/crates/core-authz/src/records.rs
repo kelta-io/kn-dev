@@ -2239,7 +2239,16 @@ impl AccessHook for CedarPermission {
                         return Err(deny("not-tenant-tx"));
                     };
                     let input = context.pipeline.input_only(crate::flow_launch::FLOW_RUNS);
-                    crate::flow_launch::decide(tenant_tx, principal, &reach, body, input, cap).await?;
+                    crate::flow_launch::decide(
+                        tenant_tx,
+                        principal,
+                        &reach,
+                        body,
+                        input,
+                        &context.collection.prefixes,
+                        cap,
+                    )
+                    .await?;
                     // The run's own hooks go on; a launch names no reference a member hangs on.
                     return Ok(());
                 }

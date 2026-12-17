@@ -389,7 +389,8 @@ async fn audits_provisioned(pool: PgPoolOptions, connect: PgConnectOptions) {
     );
     let (status, answer) = h.provision_as_admin(body).await;
     assert_eq!(status, StatusCode::CREATED, "{answer}");
-    let node = crate::testing::parse_any(answer["data"]["id"].as_str().unwrap()).unwrap();
+    let node_id = answer["data"]["id"].as_str().unwrap();
+    let node = crate::testing::parse_any(node_id).unwrap();
     assert_eq!(answer["data"]["attributes"], json!({"seedCount": 2, "settingCount": 1}));
     let events = h.events("org-node.provisioned").await;
     assert_eq!(events.len(), 1);
@@ -398,11 +399,13 @@ async fn audits_provisioned(pool: PgPoolOptions, connect: PgConnectOptions) {
         json!({"template": "audited", "parent": h.b.uuid(), "seedCount": 2, "settingCount": 1, "invited": true})
     );
     let first = core_org_tree::templates::seed_id(node, "tasks", "first");
+    let prefixes = core_model::Prefixes::of([("tasks", crate::testing::test_prefix("tasks").as_str())]);
+    let first = prefixes.wire("tasks", &first.to_string());
     let (status, seed) = h.get(&api_path(&h.b, &format!("tasks/{first}")), &h.b, h.b.admin).await;
     assert_eq!(status, StatusCode::OK, "{seed}");
     assert_eq!(
         seed["data"]["relationships"]["orgNode"]["data"]["id"],
-        json!(node.to_string()),
+        json!(node_id),
         "{seed}"
     );
 }
@@ -447,6 +450,8 @@ async fn a_seed_reference_is_served_and_provisioned(pool: PgPoolOptions, connect
     let node = crate::testing::parse_any(answer["data"]["id"].as_str().unwrap()).unwrap();
     let first = core_org_tree::templates::seed_id(node, "tasks", "first");
     let second = core_org_tree::templates::seed_id(node, "tasks", "second");
+    let prefixes = core_model::Prefixes::of([("tasks", crate::testing::test_prefix("tasks").as_str())]);
+    let second = prefixes.wire("tasks", &second.to_string());
     let (status, record) = h
         .get(&api_path(&h.b, &format!("tasks/{second}")), &h.b, h.b.admin)
         .await;
