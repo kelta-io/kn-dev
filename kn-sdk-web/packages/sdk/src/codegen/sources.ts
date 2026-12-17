@@ -96,6 +96,14 @@ export function schemasFromOpenApiDocument(document: unknown): CollectionSchemaI
 }
 /** The tenant OpenAPI document of `client`'s workspace, as collection schemas. */
 export async function schemasFromOpenApi(client: ApiClient): Promise<CollectionSchemaInput[]> {
-  const response = await client.get<unknown>('/api/openapi.json');
-  return schemasFromOpenApiDocument(response.data);
+  // The document is not JSON:API: it answers `application/vnd.oai.openapi+json;version=3.1.0`, so
+  // it is a file read, whose `2xx` media type is checked.
+  const answer = await client.download('/api/openapi.json', { accept: 'application/vnd.oai.openapi+json' });
+  let document: unknown;
+  try {
+    document = JSON.parse(await answer.blob.text());
+  } catch {
+    throw new TypeError('The OpenAPI document is not JSON');
+  }
+  return schemasFromOpenApiDocument(document);
 }

@@ -66,7 +66,10 @@ export async function main(
     }
   }
   try {
-    const inputs = client === undefined ? await schemasFromDir(directory ?? '') : await (fromOpenApi ? schemasFromOpenApi(client) : schemasFromApi(client));
+    const inputs =
+      client === undefined
+        ? await schemasFromDir(directory ?? '')
+        : await (fromOpenApi ? schemasFromOpenApi(client) : schemasFromApi(client));
     const generated = generateTypes(inputs);
     if (check) {
       let current: string | undefined;

@@ -4,12 +4,12 @@
  * analytics-schemas: c101cd775b4cf45bb96385ca3c532a4ca5d790cbb3de44f3ca765a033a4f892c
  * apis: 7cb618e3063fd2c95b0ec391e3cc922c0c7b1042e050ca099934ed4c648c488b
  * approval-processes: ffd5bef2d314b6ca14eeb15948640a2c9a3aa0001630abe09224980d34b17adb
- * auth-methods: 1e2673a4af2a562d50d9aa14b073b434a4f10dd7948501129c69faf2d432fee4
+ * auth-methods: 0411aedd7dc93c7c34cb1b13c91c87ec640b9989b55706a2d72ddb5974576b26
  * calculation-kinds: 8043d8d4051492de14036635e9d24690ae1a8b5e5dd3556b961d3b118498b8ff
  * channel-providers: 111ba0d91eca0baf9a91eff04f383fd8bb2d996cbdd6a6e2319567348e39efc8
- * collections: cf277c8c9473249b25593961ad32f5820598784279f72f51fd84226e7326a153
- * components: b060debce9635f16f370bdceef72d9bd77e4ca8547b6285cf9f1bc3751623c21
- * connected-apps: 4f0ac376a989aef8d8fb74e698fac5875efa7c165d19ef8185e3cf0afc4c097e
+ * collections: 5fed7b291258a9608712512bbca8949a324e898871fb8e85445df95a1a11e663
+ * components: a183059e887d5134f7caca427ce6921ccca90ef4a435945ee93f0be12ace0b87
+ * connected-apps: 90e343a686bc90768f30c64250c6acf75109383321b41713614b6ac98956767f
  * connectors: 2cc43550a691d39dcfd9703c5da058ba252f5f510265f5bd6e61c40ef507a70e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
@@ -22,7 +22,7 @@
  * erasure-rules: dcfff5d60392492625044c1b9a0c74989539ba21f18b7afd80efbcd24225ddf0
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
  * field-types: c80c91600271eabd3336c62e8d4f886751fab73a7c4c40c57b3a3b0884a672d6
- * fields: ac37ad4a10dc6370b929b16825480b14635e076b9c10076cbcbf18c44de7cd1f
+ * fields: 6b8839df06729a172a0fe3f954abba59bc68a49cb31935bc7876080547586749
  * flow-tools: 7c4653564da97e995d1c55e59a2ca273bd1ef39b7dc15fa7bfc18666f8c1bc79
  * flows: 46985b46300011356b183245a3108bca56d2912b39d981278d8a75a02803ff1b
  * global-picklists: bf57b5b4de95560864ebd4602dd04597ddb3d8895eff86f4ba04a4d73f39e735
@@ -39,7 +39,7 @@
  * node-quotas: 6fddff336b3cb6df27431510f39e6edbf5910c5f1a16ea4882c639c1b71b20e4
  * notification-categories: 0a09da70b384eda974e97aeb2d405bb81af2a6811d0cc8792a3695e23c7c6616
  * notification-channels: d5f09c3eb3573f76df13f08cebeddd29157944f1f0803b3eebba686bcac5fa8f
- * oidc-providers: 69469d38413e1b2d22bad721bf1298f240f0b4d92345b175478e44ade48a0d27
+ * oidc-providers: c4c95d919025d5f428fcea68f6b0a98c5ef27b3a7f5667d7c8044ec78cf6bc10
  * org-node-templates: e845b83b7d87a5c9f067f14d51203d116368b734e95029ab0793e2e6ac73561f
  * org-node-types: a4868477624f20568e6b8ff088e50f0e52868dd903e00d918be94c0fc2a455ce
  * permissions: 80173867c66cc679835fdcd7c0d9f742bf4cbd3c61b17a1c847d3c7d53aaa32f
@@ -1337,6 +1337,12 @@ export interface CollectionsAttributes {
    */
   readonly icon: string | null;
   /**
+   * deprecated
+   * Whether the collection is deprecated: its operations are marked deprecated in the tenant's OpenAPI document and the definition serves the flag. Nothing else changes.
+   * @default false
+   */
+  readonly deprecated: boolean | null;
+  /**
    * treeScope
    * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
    * @default "node"
@@ -1493,6 +1499,12 @@ export interface CollectionsCreate {
    */
     readonly icon?: string | null;
   /**
+   * deprecated
+   * Whether the collection is deprecated: its operations are marked deprecated in the tenant's OpenAPI document and the definition serves the flag. Nothing else changes.
+   * @default false
+   */
+    readonly deprecated?: boolean | null;
+  /**
    * treeScope
    * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
    * @default "node"
@@ -1619,6 +1631,12 @@ export interface CollectionsUpdate {
    * @maxLength 50
    */
     readonly icon?: string | null;
+  /**
+   * deprecated
+   * Whether the collection is deprecated: its operations are marked deprecated in the tenant's OpenAPI document and the definition serves the flag. Nothing else changes.
+   * @default false
+   */
+    readonly deprecated?: boolean | null;
   /**
    * treeScope
    * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
@@ -1927,6 +1945,51 @@ export interface ConnectedAppsAttributes {
    */
   readonly initiateLoginUri: string | null;
   /**
+   * firstParty
+   * The tenant builds and runs this app (kn-dev spec p10/15 R1): its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session.
+   * @default false
+   */
+  readonly firstParty: boolean | null;
+  /**
+   * requireDpop
+   * The app's code is redeemed and its refresh token used with a DPoP proof of one device key (kn-dev spec p10/15 R2, p8/03 R4-R9). Needs a public app with authorization_code and refresh_token.
+   * @default false
+   */
+  readonly requireDpop: boolean | null;
+  /**
+   * browserSessionBound
+   * The app's grant records the browser session it came from (kn-dev spec p10/15 R3, p8/03 R11). false needs requireDpop: signing out of the browser then does not end the app.
+   * @default true
+   */
+  readonly browserSessionBound: boolean | null;
+  /**
+   * refreshIdleTimeoutSeconds
+   * The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's.
+   * @minimum 300
+   * @maximum 31536000
+   */
+  readonly refreshIdleTimeoutSeconds: number | null;
+  /**
+   * refreshMaxAgeSeconds
+   * The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's.
+   * @minimum 300
+   * @maximum 31536000
+   */
+  readonly refreshMaxAgeSeconds: number | null;
+  /**
+   * realtime
+   * The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session.
+   * @default false
+   */
+  readonly realtime: boolean | null;
+  /**
+   * rateLimitPerMinute
+   * Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.
+   * @minimum 1
+   * @maximum 1000000
+   */
+  readonly rateLimitPerMinute: number | null;
+  /**
    * clientId
    * The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree.
    * @readOnly true
@@ -2044,6 +2107,51 @@ export interface ConnectedAppsCreate {
    * @maxLength 2000
    */
     readonly initiateLoginUri?: string | null;
+  /**
+   * firstParty
+   * The tenant builds and runs this app (kn-dev spec p10/15 R1): its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session.
+   * @default false
+   */
+    readonly firstParty?: boolean | null;
+  /**
+   * requireDpop
+   * The app's code is redeemed and its refresh token used with a DPoP proof of one device key (kn-dev spec p10/15 R2, p8/03 R4-R9). Needs a public app with authorization_code and refresh_token.
+   * @default false
+   */
+    readonly requireDpop?: boolean | null;
+  /**
+   * browserSessionBound
+   * The app's grant records the browser session it came from (kn-dev spec p10/15 R3, p8/03 R11). false needs requireDpop: signing out of the browser then does not end the app.
+   * @default true
+   */
+    readonly browserSessionBound?: boolean | null;
+  /**
+   * refreshIdleTimeoutSeconds
+   * The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's.
+   * @minimum 300
+   * @maximum 31536000
+   */
+    readonly refreshIdleTimeoutSeconds?: number | null;
+  /**
+   * refreshMaxAgeSeconds
+   * The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's.
+   * @minimum 300
+   * @maximum 31536000
+   */
+    readonly refreshMaxAgeSeconds?: number | null;
+  /**
+   * realtime
+   * The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session.
+   * @default false
+   */
+    readonly realtime?: boolean | null;
+  /**
+   * rateLimitPerMinute
+   * Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.
+   * @minimum 1
+   * @maximum 1000000
+   */
+    readonly rateLimitPerMinute?: number | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -2135,6 +2243,51 @@ export interface ConnectedAppsUpdate {
    * @maxLength 2000
    */
     readonly initiateLoginUri?: string | null;
+  /**
+   * firstParty
+   * The tenant builds and runs this app (kn-dev spec p10/15 R1): its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session.
+   * @default false
+   */
+    readonly firstParty?: boolean | null;
+  /**
+   * requireDpop
+   * The app's code is redeemed and its refresh token used with a DPoP proof of one device key (kn-dev spec p10/15 R2, p8/03 R4-R9). Needs a public app with authorization_code and refresh_token.
+   * @default false
+   */
+    readonly requireDpop?: boolean | null;
+  /**
+   * browserSessionBound
+   * The app's grant records the browser session it came from (kn-dev spec p10/15 R3, p8/03 R11). false needs requireDpop: signing out of the browser then does not end the app.
+   * @default true
+   */
+    readonly browserSessionBound?: boolean | null;
+  /**
+   * refreshIdleTimeoutSeconds
+   * The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's.
+   * @minimum 300
+   * @maximum 31536000
+   */
+    readonly refreshIdleTimeoutSeconds?: number | null;
+  /**
+   * refreshMaxAgeSeconds
+   * The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's.
+   * @minimum 300
+   * @maximum 31536000
+   */
+    readonly refreshMaxAgeSeconds?: number | null;
+  /**
+   * realtime
+   * The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session.
+   * @default false
+   */
+    readonly realtime?: boolean | null;
+  /**
+   * rateLimitPerMinute
+   * Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.
+   * @minimum 1
+   * @maximum 1000000
+   */
+    readonly rateLimitPerMinute?: number | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -4179,6 +4332,12 @@ export interface FieldsAttributes {
    */
   readonly trackHistory: boolean | null;
   /**
+   * deprecated
+   * Whether the field is deprecated: its property is marked deprecated in the tenant's OpenAPI document and the definition serves the flag. The API is unchanged.
+   * @default false
+   */
+  readonly deprecated: boolean | null;
+  /**
    * systemMaintained
    * Whether only flows and other internal paths may set or change the value; an API write that sets or changes it is rejected with 400.
    * @default false
@@ -4380,6 +4539,12 @@ export interface FieldsCreate {
    */
     readonly trackHistory?: boolean | null;
   /**
+   * deprecated
+   * Whether the field is deprecated: its property is marked deprecated in the tenant's OpenAPI document and the definition serves the flag. The API is unchanged.
+   * @default false
+   */
+    readonly deprecated?: boolean | null;
+  /**
    * systemMaintained
    * Whether only flows and other internal paths may set or change the value; an API write that sets or changes it is rejected with 400.
    * @default false
@@ -4566,6 +4731,12 @@ export interface FieldsUpdate {
    * @default false
    */
     readonly trackHistory?: boolean | null;
+  /**
+   * deprecated
+   * Whether the field is deprecated: its property is marked deprecated in the tenant's OpenAPI document and the definition serves the flag. The API is unchanged.
+   * @default false
+   */
+    readonly deprecated?: boolean | null;
   /**
    * systemMaintained
    * Whether only flows and other internal paths may set or change the value; an API write that sets or changes it is rejected with 400.
@@ -7663,6 +7834,31 @@ export interface OidcProvidersAttributes {
    */
   readonly provisioning: NonNullable<JsonValue> | null;
   /**
+   * activatePending
+   * Kn-dev spec p10/14 R1: an unlinked identity whose verified email equals the email of exactly one PENDING_ACTIVATION user links to it and activates it at the first sign-in through this provider. Needs linkRule verified-email (OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL).
+   * @default false
+   */
+  readonly activatePending: boolean | null;
+  /**
+   * acrValues
+   * Kn-dev spec p10/14 R15: 0-5 unique strings of 1-255 characters, sent space-joined as acr_values at every start. A constant of the provider: nothing of the pending request's own acr_values reaches the provider.
+   * @default []
+   */
+  readonly acrValues: NonNullable<JsonValue> | null;
+  /**
+   * backchannelLogout
+   * Kn-dev spec p10/14 R18: whether the provider may end this tenant's sessions of its identities with an OpenID Connect Back-Channel Logout token posted to backchannelLogoutUri.
+   * @default false
+   */
+  readonly backchannelLogout: boolean | null;
+  /**
+   * sessionMaxAgeSeconds
+   * Kn-dev spec p10/14 R28: null (no cap) or 300-31536000. A session and refresh family opened through this provider end at most this long after they were opened (the earlier of this and the tenant's limit).
+   * @minimum 300
+   * @maximum 31536000
+   */
+  readonly sessionMaxAgeSeconds: number | null;
+  /**
    * discoveryStatus
    * The last discovery attempt's outcome. Written by discovery only.
    * @readOnly true
@@ -7723,6 +7919,20 @@ export interface OidcProvidersAttributes {
    * @default false
    */
   readonly issParameterSupported: boolean | null;
+  /**
+   * backchannelLogoutSupported
+   * The discovery document's backchannel_logout_supported.
+   * @readOnly true
+   * @default false
+   */
+  readonly backchannelLogoutSupported: boolean | null;
+  /**
+   * backchannelLogoutSessionSupported
+   * The discovery document's backchannel_logout_session_supported.
+   * @readOnly true
+   * @default false
+   */
+  readonly backchannelLogoutSessionSupported: boolean | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -7800,6 +8010,31 @@ export interface OidcProvidersCreate {
    * Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing.
    */
     readonly provisioning?: NonNullable<JsonValue> | null;
+  /**
+   * activatePending
+   * Kn-dev spec p10/14 R1: an unlinked identity whose verified email equals the email of exactly one PENDING_ACTIVATION user links to it and activates it at the first sign-in through this provider. Needs linkRule verified-email (OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL).
+   * @default false
+   */
+    readonly activatePending?: boolean | null;
+  /**
+   * acrValues
+   * Kn-dev spec p10/14 R15: 0-5 unique strings of 1-255 characters, sent space-joined as acr_values at every start. A constant of the provider: nothing of the pending request's own acr_values reaches the provider.
+   * @default []
+   */
+    readonly acrValues?: NonNullable<JsonValue> | null;
+  /**
+   * backchannelLogout
+   * Kn-dev spec p10/14 R18: whether the provider may end this tenant's sessions of its identities with an OpenID Connect Back-Channel Logout token posted to backchannelLogoutUri.
+   * @default false
+   */
+    readonly backchannelLogout?: boolean | null;
+  /**
+   * sessionMaxAgeSeconds
+   * Kn-dev spec p10/14 R28: null (no cap) or 300-31536000. A session and refresh family opened through this provider end at most this long after they were opened (the earlier of this and the tenant's limit).
+   * @minimum 300
+   * @maximum 31536000
+   */
+    readonly sessionMaxAgeSeconds?: number | null;
   };
   readonly relationships?: {
   /**
@@ -7863,6 +8098,31 @@ export interface OidcProvidersUpdate {
    * Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing.
    */
     readonly provisioning?: NonNullable<JsonValue> | null;
+  /**
+   * activatePending
+   * Kn-dev spec p10/14 R1: an unlinked identity whose verified email equals the email of exactly one PENDING_ACTIVATION user links to it and activates it at the first sign-in through this provider. Needs linkRule verified-email (OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL).
+   * @default false
+   */
+    readonly activatePending?: boolean | null;
+  /**
+   * acrValues
+   * Kn-dev spec p10/14 R15: 0-5 unique strings of 1-255 characters, sent space-joined as acr_values at every start. A constant of the provider: nothing of the pending request's own acr_values reaches the provider.
+   * @default []
+   */
+    readonly acrValues?: NonNullable<JsonValue> | null;
+  /**
+   * backchannelLogout
+   * Kn-dev spec p10/14 R18: whether the provider may end this tenant's sessions of its identities with an OpenID Connect Back-Channel Logout token posted to backchannelLogoutUri.
+   * @default false
+   */
+    readonly backchannelLogout?: boolean | null;
+  /**
+   * sessionMaxAgeSeconds
+   * Kn-dev spec p10/14 R28: null (no cap) or 300-31536000. A session and refresh family opened through this provider end at most this long after they were opened (the earlier of this and the tenant's limit).
+   * @minimum 300
+   * @maximum 31536000
+   */
+    readonly sessionMaxAgeSeconds?: number | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }

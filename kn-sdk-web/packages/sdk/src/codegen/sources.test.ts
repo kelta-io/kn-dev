@@ -141,6 +141,8 @@ describe('generator CLI', () => {
 });
 
 describe('tenant OpenAPI source (kn-dev spec p10/15 R24)', () => {
+  // What `GET /api/openapi.json` answers: not JSON:API, so a plain read of it is refused.
+  const OPENAPI = 'application/vnd.oai.openapi+json;version=3.1.0';
   const schema = {
     'x-kn-type': 'orders',
     type: 'object',
@@ -179,6 +181,53 @@ describe('tenant OpenAPI source (kn-dev spec p10/15 R24)', () => {
     expect(orders?.schemaHash).toBe(hash);
     expect(orders?.schema.properties).toEqual(schema.properties);
     expect(orders?.schema.$defs).toEqual(schema.$defs);
+  });
+  it('--from-openapi reads /api/openapi.json, writes the types and checks them (R24)', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const fetched = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(JSON.stringify(document), { headers: { 'Content-Type': OPENAPI } }));
+    const path = await directory();
+    const out = join(path, 'types.ts');
+    expect(await main(['--from-openapi', 'https://app.example/acme', '--out', out], { KN_TOKEN: 'secret' })).toBe(0);
+    expect(String(fetched.mock.calls[0]?.[0])).toContain('/acme/api/openapi.json');
+    expect(await readFile(out, 'utf8')).toContain('Orders');
+    expect(
+      await main(['--from-openapi', 'https://app.example/acme', '--out', out, '--check'], { KN_TOKEN: 'secret' }),
+    ).toBe(0);
+    await writeFile(out, 'stale');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(
+      await main(['--from-openapi', 'https://app.example/acme', '--out', out, '--check'], { KN_TOKEN: 'secret' }),
+    ).toBe(1);
+  });
+  it('--from-openapi is refused with --base-url or --schemas, with no token and with no output', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetched = vi.spyOn(globalThis, 'fetch');
+    const from = ['--from-openapi', 'https://app.example/acme'];
+    expect(await main([...from, '--base-url', 'https://app.example/acme', '--out', 'x.ts'], { KN_TOKEN: 't' })).toBe(2);
+    expect(await main([...from, '--schemas', 'dir', '--out', 'x.ts'], { KN_TOKEN: 't' })).toBe(2);
+    expect(await main([...from, '--out', 'x.ts'], {})).toBe(2);
+    expect(await main(from, { KN_TOKEN: 't' })).toBe(2);
+    expect(
+      await main([...from, '--from-openapi', 'https://other.example/acme', '--out', 'x.ts'], { KN_TOKEN: 't' }),
+    ).toBe(2);
+    expect(fetched).not.toHaveBeenCalled();
+  });
+  it('a document that is not the tenant OpenAPI one fails the run and never echoes the token', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () => new Response(JSON.stringify({ openapi: '3.1.0' }), { headers: { 'Content-Type': OPENAPI } }),
+    );
+    const path = await directory();
+    expect(
+      await main(['--from-openapi', 'https://app.example/acme', '--out', join(path, 'types.ts')], {
+        KN_TOKEN: 'test-only-token',
+      }),
+    ).toBe(1);
+    expect(logged.mock.calls.flat().join(' ')).toContain('components.schemas');
+    expect(logged.mock.calls.flat().join(' ')).not.toContain('test-only-token');
   });
   it('refuses a collection with no hash and a document with no schemas', () => {
     expect(() => schemasFromOpenApiDocument({})).toThrow('components.schemas');
