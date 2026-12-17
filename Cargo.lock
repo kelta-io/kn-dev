@@ -4370,6 +4370,7 @@ dependencies = [
  "core-settings",
  "futures",
  "html5ever",
+ "httpdate",
  "hyper",
  "hyper-util",
  "insta",

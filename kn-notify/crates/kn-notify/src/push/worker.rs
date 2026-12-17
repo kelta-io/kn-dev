@@ -54,6 +54,8 @@ pub struct Tally {
     pub delivered: i32,
     /// Retried later.
     pub temporary: u32,
+    /// The longest FCM Retry-After delay observed on a retryable response.
+    retry_after: Duration,
     /// Refused for good.
     pub rejected: u32,
     /// The vault refused the key (permanent).
@@ -271,6 +273,7 @@ impl Worker {
                 failure,
                 values.max_attempts(),
                 values.backoff(),
+                tally.retry_after,
             )
             .await
             .map_err(|_| Error::Storage)?
@@ -502,10 +505,15 @@ impl Worker {
                     }
                 },
             };
-            let (outcome, _retry_after) = client
+            let (outcome, retry_after) = client
                 .send(&base, &account.project_id, &access, &request, timeout)
                 .await;
             result = outcome;
+            if outcome == fcm::Outcome::Temporary
+                && let Some(delay) = retry_after
+            {
+                tally.retry_after = tally.retry_after.max(delay);
+            }
             if outcome == fcm::Outcome::TokenRefused {
                 client.drop_token(&target.app_id);
                 continue;

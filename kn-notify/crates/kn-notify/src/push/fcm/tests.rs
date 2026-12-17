@@ -67,6 +67,22 @@ fn answers_map_to_outcomes() {
     assert_eq!(outcome(418, b"not json"), Outcome::Rejected);
 }
 
+#[test]
+fn retry_after_accepts_a_delay_or_http_date_and_caps_the_wait() {
+    let now = httpdate::parse_http_date("Sun, 06 Nov 1994 08:49:00 GMT").unwrap();
+    assert_eq!(retry_delay(" 37 ", now), Some(Duration::from_secs(37)));
+    assert_eq!(
+        retry_delay("Sun, 06 Nov 1994 08:49:37 GMT", now),
+        Some(Duration::from_secs(37))
+    );
+    assert_eq!(retry_delay("86400", now), Some(Duration::from_secs(3600)));
+    assert_eq!(
+        retry_delay("Sun, 06 Nov 1994 08:48:59 GMT", now),
+        Some(Duration::ZERO)
+    );
+    assert_eq!(retry_delay("invalid", now), None);
+}
+
 /// R42: notification, data and Android options only; no variable or record data; the collapse key
 /// and the `tag` ride in `android`; the credential test asks for `validate_only`.
 #[test]

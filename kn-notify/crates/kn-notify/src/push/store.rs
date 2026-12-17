@@ -490,7 +490,7 @@ pub enum After {
 }
 
 /// Records a failed attempt: a permanent one, or the last, is `FAILED` with its parts cleared;
-/// else `QUEUED` after the backoff. `None` when the fence was lost.
+/// else `QUEUED` after the greater of the configured backoff and the provider delay. `None` when the fence was lost.
 pub async fn failed(
     tx: &mut TenantTx<'_>,
     id: Uuid,
@@ -498,6 +498,7 @@ pub async fn failed(
     failure: Failure,
     max_attempts: u32,
     base: Duration,
+    retry_after: Duration,
 ) -> Result<Option<After>, Error> {
     let tenant = tx.tenant().as_uuid();
     let attempt = u32::try_from(fence).map_err(|_| Error::Integrity)?;
@@ -506,7 +507,7 @@ pub async fn failed(
     } else if attempt >= max_attempts {
         After::Failed(Failure::AttemptsExhausted)
     } else {
-        After::Retry(backoff(base.as_secs(), attempt))
+        After::Retry(backoff(base.as_secs(), attempt).max(retry_after))
     };
     let changed = match after {
         After::Failed(reason) => sqlx::query("UPDATE notify.push_message SET status='FAILED',lease_until=NULL,last_error=$4,title=NULL,body=NULL WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
