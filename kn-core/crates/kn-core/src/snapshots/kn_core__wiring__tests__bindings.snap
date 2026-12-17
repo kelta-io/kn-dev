@@ -59,6 +59,7 @@ collections validator system-definition-guard
 collections validator owner-rules
 collections validator writable-by
 collections validator user-definitions
+collections validator lookup-refs
 collections validator node-quota-counted
 collections validator icon-check
 collections validator reference-guard
@@ -164,6 +165,7 @@ fields validator user-definitions
 fields validator formulas
 fields validator money
 fields validator lifecycle-options
+fields validator lookup-refs
 fields validator conditions
 fields validator derive
 fields validator value-display
