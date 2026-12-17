@@ -233,6 +233,12 @@
           ]
         },
         {
+          "collection": "defined-value-revalidation-results",
+          "actions": [
+            "read"
+          ]
+        },
+        {
           "collection": "document-assets",
           "actions": [
             "read"
