@@ -19,6 +19,7 @@ pub mod settings;
 pub mod sniff;
 pub mod store;
 pub mod sweep;
+pub mod wire;
 pub mod wiring;
 
 #[cfg(test)]

@@ -92,22 +92,38 @@ pub fn parse_as(body: &str, kind: &str) -> Result<Target, ErrorObject> {
         if name == "tenantId" && value.is_none() {
             continue;
         }
+        let prefix = if name == "userId" {
+            crate::wire::USER
+        } else {
+            crate::wire::TENANT
+        };
         if value
             .and_then(serde_json::Value::as_str)
-            .and_then(|value| Uuid::parse_str(value).ok())
+            .and_then(|value| crate::wire::stored(prefix, value))
             .is_none_or(|id| id.is_nil())
         {
-            return Err(
-                ErrorObject::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", "A nonnil UUID is required")
-                    .with_source(Source::Pointer(format!("/data/attributes/{name}"))),
-            );
+            return Err(ErrorObject::new(
+                StatusCode::BAD_REQUEST,
+                "INVALID_ID",
+                format!("A wire id with the prefix {prefix} is required"),
+            )
+            .with_source(Source::Pointer(format!("/data/attributes/{name}"))));
         }
     }
     let invalid = || {
         ErrorObject::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", "Invalid command payload")
             .with_source(Source::Pointer("/data/attributes".to_owned()))
     };
-    let request: Document = serde_json::from_str(body).map_err(|_| invalid())?;
+    // Kn-dev spec p10/09 R40: the ids are wire ids; the closed decoder reads the stored UUIDs.
+    let mut document: serde_json::Value = serde_json::from_str(body).map_err(|_| invalid())?;
+    for (name, prefix) in [("userId", crate::wire::USER), ("tenantId", crate::wire::TENANT)] {
+        if let Some(slot) = document.pointer_mut(&format!("/data/attributes/{name}"))
+            && let Some(id) = slot.as_str().and_then(|text| crate::wire::stored(prefix, text))
+        {
+            *slot = serde_json::Value::String(id.to_string());
+        }
+    }
+    let request: Document = serde_json::from_value(document).map_err(|_| invalid())?;
     if request.data.kind != kind {
         return Err(invalid());
     }

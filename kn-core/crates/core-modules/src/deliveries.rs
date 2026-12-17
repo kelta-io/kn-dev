@@ -134,16 +134,17 @@ pub fn stale(occurred_at: Timestamp, replayed_at: Option<Timestamp>, deliveries_
 /// The event of a delivery as the module receives it (`event-delivery.v1` `event`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
-    /// The envelope's `eventId`.
-    pub id: Uuid,
+    /// The envelope's `eventId`, as its wire id (kn-dev spec p10/09 R35).
+    pub id: String,
     /// Its `eventType`.
     pub event_type: String,
     /// Its `timestamp`.
     pub occurred_at: Timestamp,
-    /// Its `userId`.
-    pub user_id: Option<Uuid>,
-    /// Its `orgNodeId` (kn-dev spec p9/06 R40): the tenant's root for an event about no node.
-    pub org_node_id: Uuid,
+    /// Its `userId`, as a wire id.
+    pub user_id: Option<String>,
+    /// Its `orgNodeId` (kn-dev spec p9/06 R40): the tenant's root for an event about no node, as a
+    /// wire id.
+    pub org_node_id: String,
     /// The members after the common five: a record event's `record`, `change`, `changedFields`,
     /// `previous` and `payloadOmitted`, or a catalog event's `payload`.
     pub rest: serde_json::Map<String, Value>,
@@ -619,11 +620,11 @@ mod tests {
         let catalog = json!({"payload": {"invoiceId": "a"}});
         for (event_type, rest) in [("record.created", record), ("acc-billing.paid", catalog)] {
             let event = Event {
-                id: Uuid::now_v7(),
+                id: Uuid::now_v7().to_string(),
                 event_type: event_type.to_owned(),
                 occurred_at: Timestamp::now(),
                 user_id: None,
-                org_node_id: tenant.id().as_uuid(),
+                org_node_id: tenant.id().as_uuid().to_string(),
                 rest: rest.as_object().unwrap().clone(),
             };
             let attempt = Attempt {

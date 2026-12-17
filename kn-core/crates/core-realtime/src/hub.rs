@@ -888,7 +888,8 @@ where
         let text = protocol::record_changed(
             collection,
             event.change.as_str(),
-            &event.record_id,
+            // Kn-dev spec p10/09 R36: a frame carries the record's wire id.
+            &inner.engine.wire_id(tenant, collection, &event.record_id),
             &protocol::timestamp(event.timestamp),
         );
         let images = Images {

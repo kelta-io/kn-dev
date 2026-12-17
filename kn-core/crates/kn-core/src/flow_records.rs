@@ -225,9 +225,18 @@ fn matches(
 
 /// `$.trigger` and `$.record` of a run whose actor reads the collection through `projection`
 /// (C6): only fields it reads, none whose value an event lacks. `None`: the record's type and id.
-fn state(event: &Received, values: &Record, projection: Option<&ToolProjection>) -> (Value, Value) {
+fn state(
+    event: &Received,
+    collection: &core_model::Collection,
+    values: &Record,
+    projection: Option<&ToolProjection>,
+) -> (Value, Value) {
     let Some(projection) = projection else {
-        let record = json!({"type": event.change.collection, "id": event.change.record_id});
+        // Kn-dev spec p10/09 R37: the run state holds wire ids.
+        let wire = collection
+            .prefixes
+            .wire(collection.name(), &event.change.record_id.to_string());
+        let record = json!({"type": event.change.collection, "id": wire});
         return (
             runs::trigger(&event.change, &event.kind, &[], None, event.omitted),
             record,
@@ -371,7 +380,7 @@ impl FlowRecords {
                     let projection = record_tools::projection(&self.records, tenant, *user, *via, tx, &collection)
                         .await
                         .map_err(|error| refused(&error))?;
-                    state(event, &values, projection.as_ref())
+                    state(event, &collection, &values, projection.as_ref())
                 }
                 // C5, C7: a refused run keeps no state and names no field.
                 Acting::Refused { .. } => (

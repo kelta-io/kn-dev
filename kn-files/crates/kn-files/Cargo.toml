@@ -52,6 +52,7 @@ tower.workspace = true
 tracing.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
+kn-wire-id.workspace = true
 uuid.workspace = true
 uuid.features = ["serde", "v7"]
 

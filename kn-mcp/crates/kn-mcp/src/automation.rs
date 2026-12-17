@@ -75,9 +75,9 @@ pub const MAX_TITLE_CHARS: usize = 200;
 pub const MAX_DESCRIPTION_CHARS: usize = 2000;
 /// The pattern of an `idempotencyKey` (C4, C17).
 pub const IDEMPOTENCY_KEY_PATTERN: &str = "^[A-Za-z0-9_.:-]{1,200}$";
-/// A UUID, as the record API's ids.
-pub const UUID_PATTERN: &str =
-    "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
+/// A wire id, as the record API's ids (kn-dev spec p10/09 R1, R39): three lowercase letters, an
+/// underscore and 22 base 62 characters. The prefix is the collection's.
+pub const WIRE_ID_PATTERN: &str = "^[a-z]{3}_[0-9A-Za-z]{22}$";
 
 /// The install's bounds of this slice's catalog (module settings, C9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -375,7 +375,7 @@ impl Automation {
                 "size": {"type": "integer", "minimum": 1, "maximum": 200}
             }
         });
-        let uuid = |description: &str| json!({"type": "string", "pattern": UUID_PATTERN, "description": description});
+        let wire = |description: &str| json!({"type": "string", "pattern": WIRE_ID_PATTERN, "description": description});
         let schema = match name {
             DESCRIBE_FLOW => {
                 if flows.is_empty() {
@@ -396,7 +396,7 @@ impl Automation {
                             "additionalProperties": false,
                             "properties": {
                                 "collection": {"type": "string", "minLength": 1},
-                                "id": uuid("The record's id.")
+                                "id": wire("The record's id.")
                             },
                             "required": ["collection", "id"],
                             "description": "The record the run is about, for a flow whose manual trigger names its collection."
@@ -422,7 +422,7 @@ impl Automation {
             }
             GET_FLOW_RUN => json!({
                 "properties": {
-                    "id": uuid("The run's id."),
+                    "id": wire("The run's id: frn_ and 22 characters."),
                     "steps": {"type": "boolean", "description": "Also read the run's step log."}
                 },
                 "required": ["id"]
@@ -450,8 +450,8 @@ impl Automation {
                 json!({
                     "properties": {
                         "collection": {"type": "string", "enum": self.edit_collections, "description": "The record's collection."},
-                        "id": uuid("The record's id."),
-                        "process": uuid("The approval process's id; without it the platform picks the collection's matching process."),
+                        "id": wire("The record's id."),
+                        "process": wire("The approval process's id; without it the platform picks the collection's matching process."),
                         "comment": {"type": "string", "maxLength": 4000}
                     },
                     "required": ["collection", "id"]
@@ -462,7 +462,7 @@ impl Automation {
                     "assignedToMe": {"type": "boolean", "description": "List the assignments that wait on you (or that you decided) instead of the requests you read."},
                     "status": {"type": "string", "enum": REQUEST_STATUSES},
                     "collection": {"type": "string", "minLength": 1, "description": "With id: only the approvals of that record."},
-                    "id": uuid("With collection: the record's id."),
+                    "id": wire("With collection: the record's id."),
                     "page": page
                 },
                 "dependentRequired": {"collection": ["id"], "id": ["collection"]},
@@ -603,7 +603,7 @@ fn action_schema(action: &Action) -> Value {
                 "type": "object",
                 "properties": {
                     "collection": {"type": "string"},
-                    "id": {"type": "string", "format": "uuid"}
+                    "id": {"type": "string", "pattern": WIRE_ID_PATTERN, "description": "The record's wire id: its collection's prefix, an underscore and 22 characters."}
                 },
                 "required": ["collection", "id"],
                 "additionalProperties": false

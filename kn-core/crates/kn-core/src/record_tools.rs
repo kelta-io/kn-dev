@@ -308,7 +308,7 @@ pub(crate) async fn identity_record_access(
     };
     for (id, answer) in ids.iter().zip(answers.iter_mut()) {
         // A display-field lookup never stands in for an id.
-        if Uuid::parse_str(id).is_err() {
+        if !kn_wire_id::is_wire_shaped(id) {
             continue;
         }
         let savepoint = tx.savepoint().await.map_err(|e| ApiError::internal(&e))?;
@@ -368,7 +368,8 @@ pub(crate) async fn records_exist(
         return Ok((false, answers));
     };
     for (id, answer) in ids.iter().zip(answers.iter_mut()) {
-        if let Ok(uuid) = Uuid::parse_str(id) {
+        // Kn-dev spec p10/09 R37: a record tool names a record by its wire id.
+        if let Ok(uuid) = resolved.collection.prefixes.stored(collection, id) {
             *answer = core_metadata::store::exists(
                 &mut core_metadata::store::Tx::Tenant(&mut tx),
                 &resolved.collection,

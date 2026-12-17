@@ -82,7 +82,7 @@ impl Call {
         let request: Request = serde_json::from_slice(bytes).map_err(|_| invalid())?;
         let record = match request.record {
             None => None,
-            Some(RecordRef { kind, id }) => match Uuid::parse_str(&id) {
+            Some(RecordRef { kind, id }) => match kn_wire_id::decode(&id).map(|(_, uuid)| uuid) {
                 Ok(id) if admission::collection(&kind) && !id.is_nil() => {
                     Some(admission::Record { kind, id })
                 }
@@ -235,7 +235,7 @@ mod tests {
         json!({
             "callId": Uuid::now_v7(), "visitId": Uuid::now_v7(), "action": ACTION,
             "runId": Uuid::now_v7(), "flowId": Uuid::now_v7(), "step": "Mail", "attempt": 1,
-            "record": {"type": "acc_cases", "id": Uuid::now_v7().to_string()},
+            "record": {"type": "acc_cases", "id": kn_wire_id::encode(kn_wire_id::Prefix::parse("acc").unwrap(), Uuid::now_v7())},
             "parameters": {"to": "ada@example.com", "templateKey": "case.opened"},
             "settings": {}, "timeoutMs": 10000
         })

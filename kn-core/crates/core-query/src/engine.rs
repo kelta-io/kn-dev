@@ -683,6 +683,26 @@ impl Engine {
         })
     }
 
+    /// The wire id (kn-dev spec p10/09 R14) of the stored id `id` of `collection`, a system collection
+    /// or one of `tenant`'s user collections, read from the registries as they are now (no
+    /// transaction: a frame or an event is made where none is open). An id that is no UUID and a
+    /// collection with no prefix keep their text.
+    pub fn wire_id(&self, tenant: kn_db::TenantId, collection: &str, id: &str) -> String {
+        let system = self.pipeline().registry().prefixes();
+        if system.prefix_of(collection).is_some() {
+            return system.wire(collection, id);
+        }
+        let snapshot = self.users.snapshot();
+        let prefix = snapshot
+            .of(tenant)
+            .find(|user| user.active && user.name == collection)
+            .and_then(|user| user.id_prefix.clone());
+        match prefix {
+            Some(prefix) => core_model::Prefixes::of([(collection, prefix.as_str())]).wire(collection, id),
+            None => id.to_owned(),
+        }
+    }
+
     /// The wire id prefixes of the system collections and `tenant`'s user collections, with `own`.
     fn prefixes_of(
         &self,

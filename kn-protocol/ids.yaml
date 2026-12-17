@@ -21,6 +21,13 @@ resources:
   - { type: launchable-flows, prefix: lfl }
   - { type: agent-views, prefix: avw }
   - { type: platform-admins, prefix: pad }
+  - { type: attachments, prefix: att }
+  - { type: attachment-download-links, prefix: adl }
+  - { type: claim-links, prefix: cln }
+  - { type: account-unlocks, prefix: aun }
+  - { type: device-sessions, prefix: dss }
+  - { type: user-sign-outs, prefix: uso }
+  - { type: password-changes, prefix: pwc }
   - { type: search-reindexes, prefix: sri }
   - { type: module-versions, prefix: mvr }
 events:

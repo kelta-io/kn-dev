@@ -50,6 +50,7 @@ pub mod sweeps;
 pub mod unlock;
 pub mod util;
 pub mod web;
+pub mod wire;
 pub mod wiring;
 
 #[cfg(test)]

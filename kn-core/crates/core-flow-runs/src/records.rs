@@ -147,7 +147,7 @@ pub fn trigger(change: &Change, kind: &str, changed: &[String], previous: Option
         "change": kind,
         "changedFields": changed,
         "previous": previous.unwrap_or(Value::Null),
-        "eventId": change.event_id,
+        "eventId": core_model::prefixes::register_wire("event", change.event_id),
         "occurredAt": change.occurred_at,
     });
     if omitted {

@@ -112,9 +112,9 @@ fn record(value: Value, at: &str) -> Result<Option<Record>, ApiError> {
     let id = object
         .get("id")
         .and_then(Value::as_str)
-        .and_then(|id| Uuid::parse_str(id).ok())
+        .and_then(|id| kn_wire_id::decode(id).ok().map(|(_, uuid)| uuid))
         .filter(|id| !id.is_nil())
-        .ok_or_else(|| pointer(&format!("{at}/id"), "format", "Record id must be a UUID"))?;
+        .ok_or_else(|| pointer(&format!("{at}/id"), "format", "Record id must be a wire id"))?;
     Ok(Some(Record { kind, id }))
 }
 fn attributes(
@@ -659,7 +659,7 @@ mod tests {
     #[test]
     fn the_port_input_is_closed_and_record_linkage_is_opaque() {
         let id = Uuid::now_v7();
-        let mut input = json!({"to":"ada@example.com","templateKey":"user.invite","locale":"en_US","record":{"type":"users","id":id}});
+        let mut input = json!({"to":"ada@example.com","templateKey":"user.invite","locale":"en_US","record":{"type":"users","id":kn_wire_id::encode(kn_wire_id::Prefix::parse("usr").unwrap(), id)}});
         let (parsed, _) = port(&input, 65536, 1).unwrap();
         assert_eq!(parsed.record.unwrap().id, id);
         assert_eq!(parsed.locale.as_deref(), Some("en-us"));

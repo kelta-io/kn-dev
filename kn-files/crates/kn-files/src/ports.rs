@@ -110,13 +110,18 @@ pub fn caller<B>(call: &Call<B>) -> Result<Caller, PortError> {
 
 fn output(row: &Attachment) -> Value {
     let mut map = attributes(row);
-    map.insert("id".into(), json!(row.id));
+    map.insert(
+        "id".into(),
+        json!(crate::wire::wire(crate::wire::ATTACHMENT, row.id)),
+    );
     Value::Object(map)
 }
 
 fn id_of(input: &Input) -> Result<Uuid, PortError> {
     match input.get("id") {
-        Some(Value::String(id)) => Uuid::parse_str(id).map_err(|_| invalid("/id", "format")),
+        Some(Value::String(id)) => {
+            crate::wire::stored(crate::wire::ATTACHMENT, id).ok_or_else(|| invalid("/id", "format"))
+        }
         None | Some(Value::Null) => Err(invalid("/id", "required")),
         Some(_) => Err(invalid("/id", "type")),
     }
@@ -172,9 +177,10 @@ async fn run(files: &Files, op: &str, call: Call<PortCall<Input>>) -> Result<Val
             };
             let after = match input.get("after") {
                 None | Some(Value::Null) => None,
-                Some(Value::String(id)) => {
-                    Some(Uuid::parse_str(id).map_err(|_| invalid("/after", "format"))?)
-                }
+                Some(Value::String(id)) => Some(
+                    crate::wire::stored(crate::wire::ATTACHMENT, id)
+                        .ok_or_else(|| invalid("/after", "format"))?,
+                ),
                 Some(_) => return Err(invalid("/after", "type")),
             };
             let page = files

@@ -190,6 +190,7 @@ struct RecordPayload {
 /// A record event's members as `projection` reads them (C12), over `values`, the stored record.
 fn record_members(
     payload: &RecordPayload,
+    wire_id: &str,
     values: &Record,
     projection: &core_api::records::ToolProjection,
 ) -> serde_json::Map<String, Value> {
@@ -200,10 +201,7 @@ fn record_members(
         .filter(|field| projection.reads(field))
         .collect();
     let (record, previous) = if payload.payload_omitted {
-        (
-            json!({"type": payload.collection_name, "id": payload.record_id}),
-            Value::Null,
-        )
+        (json!({"type": payload.collection_name, "id": wire_id}), Value::Null)
     } else {
         let previous = match (&payload.previous_data, change.as_str()) {
             (Some(previous), "updated") => projection.previous(previous),
@@ -370,7 +368,10 @@ impl DeliveryHandler {
         if !projection.admits(&values) {
             return Ok(None);
         }
-        Ok(Some(record_members(payload, &values, &projection)))
+        let wire = collection
+            .prefixes
+            .wire(collection.name(), &payload.record_id.to_string());
+        Ok(Some(record_members(payload, &wire, &values, &projection)))
     }
 
     /// One attempt's verdict.
@@ -407,12 +408,16 @@ impl DeliveryHandler {
             return Ok(Verdict::Ack(NOT_READABLE));
         };
         let event = Event {
-            id: delivery.event.id,
+            // Kn-dev spec p10/09 R35: a module receives wire ids.
+            id: core_model::prefixes::register_wire("event", delivery.event.id),
             event_type: delivery.event.event_type.clone(),
             occurred_at: delivery.event.occurred_at,
-            user_id: delivery.event.user_id,
+            user_id: delivery.event.user_id.map(|user| self.records.wire_id("users", user)),
             // Kn-dev spec p9/06 R40: the node the event is about, the root for none.
-            org_node_id: delivery.event.org_node.unwrap_or_else(|| scope.id().as_uuid()),
+            org_node_id: self.records.wire_id(
+                "org-nodes",
+                delivery.event.org_node.unwrap_or_else(|| scope.id().as_uuid()),
+            ),
             rest,
         };
         let attempt = Attempt {

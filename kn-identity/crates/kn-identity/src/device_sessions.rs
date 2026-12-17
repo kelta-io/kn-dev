@@ -146,9 +146,8 @@ fn fields_of(params: &QueryParams) -> Option<BTreeSet<String>> {
 fn user_filter(params: &QueryParams, caller: Uuid) -> Result<Uuid, ErrorObject> {
     match params.pairs().iter().find(|(k, _)| k == "filter[user]") {
         None => Ok(caller),
-        Some((_, value)) => {
-            Uuid::parse_str(value).map_err(|_| parameter_error("filter[user] is a user id", "filter[user]"))
-        }
+        Some((_, value)) => crate::wire::stored(crate::wire::USER, value)
+            .ok_or_else(|| parameter_error("filter[user] is a user id", "filter[user]")),
     }
 }
 
@@ -171,7 +170,7 @@ fn resource(
     fields: Option<&BTreeSet<String>>,
 ) -> Resource {
     let wanted = |name: &str| fields.is_none_or(|f| f.contains(name));
-    let mut resource = Resource::new(TYPE, row.id.to_string());
+    let mut resource = Resource::new(TYPE, crate::wire::wire(crate::wire::DEVICE_SESSION, row.id));
     let attributes: [(&str, Value); 7] = [
         ("clientId", Value::String(row.client_id.clone())),
         ("clientName", Value::String(client_name.to_owned())),
@@ -267,7 +266,7 @@ async fn visible(
     caller: &Caller,
     id: &str,
 ) -> Result<(DeviceSession, crate::clients::Client, Option<Uuid>), ErrorObject> {
-    let id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let id = crate::wire::stored(crate::wire::DEVICE_SESSION, id).ok_or_else(not_found)?;
     let scope = ctx.scope().ok_or_else(unavailable)?;
     let mut tx = state
         .db
@@ -518,10 +517,12 @@ async fn everywhere(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Res
         by_admin,
         "signed out everywhere"
     );
-    Ok(Resource::new(SIGN_OUT_TYPE, Uuid::now_v7().to_string())
-        .attribute("userId", Value::String(user.to_string()))
-        .attribute("grantsRevoked", json!(revoked))
-        .attribute("sessionsEnded", json!(sessions)))
+    Ok(
+        Resource::new(SIGN_OUT_TYPE, crate::wire::wire(crate::wire::SIGN_OUT, Uuid::now_v7()))
+            .attribute("userId", Value::String(user.to_string()))
+            .attribute("grantsRevoked", json!(revoked))
+            .attribute("sessionsEnded", json!(sessions)),
+    )
 }
 
 #[cfg(test)]
