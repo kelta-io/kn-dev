@@ -586,6 +586,39 @@ impl Rules {
         Ok((errors, trigger_type, signals))
     }
 
+    /// Kn-dev spec p10/12 R9: a literal prompt of an `llm.complete` task names a version that
+    /// exists and is not retired, read in the save's transaction.
+    async fn prompts(
+        context: &HookContext<'_>,
+        tx: &mut Tx<'_, '_>,
+        definition: &Value,
+    ) -> Result<Vec<Problem>, WriteError> {
+        let literal = crate::llm::literal_prompts(definition);
+        let Some(catalog) = context.registry.get(crate::llm::PROMPTS) else {
+            return Ok(Vec::new());
+        };
+        let mut problems = Vec::new();
+        for prompt in literal {
+            let rows = store::find_by(tx, catalog, "name", &json!(prompt.name)).await?;
+            let usable = rows.iter().any(|row| {
+                text(row, "status") != Some("RETIRED")
+                    && prompt
+                        .version
+                        .is_none_or(|v| row.get("version").and_then(Value::as_i64) == Some(v))
+                    && (prompt.version.is_some() || text(row, "status") == Some("PUBLISHED"))
+            });
+            if !usable {
+                problems.push(Problem {
+                    code: "promptUnknown",
+                    pointer: prompt.pointer,
+                    message: format!("No usable prompt version '{}' exists", prompt.name),
+                    meta: serde_json::Map::new(),
+                });
+            }
+        }
+        Ok(problems)
+    }
+
     /// Kn-dev spec p3/10 C7, C8: the problems of `definition`'s literal templates, read in the
     /// save's transaction. A tenant without `message-templates` has no template to check.
     async fn templates(
@@ -709,6 +742,9 @@ impl ValidatorHook for Rules {
             if problems.is_empty() {
                 problems = self.templates(&context, tx, definition, &flow.tools).await?;
             }
+            if problems.is_empty() {
+                problems = Self::prompts(&context, tx, definition).await?;
+            }
             if problems.is_empty() && after.get("active").and_then(Value::as_bool) == Some(true) {
                 problems = core_flows::not_runnable(definition, &flow);
             }
@@ -778,6 +814,11 @@ impl ValidatorHook for Rules {
                     trigger,
                     message_templates::COLLECTION,
                     &["key", "locale", "variables"],
+                ));
+                reads.extend(StoredRead::each(
+                    trigger,
+                    crate::llm::PROMPTS,
+                    &["name", "version", "status"],
                 ));
                 reads
             })

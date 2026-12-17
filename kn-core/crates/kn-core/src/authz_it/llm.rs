@@ -216,6 +216,22 @@ pub(crate) mod bodies {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
     }
 
+    /// R9: a flow naming a literal prompt that does not exist, or is retired, is refused at save.
+    pub(crate) async fn a_flow_naming_a_missing_prompt_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(pool, connect, &[]).await;
+        let t = f.tenant();
+        let body = |name: &str, prompt: &str| {
+            json!({"name": name, "displayName": name, "trigger": {"type": "manual", "config": {}},
+                "definition": call("llm.complete", json!({"prompt": {"name": prompt}, "model": "m"}), json!({})),
+                "active": true})
+        };
+        let (status, refused) = f.h.post(t, t.admin, "flows", body("a", "nope")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        publish(&f, "p", json!({})).await;
+        let (status, created) = f.h.post(t, t.admin, "flows", body("b", "p")).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+    }
+
     /// R15: a PAT creates or repoints a model only with the tenant's consent to destructive PAT
     /// writes; a session needs none.
     pub(crate) async fn a_pat_manages_models_only_with_consent(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -253,4 +269,5 @@ cases!(
     a_model_save_is_audited,
     a_pat_manages_models_only_with_consent,
     a_host_or_credential_a_model_uses_is_kept,
+    a_flow_naming_a_missing_prompt_is_refused,
 );

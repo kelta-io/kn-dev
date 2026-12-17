@@ -33,6 +33,58 @@ pub const PROMPTS: &str = "llm-prompts";
 pub const MODEL_RULES: &str = "llm-model-rules";
 /// The prompt hook's name in the binding snapshot.
 pub const PROMPT_RULES: &str = "llm-prompt-rules";
+/// A literal prompt a flow's task names (R9): its pointer, name and optional version.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LiteralPrompt {
+    /// The JSON pointer of the task's `parameters/prompt`.
+    pub pointer: String,
+    /// The prompt's name.
+    pub name: String,
+    /// The pinned version, if any.
+    pub version: Option<i64>,
+}
+
+/// The `llm.complete` tasks of `definition` whose `parameters.prompt` is a literal
+/// `{name, version?}` (a path expression is not checked at save).
+#[must_use]
+pub fn literal_prompts(definition: &Value) -> Vec<LiteralPrompt> {
+    fn walk(value: &Value, at: &str, out: &mut Vec<LiteralPrompt>) {
+        match value {
+            Value::Object(map) => {
+                if map.get("tool").and_then(Value::as_str) == Some("llm.complete")
+                    && let Some(prompt) = map
+                        .get("parameters")
+                        .and_then(|p| p.get("prompt"))
+                        .and_then(Value::as_object)
+                    && let Some(name) = prompt.get("name").and_then(Value::as_str)
+                {
+                    out.push(LiteralPrompt {
+                        pointer: format!("{at}/parameters/prompt"),
+                        name: name.to_owned(),
+                        version: prompt.get("version").and_then(Value::as_i64),
+                    });
+                }
+                for (key, child) in map {
+                    walk(
+                        child,
+                        &format!("{at}/{}", key.replace('~', "~0").replace('/', "~1")),
+                        out,
+                    );
+                }
+            }
+            Value::Array(items) => {
+                for (i, child) in items.iter().enumerate() {
+                    walk(child, &format!("{at}/{i}"), out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(definition, "", &mut out);
+    out
+}
+
 /// The attributes that decide where a model's call goes and which credential goes with it (R15).
 pub const DESTINATION: [&str; 4] = ["baseUrl", "credential", "protocol", "model"];
 
@@ -491,6 +543,26 @@ impl DeleteGuard for Rules {
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         vec![StoredRead::new(Trigger::Delete, PROMPTS, "status")]
+    }
+}
+
+#[cfg(test)]
+mod literal_tests {
+    use super::*;
+
+    #[test]
+    fn literal_prompts_are_found_by_pointer() {
+        let d = json!({"startAt": "A", "states": {
+            "A": {"type": "task", "tool": "llm.complete", "parameters": {"prompt": {"name": "p", "version": 2}}},
+            "B": {"type": "task", "tool": "llm.complete", "parameters": {"prompt": "$.x"}}}});
+        assert_eq!(
+            literal_prompts(&d),
+            vec![LiteralPrompt {
+                pointer: "/states/A/parameters/prompt".into(),
+                name: "p".into(),
+                version: Some(2)
+            }]
+        );
     }
 }
 
