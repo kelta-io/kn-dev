@@ -62,6 +62,8 @@ impl Fixture {
         path: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
+        let path = &crate::testing::wire_path(self.h.registry.prefixes(), path);
+        let body = body.map(|body| crate::testing::wire_body(self.h.registry.prefixes(), &body));
         let now = jiff::Timestamp::now().as_second();
         let assertion = self.h.running.sign_bound(&json!({
             "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,

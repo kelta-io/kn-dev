@@ -798,8 +798,10 @@ async fn choices_follow_the_node(pool: PgPoolOptions, connect: PgConnectOptions)
     let h = Harness::new(pool, connect).await;
     let tree = Tree::new(&h).await;
     let t = &h.b;
-    let choices =
-        |key: &str, node: Uuid| api_path(t, &format!("setting-choices?filter[key]={key}&filter[orgNode]={node}"));
+    let choices = |key: &str, node: Uuid| {
+        let node = h.registry.prefixes().wire("org-nodes", &node.to_string());
+        api_path(t, &format!("setting-choices?filter[key]={key}&filter[orgNode]={node}"))
+    };
     // Without the key's write permission: `403`.
     let (status, body) = tree
         .call(&h, Method::GET, &choices("ui.theme.active", tree.north_1), None)

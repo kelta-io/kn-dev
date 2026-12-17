@@ -402,7 +402,7 @@ async fn optional_cycle_is_deferred(pool: PgPoolOptions, connect: PgConnectOptio
 }
 
 /// Kn-dev spec p3/05 C12: a config type that names a `github-token` credential by key.
-const DEPLOY_KEYS: &str = r#"{"name": "deploy-keys", "displayName": "Deploy keys", "table": "deploy_key",
+const DEPLOY_KEYS: &str = r#"{"name": "deploy-keys", "displayName": "Deploy keys", "table": "deploy_key", "idPrefix": "dpk",
   "naturalKey": ["name"],
   "fields": [{"name": "name", "type": "STRING", "required": true},
              {"name": "credential", "type": "STRING",

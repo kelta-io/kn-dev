@@ -21,7 +21,6 @@ use kn_jsonapi::{Document, LinkBuilder, QueryParams, Relationship, Rendered, Res
 use kn_service::{Routes, TenantStatus};
 use kn_settings::{Definition, SETTING_VALUES, Scope};
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use crate::api::{
     ApiState, Call, Errors, LIST, NONE, Read, RequestHead, admin_items, attributes, error, errors_of, filters,
@@ -82,9 +81,7 @@ async fn target(state: &ApiState, call: &Call, id: &str, write: bool) -> Result<
     let Some(tenants) = &state.tenants else {
         return Err(call.fail(unavailable("Tenants are not available")));
     };
-    let tenant = id
-        .parse::<Uuid>()
-        .ok()
+    let tenant = crate::api::stored_id(state, "tenants", id)
         .and_then(|uuid| TenantId::from_uuid(uuid).ok())
         .ok_or_else(|| tenant_not_found(call, id))?;
     match tenants.status(tenant).await {
@@ -206,7 +203,7 @@ async fn list_values(
 
 /// The target tenant's value `value`; `404` when it is not one of its tenant values.
 async fn stored(state: &ApiState, call: &Call, scope: &TenantScope, value: &str) -> Result<StoredValue, Errors> {
-    let Ok(uuid) = value.parse::<Uuid>() else {
+    let Some(uuid) = crate::api::stored_id(state, SETTING_VALUES, value) else {
         return Err(call.fail(value_not_found(value)));
     };
     match state.service.value(scope, uuid).await {

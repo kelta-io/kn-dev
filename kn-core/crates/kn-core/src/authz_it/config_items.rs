@@ -18,7 +18,7 @@ fn document(kind: &str, attributes: Value) -> Value {
 
 fn orders() -> Vec<Value> {
     vec![
-        json!({"configType": "collections", "content": {"name": "orders", "displayName": "Orders"}}),
+        json!({"configType": "collections", "content": {"name": "orders", "displayName": "Orders", "idPrefix": crate::testing::test_prefix("orders")}}),
         json!({"configType": "fields", "content": {"collectionId": "orders", "name": "title", "fieldType": "STRING"}}),
     ]
 }

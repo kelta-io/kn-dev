@@ -192,15 +192,14 @@ async fn list_choices(
     let filters = api::filters(&call, &query, &[("key", ""), ("orgNode", "")])?;
     let named = |field: &str| filters.iter().find(|(f, _, _)| *f == field).map(|(_, _, v)| *v);
     let key = named("key").ok_or_else(|| call.fail(bad_parameter("filter[key]", "filter[key] is required")))?;
-    let node = named("orgNode")
-        .ok_or_else(|| call.fail(bad_parameter("filter[orgNode]", "filter[orgNode] is required")))?
-        .parse::<Uuid>()
-        .map_err(|_| {
-            call.fail(bad_parameter(
-                "filter[orgNode]",
-                "filter[orgNode] must be an org node id",
-            ))
-        })?;
+    let node =
+        named("orgNode").ok_or_else(|| call.fail(bad_parameter("filter[orgNode]", "filter[orgNode] is required")))?;
+    let node = api::stored_id(&state, "org-nodes", node).ok_or_else(|| {
+        call.fail(bad_parameter(
+            "filter[orgNode]",
+            "filter[orgNode] must be an org node id",
+        ))
+    })?;
     let admin = NodeAdmin::of(&state, &call).await?;
     let marks = match &admin {
         Some(admin) => admin.keys.clone(),

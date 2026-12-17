@@ -209,7 +209,8 @@ impl Reading<'_> {
         if !fields.is_empty() {
             params.push((format!("fields[{collection}]"), fields.join(",")));
         }
-        let answer = match self.read(tx, collection, Some(id), params).await {
+        let wire_id = self.state.records.engine().wire_id(tx.tenant(), collection, id);
+        let answer = match self.read(tx, collection, Some(&wire_id), params).await {
             Ok(answer) => answer,
             Err(error)
                 if error.code() == "NOT_FOUND"

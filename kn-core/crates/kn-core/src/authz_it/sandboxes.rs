@@ -38,6 +38,8 @@ async fn as_amr(
     amr: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    let path = &crate::testing::wire_path(h.registry.prefixes(), path);
+    let body = body.map(|body| crate::testing::wire_body(h.registry.prefixes(), &body));
     let now = jiff::Timestamp::now().as_second();
     let assertion = h.running.sign_bound(&json!({
         "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
@@ -565,7 +567,7 @@ async fn a_sandbox_user_cannot_hold_a_platform_grant(pool: PgPoolOptions, connec
     let h = Harness::new(pool, connect).await;
     let (_, dev) = active(&h, &h.a, "dev", false).await;
     let body = json!({"data": {"type": "platform-admins", "attributes": {
-        "granteeTenantId": dev.uuid(), "granteeUserId": dev.admin}}});
+        "granteeTenantId": h.registry.prefixes().wire("tenants", &dev.uuid().to_string()), "granteeUserId": h.registry.prefixes().wire("users", &dev.admin.to_string())}}});
     let (status, body) = h
         .call(
             Method::POST,

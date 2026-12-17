@@ -207,8 +207,12 @@ fn admitted_to_apply(principal: &core_identity_data::me::Principal) -> bool {
     principal.user_type != "PORTAL" && principal.has(MANAGE_MODULES) && principal.has(CUSTOMIZE_APPLICATION)
 }
 
-fn parse_id(id: &str) -> Result<Uuid, ApiError> {
-    Uuid::try_parse(id).map_err(|_| versions::not_found(id))
+fn parse_install_id(state: &ModulesState, id: &str) -> Result<Uuid, ApiError> {
+    state
+        .records
+        .stored_id(TYPE, id)
+        .or_else(|| Uuid::try_parse(id).ok())
+        .ok_or_else(|| versions::not_found(id))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -244,7 +248,7 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
         .await?;
     let install = match &request.install {
         Some(id) => Some(
-            store::get(&mut tx, parse_id(id)?, false)
+            store::get(&mut tx, parse_install_id(state, id)?, false)
                 .await?
                 .ok_or_else(|| versions::not_found(id))?,
         ),
@@ -252,9 +256,14 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
     };
     let version = match &request.version {
         Some(id) => Some(
-            versions::visible(state, &mut tx, parse_id(id)?, true)
-                .await?
-                .ok_or_else(|| versions::not_found(id))?,
+            versions::visible(
+                state,
+                &mut tx,
+                Uuid::try_parse(id).map_err(|_| versions::not_found(id))?,
+                true,
+            )
+            .await?
+            .ok_or_else(|| versions::not_found(id))?,
         ),
         None => None,
     };
@@ -2212,7 +2221,7 @@ async fn patch_route(
     if patch.enabled == Some(true) && caller.amr != Some(Amr::Oidc) {
         return Err(needs_session());
     }
-    let uuid = parse_id(&id)?;
+    let uuid = parse_install_id(&state, &id)?;
     let parts = parts(&state)?;
     if let (Some(values), Some(_)) = (&patch.settings, patch.enabled) {
         // With `enabled` in the request, the values are refused before the install changes.

@@ -146,6 +146,7 @@ async fn an_insert_runs_every_row_and_records_each_result(pool: PgPoolOptions, c
     assert_eq!(data[1]["attributes"]["errors"][0]["pointer"], json!("/age"), "{body}");
 
     let path = api_path(&h.b, &format!("{JOBS}/{id}/results"));
+    let path = crate::testing::wire_path(h.registry.prefixes(), &path);
     let assertion = h.running.assertion(h.b.uuid(), Some(h.b.admin), "GET", &path);
     let response = h
         .http
@@ -1056,6 +1057,7 @@ async fn the_results_csv_streams_page_by_page(pool: PgPoolOptions, connect: PgCo
     let done = finished(&h, &id).await;
     assert_eq!(done["rowsSucceeded"], json!(2_001), "{done}");
     let path = api_path(&h.b, &format!("{JOBS}/{id}/results"));
+    let path = crate::testing::wire_path(h.registry.prefixes(), &path);
     let assertion = h.running.assertion(h.b.uuid(), Some(h.b.admin), "GET", &path);
     let response = h
         .http
@@ -1141,7 +1143,7 @@ async fn batch_checks_the_context(pool: PgPoolOptions, connect: PgConnectOptions
     let in_north = contact_at(&h, "N", north).await;
     let in_south = contact_at(&h, "S", south).await;
 
-    let csv = format!("id,name\n{in_south},S2\n{in_north},N2\n");
+    let csv = crate::testing::rewire(&format!("id,name\n{in_south},S2\n{in_north},N2\n"));
     let (status, body) = h
         .call_bound(
             at_north,

@@ -1587,10 +1587,20 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             runtime.prepare(scope.id(), call.session, &bindings).await;
         }
     }
+    let stored = resource
+        .and_then(|id| state.engine.pipeline().stored_id(call.name, id))
+        .map(|id| id.to_string());
     let (mut tx, prepared_evidence) = if operation.is_write() {
         state
             .gate
-            .begin_write(&state.db, identity, scope, call.name, resource, operation)
+            .begin_write(
+                &state.db,
+                identity,
+                scope,
+                call.name,
+                stored.as_deref().or(resource),
+                operation,
+            )
             .await?
     } else {
         (
@@ -2686,7 +2696,7 @@ async fn perform<G: Gate>(
             }
             if matches!(call.origin, Origin::Http)
                 && collection.origin == core_model::Origin::User
-                && let Ok(id) = Uuid::parse_str(id)
+                && let Ok(id) = collection.prefixes.stored_or_bare(collection.name(), id)
             {
                 record_metas(call, tx, collection, caller, id, &mut data).await?;
             }
@@ -2713,7 +2723,7 @@ async fn perform<G: Gate>(
                 // Kn-dev spec p10/19 R12: a get by a profile marked `reads-and-writes`.
                 if collection.origin == core_model::Origin::User
                     && let Some(Actor::User { user_id, .. }) = actor
-                    && let Ok(record_id) = Uuid::parse_str(id)
+                    && let Ok(record_id) = collection.prefixes.stored_or_bare(collection.name(), id)
                     && core_metadata::touch::tenant_mode_of(tx, *user_id)
                         .await
                         .map_err(|e| ApiError::busy(&e.to_string()))?

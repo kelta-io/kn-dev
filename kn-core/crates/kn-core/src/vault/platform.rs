@@ -1047,8 +1047,10 @@ pub async fn create_test(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let caller = admin(&state, &head).await?;
-    let credential =
-        credential_test::parse(&bytes, PLATFORM_CREDENTIAL_TESTS, PLATFORM_CREDENTIALS).map_err(ApiError::from)?;
+    let credential = credential_test::parse(&bytes, PLATFORM_CREDENTIAL_TESTS, PLATFORM_CREDENTIALS, |id| {
+        Uuid::try_parse(id).ok()
+    })
+    .map_err(ApiError::from)?;
     let mut tx = state.db.begin_platform(TX).await?;
     let stored = find(&mut tx, credential, false)
         .await?

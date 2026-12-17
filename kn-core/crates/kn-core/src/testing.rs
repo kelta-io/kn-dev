@@ -1545,8 +1545,12 @@ pub(crate) fn wire_path(prefixes: &core_model::Prefixes, path: &str) -> String {
             let query = query
                 .split('&')
                 .map(|part| {
-                    // Setup audit's recordUUID is an event attribute, not a record identifier.
-                    if part.starts_with("filter[recordUUID]") || part.starts_with("filter%5BrecordUUID%5D") {
+                    // Audit filters that address the persisted event attributes take the stored UUID.
+                    if part.starts_with("filter[recordUUID]")
+                        || part.starts_with("filter%5BrecordUUID%5D")
+                        || (head.ends_with("/audit-events")
+                            && (part.starts_with("filter[targetId]") || part.starts_with("filter%5BtargetId%5D")))
+                    {
                         part.to_owned()
                     } else {
                         rewire(part)
@@ -1567,7 +1571,7 @@ fn wire_one(prefixes: &core_model::Prefixes, collection: &str, id: Uuid) -> Stri
     }
     let learned = LEARNED.lock().unwrap().get(&id).cloned();
     // A resource with no prefix keeps its bare id.
-    let Some(prefix) = learned.or_else(|| prefixes.prefix_of(collection).map(|p| p.to_string())) else {
+    let Some(prefix) = prefixes.prefix_of(collection).map(|p| p.to_string()).or(learned) else {
         return id.to_string();
     };
     kn_wire_id::Prefix::parse(&prefix).map_or_else(|| id.to_string(), |p| kn_wire_id::encode(p, id))
@@ -1596,7 +1600,12 @@ pub(crate) fn wire_body(prefixes: &core_model::Prefixes, body: &serde_json::Valu
                     let wired = wire_one(prefixes, kind, parsed);
                     object.insert("id".into(), Value::String(wired));
                 }
-                object.values_mut().for_each(|v| walk(prefixes, v));
+                let typed = object.get("type").and_then(Value::as_str).is_some();
+                for (name, value) in object {
+                    if !typed || name != "id" {
+                        walk(prefixes, value);
+                    }
+                }
             }
             Value::Array(items) => items.iter_mut().for_each(|v| walk(prefixes, v)),
             Value::String(text) => *text = rewire(text),
@@ -1604,16 +1613,18 @@ pub(crate) fn wire_body(prefixes: &core_model::Prefixes, body: &serde_json::Valu
         }
     }
     let mut body = body.clone();
-    let uuid_params = body
-        .pointer("/data/type")
-        .and_then(serde_json::Value::as_str)
-        .filter(|kind| *kind == "data-snapshots")
-        .and_then(|_| body.pointer("/data/attributes/params"))
+    let uuid_member = match body.pointer("/data/type").and_then(Value::as_str) {
+        Some("data-snapshots") => Some("params"),
+        Some("snapshot-specs") => Some("records"),
+        _ => None,
+    };
+    let stored_values = uuid_member
+        .and_then(|member| body.pointer(&format!("/data/attributes/{member}")))
         .cloned();
     walk(prefixes, &mut body);
-    if let Some(params) = uuid_params {
-        // Snapshot specs declare their own parameter types, including plain UUID values.
-        body["data"]["attributes"]["params"] = params;
+    if let (Some(member), Some(values)) = (uuid_member, stored_values) {
+        // Snapshot selectors and declared UUID parameters use the stored id.
+        body["data"]["attributes"][member] = values;
     }
     body
 }

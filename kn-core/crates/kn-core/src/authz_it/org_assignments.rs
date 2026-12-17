@@ -148,6 +148,8 @@ impl Harness {
         user: Uuid,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
+        let path = &crate::testing::wire_path(self.registry.prefixes(), path);
+        let body = body.map(|body| crate::testing::wire_body(self.registry.prefixes(), &body));
         let assertion = self.running.signer.bound(binding).for_request(
             crate::AUDIENCE,
             tenant.uuid(),

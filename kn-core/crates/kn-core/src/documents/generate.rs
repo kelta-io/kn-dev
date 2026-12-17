@@ -88,7 +88,7 @@ pub(crate) async fn resolve_record(
 }
 
 /// Step 1: the body's members, a missing or ill-typed one `400` at its pointer.
-pub(crate) fn body(bytes: &[u8]) -> Result<Body, ApiError> {
+pub(crate) fn body(bytes: &[u8], stored_snapshot: impl FnOnce(&str) -> Option<Uuid>) -> Result<Body, ApiError> {
     let document: Value = serde_json::from_slice(bytes).map_err(|_| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -134,7 +134,7 @@ pub(crate) fn body(bytes: &[u8]) -> Result<Body, ApiError> {
             let id = data
                 .get("id")
                 .and_then(Value::as_str)
-                .and_then(|id| id.parse::<Uuid>().ok());
+                .and_then(|id| stored_snapshot(id).or_else(|| Uuid::try_parse(id).ok()));
             match (data.get("type").and_then(Value::as_str), id) {
                 (Some("data-snapshots"), Some(id)) => Some(id),
                 _ => {
@@ -678,7 +678,7 @@ async fn prepare(
         return Err(ApiError::no_credential());
     }
     // Step 1.
-    let body = body(bytes)?;
+    let body = body(bytes, |id| records.stored_id(crate::data_snapshots::DATA_SNAPSHOTS, id))?;
     let scope = gate.scope(identity);
     let mut tx = records
         .db()
@@ -1317,6 +1317,10 @@ pub(crate) async fn store_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn body(bytes: &[u8]) -> Result<Body, ApiError> {
+        super::body(bytes, |_| None)
+    }
 
     fn bytes(attributes: Value) -> Vec<u8> {
         serde_json::to_vec(&json!({"data": {"type": "documents", "attributes": attributes}})).unwrap()

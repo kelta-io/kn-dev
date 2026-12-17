@@ -294,8 +294,12 @@ fn withheld() -> ApiError {
     )
 }
 
-fn parse_id(id: &str) -> Result<Uuid, ApiError> {
-    id.parse().map_err(|_| not_found())
+fn parse_id(state: &Snapshots, id: &str) -> Result<Uuid, ApiError> {
+    state
+        .records
+        .stored_id(super::DATA_SNAPSHOTS, id)
+        .or_else(|| Uuid::try_parse(id).ok())
+        .ok_or_else(not_found)
 }
 
 fn query_pairs(raw: Option<&str>) -> Vec<(String, String)> {
@@ -315,7 +319,7 @@ fn page_size(pairs: &[(String, String)], max: usize) -> usize {
 
 /// The snapshot `id` as its reader may see it, `404` otherwise (R16).
 async fn visible(state: &Snapshots, opened: &mut Opened<'_>, slug: &str, id: &str) -> Result<Snap, ApiError> {
-    let id = parse_id(id)?;
+    let id = parse_id(state, id)?;
     let snap = store::by_id(&mut opened.tx, id)
         .await
         .map_err(|e| ApiError::internal(&e))?
@@ -360,7 +364,7 @@ pub(crate) async fn list(
             after: None,
         };
         if let Some(after) = param(&pairs, "page[after]") {
-            let id = parse_id(after)?;
+            let id = parse_id(&state, after)?;
             let row = store::by_id(&mut opened.tx, id)
                 .await
                 .map_err(|e| ApiError::internal(&e))?;
@@ -676,7 +680,7 @@ pub(crate) async fn delete(
         let mut opened = open(&state, &head, true).await?;
         let gate = state.records.gate();
         if !gate.permission_result(&opened.caller, MANAGE_SNAPSHOTS)? {
-            let _ = parse_id(&id)?;
+            let _ = parse_id(&state, &id)?;
             return Err(not_found());
         }
         let snap = visible(&state, &mut opened, &slug, &id).await?;

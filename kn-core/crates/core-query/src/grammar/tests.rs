@@ -226,17 +226,22 @@ fn filter_value_forms() {
 #[test]
 fn non_uuid_values_match_nothing() {
     assert_eq!(only_filter(&[("filter[id]", "42")]), Condition::Nothing);
-    assert_eq!(only_filter(&[("filter[owner][eq]", "nobody")]), Condition::Nothing);
     let id = "0192f1a2-b3c4-7d5e-8f70-8192a3b4c5d6";
     let condition = only_filter(&[("filter[id][in]", &format!("x,{id},y"))]);
     assert!(
         matches!(condition, Condition::In { ref values, .. } if values == &[Typed::Uuid(Uuid::parse_str(id).unwrap())])
     );
-    assert_eq!(only_filter(&[("filter[owner][in]", "x,y")]), Condition::Nothing);
-    assert!(matches!(
-        only_filter(&[("filter[owner][neq]", "x")]),
-        Condition::IsNull { null: false, .. }
-    ));
+    for (filter, value) in [
+        ("filter[owner][eq]", "nobody"),
+        ("filter[owner][in]", "x,y"),
+        ("filter[owner][neq]", "x"),
+    ] {
+        let error = parse_with(&[(filter, value)]).unwrap_err();
+        assert_eq!(
+            error.id.as_deref().map(|(reason, prefix)| (*reason, prefix.as_deref())),
+            Some(("malformed", Some("usr")))
+        );
+    }
 }
 
 /// C15: a server-only field is unknown to filters and sorts, with the same detail as a field

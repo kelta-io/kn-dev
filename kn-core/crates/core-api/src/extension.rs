@@ -156,7 +156,7 @@ pub fn decorate<'v>(resources: impl IntoIterator<Item = &'v mut Value>, computed
         let Some(id) = resource
             .get("id")
             .and_then(Value::as_str)
-            .and_then(|id| Uuid::parse_str(id).ok())
+            .and_then(crate::body::stored_uuid)
         else {
             continue;
         };
@@ -180,7 +180,7 @@ pub fn ids<'v>(resources: impl IntoIterator<Item = &'v Value>) -> Vec<Uuid> {
     resources
         .into_iter()
         .filter_map(|r| r.get("id").and_then(Value::as_str))
-        .filter_map(|id| Uuid::parse_str(id).ok())
+        .filter_map(crate::body::stored_uuid)
         .collect()
 }
 

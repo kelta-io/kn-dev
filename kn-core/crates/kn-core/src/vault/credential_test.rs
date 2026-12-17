@@ -203,7 +203,12 @@ pub(crate) async fn prepare(keys: &core_protection::FieldKeys, slot: &Slot<'_>, 
 }
 
 /// The relationship id of a `<type>` test document's `credential`, checked.
-pub(crate) fn parse(bytes: &[u8], test_type: &str, credential_type: &str) -> Result<Uuid, ApiError> {
+pub(crate) fn parse(
+    bytes: &[u8],
+    test_type: &str,
+    credential_type: &str,
+    stored: impl FnOnce(&str) -> Option<Uuid>,
+) -> Result<Uuid, ApiError> {
     let malformed = |pointer: &str| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -240,7 +245,7 @@ pub(crate) fn parse(bytes: &[u8], test_type: &str, credential_type: &str) -> Res
     linkage
         .get("id")
         .and_then(Value::as_str)
-        .and_then(|id| Uuid::try_parse(id).ok())
+        .and_then(stored)
         .ok_or_else(|| malformed("/data/relationships/credential/data/id"))
 }
 
@@ -310,7 +315,11 @@ pub(crate) async fn tenant(
     let Some(user) = gate.subject(&identity) else {
         return Err(ApiError::no_credential());
     };
-    let credential = parse(bytes, CREDENTIAL_TESTS, CREDENTIALS)?;
+    let credential = parse(bytes, CREDENTIAL_TESTS, CREDENTIALS, |id| {
+        records_state
+            .stored_id(CREDENTIALS, id)
+            .or_else(|| Uuid::try_parse(id).ok())
+    })?;
     let scope = gate.scope(&identity);
     let db = records_state.db();
     let mut tx = db
@@ -335,7 +344,7 @@ pub(crate) async fn tenant(
     // `PATCH` of it is admitted (spec p2/24): outside the edit scope `404`, without the type's
     // write permission `403`.
     let read = gate.access(&caller, &mut tx, &collection, Operation::Read).await?;
-    let id = credential.to_string();
+    let id = records_state.wire_id(CREDENTIALS, credential);
     engine.get(&mut tx, &collection, &id, &read).await?;
     let correlation = Some(ctx.request_id.as_str());
     let stored = core_api::records::admit_update(

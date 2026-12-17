@@ -215,7 +215,8 @@ async fn post_copies_the_connection_and_enqueues_in_one_transaction(pool: PgPool
     let (status, location, body) = save_as(&h, tenant, tenant.admin, Some("First save")).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let id = resource_id(&body);
-    assert!(location.unwrap().ends_with(&format!("/{PUSHES}/{id}")));
+    let wire_id = h.registry.prefixes().wire(PUSHES, &id);
+    assert!(location.unwrap().ends_with(&format!("/{PUSHES}/{wire_id}")));
     let mut admin = h.tdb.admin().await;
     let copy: (String, String, String, String, String, String, bool, String) = sqlx::query_as(
         "SELECT credential_name, api_base_url, repository, environment, conn_branch, conn_branch_prefix, \

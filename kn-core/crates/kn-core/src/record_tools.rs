@@ -673,9 +673,10 @@ async fn submission(
                 .await
                 .map_err(|_| FlowError::new(BUSY, "the process could not be read"))?;
         let process = process.ok_or_else(|| FlowError::new(NOT_APPLICABLE, "no approval process has that name"))?;
+        let process_id = records.wire_id("approval-processes", process);
         relationships.insert(
             "process".into(),
-            json!({"data": {"type": "approval-processes", "id": process.to_string()}}),
+            json!({"data": {"type": "approval-processes", "id": process_id}}),
         );
     }
     let mut data = Map::new();

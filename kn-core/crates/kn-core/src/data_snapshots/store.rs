@@ -154,7 +154,7 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, new: &New<'_>) -> Result<(), s
                 item.key
                     .get("id")
                     .and_then(Value::as_str)
-                    .and_then(|id| id.parse::<Uuid>().ok()),
+                    .and_then(core_api::body::stored_uuid),
             ),
             _ => (None, None),
         };

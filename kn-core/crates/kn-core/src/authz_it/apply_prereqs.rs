@@ -45,6 +45,8 @@ pub(super) async fn with_amr(
     user: Uuid,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    let path = &crate::testing::wire_path(h.registry.prefixes(), path);
+    let body = body.map(|body| crate::testing::wire_body(h.registry.prefixes(), &body));
     let now = jiff::Timestamp::now().as_second();
     let assertion = h.running.sign_bound(&json!({
         "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,

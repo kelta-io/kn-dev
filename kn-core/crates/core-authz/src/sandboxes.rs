@@ -117,8 +117,12 @@ fn session(caller: &Caller) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn row_id(id: &str) -> Result<Uuid, ApiError> {
-    Uuid::parse_str(id).map_err(|_| ApiError::not_found("No such sandbox"))
+fn row_id(state: &AuthzState, id: &str) -> Result<Uuid, ApiError> {
+    state
+        .pipeline
+        .stored_id(SANDBOXES, id)
+        .or_else(|| Uuid::try_parse(id).ok())
+        .ok_or_else(|| ApiError::not_found("No such sandbox"))
 }
 
 fn sandboxes_collection(state: &AuthzState) -> Result<core_model::Collection, ApiError> {
@@ -513,7 +517,7 @@ pub(crate) async fn update(
 ) -> Result<Response, ApiError> {
     let caller = admitted(&state, &head).await?;
     session(&caller)?;
-    let row = row_id(&id)?;
+    let row = row_id(&state, &id)?;
     let data = data_of(&bytes, SANDBOXES)?;
     if data.get("id").and_then(Value::as_str) != Some(id.as_str()) {
         return Err(ApiError::at(
@@ -689,7 +693,7 @@ pub(crate) async fn refresh_plan(
 ) -> Result<Response, ApiError> {
     let caller = admitted(&state, &head).await?;
     session(&caller)?;
-    let id = row_id(&id)?;
+    let id = row_id(&state, &id)?;
     action(&bytes, config_plan::SANDBOX_REFRESH_PLANS)?;
     let (owner, files, scope) = refresh_inputs(&state, &caller, id).await?;
     let sandbox = owner_caller(&state, &owner).await?;
@@ -760,7 +764,7 @@ pub(crate) async fn refresh(
 ) -> Result<Response, ApiError> {
     let caller = admitted(&state, &head).await?;
     session(&caller)?;
-    let id = row_id(&id)?;
+    let id = row_id(&state, &id)?;
     let (digest, touches, allow_destructive) = parse_refresh(&bytes)?;
     let (owner, files, scope) = refresh_inputs(&state, &caller, id).await?;
     // Step 2: the parent's tier and inherited values, committed on their own.
@@ -860,7 +864,7 @@ pub(crate) async fn archive(
 ) -> Result<Response, ApiError> {
     let caller = admitted(&state, &head).await?;
     session(&caller)?;
-    let id = row_id(&id)?;
+    let id = row_id(&state, &id)?;
     action(&bytes, SANDBOX_ARCHIVES)?;
     let mut tx = state
         .db

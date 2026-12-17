@@ -561,7 +561,12 @@ async fn route_and_tool_answer_alike(pool: PgPoolOptions, connect: PgConnectOpti
     ];
     let mut attempts = 0;
     let mut cases = cases.into_iter().peekable();
-    while let Some((key, parameters, method, rest, body)) = cases.peek().cloned() {
+    while let Some((key, mut parameters, method, rest, body)) = cases.peek().cloned() {
+        if let Some(id) = parameters.get("id").and_then(Value::as_str) {
+            let prefix = crate::testing::test_prefix("widgets");
+            let prefixes = core_model::Prefixes::of([("widgets", prefix.as_str())]);
+            parameters["id"] = json!(prefixes.wire("widgets", id));
+        }
         let (status, answer) = h.call(method, &api_path(&h.b, &rest), &h.b, Some(user), body).await;
         assert!(!status.is_success(), "{key} {parameters}: {answer}");
         let expected = record_tools::name_of(status.as_u16(), code(&answer));

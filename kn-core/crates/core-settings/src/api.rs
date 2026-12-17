@@ -848,7 +848,7 @@ async fn get_admin(
 }
 
 /// Settings routes accept their related records' wire IDs alongside the UUIDs used by existing callers.
-fn stored_id(state: &ApiState, collection: &str, id: &str) -> Option<Uuid> {
+pub(crate) fn stored_id(state: &ApiState, collection: &str, id: &str) -> Option<Uuid> {
     state
         .service
         .pipeline()
