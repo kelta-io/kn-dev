@@ -44432,6 +44432,153 @@
             "ref": "core.connectors.edit"
           },
           "title": "Connector"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Erasure requests, legal holds, retention policies and rules, and the tombstones of what was erased",
+          "enabled": true,
+          "icon": "eraser",
+          "name": "core.erasure",
+          "path": "/erasure",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 36,
+          "target": {
+            "kind": "view",
+            "ref": "core.erasure"
+          },
+          "title": "Erasure and retention"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.legal-holds.new",
+          "path": "/erasure/holds/new",
+          "permissions": [
+            "MANAGE_LEGAL_HOLDS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.legal-holds.new"
+          },
+          "title": "Place a legal hold"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.legal-holds.detail",
+          "path": "/erasure/holds/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.legal-holds.detail"
+          },
+          "title": "Legal hold"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.erasure-requests.new",
+          "path": "/erasure/requests/new",
+          "permissions": [
+            "ERASE_PERSONAL_DATA"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.erasure-requests.new"
+          },
+          "title": "Request an erasure"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.erasure-requests.detail",
+          "path": "/erasure/requests/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.erasure-requests.detail"
+          },
+          "title": "Erasure request"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.retention-policies.new",
+          "path": "/erasure/policies/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.retention-policies.new"
+          },
+          "title": "New retention policy"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.retention-policies.edit",
+          "path": "/erasure/policies/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.retention-policies.edit"
+          },
+          "title": "Retention policy"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.erasure-rules.new",
+          "path": "/erasure/rules/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.erasure-rules.new"
+          },
+          "title": "New erasure rule"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.erasure-rules.edit",
+          "path": "/erasure/rules/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.erasure-rules.edit"
+          },
+          "title": "Erasure rule"
         }
       ]
     },
@@ -64483,6 +64630,725 @@
           "description": "One connector: its form, enabled and mode, its inbound secret and its history.",
           "displayName": "Connector",
           "name": "core.connectors.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tabs",
+                "kind": "component",
+                "props": {
+                  "label": "Erasure and retention",
+                  "tabs": [
+                    {
+                      "label": "Erasure requests",
+                      "value": "requests"
+                    },
+                    {
+                      "label": "Legal holds",
+                      "value": "holds"
+                    },
+                    {
+                      "label": "Retention policies",
+                      "value": "policies"
+                    },
+                    {
+                      "label": "Erasure rules",
+                      "value": "rules"
+                    },
+                    {
+                      "label": "Tombstones",
+                      "value": "tombstones"
+                    }
+                  ]
+                },
+                "slots": {
+                  "tab1": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "requests",
+                      "kind": "component",
+                      "props": {
+                        "collection": "erasure-requests",
+                        "columnLayout": [
+                          {
+                            "field": "subjectCollection"
+                          },
+                          {
+                            "field": "mode"
+                          },
+                          {
+                            "field": "status"
+                          },
+                          {
+                            "field": "reasonKey"
+                          },
+                          {
+                            "field": "requestedBy"
+                          },
+                          {
+                            "field": "createdAt"
+                          }
+                        ],
+                        "defaultSort": "-createdAt",
+                        "routes": {
+                          "detail": "core.erasure-requests.detail",
+                          "list": "core.erasure",
+                          "new": "core.erasure-requests.new"
+                        },
+                        "title": "Erasure requests"
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab2": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "holds",
+                      "kind": "component",
+                      "props": {
+                        "collection": "legal-holds",
+                        "columnLayout": [
+                          {
+                            "field": "name"
+                          },
+                          {
+                            "field": "scopeType"
+                          },
+                          {
+                            "field": "collection"
+                          },
+                          {
+                            "field": "subjectCollection"
+                          },
+                          {
+                            "field": "status"
+                          },
+                          {
+                            "field": "freezeUpdates"
+                          },
+                          {
+                            "field": "placedAt"
+                          }
+                        ],
+                        "defaultSort": "-placedAt",
+                        "routes": {
+                          "detail": "core.legal-holds.detail",
+                          "list": "core.erasure",
+                          "new": "core.legal-holds.new"
+                        },
+                        "title": "Legal holds"
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab3": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "policies",
+                      "kind": "component",
+                      "props": {
+                        "collection": "retention-policies",
+                        "columnLayout": [
+                          {
+                            "field": "name"
+                          },
+                          {
+                            "field": "active"
+                          },
+                          {
+                            "field": "basisField"
+                          },
+                          {
+                            "field": "retainDays"
+                          },
+                          {
+                            "field": "action"
+                          }
+                        ],
+                        "defaultSort": "name",
+                        "routes": {
+                          "detail": "core.retention-policies.detail",
+                          "edit": "core.retention-policies.edit",
+                          "list": "core.erasure",
+                          "new": "core.retention-policies.new"
+                        },
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ],
+                        "title": "Retention policies"
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab4": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "rules",
+                      "kind": "component",
+                      "props": {
+                        "collection": "erasure-rules",
+                        "columnLayout": [
+                          {
+                            "field": "collectionId"
+                          },
+                          {
+                            "field": "referenceField"
+                          },
+                          {
+                            "field": "action"
+                          }
+                        ],
+                        "defaultSort": "collectionId",
+                        "routes": {
+                          "detail": "core.erasure-rules.detail",
+                          "edit": "core.erasure-rules.edit",
+                          "list": "core.erasure",
+                          "new": "core.erasure-rules.new"
+                        },
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ],
+                        "title": "Erasure rules"
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab5": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "tombstones",
+                      "kind": "component",
+                      "props": {
+                        "collection": "erasure-tombstones",
+                        "columnLayout": [
+                          {
+                            "field": "collection"
+                          },
+                          {
+                            "field": "mode"
+                          },
+                          {
+                            "field": "erasedAt"
+                          },
+                          {
+                            "field": "request"
+                          },
+                          {
+                            "field": "policy"
+                          }
+                        ],
+                        "defaultSort": "-erasedAt",
+                        "routes": {
+                          "list": "core.erasure"
+                        },
+                        "title": "Erasure tombstones (ids and field names only)"
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ]
+                },
+                "type": "kn.setup-tabs"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Erasure requests, legal holds, retention policies, erasure rules and the tombstones of what was erased (kn-dev spec p10/08).",
+          "displayName": "Erasure and retention",
+          "name": "core.erasure",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.3.0",
+                "events": {},
+                "id": "form",
+                "kind": "component",
+                "props": {
+                  "collection": "legal-holds",
+                  "routes": {
+                    "detail": "core.legal-holds.detail",
+                    "list": "core.erasure"
+                  }
+                },
+                "slots": {
+                  "sections": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "main",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "name",
+                            "kind": "component",
+                            "props": {
+                              "field": "name"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "reason",
+                            "kind": "component",
+                            "props": {
+                              "field": "reason"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "scopeType",
+                            "kind": "component",
+                            "props": {
+                              "field": "scopeType"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "subjectCollection",
+                            "kind": "component",
+                            "props": {
+                              "field": "subjectCollection"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "subjectId",
+                            "kind": "component",
+                            "props": {
+                              "field": "subjectId"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "collection",
+                            "kind": "component",
+                            "props": {
+                              "field": "collection"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "condition",
+                            "kind": "component",
+                            "props": {
+                              "field": "condition"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "freezeUpdates",
+                            "kind": "component",
+                            "props": {
+                              "field": "freezeUpdates"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "suspendAuditRetention",
+                            "kind": "component",
+                            "props": {
+                              "field": "suspendAuditRetention"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "expiresAt",
+                            "kind": "component",
+                            "props": {
+                              "field": "expiresAt"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    }
+                  ]
+                },
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Place a hold on a subject or a collection (kn-dev spec p10/08 R28, R29).",
+          "displayName": "Place a legal hold",
+          "name": "core.legal-holds.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.4.0",
+                "events": {},
+                "id": "record",
+                "kind": "component",
+                "props": {
+                  "collection": "legal-holds",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.legal-holds.detail",
+                    "list": "core.erasure"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "A hold and its release (kn-dev spec p10/08 R29).",
+          "displayName": "Legal hold",
+          "name": "core.legal-holds.detail",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.3.0",
+                "events": {},
+                "id": "form",
+                "kind": "component",
+                "props": {
+                  "collection": "erasure-requests",
+                  "routes": {
+                    "detail": "core.erasure-requests.detail",
+                    "list": "core.erasure"
+                  }
+                },
+                "slots": {
+                  "sections": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "main",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "subjectCollection",
+                            "kind": "component",
+                            "props": {
+                              "field": "subjectCollection"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "subjectId",
+                            "kind": "component",
+                            "props": {
+                              "field": "subjectId"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "mode",
+                            "kind": "component",
+                            "props": {
+                              "field": "mode"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "reasonKey",
+                            "kind": "component",
+                            "props": {
+                              "field": "reasonKey"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "attachments",
+                            "kind": "component",
+                            "props": {
+                              "field": "attachments"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "note",
+                            "kind": "component",
+                            "props": {
+                              "field": "note"
+                            },
+                            "slots": {},
+                            "type": "kn.record-control"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-section"
+                    }
+                  ]
+                },
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Anonymize or delete a subject's personal data; it is planned, then confirmed (kn-dev spec p10/08 R21).",
+          "displayName": "Request an erasure",
+          "name": "core.erasure-requests.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.4.0",
+                "events": {},
+                "id": "record",
+                "kind": "component",
+                "props": {
+                  "collection": "erasure-requests",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.erasure-requests.detail",
+                    "list": "core.erasure"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The plan, the confirmation and the report of one erasure (kn-dev spec p10/08 R23, R26).",
+          "displayName": "Erasure request",
+          "name": "core.erasure-requests.detail",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "retention-policies",
+                  "listRoute": "core.erasure",
+                  "mode": "new",
+                  "newRoute": "core.retention-policies.new",
+                  "recordRoute": "core.retention-policies.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "When a collection's records expire and what happens (kn-dev spec p10/08 R5).",
+          "displayName": "New retention policy",
+          "name": "core.retention-policies.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "retention-policies",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.erasure",
+                  "newRoute": "core.retention-policies.new",
+                  "recordRoute": "core.retention-policies.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One retention policy.",
+          "displayName": "Retention policy",
+          "name": "core.retention-policies.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "erasure-rules",
+                  "listRoute": "core.erasure",
+                  "mode": "new",
+                  "newRoute": "core.erasure-rules.new",
+                  "recordRoute": "core.erasure-rules.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Whether a reference pulls its record into an erasure (kn-dev spec p10/08 R24).",
+          "displayName": "New erasure rule",
+          "name": "core.erasure-rules.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "erasure-rules",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.erasure",
+                  "newRoute": "core.erasure-rules.new",
+                  "recordRoute": "core.erasure-rules.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One erasure rule.",
+          "displayName": "Erasure rule",
+          "name": "core.erasure-rules.edit",
           "published": true,
           "systemView": true
         }

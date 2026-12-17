@@ -1249,6 +1249,9 @@ flows on AnyCreate: flows.outputSchema
 flows on AnyCreate: flows.runAs
 flows on AnyCreate: flows.signals
 flows on AnyCreate: flows.trigger
+flows on AnyCreate: llm-prompts.name
+flows on AnyCreate: llm-prompts.status
+flows on AnyCreate: llm-prompts.version
 flows on AnyCreate: message-templates.key
 flows on AnyCreate: message-templates.locale
 flows on AnyCreate: message-templates.variables
@@ -1288,6 +1291,9 @@ flows on AnyUpdate: flows.outputSchema
 flows on AnyUpdate: flows.runAs
 flows on AnyUpdate: flows.signals
 flows on AnyUpdate: flows.trigger
+flows on AnyUpdate: llm-prompts.name
+flows on AnyUpdate: llm-prompts.status
+flows on AnyUpdate: llm-prompts.version
 flows on AnyUpdate: message-templates.key
 flows on AnyUpdate: message-templates.locale
 flows on AnyUpdate: message-templates.variables

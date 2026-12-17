@@ -494,6 +494,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/erasure/hooks.rs",
             "core-metadata/src/pipeline.rs",
             "kn-core/src/erasure_jobs.rs",
+            // Kn-dev spec p10/16 R26: the run-cancel hook reads the connector run's own rows; no record
+            // field is served.
+            "kn-core/src/connectors/run_cancel.rs",
             // Kn-dev spec p10/08 R33, R40: the history job's held-collection lookup and the reapply
             // command's tombstone read: ids, names and counts.
             "core-jobs/src/retention/history.rs",
