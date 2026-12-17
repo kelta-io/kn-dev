@@ -32,12 +32,32 @@ pub struct CollectionFormulas {
     /// over the tenant's reference data (kn-dev spec p10/05 C1, R8). Empty when the collection was
     /// resolved with none.
     capabilities: core_formula::Capabilities,
+    /// Whether the collection's host data can read a calendar (kn-dev spec p10/20 R25): a
+    /// validation rule and a seal rule's condition may then call the calendar functions.
+    calendar: bool,
 }
 
 impl CollectionFormulas {
     /// The engine a surface that may read reference data compiles with (R8).
     fn hosted_engine(&self) -> Engine {
         Engine::with_capabilities(self.capabilities.clone())
+    }
+
+    /// [`Self::hosted_engine`] for a validation rule, which may also call the calendar functions
+    /// (kn-dev spec p10/20 R26).
+    fn rule_engine(&self) -> Engine {
+        let mut capabilities = self.capabilities.clone();
+        capabilities.calendar = self.calendar;
+        Engine::with_capabilities(capabilities)
+    }
+
+    /// The engine a seal rule's condition compiles with: the pure language and the calendar
+    /// functions, no lookup (kn-dev spec p10/20 R26, R27).
+    fn seal_engine(&self) -> Engine {
+        Engine::with_capabilities(core_formula::Capabilities {
+            calendar: self.calendar,
+            ..core_formula::Capabilities::default()
+        })
     }
 
     /// `environment` with this collection's currency exponents (R21), when it has any money.
@@ -224,6 +244,7 @@ impl CollectionFormulas {
                 codecs: Arc::new(codecs),
                 currencies,
                 capabilities,
+                calendar: crate::lookups::HostData::of(collection).is_some_and(|data| data.calendars.is_some()),
             })
         } else {
             Err(problems)
@@ -248,8 +269,15 @@ impl CollectionFormulas {
         expression: &str,
         limits: Limits,
     ) -> Result<CompiledFormula, Diagnostic> {
-        self.hosted_engine()
+        self.rule_engine()
             .compile_rule_shared(expression, Some(self.schema.clone()), limits)
+    }
+
+    /// [`Self::compile_expression`] for a seal rule's condition: the calendar functions compile
+    /// here (kn-dev spec p10/20 R26, R27).
+    pub fn compile_seal_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
+        self.seal_engine()
+            .compile_shared(expression, Some(self.schema.clone()), limits)
     }
 
     /// [`Self::compile_expression`] for a validation rule's formula (kn-dev spec p2/47 R16): the

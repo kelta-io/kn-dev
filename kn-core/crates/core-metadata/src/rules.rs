@@ -91,6 +91,16 @@ pub fn compile_validation_rule(
     boolean(formulas.compile_rule_expression_hosted(expression, limits)?)
 }
 
+/// [`compile`] for a seal rule's condition, which may call the calendar functions (kn-dev spec
+/// p10/20 R26, R27).
+pub fn compile_seal(
+    formulas: &CollectionFormulas,
+    expression: &str,
+    limits: Limits,
+) -> Result<CompiledFormula, Diagnostic> {
+    boolean(formulas.compile_seal_expression(expression, limits)?)
+}
+
 /// [`compile`] for an approval condition, which may read reference data (kn-dev spec p10/05 R8).
 pub fn compile_condition(
     formulas: &CollectionFormulas,
@@ -489,7 +499,13 @@ impl ValidatorHook for Rules {
                 CollectionFormulas::compile_user_with(&user, context.registry, stored_limits(), host.as_ref())
                     .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
             let mut errors = Vec::new();
-            match compile_validation_rule(&formulas, text(after, EXPRESSION).unwrap_or_default(), options.limits) {
+            let expression = text(after, EXPRESSION).unwrap_or_default();
+            // Kn-dev spec p10/20 R25: a calendar a function names as a literal must exist.
+            let unknown = crate::lookups::unknown_calendars(tx, host.as_ref(), expression, options.limits).await;
+            if !unknown.is_empty() {
+                errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &unknown));
+            }
+            match compile_validation_rule(&formulas, expression, options.limits) {
                 Err(error) => errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error])),
                 // Spec p2/21 R7: a rule runs on the write's plain record, which holds no protected value.
                 Ok(program) => {

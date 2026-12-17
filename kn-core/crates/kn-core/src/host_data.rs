@@ -171,6 +171,9 @@ impl HostSource for HostRegistry {
                 lookups: self.lookups(tenant),
                 decisions: self.decisions(tenant),
                 limits,
+                calendars: Some(Arc::new(core_calendars::formula::FormulaCalendars::new(
+                    self.inner.settings.clone(),
+                ))),
             }
         }
         .boxed()

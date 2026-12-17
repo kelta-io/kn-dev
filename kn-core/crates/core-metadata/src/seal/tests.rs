@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use crate::rules::compile;
 use core_formula::{Environment, Limits};
 
 use super::*;

@@ -15,10 +15,11 @@ use std::time::Duration;
 
 use core_catalogs::StorageType;
 use core_formula::{
-    AsOf, Capabilities, DecideCall, DecideCatalog, DecideSignature, FormulaHost, HostAnswer, LookupCall, LookupCatalog,
-    LookupSignature, Refusal, ValueType,
+    AsOf, CalendarCall, Capabilities, DecideCall, DecideCatalog, DecideSignature, FormulaHost, HostAnswer, LookupCall,
+    LookupCatalog, LookupSignature, Refusal, ValueType,
 };
 use core_model::{Collection, RangeKind, TreeScope};
+use futures::future::BoxFuture;
 use serde_json::Value;
 
 use crate::decisions::DecisionTables;
@@ -419,6 +420,8 @@ struct State {
     answers: HashMap<String, HostAnswer>,
     found: HashMap<String, Found>,
     pending: Vec<(String, LookupCall)>,
+    /// Calendar functions noted and not yet read (kn-dev spec p10/20 R25).
+    calendar_pending: Vec<(String, CalendarCall)>,
     distinct: BTreeSet<String>,
 }
 
@@ -448,6 +451,11 @@ impl Batch {
     /// The calls a pass noted and nobody has read yet.
     pub fn take_pending(&self) -> Vec<(String, LookupCall)> {
         std::mem::take(&mut self.state().pending)
+    }
+
+    /// The calendar calls a pass noted and nobody has read yet.
+    pub fn take_calendar_pending(&self) -> Vec<(String, CalendarCall)> {
+        std::mem::take(&mut self.state().calendar_pending)
     }
 
     /// Records the answer to a noted call.
@@ -495,6 +503,39 @@ impl FormulaHost for Batch {
     fn decide(&self, call: &DecideCall) -> HostAnswer {
         self.decisions.decide(call)
     }
+
+    fn calendar(&self, call: &CalendarCall) -> HostAnswer {
+        let id = format!("calendar\u{1}{call:?}");
+        let mut state = self.state();
+        if let Some(answer) = state.answers.get(&id) {
+            return answer.clone();
+        }
+        if state.distinct.contains(&id) {
+            return HostAnswer::Pending;
+        }
+        if state.distinct.len() >= self.limit {
+            let answer = HostAnswer::Failed("LOOKUP_LIMIT");
+            state.answers.insert(id, answer.clone());
+            return answer;
+        }
+        state.distinct.insert(id.clone());
+        state.calendar_pending.push((id, call.clone()));
+        HostAnswer::Pending
+    }
+}
+
+/// Reads a calendar function under the request's transaction (kn-dev spec p10/20 R25, R16): the
+/// evaluation core lives in core-calendars, which depends on this crate, so it is a port.
+pub trait CalendarReader: Send + Sync + std::fmt::Debug {
+    /// The answer to `call`: `Found(value)`, or `Failed` with a `CALENDAR_*` code.
+    fn read<'a, 'b>(&'a self, tx: &'a mut kn_db::TenantTx<'b>, call: &'a CalendarCall) -> BoxFuture<'a, HostAnswer>
+    where
+        'b: 'a;
+
+    /// Whether an active calendar has `key` (a literal in a rule is checked when it is saved).
+    fn exists<'a, 'b>(&'a self, tx: &'a mut kn_db::TenantTx<'b>, key: &'a str) -> BoxFuture<'a, bool>
+    where
+        'b: 'a;
 }
 
 /// Reads one noted call under `tx` (R6, R7, R10, R11): the tenant's and the binding's own policies
@@ -606,6 +647,7 @@ pub async fn evaluate_one(
 pub async fn evaluate_hosted<T>(
     tx: &mut kn_db::TenantTx<'_>,
     tables: &LookupTables,
+    calendars: Option<&Arc<dyn CalendarReader>>,
     host: &Arc<Batch>,
     timeout: Duration,
     mut evaluate: impl FnMut(Arc<dyn FormulaHost>) -> T,
@@ -614,12 +656,16 @@ pub async fn evaluate_hosted<T>(
     loop {
         let result = evaluate(host.clone());
         let pending = host.take_pending();
-        if pending.is_empty() {
+        let calendar_pending = host.take_calendar_pending();
+        if pending.is_empty() && calendar_pending.is_empty() {
             return result;
         }
         passes += 1;
         if passes >= MAX_PASSES {
-            for (id, _) in &pending {
+            for (id, _) in pending.iter() {
+                host.answer(id, HostAnswer::Failed("LOOKUP_LIMIT"), None);
+            }
+            for (id, _) in calendar_pending.iter() {
                 host.answer(id, HostAnswer::Failed("LOOKUP_LIMIT"), None);
             }
             return evaluate(host.clone());
@@ -627,6 +673,13 @@ pub async fn evaluate_hosted<T>(
         for (id, call) in pending {
             let (answer, found) = read(tx, tables, &call, timeout).await;
             host.answer(&id, answer, found);
+        }
+        for (id, call) in calendar_pending {
+            let answer = match calendars {
+                Some(reader) => reader.read(tx, &call).await,
+                None => HostAnswer::Failed("CALENDAR_UNAVAILABLE"),
+            };
+            host.answer(&id, answer, None);
         }
     }
 }
@@ -642,6 +695,7 @@ pub fn capabilities(lookups: Arc<LookupTables>, decisions: Arc<DecisionTables>, 
         max_lookups_per_expression: limits.max_per_expression,
         max_key_fields: limits.max_key_fields,
         pure: false,
+        calendar: false,
     }
 }
 
@@ -661,6 +715,8 @@ pub struct HostData {
     pub decisions: Arc<DecisionTables>,
     /// The bounds.
     pub limits: LookupLimits,
+    /// Where a calendar function reads (kn-dev spec p10/20 R25); `None` where no calendar can be.
+    pub calendars: Option<Arc<dyn CalendarReader>>,
 }
 
 impl HostData {
@@ -685,6 +741,37 @@ impl HostData {
     }
 }
 
+/// The literal calendar keys `expression` names that no active calendar has (kn-dev spec p10/20
+/// R25: a literal is checked when its rule is saved). Empty when the host reads no calendar.
+pub async fn unknown_calendars(
+    tx: &mut crate::store::Tx<'_, '_>,
+    data: Option<&HostData>,
+    expression: &str,
+    limits: core_formula::Limits,
+) -> Vec<core_formula::Diagnostic> {
+    let (crate::store::Tx::Tenant(tx), Some(reader)) = (tx, data.and_then(|d| d.calendars.as_ref())) else {
+        return Vec::new();
+    };
+    let Ok(refs) = core_formula::Engine::default().extract_host_refs(expression, limits) else {
+        return Vec::new();
+    };
+    let mut unknown = Vec::new();
+    for reference in refs {
+        if let core_formula::HostRef::Calendar {
+            calendar: Some(key), ..
+        } = reference
+            && !reader.exists(tx, &key).await
+        {
+            unknown.push(core_formula::Diagnostic {
+                code: "CALENDAR_UNKNOWN".to_owned(),
+                message: "No active calendar has the key a calendar function names".to_owned(),
+                position: None,
+            });
+        }
+    }
+    unknown
+}
+
 /// Where a pod finds the reference data of a tenant's formulas: the registries refreshed by
 /// `ConfigChanged` (rule 3). Wired once, in `main()`.
 pub trait HostSource: Send + Sync + std::fmt::Debug {
@@ -702,11 +789,18 @@ pub async fn run<T>(
     mut evaluate: impl FnMut(Option<Arc<dyn FormulaHost>>) -> T,
 ) -> T {
     match (tx, data) {
-        (crate::store::Tx::Tenant(tx), Some(data)) if !(data.lookups.is_empty() && data.decisions.is_empty()) => {
+        (crate::store::Tx::Tenant(tx), Some(data))
+            if !(data.lookups.is_empty() && data.decisions.is_empty() && data.calendars.is_none()) =>
+        {
             let host = data.batch();
-            evaluate_hosted(tx, &data.lookups, &host, data.limits.timeout, |host| {
-                evaluate(Some(host))
-            })
+            evaluate_hosted(
+                tx,
+                &data.lookups,
+                data.calendars.as_ref(),
+                &host,
+                data.limits.timeout,
+                |host| evaluate(Some(host)),
+            )
             .await
         }
         _ => evaluate(None),

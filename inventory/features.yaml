@@ -9603,6 +9603,30 @@
     Slice p10/20 part 1 built 2026-12-16: five tenant system collections (`treeScope` is `root-write`, a node reads and only the root writes), the range keys of p2/48 on a packaged collection, hooks in `core-calendars`, `MANAGE_CALENDARS`, settings and quotas, migration `0260_calendars.sql`.
 
 
+- id: core.formula.calendar
+  name: "Calendars and cutoffs (formula functions)"
+  area: core.calendars
+  decision: change
+  decisionSource: reviewed
+  why: "Kelta Next only (2026-12-15): slice p10/20 part 2"
+  target: { repo: kn-core, phase: 10 }
+  status: complete
+  owns:
+    - "formula-function:ISWORKINGDAY"
+    - "formula-function:ADDWORKINGDAYS"
+    - "formula-function:ROLLDATE"
+    - "formula-function:WORKINGDAYSBETWEEN"
+    - "formula-function:CUTOFFREACHED"
+  docs:
+    - "kn-dev:specs/p10/20-calendar-and-cutoffs.md"
+  tests:
+    - "kn-core:core_formula::host::tests::calendar_functions_only_in_rules"
+    - "kn-core:core_formula::host::tests::calendar_functions_ask_the_host"
+    - "kn-core:records_it::calendars::a_validation_rule_reads_the_calendar"
+    - "kn-core:records_it::calendars::a_seal_rule_on_the_calendar_fails_closed"
+  notes: |
+    Built 2026-12-16: the five functions in the Rust engine behind `Capabilities.calendar` (validation rules and seal conditions only, `CALENDAR_UNAVAILABLE` elsewhere), the shared `calendar.*` vectors, the reader in core-calendars. The wasm and `@kn/formula` copies are rebuilt by CI. Not built: the client rules evaluator's skip of a rule that uses one, `calendar-formulas.spec.ts`.
+
 - id: core.calendars.evaluate
   name: "Calendars and cutoffs (evaluate)"
   area: core.calendars

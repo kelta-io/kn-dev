@@ -1164,8 +1164,10 @@ dependencies = [
 name = "core-calendars"
 version = "0.0.0"
 dependencies = [
+ "core-formula",
  "core-metadata",
  "core-model",
+ "core-settings",
  "futures",
  "jiff",
  "jiff-tzdb",

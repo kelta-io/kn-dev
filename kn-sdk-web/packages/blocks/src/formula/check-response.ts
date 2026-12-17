@@ -31,6 +31,7 @@ const CODES: Record<FormulaDiagnostic['code'], true> = {
   LOOKUP_TIMEOUT: true,
   LOOKUP_AMBIGUOUS: true,
   DECIDE_UNAVAILABLE: true,
+  CALENDAR_UNAVAILABLE: true,
   DECIDE_LITERAL: true,
   DECIDE_INPUTS: true,
   DECIDE_INPUT_TYPE: true,

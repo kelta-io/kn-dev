@@ -14,6 +14,7 @@
 pub mod error;
 mod eval;
 pub mod evaluate;
+pub mod formula;
 pub mod hooks;
 pub mod model;
 pub mod periods;

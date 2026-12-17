@@ -228,7 +228,7 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>, rule: bool) -> Re
                         .unwrap_or(inferred(T::Null, true))
                 };
                 match builtin {
-                    Builtin::Lookup | Builtin::LookupRequired | Builtin::Decide => {
+                    Builtin::Lookup | Builtin::LookupRequired | Builtin::Decide | Builtin::Calendar => {
                         let kinds: Vec<T> = types.iter().map(|t| t.kind).collect();
                         inferred(crate::host::check_types(builtin, ast, args, &kinds, strict)?, true)
                     }

@@ -62,6 +62,9 @@ pub(crate) enum Builtin {
     LookupRequired,
     /// `DECIDE(...)` after the compile pass.
     Decide,
+    /// `ISWORKINGDAY(...)` and the other calendar functions after the compile pass (kn-dev spec
+    /// p10/20 R25): the function's name, its two operands, the calendar or `NULL`, then the tag.
+    Calendar,
 }
 
 pub(crate) const ALL: [Builtin; 29] = [
@@ -132,6 +135,7 @@ impl Builtin {
             Builtin::Lookup => "__LOOKUP",
             Builtin::LookupRequired => "__LOOKUPREQUIRED",
             Builtin::Decide => "__DECIDE",
+            Builtin::Calendar => "__CALENDAR",
         }
     }
 
@@ -164,13 +168,19 @@ impl Builtin {
             | Builtin::IsChanged => 2,
             Builtin::If | Builtin::Decide => 3,
             Builtin::Lookup | Builtin::LookupRequired => 6,
+            Builtin::Calendar => 5,
         }
     }
 
     pub(crate) fn lookup(upper_name: &str) -> Option<Builtin> {
         ALL.iter()
             .copied()
-            .chain([Builtin::Lookup, Builtin::LookupRequired, Builtin::Decide])
+            .chain([
+                Builtin::Lookup,
+                Builtin::LookupRequired,
+                Builtin::Decide,
+                Builtin::Calendar,
+            ])
             .find(|b| b.name() == upper_name)
     }
 
@@ -332,7 +342,7 @@ impl Builtin {
             | Builtin::Divide
             | Builtin::Convert
             | Builtin::FxRate => return Err(FormulaError::type_err("Money function misrouted")),
-            Builtin::Lookup | Builtin::LookupRequired | Builtin::Decide => {
+            Builtin::Lookup | Builtin::LookupRequired | Builtin::Decide | Builtin::Calendar => {
                 return Err(FormulaError::type_err("Host function misrouted"));
             }
             Builtin::DateDiff => {

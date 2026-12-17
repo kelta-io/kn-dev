@@ -93,6 +93,9 @@ pub struct Capabilities {
     pub max_key_fields: usize,
     /// A decision table's `when`: no clock, no read, no prior value (R19).
     pub pure: bool,
+    /// The calendar functions (kn-dev spec p10/20 R25), only where the host can read a calendar:
+    /// a validation rule and the condition of a seal rule (R26).
+    pub calendar: bool,
 }
 
 impl Default for Capabilities {
@@ -103,6 +106,7 @@ impl Default for Capabilities {
             max_lookups_per_expression: 10,
             max_key_fields: 4,
             pure: false,
+            calendar: false,
         }
     }
 }
@@ -155,6 +159,92 @@ pub enum HostAnswer {
     Pending,
 }
 
+/// The calendar functions of kn-dev spec p10/20 R25.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalendarFn {
+    /// `ISWORKINGDAY(date [, calendar])`.
+    IsWorkingDay,
+    /// `ADDWORKINGDAYS(date, n [, calendar])`.
+    AddWorkingDays,
+    /// `ROLLDATE(date, convention [, calendar])`.
+    RollDate,
+    /// `WORKINGDAYSBETWEEN(from, to [, calendar])`.
+    WorkingDaysBetween,
+    /// `CUTOFFREACHED(rule, referenceDate [, calendar])`.
+    CutoffReached,
+}
+
+impl CalendarFn {
+    const ALL: [Self; 5] = [
+        Self::IsWorkingDay,
+        Self::AddWorkingDays,
+        Self::RollDate,
+        Self::WorkingDaysBetween,
+        Self::CutoffReached,
+    ];
+
+    /// The formula name.
+    pub fn formula_name(self) -> &'static str {
+        match self {
+            Self::IsWorkingDay => "ISWORKINGDAY",
+            Self::AddWorkingDays => "ADDWORKINGDAYS",
+            Self::RollDate => "ROLLDATE",
+            Self::WorkingDaysBetween => "WORKINGDAYSBETWEEN",
+            Self::CutoffReached => "CUTOFFREACHED",
+        }
+    }
+
+    /// The `calendar-evaluations` operation the function is (kn-dev spec p10/20 R10).
+    pub fn operation(self) -> &'static str {
+        match self {
+            Self::IsWorkingDay => "is-working-day",
+            Self::AddWorkingDays => "add-working-days",
+            Self::RollDate => "roll",
+            Self::WorkingDaysBetween => "working-days-between",
+            Self::CutoffReached => "cutoff-reached",
+        }
+    }
+
+    fn of_formula(upper: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.formula_name() == upper)
+    }
+
+    fn of_operation(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.operation() == text)
+    }
+
+    /// The fewest and the most arguments a call takes.
+    fn arity(self) -> (usize, usize) {
+        match self {
+            Self::IsWorkingDay => (1, 2),
+            _ => (2, 3),
+        }
+    }
+
+    fn result(self) -> ValueType {
+        match self {
+            Self::IsWorkingDay | Self::CutoffReached => ValueType::Boolean,
+            Self::AddWorkingDays | Self::RollDate => ValueType::Date,
+            Self::WorkingDaysBetween => ValueType::Number,
+        }
+    }
+}
+
+/// One calendar function the engine asks its host.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CalendarCall {
+    /// The function.
+    pub function: CalendarFn,
+    /// The first operand: a day (`YYYY-MM-DD`), or `CUTOFFREACHED`'s rule key.
+    pub first: Json,
+    /// The second operand: a day, a whole number of days, a convention, or none.
+    pub second: Json,
+    /// The calendar key; `None` is `calendar.default` at the write's node.
+    pub calendar: Option<String>,
+    /// The write's instant, RFC 3339 UTC (what `CUTOFFREACHED` compares with).
+    pub at: String,
+}
+
 /// Answers the calls of an evaluation. Synchronous: a host that reads a database collects the
 /// calls of one pass (answering [`HostAnswer::Pending`]), reads them, and evaluates again.
 pub trait FormulaHost: Send + Sync + std::fmt::Debug {
@@ -162,13 +252,17 @@ pub trait FormulaHost: Send + Sync + std::fmt::Debug {
     fn lookup(&self, call: &LookupCall) -> HostAnswer;
     /// Answers one decision.
     fn decide(&self, call: &DecideCall) -> HostAnswer;
+    /// Answers one calendar function; a host that reads no calendar refuses (kn-dev spec p10/20 R25).
+    fn calendar(&self, _call: &CalendarCall) -> HostAnswer {
+        HostAnswer::Failed("CALENDAR_UNAVAILABLE")
+    }
 }
 
 const LOOKUP: &str = "LOOKUP";
 const LOOKUP_REQUIRED: &str = "LOOKUPREQUIRED";
 const DECIDE: &str = "DECIDE";
 /// What a decision table's `when` may not call (R19).
-const IMPURE: [&str; 9] = [
+const IMPURE: [&str; 14] = [
     "TODAY",
     "NOW",
     LOOKUP,
@@ -178,6 +272,11 @@ const IMPURE: [&str; 9] = [
     "FXRATE",
     "PRIORVALUE",
     "ISCHANGED",
+    "ISWORKINGDAY",
+    "ADDWORKINGDAYS",
+    "ROLLDATE",
+    "WORKINGDAYSBETWEEN",
+    "CUTOFFREACHED",
 ];
 
 pub(crate) fn private_name(upper: &str) -> Option<&'static str> {
@@ -264,6 +363,14 @@ pub enum HostRef {
         /// The table name.
         table: String,
     },
+    /// A calendar function: the literal calendar key and, for `CUTOFFREACHED`, the literal rule key
+    /// (kn-dev spec p10/20 R25: a literal is checked when the rule is saved).
+    Calendar {
+        /// The literal calendar key, when the call names one.
+        calendar: Option<String>,
+        /// The literal cutoff rule key.
+        rule: Option<String>,
+    },
 }
 
 /// The host calls of `ast` whose names are text literals, in source order (a call with a
@@ -273,7 +380,21 @@ pub(crate) fn host_refs(ast: &Ast) -> Vec<HostRef> {
     for node in &ast.nodes {
         let Node::Call(name, args) = node else { continue };
         let upper = name.to_ascii_uppercase();
-        if upper == DECIDE {
+        if let Some(function) = CalendarFn::of_formula(&upper) {
+            let (min, max) = function.arity();
+            if args.len() >= min && args.len() <= max {
+                out.push(HostRef::Calendar {
+                    calendar: (args.len() == max)
+                        .then(|| literal_text(ast, args[max - 1]))
+                        .flatten()
+                        .map(str::to_owned),
+                    rule: (function == CalendarFn::CutoffReached)
+                        .then(|| literal_text(ast, args[0]))
+                        .flatten()
+                        .map(str::to_owned),
+                });
+            }
+        } else if upper == DECIDE {
             if let Some(table) = args.first().and_then(|id| literal_text(ast, *id)) {
                 out.push(HostRef::Decide {
                     table: table.to_owned(),
@@ -350,7 +471,12 @@ pub(crate) fn prepare(ast: &Ast, caps: &Capabilities) -> Result<Ast> {
             Node::Unary(op, operand) => Node::Unary(*op, map[*operand as usize]),
             Node::Call(name, args) => {
                 let upper = name.to_ascii_uppercase();
-                if upper.starts_with("__") && matches!(upper.as_str(), "__LOOKUP" | "__LOOKUPREQUIRED" | "__DECIDE") {
+                if upper.starts_with("__")
+                    && matches!(
+                        upper.as_str(),
+                        "__LOOKUP" | "__LOOKUPREQUIRED" | "__DECIDE" | "__CALENDAR"
+                    )
+                {
                     return Err(FormulaError::new(
                         crate::error::ErrorKind::UnknownFunction,
                         format!("Unknown function: {name}"),
@@ -363,114 +489,153 @@ pub(crate) fn prepare(ast: &Ast, caps: &Capabilities) -> Result<Ast> {
                     ));
                 }
                 let mapped: Vec<NodeId> = args.iter().map(|a| map[*a as usize]).collect();
-                match private_name(&upper) {
-                    None => Node::Call(name.clone(), mapped),
-                    Some(private) if upper == DECIDE => {
-                        let Some(catalog) = caps.decide.as_ref() else {
-                            return Err(FormulaError::coded(
-                                "DECIDE_UNAVAILABLE",
-                                "DECIDE is not available on this surface",
-                            ));
-                        };
-                        if args.len() < 2 || (args.len() - 2) % 2 != 0 {
-                            return Err(arity("DECIDE", "a table, an output and name and value pairs"));
-                        }
-                        let literal = |i: usize| {
-                            literal_text(ast, args[i]).ok_or_else(|| {
-                                FormulaError::coded(
-                                    "DECIDE_LITERAL",
-                                    "DECIDE names its table, output and inputs as text literals",
-                                )
-                            })
-                        };
-                        let (table, output) = (literal(0)?, literal(1)?);
-                        let mut names = Vec::new();
-                        for pair in 0..(args.len() - 2) / 2 {
-                            names.push(literal(2 + pair * 2)?);
-                        }
-                        let signature = catalog.resolve(table, output, &names).map_err(refused)?;
-                        let mut tag = format!("{};dated;unknown;", type_tag(signature.result));
-                        let order: Vec<&str> = signature.inputs.iter().map(|(n, _)| n.as_str()).collect();
-                        let types: Vec<&str> = names
-                            .iter()
-                            .map(|n| {
-                                order
-                                    .iter()
-                                    .position(|o| o == n)
-                                    .map_or("unknown", |i| type_tag(signature.inputs[i].1))
-                            })
-                            .collect();
-                        tag.push_str(&types.join(","));
-                        push_call(&mut nodes, private, mapped, tag)
+                if let Some(function) = CalendarFn::of_formula(&upper) {
+                    if !caps.calendar {
+                        return Err(FormulaError::coded(
+                            "CALENDAR_UNAVAILABLE",
+                            format!("{upper} is available only in a validation rule and the condition of a seal rule"),
+                        ));
                     }
-                    Some(private) => {
-                        let Some(catalog) = caps.lookup.as_ref() else {
-                            return Err(FormulaError::coded(
-                                "LOOKUP_UNAVAILABLE",
-                                format!("{upper} is not available on this surface"),
-                            ));
-                        };
-                        sites += 1;
-                        if sites > caps.max_lookups_per_expression {
-                            return Err(FormulaError::coded(
-                                "LOOKUP_LIMIT",
-                                format!(
-                                    "An expression holds at most {} lookups",
-                                    caps.max_lookups_per_expression
-                                ),
-                            ));
-                        }
-                        if args.len() < 5 || (args.len() - 3) % 2 != 0 {
-                            return Err(arity(&upper, "a table, a field, an as-of and key name and value pairs"));
-                        }
-                        let literal = |i: usize| {
-                            literal_text(ast, args[i]).ok_or_else(|| {
-                                FormulaError::coded(
-                                    "LOOKUP_LITERAL",
-                                    format!("{upper} names its table, field and keys as text literals"),
-                                )
-                            })
-                        };
-                        let (table, field) = (literal(0)?, literal(1)?);
-                        let pairs = (args.len() - 3) / 2;
-                        if pairs > caps.max_key_fields {
-                            return Err(FormulaError::coded(
-                                "LOOKUP_KEY_MISMATCH",
-                                format!("A lookup names at most {} key fields", caps.max_key_fields),
-                            ));
-                        }
-                        let mut names = Vec::new();
-                        for pair in 0..pairs {
-                            names.push(literal(3 + pair * 2)?);
-                        }
-                        let dated = !matches!(&ast.nodes[args[2] as usize], Node::Literal(Value::Null));
-                        for argument in &args[2..] {
-                            if calls_any(ast, *argument, &[LOOKUP, LOOKUP_REQUIRED, DECIDE, "CONVERT", "FXRATE"]) {
+                    let (min, max) = function.arity();
+                    if args.len() < min || args.len() > max {
+                        return Err(arity(&upper, &format!("{min} to {max} arguments")));
+                    }
+                    if function == CalendarFn::RollDate
+                        && let Some(convention) = literal_text(ast, args[1])
+                        && !matches!(convention, "following" | "preceding" | "modified-following")
+                    {
+                        return Err(FormulaError::coded(
+                            "CALENDAR_ARGUMENT",
+                            "ROLLDATE's convention is following, preceding or modified-following",
+                        ));
+                    }
+                    let mut push = |node: Node| {
+                        nodes.push(node);
+                        (nodes.len() - 1) as NodeId
+                    };
+                    let name = push(Node::Literal(Value::text(function.operation())));
+                    let second = if min == 1 {
+                        push(Node::Literal(Value::Null))
+                    } else {
+                        mapped[1]
+                    };
+                    let calendar = if args.len() == max {
+                        mapped[max - 1]
+                    } else {
+                        push(Node::Literal(Value::Null))
+                    };
+                    let tag = format!("{};undated;unknown;", type_tag(function.result()));
+                    push_call(&mut nodes, "__CALENDAR", vec![name, mapped[0], second, calendar], tag)
+                } else {
+                    match private_name(&upper) {
+                        None => Node::Call(name.clone(), mapped),
+                        Some(private) if upper == DECIDE => {
+                            let Some(catalog) = caps.decide.as_ref() else {
                                 return Err(FormulaError::coded(
-                                    "LOOKUP_NESTED",
-                                    "An argument of a lookup cannot call another lookup, DECIDE, CONVERT or FXRATE",
+                                    "DECIDE_UNAVAILABLE",
+                                    "DECIDE is not available on this surface",
+                                ));
+                            };
+                            if args.len() < 2 || (args.len() - 2) % 2 != 0 {
+                                return Err(arity("DECIDE", "a table, an output and name and value pairs"));
+                            }
+                            let literal = |i: usize| {
+                                literal_text(ast, args[i]).ok_or_else(|| {
+                                    FormulaError::coded(
+                                        "DECIDE_LITERAL",
+                                        "DECIDE names its table, output and inputs as text literals",
+                                    )
+                                })
+                            };
+                            let (table, output) = (literal(0)?, literal(1)?);
+                            let mut names = Vec::new();
+                            for pair in 0..(args.len() - 2) / 2 {
+                                names.push(literal(2 + pair * 2)?);
+                            }
+                            let signature = catalog.resolve(table, output, &names).map_err(refused)?;
+                            let mut tag = format!("{};dated;unknown;", type_tag(signature.result));
+                            let order: Vec<&str> = signature.inputs.iter().map(|(n, _)| n.as_str()).collect();
+                            let types: Vec<&str> = names
+                                .iter()
+                                .map(|n| {
+                                    order
+                                        .iter()
+                                        .position(|o| o == n)
+                                        .map_or("unknown", |i| type_tag(signature.inputs[i].1))
+                                })
+                                .collect();
+                            tag.push_str(&types.join(","));
+                            push_call(&mut nodes, private, mapped, tag)
+                        }
+                        Some(private) => {
+                            let Some(catalog) = caps.lookup.as_ref() else {
+                                return Err(FormulaError::coded(
+                                    "LOOKUP_UNAVAILABLE",
+                                    format!("{upper} is not available on this surface"),
+                                ));
+                            };
+                            sites += 1;
+                            if sites > caps.max_lookups_per_expression {
+                                return Err(FormulaError::coded(
+                                    "LOOKUP_LIMIT",
+                                    format!(
+                                        "An expression holds at most {} lookups",
+                                        caps.max_lookups_per_expression
+                                    ),
                                 ));
                             }
+                            if args.len() < 5 || (args.len() - 3) % 2 != 0 {
+                                return Err(arity(&upper, "a table, a field, an as-of and key name and value pairs"));
+                            }
+                            let literal = |i: usize| {
+                                literal_text(ast, args[i]).ok_or_else(|| {
+                                    FormulaError::coded(
+                                        "LOOKUP_LITERAL",
+                                        format!("{upper} names its table, field and keys as text literals"),
+                                    )
+                                })
+                            };
+                            let (table, field) = (literal(0)?, literal(1)?);
+                            let pairs = (args.len() - 3) / 2;
+                            if pairs > caps.max_key_fields {
+                                return Err(FormulaError::coded(
+                                    "LOOKUP_KEY_MISMATCH",
+                                    format!("A lookup names at most {} key fields", caps.max_key_fields),
+                                ));
+                            }
+                            let mut names = Vec::new();
+                            for pair in 0..pairs {
+                                names.push(literal(3 + pair * 2)?);
+                            }
+                            let dated = !matches!(&ast.nodes[args[2] as usize], Node::Literal(Value::Null));
+                            for argument in &args[2..] {
+                                if calls_any(ast, *argument, &[LOOKUP, LOOKUP_REQUIRED, DECIDE, "CONVERT", "FXRATE"]) {
+                                    return Err(FormulaError::coded(
+                                        "LOOKUP_NESTED",
+                                        "An argument of a lookup cannot call another lookup, DECIDE, CONVERT or FXRATE",
+                                    ));
+                                }
+                            }
+                            let signature = catalog.resolve(table, field, &names, dated).map_err(refused)?;
+                            let types: Vec<&str> = names
+                                .iter()
+                                .map(|n| {
+                                    signature
+                                        .keys
+                                        .iter()
+                                        .find(|(name, _)| name == n)
+                                        .map_or("unknown", |(_, t)| type_tag(*t))
+                                })
+                                .collect();
+                            let tag = format!(
+                                "{};{};{};{}",
+                                type_tag(signature.result),
+                                if dated { "dated" } else { "undated" },
+                                signature.as_of.map_or("unknown", type_tag),
+                                types.join(",")
+                            );
+                            push_call(&mut nodes, private, mapped, tag)
                         }
-                        let signature = catalog.resolve(table, field, &names, dated).map_err(refused)?;
-                        let types: Vec<&str> = names
-                            .iter()
-                            .map(|n| {
-                                signature
-                                    .keys
-                                    .iter()
-                                    .find(|(name, _)| name == n)
-                                    .map_or("unknown", |(_, t)| type_tag(*t))
-                            })
-                            .collect();
-                        let tag = format!(
-                            "{};{};{};{}",
-                            type_tag(signature.result),
-                            if dated { "dated" } else { "undated" },
-                            signature.as_of.map_or("unknown", type_tag),
-                            types.join(",")
-                        );
-                        push_call(&mut nodes, private, mapped, tag)
                     }
                 }
             }
@@ -504,6 +669,21 @@ pub(crate) fn check_types(
         return Err(FormulaError::type_err("A host call lost its tag"));
     };
     let tag = parse_tag(tag);
+    if builtin == Builtin::Calendar {
+        if strict {
+            // The first operand of a day function is a day; a cutoff's is a rule key.
+            let first = kinds[args[1] as usize];
+            let day_like = matches!(first, ValueType::Date | ValueType::Datetime | ValueType::Text)
+                || matches!(first, ValueType::Null | ValueType::Unknown);
+            if !day_like {
+                return Err(FormulaError::coded(
+                    "CALENDAR_ARGUMENT",
+                    "A calendar function takes a date as its first operand",
+                ));
+            }
+        }
+        return Ok(tag.result);
+    }
     if strict {
         let compatible = |expected: ValueType, actual: ValueType| {
             matches!(actual, ValueType::Null | ValueType::Unknown)
@@ -606,6 +786,11 @@ fn failure_message(code: &str) -> &'static str {
         "DECISION_INPUT_INVALID" => "An input of the decision table is not valid",
         "LOOKUP_AMBIGUOUS" => "More than one record matches the lookup",
         "LOOKUP_UNAVAILABLE" => "The lookup could not be read",
+        "CALENDAR_UNAVAILABLE" => "The calendar could not be read",
+        "CALENDAR_NOT_DEFINED" => "The calendar has no rule for this date",
+        "CALENDAR_UNKNOWN" => "The calendar or cutoff rule does not exist",
+        "CALENDAR_ARGUMENT" => "A calendar function was given an argument it cannot use",
+        "CALENDAR_LIMIT" => "The calendar function ranges over too many days",
         _ => "A host function failed",
     }
 }
@@ -615,6 +800,7 @@ pub(crate) fn call(function: Builtin, args: &[Value], env: &Env) -> Option<Resul
     match function {
         Builtin::Lookup | Builtin::LookupRequired => Some(lookup(function == Builtin::LookupRequired, args, env)),
         Builtin::Decide => Some(decide(args, env)),
+        Builtin::Calendar => Some(calendar(args, env)),
         _ => None,
     }
 }
@@ -665,6 +851,58 @@ fn lookup(required: bool, args: &[Value], env: &Env) -> Result<Value> {
         keys,
     });
     answer(&tag, reply, required, env)
+}
+
+fn calendar(args: &[Value], env: &Env) -> Result<Value> {
+    let [name, first, second, calendar, tag_text] = args else {
+        return Err(FormulaError::type_err("A calendar call lost its arguments"));
+    };
+    let tag = parse_tag(text_arg(tag_text)?);
+    let function = CalendarFn::of_operation(text_arg(name)?)
+        .ok_or_else(|| FormulaError::type_err("A calendar call lost its function"))?;
+    let second_needed = function != CalendarFn::IsWorkingDay;
+    // A blank operand has no answer, without a read.
+    if matches!(first, Value::Null) || (second_needed && matches!(second, Value::Null)) {
+        return Ok(Value::Null);
+    }
+    let day = |value: &Value| -> Result<Json> { Ok(Json::String(format_date(to_date(value, env)?))) };
+    let (first, second) = match function {
+        CalendarFn::IsWorkingDay => (day(first)?, Json::Null),
+        CalendarFn::AddWorkingDays => (day(first)?, whole(second)?),
+        CalendarFn::RollDate => (day(first)?, Json::String(text_arg(second)?.to_owned())),
+        CalendarFn::WorkingDaysBetween => (day(first)?, day(second)?),
+        CalendarFn::CutoffReached => (Json::String(text_arg(first)?.to_owned()), day(second)?),
+    };
+    let calendar = match calendar {
+        Value::Null => None,
+        Value::Text(key) => Some(key.to_string()),
+        _ => return Err(FormulaError::type_err("A calendar is named by its key")),
+    };
+    let host = env
+        .host
+        .as_ref()
+        .ok_or_else(|| FormulaError::coded("CALENDAR_UNAVAILABLE", "This evaluation has no host to read a calendar"))?;
+    let reply = host.calendar(&CalendarCall {
+        function,
+        first,
+        second,
+        calendar,
+        at: format_timestamp(env.now),
+    });
+    answer(&tag, reply, false, env)
+}
+
+/// A whole number of days as JSON.
+fn whole(value: &Value) -> Result<Json> {
+    let json = value.to_json();
+    let number = match &json {
+        Json::Number(n) => n.as_i64(),
+        Json::String(text) => text.trim().parse::<i64>().ok(),
+        _ => None,
+    };
+    number
+        .map(Json::from)
+        .ok_or_else(|| FormulaError::coded("CALENDAR_ARGUMENT", "ADDWORKINGDAYS takes a whole number of days"))
 }
 
 fn decide(args: &[Value], env: &Env) -> Result<Value> {
@@ -744,6 +982,94 @@ mod tests {
                 inputs: vec![("amount".into(), ValueType::Number)],
             })
         }
+    }
+
+    #[derive(Debug, Default)]
+    struct Days {
+        seen: Mutex<Vec<CalendarCall>>,
+    }
+
+    impl FormulaHost for Days {
+        fn lookup(&self, _call: &LookupCall) -> HostAnswer {
+            HostAnswer::NotFound
+        }
+        fn decide(&self, _call: &DecideCall) -> HostAnswer {
+            HostAnswer::NotFound
+        }
+        fn calendar(&self, call: &CalendarCall) -> HostAnswer {
+            self.seen.lock().unwrap().push(call.clone());
+            match call.function {
+                CalendarFn::IsWorkingDay => HostAnswer::Found(json!(true)),
+                CalendarFn::AddWorkingDays | CalendarFn::RollDate => HostAnswer::Found(json!("2026-01-05")),
+                CalendarFn::WorkingDaysBetween => HostAnswer::Found(json!(3)),
+                CalendarFn::CutoffReached => HostAnswer::Found(json!(false)),
+            }
+        }
+    }
+
+    fn calendar_engine() -> Engine {
+        Engine::with_capabilities(Capabilities {
+            calendar: true,
+            ..Capabilities::default()
+        })
+    }
+
+    /// R25, R26: the functions compile only where the host can read a calendar.
+    #[test]
+    fn calendar_functions_only_in_rules() {
+        let expression = "ISWORKINGDAY(TODAY(), 'ops')";
+        let plain = Engine::default().compile(expression, None, Limits::default());
+        assert_eq!(plain.unwrap_err().code, "CALENDAR_UNAVAILABLE");
+        let program = calendar_engine().compile(expression, None, Limits::default()).unwrap();
+        assert_eq!(program.inferred_type(), ValueType::Boolean);
+        for bad in [
+            "ISWORKINGDAY()",
+            "ROLLDATE(TODAY(), 'sideways')",
+            "ADDWORKINGDAYS(TODAY())",
+        ] {
+            assert!(
+                calendar_engine().compile(bad, None, Limits::default()).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    /// R25: each function reaches the host with its operands, the calendar and the instant.
+    #[test]
+    fn calendar_functions_ask_the_host() {
+        let host = Arc::new(Days::default());
+        let engine = calendar_engine();
+        let environment = |host: Arc<Days>| {
+            let mut environment = Environment::new("2026-01-02T10:00:00Z", "UTC").unwrap();
+            environment.host = Some(host);
+            environment
+        };
+        let run = |expression: &str| {
+            let program = engine.compile(expression, None, Limits::default()).unwrap();
+            engine.evaluate(
+                &program,
+                &serde_json::Map::new(),
+                &environment(host.clone()),
+                Limits::default(),
+            )
+        };
+        assert_eq!(run("ISWORKINGDAY('2026-01-03')").unwrap(), json!(true));
+        assert_eq!(
+            run("ADDWORKINGDAYS('2026-01-02', 2, 'ops')").unwrap(),
+            json!("2026-01-05")
+        );
+        assert_eq!(
+            run("CUTOFFREACHED('input-window', '2026-01-02')").unwrap(),
+            json!(false)
+        );
+        assert_eq!(run("ISWORKINGDAY(NULL)").unwrap(), serde_json::Value::Null);
+        let seen = host.seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        assert_eq!(seen[0].calendar, None);
+        assert_eq!(seen[1].calendar.as_deref(), Some("ops"));
+        assert_eq!(seen[1].second, json!(2));
+        assert_eq!(seen[2].first, json!("input-window"));
+        assert_eq!(seen[2].at, "2026-01-02T10:00:00.000Z");
     }
 
     #[derive(Debug, Default)]

@@ -1,7 +1,7 @@
 # P10.20 — Calendars and cutoffs: working days, holidays, periods and cutoff times as effective-dated data
 
 > **Status:** 🟡 Part 1 built (2026-12-16; R1–R24, R28–R30), on the branch `feature/p10-all`. Part 2 (R25–R27, the
-> formula functions) is not built: it is its own change (§5, question 4). A security slice: it touches `core-jobs`
+> formula functions) is built (2026-12-16; 5 functions in the Rust engine, the shared vectors, the validation rule and seal condition hosts; the wasm and `@kn/formula` copies come from CI's rebuild; not built: the client rules evaluator's skip of a rule using one, `calendar-formulas.spec.ts`, the seeded views' create and edit forms). A security slice: it touches `core-jobs`
 > (already a security path) and adds `core-calendars`, `core-api/src/calendars.rs` and `kn-core/src/calendar_tools.rs`
 > to `.github/security-paths.yaml`, so Craig reviews it. A calendar write is admin-grade (R4).
 >

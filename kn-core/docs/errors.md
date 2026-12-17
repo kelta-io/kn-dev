@@ -701,7 +701,7 @@ The flow tool raises `Decision.InputInvalid`, `Decision.NoMatch`, `Decision.Ambi
 
 Compile diagnostics (`FORMULA_INVALID`, `meta.diagnostics[].code`): `LOOKUP_LITERAL`, `LOOKUP_TABLE_SCOPE`,
 `LOOKUP_KEY_MISMATCH`, `LOOKUP_NO_UNIQUE_KEY`, `LOOKUP_FIELD_TYPE`, `LOOKUP_ASOF_TYPE`, `LOOKUP_KEY_TYPE`,
-`LOOKUP_LIMIT`, `LOOKUP_NESTED`, `LOOKUP_UNAVAILABLE`, `DECIDE_*`. Evaluation errors (null plus
+`LOOKUP_LIMIT`, `LOOKUP_NESTED`, `LOOKUP_UNAVAILABLE`, `DECIDE_*`, `CALENDAR_UNAVAILABLE` (a calendar function outside a validation rule or seal condition), `CALENDAR_UNKNOWN`, `CALENDAR_NOT_DEFINED`, `CALENDAR_ARGUMENT`, `CALENDAR_LIMIT`. Evaluation errors (null plus
 `meta.formulaErrors[field]`, no key value in a message): `LOOKUP_NOT_FOUND` (`LOOKUPREQUIRED` only),
 `LOOKUP_AMBIGUOUS`, `LOOKUP_TIMEOUT`, `LOOKUP_LIMIT`, `DECISION_NO_MATCH`, `DECISION_AMBIGUOUS`,
 `DECISION_LIMIT`, `DECISION_INPUT_INVALID`. `409 IN_USE`: a delete of a collection, field or decision

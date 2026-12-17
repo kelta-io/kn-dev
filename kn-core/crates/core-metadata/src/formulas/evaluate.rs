@@ -244,6 +244,7 @@ mod tests {
             codecs: Arc::default(),
             currencies: None,
             capabilities: core_formula::Capabilities::default(),
+            calendar: false,
         }
     }
     fn env() -> Environment {

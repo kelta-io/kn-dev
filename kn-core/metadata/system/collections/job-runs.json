@@ -68,7 +68,7 @@
       "validation": {
         "maxLength": 20
       },
-      "description": "Why a run was SKIPPED: OVERLAP or MISSED.",
+      "description": "Why a run was SKIPPED: OVERLAP, MISSED or NON_WORKING_DAY (the schedule's calendar says its slot is not a working day, kn-dev spec p10/20 R21).",
       "systemMaintained": true
     },
     {
@@ -77,7 +77,7 @@
       "validation": {
         "maxLength": 30
       },
-      "description": "Why a run FAILED: TIMEOUT, TARGET_MISSING, TARGET_INACTIVE, PARAMETERS_INVALID, HANDLER_FAILED or ABANDONED.",
+      "description": "Why a run FAILED: TIMEOUT, TARGET_MISSING, TARGET_INACTIVE, PARAMETERS_INVALID, HANDLER_FAILED, ABANDONED or CALENDAR_NOT_DEFINED (no rule of the schedule's calendar covers the slot's date, kn-dev spec p10/20 R7).",
       "systemMaintained": true
     },
     {

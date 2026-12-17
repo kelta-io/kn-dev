@@ -47,8 +47,8 @@ pub use engine::{
     tzdb_version,
 };
 pub use host::{
-    AsOf, Capabilities, DecideCall, DecideCatalog, DecideSignature, FormulaHost, HostAnswer, HostRef, LookupCall,
-    LookupCatalog, LookupSignature, Refusal,
+    AsOf, CalendarCall, CalendarFn, Capabilities, DecideCall, DecideCatalog, DecideSignature, FormulaHost, HostAnswer,
+    HostRef, LookupCall, LookupCatalog, LookupSignature, Refusal,
 };
 pub use limits::Limits;
 pub use money::{Conversion, ConvertError, RateError, RateMatch, RateRow, convert_amount, resolve_rate};

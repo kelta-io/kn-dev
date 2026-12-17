@@ -31,7 +31,7 @@ use crate::hooks::{
     DeleteEffect, DeleteGuard, EffectHook, HookContext, HooksBuilder, SealHook, SealedWrite, StoredRead, Trigger,
     ValidatorHook,
 };
-use crate::rules::{compile, invalid, stored_limits};
+use crate::rules::{compile_seal, invalid, stored_limits};
 use crate::store::{Record, Tx};
 
 pub use core_model::SEAL_RULES;
@@ -85,7 +85,8 @@ impl Plan {
         let mut roots = Vec::new();
         let mut rules = Vec::new();
         for (index, rule) in seals.into_iter().enumerate() {
-            let program: CompiledFormula = compile(&formulas, &rule.condition, limits).map_err(|e| defect(e.code))?;
+            let program: CompiledFormula =
+                compile_seal(&formulas, &rule.condition, limits).map_err(|e| defect(e.code))?;
             let mut root = format!("_kn_seal_{index}");
             while formulas.schema().contains_key(&root) {
                 root.push('_');
@@ -283,9 +284,15 @@ impl SealHook for Stage {
                 .collect();
             let requested: BTreeSet<String> = running.iter().map(|(root, _)| root.clone()).collect();
             // R5, R14: the stored record, whatever the caller may read.
-            let results =
+            // R27: a condition may call the calendar functions, read under the write's own
+            // transaction at the write's instant.
+            let results = crate::lookups::run(tx, crate::lookups::HostData::of(collection), |host| {
+                let mut environment = environment.clone();
+                environment.host = host;
                 plan.formulas
-                    .evaluate(write.before, Some(&requested), |_| true, &environment, options.limits);
+                    .evaluate(write.before, Some(&requested), |_| true, &environment, options.limits)
+            })
+            .await;
             let null = Value::Null;
             let blocking = decide(
                 collection.name(),
@@ -451,7 +458,12 @@ impl ValidatorHook for Rules {
             let resolved = user.resolve(context.registry).ok();
             let mut errors = Vec::new();
             // R16: the prior-value functions do not compile here.
-            match compile(&formulas, text(after, CONDITION).unwrap_or_default(), options.limits) {
+            let condition = text(after, CONDITION).unwrap_or_default();
+            let unknown = crate::lookups::unknown_calendars(tx, host.as_ref(), condition, options.limits).await;
+            if !unknown.is_empty() {
+                errors.push(invalid(CONDITION, "The seal rule's condition is invalid", &unknown));
+            }
+            match compile_seal(&formulas, condition, options.limits) {
                 Err(error) => errors.push(invalid(CONDITION, "The seal rule's condition is invalid", &[error])),
                 // A condition runs on the stored plain record, which holds no protected value.
                 Ok(program) => {

@@ -152,20 +152,27 @@ impl<'a> Projection<'a> {
         let records: Vec<&Record> = records.into_iter().collect();
         let batch = data.batch();
         let mut environment = self.hosted.clone().unwrap_or_else(|| self.context.environment.clone());
-        core_metadata::lookups::evaluate_hosted(tx, &data.lookups, &batch, data.limits.timeout, |host| {
-            let mut environment = environment.clone();
-            environment.host = Some(host);
-            for record in &records {
-                let _ = plan.evaluate_checked(
-                    record,
-                    None,
-                    |_| true,
-                    &environment,
-                    self.context.options.limits,
-                    &self.compiler_failures,
-                );
-            }
-        })
+        core_metadata::lookups::evaluate_hosted(
+            tx,
+            &data.lookups,
+            data.calendars.as_ref(),
+            &batch,
+            data.limits.timeout,
+            |host| {
+                let mut environment = environment.clone();
+                environment.host = Some(host);
+                for record in &records {
+                    let _ = plan.evaluate_checked(
+                        record,
+                        None,
+                        |_| true,
+                        &environment,
+                        self.context.options.limits,
+                        &self.compiler_failures,
+                    );
+                }
+            },
+        )
         .await;
         environment.host = Some(batch);
         self.hosted = Some(environment);

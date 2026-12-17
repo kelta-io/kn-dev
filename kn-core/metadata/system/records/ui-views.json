@@ -8280,6 +8280,253 @@
         ]
       },
       "systemView": true
+    },
+    {
+      "name": "core.calendars",
+      "displayName": "Calendars",
+      "description": "Working calendars, their work weeks, holidays, period schedules and cutoff rules (kn-dev spec p10/20).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.setup-tabs",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Calendars",
+              "tabs": [
+                {
+                  "label": "Calendars",
+                  "value": "calendars"
+                },
+                {
+                  "label": "Work weeks",
+                  "value": "rules"
+                },
+                {
+                  "label": "Days",
+                  "value": "days"
+                },
+                {
+                  "label": "Schedules",
+                  "value": "schedules"
+                },
+                {
+                  "label": "Cutoffs",
+                  "value": "cutoffs"
+                }
+              ]
+            },
+            "slots": {
+              "tab1": [
+                {
+                  "kind": "component",
+                  "id": "calendars",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "calendars",
+                    "routes": {
+                      "list": "core.calendars",
+                      "detail": "core.calendars",
+                      "new": "core.calendars",
+                      "edit": "core.calendars"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "key"
+                      },
+                      {
+                        "field": "displayName"
+                      },
+                      {
+                        "field": "timeZone"
+                      },
+                      {
+                        "field": "countryCode"
+                      },
+                      {
+                        "field": "parent"
+                      },
+                      {
+                        "field": "active"
+                      }
+                    ],
+                    "defaultSort": "key",
+                    "rowActions": []
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab2": [
+                {
+                  "kind": "component",
+                  "id": "rules",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "calendar-rules",
+                    "routes": {
+                      "list": "core.calendars",
+                      "detail": "core.calendars",
+                      "new": "core.calendars",
+                      "edit": "core.calendars"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "calendar"
+                      },
+                      {
+                        "field": "effectiveFrom"
+                      },
+                      {
+                        "field": "effectiveTo"
+                      },
+                      {
+                        "field": "workDays"
+                      }
+                    ],
+                    "defaultSort": "-effectiveFrom",
+                    "rowActions": []
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab3": [
+                {
+                  "kind": "component",
+                  "id": "days",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "calendar-days",
+                    "routes": {
+                      "list": "core.calendars",
+                      "detail": "core.calendars",
+                      "new": "core.calendars",
+                      "edit": "core.calendars"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "calendar"
+                      },
+                      {
+                        "field": "date"
+                      },
+                      {
+                        "field": "kind"
+                      },
+                      {
+                        "field": "name"
+                      }
+                    ],
+                    "defaultSort": "-date",
+                    "rowActions": []
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab4": [
+                {
+                  "kind": "component",
+                  "id": "schedules",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "period-schedules",
+                    "routes": {
+                      "list": "core.calendars",
+                      "detail": "core.calendars",
+                      "new": "core.calendars",
+                      "edit": "core.calendars"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "calendar"
+                      },
+                      {
+                        "field": "key"
+                      },
+                      {
+                        "field": "unit"
+                      },
+                      {
+                        "field": "every"
+                      },
+                      {
+                        "field": "effectiveFrom"
+                      },
+                      {
+                        "field": "effectiveTo"
+                      }
+                    ],
+                    "defaultSort": "calendar",
+                    "rowActions": []
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab5": [
+                {
+                  "kind": "component",
+                  "id": "cutoffs",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "cutoff-rules",
+                    "routes": {
+                      "list": "core.calendars",
+                      "detail": "core.calendars",
+                      "new": "core.calendars",
+                      "edit": "core.calendars"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "calendar"
+                      },
+                      {
+                        "field": "key"
+                      },
+                      {
+                        "field": "anchor"
+                      },
+                      {
+                        "field": "offsetWorkingDays"
+                      },
+                      {
+                        "field": "roll"
+                      },
+                      {
+                        "field": "localTime"
+                      },
+                      {
+                        "field": "effectiveFrom"
+                      }
+                    ],
+                    "defaultSort": "calendar",
+                    "rowActions": []
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
     }
   ]
 }

@@ -369,3 +369,113 @@ async fn a_job_names_a_calendar_it_needs(pool: PgPoolOptions, connect: PgConnect
     }
     h.stop().await;
 }
+
+async fn orders(h: &Harness) -> Uuid {
+    h.define(
+        "orders",
+        Some("name"),
+        json!([
+            {"name": "name", "type": "STRING", "required": true, "unique": true},
+            {"name": "due", "type": "DATE"},
+        ]),
+        true,
+    )
+    .await
+}
+
+async fn calendar_rule_doc(collection: Uuid, kind: &str, name: &str, formula: &str) -> Value {
+    let key = if kind == "validation-rules" {
+        "errorConditionFormula"
+    } else {
+        "condition"
+    };
+    let mut attributes = json!({"name": name, "errorMessage": "refused"});
+    attributes[key] = json!(formula);
+    if kind == "seal-rules" {
+        attributes["operations"] = json!(["update"]);
+        attributes["allowedFields"] = json!([]);
+    }
+    json!({"data": {"type": kind, "attributes": attributes,
+        "relationships": {"collectionId": {"data": {"type": "collections", "id": collection.to_string()}}}}})
+}
+
+/// R25, R26: a validation rule calls the calendar functions; a literal calendar is checked when
+/// the rule is saved, a date the calendar covers is judged by the calendar.
+#[sqlx::test(migrations = false)]
+async fn a_validation_rule_reads_the_calendar(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let ops = calendar(&h, "ops", None).await;
+    let (status, body) = rule(&h, &ops, "2020-01-01", None).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let orders = orders(&h).await;
+    // An unknown literal calendar is refused at save.
+    let doc = calendar_rule_doc(orders, "validation-rules", "bad", "NOT(ISWORKINGDAY(due, 'nope'))").await;
+    let (status, body) = h.call(Method::POST, "validation-rules", Some(doc)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let doc = calendar_rule_doc(orders, "validation-rules", "weekday", "NOT(ISWORKINGDAY(due, 'ops'))").await;
+    let (status, body) = h.call(Method::POST, "validation-rules", Some(doc)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // 2026-01-03 is a Saturday, 2026-01-05 a Monday.
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "orders",
+            Some(document(json!({"name": "a", "due": "2026-01-03"}))),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION_RULE_FAILED"),
+        "{body}"
+    );
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "orders",
+            Some(document(json!({"name": "b", "due": "2026-01-05"}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    h.stop().await;
+}
+
+/// R27: a seal condition reading the calendar fails closed when the calendar does not cover the
+/// date (`CALENDAR_NOT_DEFINED`).
+#[sqlx::test(migrations = false)]
+async fn a_seal_rule_on_the_calendar_fails_closed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let ops = calendar(&h, "ops", None).await;
+    let (status, body) = rule(&h, &ops, "2026-01-01", Some("2026-02-01")).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let orders = orders(&h).await;
+    let doc = calendar_rule_doc(orders, "seal-rules", "frozen", "ISWORKINGDAY(due, 'ops')").await;
+    let (status, body) = h.call(Method::POST, "seal-rules", Some(doc)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let created = h.create("orders", json!({"name": "a", "due": "2026-01-05"})).await;
+    let id = super::id(&created);
+    // A working day seals the record.
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("orders/{id}"),
+            Some(document(json!({"name": "a2"}))),
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "RECORD_SEALED"), "{body}");
+    // A date no rule covers is an error, not "not sealed".
+    let other = h.create("orders", json!({"name": "b", "due": "2030-01-07"})).await;
+    let id = super::id(&other);
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("orders/{id}"),
+            Some(document(json!({"name": "b2"}))),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "SEAL_RULE_ERROR"),
+        "{body}"
+    );
+    h.stop().await;
+}

@@ -2636,6 +2636,25 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.calendars",
+      "path": "/calendars",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendars"
+      },
+      "title": "Calendars",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 36,
+      "description": "Working calendars, holidays and cutoffs that decide when work runs and when records stop changing",
+      "icon": "calendar",
+      "setupCategory": "automation"
     }
   ]
 }
