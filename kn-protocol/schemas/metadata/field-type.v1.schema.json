@@ -352,6 +352,19 @@
     {
       "active": true,
       "aliases": [
+        "rollup_summary_money"
+      ],
+      "description": "Sum, minimum or maximum of a fixed-currency money field over master-detail children, exact in minor units.",
+      "displayName": "Rollup summary (money)",
+      "key": "ROLLUP_SUMMARY_MONEY",
+      "platformDerived": true,
+      "renderer": "money",
+      "search": "none",
+      "storageType": "money"
+    },
+    {
+      "active": true,
+      "aliases": [
         "auto_number"
       ],
       "description": "The next formatted number of a per-field counter, given to each new record.",

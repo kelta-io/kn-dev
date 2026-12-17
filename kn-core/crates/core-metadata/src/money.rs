@@ -281,6 +281,8 @@ use crate::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook
 use crate::store::{self, Record, Tx};
 
 const ENTRY: &str = "MONEY";
+/// The money rollup (kn-dev spec p10/03 R26) holds the attribute too: its fixed code.
+const ROLLUP_ENTRY: &str = "ROLLUP_SUMMARY_MONEY";
 const NAME: &str = "money";
 
 struct AttributeRules;
@@ -320,7 +322,9 @@ fn named(spec: &MoneySpec) -> Vec<&str> {
 /// The attribute rules that need no database (R2): the type, the bounds, the immutable mode and
 /// code.
 pub(crate) fn attribute_problems(before: Option<&Record>, after: &Record) -> Vec<FieldError> {
-    let entry = text(after, "fieldType") == Some(ENTRY);
+    let own = text(after, "fieldType");
+    let entry = own == Some(ENTRY);
+    let takes = entry || own == Some(ROLLUP_ENTRY);
     let spec = match attribute(after) {
         Ok(spec) => spec,
         Err(error) => return vec![*error],
@@ -334,7 +338,7 @@ pub(crate) fn attribute_problems(before: Option<&Record>, after: &Record) -> Vec
         ));
     }
     match &spec {
-        Some(_) if !entry => errors.push(attribute_error(
+        Some(_) if !takes => errors.push(attribute_error(
             "moneyKey",
             "Only a MONEY field takes a money attribute",
         )),

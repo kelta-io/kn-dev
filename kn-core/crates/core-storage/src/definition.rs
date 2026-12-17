@@ -133,7 +133,9 @@ impl UserField {
             unique: self.unique,
             // Spec p2/27: `COUNT` and `SUM` of no children are `0`, also on a new parent.
             default: match &a.rollup {
-                Some(rollup) => rollup.starts_at_zero().then(|| Value::from(0)),
+                // A money rollup has no zero without an exponent: no children is null (kn-dev spec
+                // p10/03 R26).
+                Some(rollup) => (rollup.starts_at_zero() && !is_money(&self.type_key)).then(|| Value::from(0)),
                 None => a.default.clone().filter(|v| !v.is_null()),
             },
             enum_values,
@@ -1011,7 +1013,7 @@ fn collection(
         .cloned()
         .collect();
     let extensions = bindings_of(bindings, &name);
-    let currencies = currencies.filter(|_| fields.iter().any(|f| f.type_key == MONEY_TYPE));
+    let currencies = currencies.filter(|_| fields.iter().any(|f| is_money(&f.type_key)));
     Ok(UserCollection {
         id,
         name,
@@ -1042,6 +1044,12 @@ fn collection(
 
 /// The key of the `MONEY` field type.
 const MONEY_TYPE: &str = "MONEY";
+
+/// Whether `key` is a field type whose values are money: `MONEY` and the money rollup (kn-dev spec
+/// p10/03 R26).
+fn is_money(key: &str) -> bool {
+    key == MONEY_TYPE || key == "ROLLUP_SUMMARY_MONEY"
+}
 
 const TENANT_CURRENCIES: &str = "SELECT code, exponent, name, symbol, active FROM currency WHERE tenant_id = $1";
 
@@ -1169,7 +1177,7 @@ async fn load_definitions(
     } else {
         Vec::new()
     };
-    let currencies = if by_collection.values().flatten().any(|f| f.type_key == MONEY_TYPE) {
+    let currencies = if by_collection.values().flatten().any(|f| is_money(&f.type_key)) {
         Some(tenant_currencies(tx).await?)
     } else {
         None
@@ -1265,7 +1273,7 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
     } else {
         Vec::new()
     };
-    let currencies = if fields.iter().any(|f| f.type_key == MONEY_TYPE) {
+    let currencies = if fields.iter().any(|f| is_money(&f.type_key)) {
         Some(tenant_currencies(tx).await?)
     } else {
         None

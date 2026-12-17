@@ -598,6 +598,7 @@ fn every_phase1_field_type_has_a_catalog_renderer() {
         ("ROLLUP_SUMMARY", "number"),
         ("ROLLUP_SUMMARY_DATE", "date"),
         ("ROLLUP_SUMMARY_DATETIME", "datetime"),
+        ("ROLLUP_SUMMARY_MONEY", "money"),
         ("AUTO_NUMBER", "text"),
         ("PICKLIST", "picklist"),
         ("MULTI_PICKLIST", "multi_picklist"),

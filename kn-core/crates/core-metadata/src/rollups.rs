@@ -39,7 +39,14 @@ const FIELDS: &str = "fields";
 /// `409 IN_USE`, as a reference guard answers (spec p2/08).
 const IN_USE: &str = "IN_USE";
 /// The rollup entries of the catalog: storage is data, so a field's column type never varies.
-const ENTRIES: [&str; 3] = ["ROLLUP_SUMMARY", "ROLLUP_SUMMARY_DATE", "ROLLUP_SUMMARY_DATETIME"];
+const ENTRIES: [&str; 4] = [
+    "ROLLUP_SUMMARY",
+    "ROLLUP_SUMMARY_DATE",
+    "ROLLUP_SUMMARY_DATETIME",
+    "ROLLUP_SUMMARY_MONEY",
+];
+/// The money rollup entry (kn-dev spec p10/03 R26).
+const MONEY_ENTRY: &str = "ROLLUP_SUMMARY_MONEY";
 /// Digits before the point of `numeric(28,10)`.
 const INTEGER_DIGITS: usize = 18;
 /// SQLSTATE `numeric_value_out_of_range`.
@@ -159,8 +166,13 @@ fn push_aggregate(qb: &mut QueryBuilder<Postgres>, child: &Collection, spec: &Ro
     let numeric = |field: &Field| format!("{}::numeric", column(field));
     let aggregated = spec.field.as_deref().map(|name| child_field(child, name)).transpose()?;
     let number = aggregated.is_some_and(|f| !matches!(f.storage(), StorageType::Date | StorageType::Datetime));
+    let money = aggregated.is_some_and(|f| f.storage() == StorageType::Money);
     let (open, close) = match (spec.function, aggregated) {
         (RollupFunction::Count, _) | (_, None) => ("count(c.\"id\")".to_owned(), ""),
+        // Kn-dev spec p10/03 R26: minor units, summed exactly, never through a rounding.
+        (RollupFunction::Sum, Some(field)) if money => (format!("sum({})", column(field)), ""),
+        (RollupFunction::Min, Some(field)) if money => (format!("min({})", column(field)), ""),
+        (RollupFunction::Max, Some(field)) if money => (format!("max({})", column(field)), ""),
         (RollupFunction::Sum, Some(field)) => (format!("round(coalesce(sum({})", numeric(field)), ", 0), 10)"),
         (RollupFunction::Avg, Some(field)) => (format!("round(avg({})", numeric(field)), ", 10)"),
         (RollupFunction::Min, Some(field)) if number => (format!("round(min({})", numeric(field)), ", 10)"),
@@ -207,6 +219,7 @@ fn cast(field: &Field) -> &'static str {
     match field.storage() {
         StorageType::Date => "date",
         StorageType::Datetime => "timestamptz",
+        StorageType::Money => "bigint",
         _ => "numeric",
     }
 }
@@ -261,6 +274,18 @@ async fn aggregate(
     Ok(values)
 }
 
+/// The fixed currency of a money rollup field, `NULL` when the rollup has no value (a money
+/// value is null as a whole).
+fn push_currency(qb: &mut QueryBuilder<Postgres>, field: &Field, value: &Option<String>) {
+    let code = match field.spec.money.as_ref().map(|money| &money.currency) {
+        Some(core_model::MoneyCurrency::Fixed { code }) if value.is_some() => Some(code.clone()),
+        _ => None,
+    };
+    qb.push("CAST(");
+    qb.push_bind(code);
+    qb.push("::text AS character(3))");
+}
+
 /// Step 6: writes `values` to the parent `id`, unless they are what it holds; the row after.
 async fn write(
     tx: &mut Tx<'_, '_>,
@@ -270,7 +295,11 @@ async fn write(
     values: &[Option<String>],
 ) -> Result<Option<Record>, WriteError> {
     for (field, value) in fields.iter().zip(values) {
-        if value.as_deref().is_some_and(overflows) {
+        let too_big = |value: &str| match field.storage() {
+            StorageType::Money => value.parse::<i64>().is_err(),
+            _ => overflows(value),
+        };
+        if value.as_deref().is_some_and(too_big) {
             return Err(WriteError::RollupOverflow(field.name().to_owned()));
         }
     }
@@ -286,6 +315,10 @@ async fn write(
         }
         qb.push(format!("{} = ", store::quote(&field.column)));
         push_new(&mut qb, field, value);
+        if field.storage() == StorageType::Money {
+            qb.push(format!(", {} = ", store::quote(&store::currency_column(field))));
+            push_currency(&mut qb, field, value);
+        }
     }
     store::push_where(&mut qb, tx, parent)?;
     qb.push(" AND t.\"id\" = ");
@@ -294,6 +327,13 @@ async fn write(
     for (field, value) in fields.iter().zip(values) {
         qb.push(format!(" OR t.{} IS DISTINCT FROM ", store::quote(&field.column)));
         push_new(&mut qb, field, value);
+        if field.storage() == StorageType::Money {
+            qb.push(format!(
+                " OR t.{} IS DISTINCT FROM ",
+                store::quote(&store::currency_column(field))
+            ));
+            push_currency(&mut qb, field, value);
+        }
     }
     qb.push(") RETURNING ");
     qb.push(store::row_json(parent));
@@ -409,6 +449,12 @@ fn fits(key: &str, function: RollupFunction, storage: Option<StorageType>) -> bo
         Some(StorageType::Integer | StorageType::Float | StorageType::Decimal)
     );
     match key {
+        MONEY_ENTRY => {
+            matches!(
+                function,
+                RollupFunction::Sum | RollupFunction::Min | RollupFunction::Max
+            ) && storage == Some(StorageType::Money)
+        }
         "ROLLUP_SUMMARY_DATE" => ordered && storage == Some(StorageType::Date),
         "ROLLUP_SUMMARY_DATETIME" => ordered && storage == Some(StorageType::Datetime),
         _ => function == RollupFunction::Count || number,
@@ -627,7 +673,29 @@ pub(crate) fn collections_problem(
         return Some(invalid("childCollection is no active user collection of the tenant"));
     };
     let key = text(after, "fieldType").unwrap_or_default();
-    definition_error(key, parent, child, spec)
+    definition_error(key, parent, child, spec).or_else(|| money_problem(key, after, child, spec))
+}
+
+/// The fixed code of a money field's `money` attribute.
+fn fixed_code(money: Option<&core_model::MoneySpec>) -> Option<&str> {
+    match money.map(|money| &money.currency) {
+        Some(core_model::MoneyCurrency::Fixed { code }) => Some(code),
+        _ => None,
+    }
+}
+
+/// Kn-dev spec p10/03 R26: a money rollup reads a fixed-currency field (`moneyVariable`) and is
+/// itself fixed to the same code; nothing here ever adds two currencies.
+fn money_problem(key: &str, after: &Record, child: &Collection, spec: &RollupSpec) -> Option<FieldError> {
+    if key != MONEY_ENTRY {
+        return None;
+    }
+    let source = spec.field.as_deref().and_then(|name| child.field(name))?;
+    let Some(code) = fixed_code(source.spec.money.as_ref()) else {
+        return Some(invalid("moneyVariable"));
+    };
+    let own = crate::money::attribute(after).ok().flatten();
+    (fixed_code(own.as_ref()) != Some(code)).then(|| invalid("The rollup is fixed to the same currency as its field"))
 }
 
 impl ValidatorHook for Rules {
@@ -685,9 +753,14 @@ async fn backfill(
 ) -> Result<(), WriteError> {
     let table = store::table_of(tx, parent)?;
     let name = store::quote(&field.column);
-    let mut qb = QueryBuilder::new(format!(
-        "UPDATE {table} AS t SET {name} = a.\"value\" FROM (SELECT p.\"id\", ("
-    ));
+    let mut qb = QueryBuilder::new(format!("UPDATE {table} AS t SET {name} = a.\"value\""));
+    if field.storage() == StorageType::Money {
+        let currency = store::quote(&store::currency_column(field));
+        qb.push(format!(", {currency} = CASE WHEN a.\"value\" IS NULL THEN NULL ELSE "));
+        push_currency(&mut qb, field, &Some(String::new()));
+        qb.push(" END");
+    }
+    qb.push(" FROM (SELECT p.\"id\", (");
     push_aggregate(&mut qb, child, spec)?;
     qb.push(format!(")::{} AS \"value\" FROM {table} AS p", cast(field)));
     push_join(&mut qb, tx, child, &spec.relationship_field)?;
