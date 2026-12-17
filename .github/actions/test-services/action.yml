@@ -1,6 +1,6 @@
 name: Test services
 description: >-
-  PostgreSQL 15 + PgBouncer and/or NATS with JetStream on the node's Docker for one job, as
+  PostgreSQL + PgBouncer and/or NATS with JetStream on the node's Docker for one job, as
   rust-ci.yml's `postgres: true` / `nats: true` (spec p1/02 §6, CLAUDE.md → CI). Exports
   DATABASE_URL, PGBOUNCER_URL, SQLX_OFFLINE and NATS_URL. Stop them with test-services-stop.
 inputs:
@@ -68,10 +68,12 @@ runs:
         # the database contract that `migrate` checks. Docker's default 64 MB /dev/shm is shared
         # by every connection's dynamic shared memory (32 MB segments): a parallel test run ends
         # in "could not resize shared memory segment ... No space left on device".
+        # Set PGDATA so both 15 and 19 use the same tmpfs baseline.
         docker run -d --rm --name "$id-pg" --network "$id" --network-alias postgres \
           --shm-size=1g \
           -p "$gateway::5432" -e POSTGRES_PASSWORD="$password" \
           -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C" \
+          -e PGDATA=/var/lib/postgresql/data \
           --tmpfs /var/lib/postgresql/data --entrypoint timeout "$POSTGRES_IMAGE" \
           -s INT -k 60 7200 docker-entrypoint.sh postgres \
           -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
