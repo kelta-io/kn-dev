@@ -7,6 +7,8 @@ use base64::Engine as _;
 
 use super::*;
 
+mod benchmark;
+
 const JOBS: &str = "bulk-jobs";
 
 /// `contacts` of `b`: `name`, the unique `email`, `age` and the encrypted `note`.

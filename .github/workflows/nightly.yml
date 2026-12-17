@@ -110,7 +110,9 @@ jobs:
           PARTITION: ${{ matrix.partition }}
         run: |
           set -euo pipefail
-          args=(--locked --no-tests=pass --no-fail-fast --run-ignored all)
+          # The comparison runs alone in ci.yml against both server versions.
+          args=(--locked --no-tests=pass --no-fail-fast --run-ignored all
+                -E 'not test(=authz_it::bulk_jobs::benchmark::postgres_benchmark)')
           [ -z "$PARTITION" ] || args+=(--partition "$PARTITION")
           # PACKAGES is a list of `-p <name>` arguments, split on purpose.
           # shellcheck disable=SC2086

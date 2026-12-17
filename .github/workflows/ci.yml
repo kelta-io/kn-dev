@@ -526,6 +526,101 @@ jobs:
         with:
           key: ${{ matrix.key }}
 
+  postgres-19:
+    name: PostgreSQL 19 compatibility and performance
+    needs: [changes, rust-build]
+    if: contains(format('{0} ', needs.changes.outputs.rust_test_packages), '-p kn-core ')
+    runs-on: kelta-large
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-nextest
+      - name: Test archive (CI bucket)
+        if: needs.rust-build.outputs.archive != ''
+        timeout-minutes: 10
+        env:
+          CI_BLOB_ENDPOINT: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+          CI_BLOB_KEY_ID: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
+          CI_BLOB_SECRET: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
+          ARCHIVE: ${{ needs.rust-build.outputs.archive }}
+          SHA256: ${{ needs.rust-build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          .github/scripts/ci-blob.sh get "$ARCHIVE" "$RUNNER_TEMP/nextest.tar.zst"
+          echo "$SHA256  $RUNNER_TEMP/nextest.tar.zst" | sha256sum --check --strict -
+      - uses: actions/download-artifact@v7
+        if: needs.rust-build.outputs.archive == ''
+        timeout-minutes: 10
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}
+      - name: Prepare benchmark
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          docker pull "$NATS_IMAGE"
+          mkdir -p "$RUNNER_TEMP/postgres-benchmark"
+      - id: baseline
+        uses: ./.github/actions/test-services
+        timeout-minutes: 5
+        with:
+          postgres: "true"
+      - name: Benchmark PostgreSQL 15
+        # The shared runner can take several minutes for the full, paced import workload.
+        timeout-minutes: 15
+        run: |
+          export KN_POSTGRES_BENCHMARK_REPORT="$RUNNER_TEMP/postgres-benchmark/15.json"
+          cargo nextest run --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
+            --extract-to . --extract-overwrite --run-ignored only \
+            -E 'package(kn-core) & test(=authz_it::bulk_jobs::benchmark::postgres_benchmark)'
+      - uses: ./.github/actions/test-services-stop
+        if: always()
+        timeout-minutes: 2
+        with:
+          postgres-id: ${{ steps.baseline.outputs.postgres-id }}
+      - id: candidate
+        uses: ./.github/actions/test-services
+        timeout-minutes: 5
+        env:
+          POSTGRES_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/postgres:19.0-trixie@sha256:ffa9a6909478743bc0d0ad74a0540bba05b2986730665aa4ad8b092ec0422553
+        with:
+          postgres: "true"
+      - name: Benchmark PostgreSQL 19
+        timeout-minutes: 15
+        run: |
+          export KN_POSTGRES_BENCHMARK_REPORT="$RUNNER_TEMP/postgres-benchmark/19.json"
+          cargo nextest run --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
+            --extract-to . --extract-overwrite --run-ignored only \
+            -E 'package(kn-core) & test(=authz_it::bulk_jobs::benchmark::postgres_benchmark)'
+      - name: Summarize database comparison
+        timeout-minutes: 1
+        run: |
+          set -o pipefail
+          python3 .github/scripts/postgres-benchmark-report.py "$RUNNER_TEMP/postgres-benchmark" \
+            | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/postgres-benchmark/comparison.md"
+      - name: PostgreSQL 19 record and bulk compatibility
+        timeout-minutes: 10
+        run: |
+          cargo nextest run --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
+            --extract-to . --extract-overwrite --profile ci --no-fail-fast \
+            -E 'package(kn-core) & (test(authz_it::bulk_jobs::) | test(records_it::list::) | test(records_it::include::))'
+      - uses: ./.github/actions/test-services-stop
+        if: always()
+        timeout-minutes: 2
+        with:
+          postgres-id: ${{ steps.candidate.outputs.postgres-id }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        timeout-minutes: 5
+        with:
+          name: postgres-benchmark
+          path: ${{ runner.temp }}/postgres-benchmark/
+          retention-days: 14
+
   sdk-semver:
     name: SDK semver
     needs: changes
@@ -1554,6 +1649,7 @@ jobs:
       - rust-build
       - rust-doc
       - rust-tests
+      - postgres-19
       - sdk-mirror
       - sdk-semver
       - typescript
