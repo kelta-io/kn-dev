@@ -335,3 +335,10 @@ Config edits use the generic record API (`/api/{type}`, `_history`, `_diff`, `_r
 spec p2/19 D1. The `config-records` projection contract (`openapi/core/config-records.yaml`,
 `schemas/config/config-record.v1.schema.json`) and its precondition codes were never implemented
 and are withdrawn.
+
+## Wire ids (kn-dev spec p10/09)
+
+`ids.yaml` is the register of the prefixes of every resource that is no collection (a collection's
+is its `idPrefix`); `ids.vectors.json` the codec's test vectors; `scripts/lint-ids.py` refuses a
+public `format: uuid` with neither a wire-id pattern plus `x-kn-id-prefix` nor `x-kn-internal-id`
+(its baseline in `ids.lint-baseline.json` only shrinks; `internal/` contracts keep UUIDs).

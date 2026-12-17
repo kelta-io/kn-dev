@@ -689,3 +689,10 @@ response so the sync rendering that follows holds every answer. The surfaces tha
 data are formula fields, validation rules, approval conditions and derive expressions; applicableWhen,
 lifecycles, seals, triggers and value display compile pure. `lookup_refs` makes a table, a result or
 key field and a decision table a `409 IN_USE` on delete while a formula names it.
+
+### Wire ids in search, aggregates and history (kn-dev spec p10/09 R18, R19)
+
+`_search` hits and `_aggregate` groups on `id` or a reference field serve wire ids; a version's
+`id` is `rvn_…` and its `snapshot` and a diff's values serve the references of the collection's
+current definition as wire ids. Bulk job results and CSV exports write wire ids: never lower-case
+one (R3), and a spreadsheet function that compares text case-insensitively can confuse two ids.

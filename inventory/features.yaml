@@ -9245,7 +9245,7 @@
   docs:
     - "kn-dev:specs/p10/09-wire-ids.md"
   tests: []
-  notes: "Built (partly): kn-wire-id, the idPrefix attribute and table, wire ids on records, relationships, path, body linkage and query values of the core record API, INVALID_ID. Not built: see the spec status line."
+  notes: "Built (partly): kn-wire-id, the idPrefix attribute and table, wire ids on records, relationships, path, body linkage and query values of the core record API, INVALID_ID; search hits, aggregate groups, history and diff values, bulk results, tenants, platform-admin grants, audit verifications and exports, realtime frames, flow run state and record tools, module deliveries and record access, kn-mcp tool schemas, kn-files, kn-identity JSON:API resources, kn-notify input, the acceptance wire helper and lint, the CLI and blocks. Not built: see the spec status line."
 
 - id: core.protocol.id-register
   name: "Wire ids (id-register)"
@@ -9259,7 +9259,7 @@
   docs:
     - "kn-dev:specs/p10/09-wire-ids.md"
   tests: []
-  notes: "Built: ids.yaml, ids.vectors.json, wire-id.v1.schema.json, scripts/lint-ids.py with a baseline. Not built: classifying every format: uuid (R41)."
+  notes: "Built: ids.yaml (also the resources of tenants, grants, attachments, claim links, sessions), ids.vectors.json, wire-id.v1.schema.json, scripts/lint-ids.py (internal contracts out of scope, a smaller baseline, --tests in CI), agent-tools.json regenerated. Not built: classifying the 1 075 remaining format: uuid (package.v1, event-types detailsSchema, event schemas)."
 
 - id: core.authz.reach-relations
   name: "Relationship-based reach (reach-relations)"

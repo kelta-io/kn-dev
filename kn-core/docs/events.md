@@ -181,3 +181,12 @@ and `.provider-denied` (tenant stream) and the platform entries `key-provider.un
 broadcasts `kn.inval.data-key.<tenantId|platform>` on `KN_INVAL`
 (`CacheInvalidated {cache: "data-key", key: <owner>}`) so every pod drops the owner's cached keys.
 Emitted today: all but the provider-denied, unavailable and recovered entries (catalog only).
+
+## Wire ids in outward events (kn-dev spec p10/09 R35, R36)
+
+NATS payloads between kn services stay UUIDs. The publishers that send a tenant's client or module
+something convert at the boundary: a module delivery's `event.id` (`evt_…`), `userId` (`usr_…`),
+`orgNodeId` (`org_…`) and a record's id; a realtime `record.changed` frame's `recordId`
+(`Engine::wire_id`, the registries as they are now); a flow run's `$.trigger.eventId` and
+`$.record.id`. `core_model::prefixes::REGISTER` is `kn-protocol/ids.yaml` (a unit test keeps them
+equal). Not converted yet: the public webhook sender and `events`-type queries.
