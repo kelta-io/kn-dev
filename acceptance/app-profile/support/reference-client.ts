@@ -15,12 +15,12 @@
  *   DEPRECATED_FIXTURE          optional, `METHOD /path` of a deprecated fixture operation the
  *                               stack serves; the deprecation cases skip without it.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign, type KeyObject } from 'node:crypto';
 
 import type { APIRequestContext } from '@playwright/test';
 
 import { admin, call, resourceOf, type ApiResult, type Client } from '../../org-tree/support/org-tree';
-import { claimsOf, type OidcClient } from '../../org-tree/support/sign-in';
+import { claimsOf, discovery, tokenRequest, type Fetched, type OidcClient } from '../../org-tree/support/sign-in';
 
 export const APPS = 'connected-apps';
 export const JSON_API = 'application/vnd.api+json';
@@ -155,4 +155,51 @@ export async function socketStatus(token: string, path = '/api/realtime'): Promi
 export function appClaims(token: string): { amr: unknown; clientId: unknown } {
   const claims = claimsOf(token);
   return { amr: claims.amr, clientId: claims.client_id };
+}
+
+/** The private-use redirect of an app of the reverse domain `domain` (R6, RFC 8252 §7.1). */
+export function privateUseRedirect(domain: string): string {
+  return `${domain}:/callback`;
+}
+
+/** A device's DPoP key (P-256, RFC 9449): its thumbprint is the authorize request's `dpop_jkt`. */
+export class DpopKey {
+  private readonly privateKey: KeyObject;
+  readonly jwk: { kty: string; crv: string; x: string; y: string };
+
+  constructor() {
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    this.privateKey = privateKey;
+    const jwk = publicKey.export({ format: 'jwk' });
+    this.jwk = { kty: 'EC', crv: 'P-256', x: String(jwk.x), y: String(jwk.y) };
+  }
+
+  /** RFC 7638's thumbprint. */
+  get jkt(): string {
+    const canonical = JSON.stringify({ crv: this.jwk.crv, kty: this.jwk.kty, x: this.jwk.x, y: this.jwk.y });
+    return createHash('sha256').update(canonical).digest('base64url');
+  }
+
+  /** A proof for `POST htu`, issued now, with a fresh `jti`. */
+  proof(htu: string): string {
+    const part = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const input = `${part({ typ: 'dpop+jwt', alg: 'ES256', jwk: this.jwk })}.${part({
+      htm: 'POST',
+      htu,
+      iat: Math.floor(Date.now() / 1000),
+      jti: randomBytes(16).toString('base64url'),
+    })}`;
+    const signature = sign('sha256', Buffer.from(input), { key: this.privateKey, dsaEncoding: 'ieee-p1363' });
+    return `${input}.${signature.toString('base64url')}`;
+  }
+}
+
+/** The token endpoint, with `key`'s proof when there is one (R6's DPoP-bound app). */
+export async function dpopToken(request: APIRequestContext, form: Record<string, string>, key: DpopKey | null): Promise<Fetched> {
+  const headers: Record<string, string> = {};
+  if (key !== null) {
+    const document = await discovery(request);
+    headers.DPoP = key.proof(String(document.token_endpoint));
+  }
+  return tokenRequest(request, form, headers);
 }

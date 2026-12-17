@@ -4560,6 +4560,80 @@ mod tests {
         assert_eq!(preauths(&builder).len(), 2);
     }
 
+    /// kn-dev spec p10/15 R17: an `app` token takes the per-app budget through the one postauth
+    /// call, only when `edge.rate-limit.app-per-minute` is a number; an unlimited tenant with the
+    /// setting `null` makes no call, and a member's token never carries an app id.
+    #[tokio::test]
+    async fn an_app_token_asks_core_for_its_budget_only_when_the_setting_is_a_number() {
+        use kn_rate::policy::{APP_PER_MINUTE, AUTHORITY_INSTALLED};
+        use kn_rate::wire::Admission;
+        const CLIENT: &str = "kca_01jz0000000000000000000000";
+        let postauths = |builder: &EdgeBuilder| -> Vec<kn_rate::wire::Postauth> {
+            builder
+                .core
+                .rate_admits()
+                .into_iter()
+                .filter_map(|admission| match admission {
+                    Admission::Postauth(body) => Some(body),
+                    _ => None,
+                })
+                .collect()
+        };
+        let call = |builder: &EdgeBuilder, edge: Edge, member: bool| {
+            let token = if member {
+                builder.token()
+            } else {
+                builder.token_with(|claims| {
+                    claims["auth_method"] = json!("app");
+                    claims["client_id"] = json!(CLIENT);
+                })
+            };
+            async move {
+                let head = testing::head(
+                    "GET",
+                    "/acme/api/users",
+                    &[("authorization", &format!("Bearer {token}"))],
+                );
+                let decision = edge.decide(&head, Phase::Ready).await;
+                if let Decision::Reply(refused) = &decision {
+                    panic!(
+                        "{} refused: {}",
+                        if member { "member" } else { "app" },
+                        String::from_utf8_lossy(&refused.body)
+                    );
+                }
+            }
+        };
+
+        // The setting is `null` (the default) and the tenant unlimited: no call at all.
+        let off = EdgeBuilder::new();
+        off.layers.set_platform_value(AUTHORITY_INSTALLED, json!(true));
+        let edge = off.build_loaded().await;
+        edge.admission().tick().await;
+        call(&off, edge, false).await;
+        assert!(postauths(&off).is_empty(), "an unlimited path makes no call");
+
+        // A number turns the budget on for an app token: one call, naming the app.
+        let on = EdgeBuilder::new();
+        on.layers.set_platform_value(AUTHORITY_INSTALLED, json!(true));
+        on.layers.set_platform_value(APP_PER_MINUTE, json!(600));
+        let edge = on.build_loaded().await;
+        edge.admission().tick().await;
+        call(&on, edge, false).await;
+        let sent = postauths(&on);
+        assert_eq!(sent.len(), 1, "one postauth call");
+        assert_eq!(sent[0].app_id.as_deref(), Some(CLIENT));
+
+        // A member's token with the same setting: no app key, and the unlimited tenant no call.
+        let member = EdgeBuilder::new();
+        member.layers.set_platform_value(AUTHORITY_INSTALLED, json!(true));
+        member.layers.set_platform_value(APP_PER_MINUTE, json!(600));
+        let edge = member.build_loaded().await;
+        edge.admission().tick().await;
+        call(&member, edge, true).await;
+        assert!(postauths(&member).is_empty(), "a member token has no app budget");
+    }
+
     /// kn-dev spec p4/06 C10 (finding M5): a module's principal token reaches no derived route.
     #[tokio::test]
     async fn a_service_token_on_a_module_route_is_refused() {

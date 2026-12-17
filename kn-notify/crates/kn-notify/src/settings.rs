@@ -414,6 +414,18 @@ impl Values {
             Duration::from_millis(self.number("notify.push.fcm.timeout-ms").max(1000)),
         )
     }
+    /// The app ids a registration for `platform` (`apple` or `android`) is admitted for (kn-dev
+    /// spec p10/15 R30 b): the platform's list of that platform and the workspace's own
+    /// `notify.push.app-ids`. Only the registration check reads the second list.
+    pub fn registration_app_ids(&self, platform: &str) -> Vec<String> {
+        let mut ids = if platform == "android" {
+            self.android_app_ids()
+        } else {
+            self.apple_app_ids()
+        };
+        ids.extend(self.get::<Vec<String>>(crate::push::OWN_APP_IDS));
+        ids
+    }
     /// The platform's Android app ids (kn-edge's `native.android.app-ids`, R39).
     pub fn android_app_ids(&self) -> Vec<String> {
         self.get::<Vec<String>>("native.android.app-ids")
@@ -679,6 +691,61 @@ impl NotifySettings {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    /// Kn-dev spec p10/15 R30 b: a workspace's own app ids extend the registration check of both
+    /// platforms and nothing else; the platform lists stay the redirect schemes' source.
+    #[test]
+    fn a_workspaces_own_app_ids_extend_the_registration_check() {
+        let own = serde_json::json!(["ABCDE12345.com.example.own", "com.example.own"]);
+        let native = |key: &str| -> Definition {
+            serde_json::from_value(serde_json::json!({
+                "key": key, "label": key, "category": "native",
+                "schema": {"type": "array", "items": {"type": "string"}},
+                "default": [], "allowedScopes": ["platform"], "exposure": "platform", "owner": "kn-edge",
+            }))
+            .unwrap()
+        };
+        let with = Values::testing(
+            vec![
+                native("native.apple.app-ids"),
+                native("native.android.app-ids"),
+            ],
+            &[
+                (
+                    "native.apple.app-ids",
+                    serde_json::json!(["ZZZZZ99999.com.platform"]),
+                ),
+                (
+                    "native.android.app-ids",
+                    serde_json::json!(["com.platform"]),
+                ),
+            ],
+            &[("notify.push.app-ids", own)],
+        );
+        assert_eq!(
+            with.registration_app_ids("apple"),
+            [
+                "ZZZZZ99999.com.platform",
+                "ABCDE12345.com.example.own",
+                "com.example.own"
+            ]
+        );
+        assert_eq!(
+            with.registration_app_ids("android"),
+            [
+                "com.platform",
+                "ABCDE12345.com.example.own",
+                "com.example.own"
+            ]
+        );
+        assert_eq!(
+            with.apple_app_ids(),
+            ["ZZZZZ99999.com.platform"],
+            "the sender's list is the platform's"
+        );
+        let without = Values::testing(Vec::new(), &[], &[]);
+        assert!(without.registration_app_ids("apple").is_empty());
+    }
+
     #[test]
     fn compiled_package_has_all_reviewed_defaults() {
         let definitions = definitions();
@@ -686,7 +753,7 @@ mod tests {
         // p8/02 R52's four push ones.
         // Plus p10/13's channel, quiet-hours, sms, inbox, deliveries, destinations, fcm,
         // idempotency and provider settings.
-        assert_eq!(definitions.len(), 81);
+        assert_eq!(definitions.len(), 82);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")

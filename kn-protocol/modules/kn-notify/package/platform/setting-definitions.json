@@ -685,6 +685,29 @@
       "exposure": "admin"
     },
     {
+      "key": "notify.push.app-ids",
+      "label": "Push app ids of this workspace",
+      "description": "The workspace's own native app ids a device may register for push: an Apple <TEAMID>.<bundle id> or an Android package name (kn-dev spec p10/15 R30 b). A registration is admitted when its app id is here or in the platform's native.apple.app-ids or native.android.app-ids. Those platform lists are also the platform client's redirect schemes (kn-dev spec p8/03 R3), so a workspace's app ids are a key of their own: this one extends no redirect scheme. A send to a workspace's own app still needs a platform credential bound to its app id.",
+      "category": "notify",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,254}$",
+          "maxLength": 255
+        },
+        "uniqueItems": true,
+        "maxItems": 100
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "notify.push.apns.production-url",
       "label": "APNs production endpoint",
       "description": "The APNs provider API kn-notify sends a production device's push to (kn-dev spec p8/02 R52). HTTPS only. A guard setting: a personal access token cannot change it.",

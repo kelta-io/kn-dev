@@ -288,11 +288,8 @@ pub async fn register_device(
     let result = async {
         let caller = api.caller_with(&parts, &slug, None).await?;
         let input = registration(&bytes(body, caller.values.body_bytes()).await?)?;
-        let known = if input.platform == "android" {
-            caller.values.android_app_ids()
-        } else {
-            caller.values.apple_app_ids()
-        };
+        // Kn-dev spec p10/15 R30 b: the platform's list or the workspace's own.
+        let known = caller.values.registration_app_ids(&input.platform);
         if !known.iter().any(|id| id == &input.app_id) {
             return Err(app_unknown());
         }

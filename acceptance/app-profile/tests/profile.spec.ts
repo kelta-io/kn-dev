@@ -5,24 +5,29 @@
  * Case names are the profile sections' `Test:` lines.
  *
  * Environment: support/reference-client.ts. The sign-in cases need OIDC_ISSUER (as the org-tree
- * suite); push is skipped until the stack's kn-notify serves a tenant's own app ids (R30).
+ * suite); push is skipped until the stack's tenant sets `notify.push.app-ids` and a device token (R30).
  */
+import { randomBytes } from 'node:crypto';
+
 import { test, expect } from '@playwright/test';
 
-import { admin, call } from '../../org-tree/support/org-tree';
-import { Browser, newPerson, redeem, signIn, issuer } from '../../org-tree/support/sign-in';
+import { admin, call, resourceOf } from '../../org-tree/support/org-tree';
+import { Browser, discovery, newPerson, redeem, signIn, issuer } from '../../org-tree/support/sign-in';
 import {
   DEPRECATED_FIXTURE,
+  DpopKey,
   REDIRECT_URI,
   WEB_ORIGIN,
   appClaims,
   asApp,
+  dpopToken,
   dropApp,
   generateTypes,
   get,
   openapi,
   patchApp,
   preflight,
+  privateUseRedirect,
   registerApp,
   socketStatus,
   untilLimited,
@@ -174,10 +179,151 @@ test.describe('P10.15 customer app profile', forSlice('p10/15'), () => {
     expect(answer.headers.get('link') ?? '').toContain('rel="successor-version"');
   });
 
-  test('app › push › registration is admitted for a first-party app token', async () => {
-    // R30: skipped until a tenant's own app ids reach kn-notify's registration check (spec
-    // p10/15 Implementation notes → R30 b); listed in README.md.
-    test.skip(true, 'push: a tenant-scope app-ids source is not built (R30 b)');
-    expect(asApp(token)).toBeDefined();
+  test('app › native › a private-use scheme redirect signs in with no platform setting', async ({ playwright, request }) => {
+    test.skip(token === '', NEEDS_SIGN_IN);
+    // R6: the app's own reverse-domain scheme, exact match; native.*.app-ids list none of it.
+    const redirectUri = privateUseRedirect(`com.example.kn${RUN}`);
+    const native = await registerApp(request, `native-${RUN}`, { redirectUris: [redirectUri] });
+    const browser = await Browser.open(playwright);
+    try {
+      const person = await newPerson(playwright, request, null);
+      const { stop, flow } = await signIn(browser, native.client, person);
+      expect(stop.callback?.protocol, `stopped on ${stop.page.status}`).toBe(`${new URL(redirectUri).protocol}`);
+      const tokens = await redeem(request, stop, flow);
+      expect(appClaims(tokens.accessToken).amr).toBe('app');
+      // Another scheme than the registered one is no redirect of the app (exact match).
+      const other = await signIn(browser, { clientId: native.clientId, redirectUri: privateUseRedirect(`com.example.other${RUN}`) }, person);
+      expect(other.stop.callback).toBeNull();
+    } finally {
+      await browser.dispose();
+      await dropApp(request, native.id);
+    }
+  });
+
+  test('app › dpop › browserSessionBound false needs DPoP', async ({ request }) => {
+    const refused = await call(request, admin, 'POST', '/api/connected-apps', {
+      data: {
+        type: 'connected-apps',
+        attributes: {
+          name: `unbound-${RUN}`,
+          clientType: 'public',
+          grantTypes: ['authorization_code', 'refresh_token'],
+          redirectUris: [REDIRECT_URI],
+          firstParty: true,
+          requireDpop: false,
+          browserSessionBound: false,
+        },
+      },
+    });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).toContain('SESSION_UNBOUND_NEEDS_DPOP');
+  });
+
+  test("app › dpop › a bound app's code needs a proof, its refresh is bound, another key revokes the family, a lost rotation is retried", async ({ playwright, request }) => {
+    test.skip(token === '', NEEDS_SIGN_IN);
+    const bound = await registerApp(request, `dpop-${RUN}`, { requireDpop: true, browserSessionBound: false });
+    const key = new DpopKey();
+    const browser = await Browser.open(playwright);
+    try {
+      const person = await newPerson(playwright, request, null);
+      const { stop, flow } = await signIn(browser, bound.client, person, { dpop_jkt: key.jkt });
+      const code = stop.callback?.searchParams.get('code') ?? '';
+      expect(code, `stopped on ${stop.page.status}`).not.toBe('');
+      const form = {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: bound.client.redirectUri,
+        client_id: bound.clientId,
+        code_verifier: flow.verifier,
+      };
+      // R6: a bound code needs the key's proof; none is invalid_dpop_proof and spends nothing.
+      const bare = await dpopToken(request, form, null);
+      expect(bare.status).toBe(400);
+      expect(bare.json.error).toBe('invalid_dpop_proof');
+      const redeemed = await dpopToken(request, form, key);
+      expect(redeemed.status, JSON.stringify(redeemed.json)).toBe(200);
+      const first = String(redeemed.json.refresh_token);
+      // The refresh is bound to the key; the same key rotates it.
+      const refresh = (refreshToken: string, as: DpopKey | null) =>
+        dpopToken(request, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: bound.clientId }, as);
+      const second = await refresh(first, key);
+      expect(second.status, JSON.stringify(second.json)).toBe(200);
+      // A lost answer: the spent token with the family's own key is retried once (R9).
+      const retried = await refresh(first, key);
+      expect(retried.status, JSON.stringify(retried.json)).toBe(200);
+      const live = String(retried.json.refresh_token);
+      // Another key presents a token of the family: the family is revoked, the live token too.
+      const stolen = await refresh(live, new DpopKey());
+      expect(stolen.status).toBe(400);
+      const after = await refresh(live, key);
+      expect(after.status).toBe(400);
+      expect(after.json.error).toBe('invalid_grant');
+    } finally {
+      await browser.dispose();
+      await dropApp(request, bound.id);
+    }
+  });
+
+  test('app › dpop › an unbound-session app survives a browser sign-out', async ({ playwright, request }) => {
+    test.skip(token === '', NEEDS_SIGN_IN);
+    const unbound = await registerApp(request, `unbound-${RUN}`, { requireDpop: true, browserSessionBound: false });
+    const key = new DpopKey();
+    const browser = await Browser.open(playwright);
+    try {
+      const person = await newPerson(playwright, request, null);
+      const { stop, flow } = await signIn(browser, unbound.client, person, { dpop_jkt: key.jkt });
+      const code = stop.callback?.searchParams.get('code') ?? '';
+      expect(code).not.toBe('');
+      const redeemed = await dpopToken(
+        request,
+        { grant_type: 'authorization_code', code, redirect_uri: unbound.client.redirectUri, client_id: unbound.clientId, code_verifier: flow.verifier },
+        key,
+      );
+      expect(redeemed.status, JSON.stringify(redeemed.json)).toBe(200);
+      // Signing out of the browser (R3, p8/03 R11) leaves the app's family live.
+      const document = await discovery(request);
+      const ended = await browser.get(`${String(document.end_session_endpoint)}?client_id=${unbound.clientId}`);
+      expect(ended.status).toBeLessThan(500);
+      const next = await dpopToken(
+        request,
+        { grant_type: 'refresh_token', refresh_token: String(redeemed.json.refresh_token), client_id: unbound.clientId },
+        key,
+      );
+      expect(next.status, JSON.stringify(next.json)).toBe(200);
+    } finally {
+      await browser.dispose();
+      await dropApp(request, unbound.id);
+    }
+  });
+
+  test('app › push › registration is admitted for a first-party app token', async ({ request }) => {
+    test.skip(token === '', NEEDS_SIGN_IN);
+    // R30 (a, b): the edge admits an `app` token on kn-notify's member route, and the workspace's
+    // own `notify.push.app-ids` (not the platform's redirect-scheme lists) says which app ids may
+    // register. A test app id: no real team or bundle (rule 0).
+    const appId = 'ACCTEST001.io.example.kn-profile';
+    const device = (): Record<string, unknown> => ({
+      data: {
+        type: 'push-devices',
+        attributes: { platform: 'apple', token: randomBytes(32).toString('hex'), environment: 'sandbox', appId, locale: 'en-US' },
+      },
+    });
+    const stored = await call(request, admin, 'POST', '/api/admin/setting-values', {
+      data: { type: 'setting-values', attributes: { key: 'notify.push.app-ids', scope: 'tenant', value: [appId] } },
+    });
+    expect(stored.status, JSON.stringify(stored.body)).toBe(201);
+    const id = resourceOf(stored).id;
+    try {
+      const registered = await call(request, asApp(token), 'POST', '/api/notify/push-devices', device());
+      expect(registered.status, JSON.stringify(registered.body)).toBe(201);
+      const deviceId = resourceOf(registered).id;
+      await call(request, asApp(token), 'DELETE', `/api/notify/push-devices/${deviceId}`);
+    } finally {
+      await call(request, admin, 'DELETE', `/api/admin/setting-values/${id}`);
+    }
+    // Without it the same app id is not the workspace's: PUSH_APP_UNKNOWN.
+    const refused = await call(request, asApp(token), 'POST', '/api/notify/push-devices', device());
+    expect(refused.status).toBe(422);
+    expect(JSON.stringify(refused.body)).toContain('PUSH_APP_UNKNOWN');
   });
 });

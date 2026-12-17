@@ -462,7 +462,10 @@ kn-notify is a security path.
   devices only. A registration is `platform` `apple`, `token` (lower-case hex, 64–200),
   `environment` `production`|`sandbox`, `appId` (`<TEAMID>.<bundle id>`) and `locale`. An app id
   outside the platform setting `native.apple.app-ids` (kn-edge's definition, read through the
-  `native.` prefix) is `422 PUSH_APP_UNKNOWN`. A token is unique per tenant and app id:
+  `native.` prefix) and the workspace's own `notify.push.app-ids` (tenant scope, kn-dev spec p10/15
+  R30 b: `Values::registration_app_ids`; the platform lists are also the platform client's redirect
+  schemes, so a workspace's ids are a key of their own and extend no scheme; the sender and the vault
+  still read only the platform lists) is `422 PUSH_APP_UNKNOWN`. A token is unique per tenant and app id:
   registering it again answers `200` and moves the row to the caller (`ON CONFLICT … DO UPDATE`).
   At most `push::MAX_DEVICES_PER_USER` (20) others per user, else `409 PUSH_DEVICE_LIMIT`,
   counted under an advisory lock on the user. The token is a `Secret` and never answered.

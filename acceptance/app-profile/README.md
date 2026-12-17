@@ -13,12 +13,8 @@ install `acceptance/org-tree` as well as this suite (`npm ci` in both).
 
 Skipped cases (each names its reason in the report):
 
-- `app › push › registration is admitted for a first-party app token`: spec p10/15 R30 (b), a tenant's
-  own app ids for push, is not built in kn-notify (the key `native.*.app-ids` is also the platform
-  client's redirect-scheme list, so widening it to tenants needs a separate key).
+- `app › push › …`: needs `OIDC_ISSUER`, and a stack whose kn-notify reads the tenant setting `notify.push.app-ids` (spec p10/15 R30 b; the case sets and removes it).
 - `app › deprecation › …`: needs `DEPRECATED_FIXTURE`, a deprecated operation the stack serves.
 - Every sign-in case: needs `OIDC_ISSUER`.
 
-Not yet run on a stack. The DPoP cases (`app › dpop › …`) and the private-use-scheme case
-(`app › native › …`) of the profile need a client that builds DPoP proofs and a native redirect: they
-are written in the profile's `Test:` lines and not in this file yet.
+Not yet run on a stack; typechecked (`npm ci` here and in `acceptance/org-tree`, then `npm run typecheck`).

@@ -25,6 +25,9 @@ pub mod worker;
 pub const ENABLED: &str = "notify.push.enabled";
 /// The platform's Apple apps (a kn-edge setting definition, read through the `native.` prefix).
 pub const APPLE_APP_IDS: &str = "native.apple.app-ids";
+/// The workspace's own app ids a device may register for (kn-dev spec p10/15 R30 b): a key of its
+/// own, because the platform lists are also the platform client's redirect schemes.
+pub const OWN_APP_IDS: &str = "notify.push.app-ids";
 /// The permission a send needs.
 pub const SEND_PUSH: &str = "SEND_PUSH";
 /// The most devices one user may register in a tenant.

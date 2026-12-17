@@ -342,11 +342,11 @@ export async function choose(browser: Browser, page: Page, client: OidcClient, a
   return follow(browser, posted.location, client, null);
 }
 
-export async function tokenRequest(request: APIRequestContext, form: Record<string, string>): Promise<Fetched> {
+export async function tokenRequest(request: APIRequestContext, form: Record<string, string>, headers: Record<string, string> = {}): Promise<Fetched> {
   const document = await discovery(request);
   const url = String(document.token_endpoint);
   const response = await credentialRequest(reach(url), () =>
-    request.post(reach(url), { form, headers: { Accept: 'application/json' }, failOnStatusCode: false, maxRedirects: 0 }),
+    request.post(reach(url), { form, headers: { Accept: 'application/json', ...headers }, failOnStatusCode: false, maxRedirects: 0 }),
   'POST');
   return fetchedOf(response);
 }
