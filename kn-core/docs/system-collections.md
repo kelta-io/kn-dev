@@ -199,6 +199,8 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 
 Collections · table `collection` · kernel · kind `config` · tenancy `tenant` · natural key `name`
 
+Immutable: `idPrefix`.
+
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
 | `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
@@ -206,6 +208,7 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars | API name of the collection; it forms the path /api/<name>. |
+| `idPrefix` | `STRING` | `id_prefix` | required, unique, ≤ 3 chars, pattern `^[a-z]{3}$` | The prefix of the collection's wire ids (`<prefix>_<22 characters>`): three lowercase letters, unique in the tenant over every collection, set at creation, never changed. |
 | `displayName` | `STRING` | `display_name` | ≤ 100 chars | Label shown in the UI instead of the raw name. |
 | `description` | `STRING` | `description` | ≤ 500 chars | Free-text description of what this record is for. |
 | `icon` | `STRING` | `icon` | ≤ 50 chars | The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own. |

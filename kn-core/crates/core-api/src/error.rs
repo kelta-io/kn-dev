@@ -491,7 +491,7 @@ impl From<QueryError> for ApiError {
         if let Some(code) = error.code {
             object = object.with_meta("code", Value::String(code.to_owned()));
         }
-        if let Some((reason, expected)) = error.id {
+        if let Some((reason, expected)) = error.id.map(|boxed| *boxed) {
             object = object.with_meta("reason", Value::String(reason.to_owned()));
             if let Some(expected) = expected {
                 object = object.with_meta("expectedPrefix", Value::String(expected));

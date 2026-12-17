@@ -45,7 +45,9 @@ pub fn version(
 ) -> Result<Value, DocumentError> {
     // Kn-dev spec p10/09 R18: a relationship's id carries its target collection's prefix.
     let wire = |kind: &str, id: String| collection.prefixes.wire(kind, &id);
-    let changed_by = version.changed_by.map(|id| Identifier::new("users", wire("users", id.to_string())));
+    let changed_by = version
+        .changed_by
+        .map(|id| Identifier::new("users", wire("users", id.to_string())));
     let mut resource = Resource::new("record-versions", version.id.to_string())
         .attribute("versionNumber", version.version_number)
         .attribute("changeType", version.change_type.clone())
@@ -55,11 +57,17 @@ pub fn version(
         .attribute("snapshot", Value::Object(version.snapshot.clone()))
         .relationship(
             "collection",
-            Relationship::to_one(Some(Identifier::new("collections", wire("collections", version.collection_id.to_string())))),
+            Relationship::to_one(Some(Identifier::new(
+                "collections",
+                wire("collections", version.collection_id.to_string()),
+            ))),
         )
         .relationship(
             "record",
-            Relationship::to_one(Some(Identifier::new(collection.name(), wire(collection.name(), version.record_id.to_string())))),
+            Relationship::to_one(Some(Identifier::new(
+                collection.name(),
+                wire(collection.name(), version.record_id.to_string()),
+            ))),
         )
         .self_link(links.path(&[
             collection.name(),
@@ -100,7 +108,10 @@ pub fn version(
     if let Some(request) = version.approval_request {
         resource = resource.relationship(
             "approvalRequest",
-            Relationship::to_one(Some(Identifier::new("approval-requests", wire("approval-requests", request.to_string())))),
+            Relationship::to_one(Some(Identifier::new(
+                "approval-requests",
+                wire("approval-requests", request.to_string()),
+            ))),
         );
     }
     // Kn-dev spec p4/11 C19: the fields a module's hooks set, with the install's principal.

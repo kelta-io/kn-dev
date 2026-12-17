@@ -20,7 +20,7 @@ pub struct QueryError {
     pub code: Option<&'static str>,
     /// `meta.reason` and `meta.expectedPrefix`: an id value that is no wire id of the position
     /// (kn-dev spec p10/09 R23, R29).
-    pub id: Option<(&'static str, Option<String>)>,
+    pub id: Option<Box<(&'static str, Option<String>)>>,
 }
 
 impl QueryError {
@@ -39,7 +39,7 @@ impl QueryError {
     /// The same error with the reason an id value was refused and the prefix it should carry.
     #[must_use]
     pub fn bad_id(mut self, reason: &'static str, expected: Option<String>) -> Self {
-        self.id = Some((reason, expected));
+        self.id = Some(Box::new((reason, expected)));
         self
     }
 

@@ -324,8 +324,6 @@ pub fn sent(bytes: &[u8], target: Target<'_>, collection: &Collection) -> Result
     })
 }
 
-/// The version a `_revert` body names (spec p1/03 → History contract; spec p2/40 A14):
-/// `{"data": {"type": "metadata-reverts", "attributes": {"version": n}}}`, `n` from 1.
 /// A linkage id of `collection` (kn-dev spec p10/09 R22) as the stored UUID text: `400 INVALID_ID`
 /// at `pointer` when it is no wire id of that collection. A collection with no prefix in the table
 /// (a package fixture that sets none) keeps the text as sent.
@@ -349,6 +347,8 @@ pub(crate) fn invalid_id(pointer: &str, problem: &core_model::IdProblem) -> ApiE
         .with_meta(meta)
 }
 
+/// The version a `_revert` body names (spec p1/03 → History contract; spec p2/40 A14):
+/// `{"data": {"type": "metadata-reverts", "attributes": {"version": n}}}`, `n` from 1.
 pub fn revert_version(bytes: &[u8]) -> Result<i64, ApiError> {
     let data = resource_object(bytes, Target::Create("metadata-reverts"))?;
     data.get("attributes")
