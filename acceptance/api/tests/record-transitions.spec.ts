@@ -129,6 +129,10 @@ test.describe('P10.01 record transitions', forSlice('p10/01'), () => {
     check(rows.find(({ id }) => id === ready), 'draft', ['send', 'withdraw']);
     check(rows.find(({ id }) => id === blocked), 'draft', ['withdraw']);
 
+    const tooLarge = await call(request, tenantA, 'GET', `${url}?withTransitions=true&page[size]=101`);
+    expect(tooLarge.status, JSON.stringify(tooLarge.body)).toBe(400);
+    expect(errorsOf(tooLarge)[0]?.code).toBe('pageTooLarge');
+
     const fired = await fire(request, collection.name, ready, 'send');
     expect(fired.status, JSON.stringify(fired.body)).toBe(201);
     const record = await call(request, tenantA, 'GET', `${url}/${ready}`);
