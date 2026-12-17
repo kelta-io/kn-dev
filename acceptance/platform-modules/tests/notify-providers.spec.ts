@@ -8,7 +8,7 @@
  * (the stand-in stack is not part of this slice's local environment).
  */
 import { expect, test } from '@playwright/test';
-import { admin, call, resourcesOf } from '../../api/support/tenancy';
+import { admin, call, resourcesOf } from '../support/api';
 
 test.describe('P10.13 providers and receipts', () => {
   test.skip(!process.env.NOTIFY_CHANNEL_STAND_INS, 'needs the Phase 10 connector stand-in (NOTIFY_CHANNEL_STAND_INS=1)');

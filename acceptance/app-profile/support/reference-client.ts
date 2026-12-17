@@ -19,8 +19,8 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign, type Ke
 
 import type { APIRequestContext } from '@playwright/test';
 
-import { admin, call, resourceOf, type ApiResult, type Client } from '../../org-tree/support/org-tree';
-import { claimsOf, discovery, tokenRequest, type Fetched, type OidcClient } from '../../org-tree/support/sign-in';
+import { admin, call, resourceOf, type ApiResult, type Client } from './org-tree';
+import { claimsOf, discovery, tokenRequest, type Fetched, type OidcClient } from './sign-in';
 
 export const APPS = 'connected-apps';
 export const JSON_API = 'application/vnd.api+json';

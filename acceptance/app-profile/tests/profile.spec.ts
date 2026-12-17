@@ -11,8 +11,8 @@ import { randomBytes } from 'node:crypto';
 
 import { test, expect } from '@playwright/test';
 
-import { admin, call, resourceOf } from '../../org-tree/support/org-tree';
-import { Browser, discovery, newPerson, redeem, signIn, issuer } from '../../org-tree/support/sign-in';
+import { admin, call, resourceOf } from '../support/org-tree';
+import { Browser, discovery, newPerson, redeem, signIn, issuer } from '../support/sign-in';
 import {
   DEPRECATED_FIXTURE,
   DpopKey,
