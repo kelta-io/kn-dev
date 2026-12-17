@@ -38,7 +38,7 @@ paths:
         codes. `info.version` is `<contract major>+<definition version>` (R21); `ETag` is that
         value and `If-None-Match` answers `304`. `?collection=<name>` (repeatable) narrows the
         document, `404 COLLECTION_NOT_FOUND` for a collection the caller cannot read. Past the
-        platform setting `core.openapi.max-bytes` the answer is `413 OPENAPI_TOO_LARGE`.
+        platform setting `api.openapi-max-bytes` the answer is `413 OPENAPI_TOO_LARGE`.
       parameters:
         - name: collection
           in: query

@@ -1126,7 +1126,7 @@ async fn openapi_once(state: AuthzState, head: RequestHead, params: QueryParams)
             error_codes: &codes,
         });
         let bytes = serde_json::to_vec(&body).map_err(|e| ApiError::internal(&e))?;
-        let cap = state.settings.platform().u64_or("core.openapi.max-bytes", 8_388_608);
+        let cap = state.settings.platform().u64_or("api.openapi-max-bytes", 8_388_608);
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > cap {
             return Err(ApiError::new(
                 StatusCode::PAYLOAD_TOO_LARGE,

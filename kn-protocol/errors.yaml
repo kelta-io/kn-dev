@@ -2125,7 +2125,7 @@ codes:
     title: Payload Too Large
     detail: "The tenant OpenAPI document is over the size cap"
     since: p10/15
-    description: "`GET /api/openapi.json` would exceed the platform setting `core.openapi.max-bytes` (kn-dev spec p10/15 R23). `meta.hint` says to request one collection with `?collection=<name>`."
+    description: "`GET /api/openapi.json` would exceed the platform setting `api.openapi-max-bytes` (kn-dev spec p10/15 R23). `meta.hint` says to request one collection with `?collection=<name>`."
   - code: INITIATE_LOGIN_URI
     status: 400
     title: Bad Request

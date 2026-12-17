@@ -8509,7 +8509,7 @@
       "exposure": "platform"
     },
     {
-      "key": "core.openapi.max-bytes",
+      "key": "api.openapi-max-bytes",
       "label": "Tenant OpenAPI document cap",
       "description": "The most bytes GET /api/openapi.json may answer; past it 413 OPENAPI_TOO_LARGE with a hint to request one collection with ?collection=<name> (Kn-dev spec p10/15 R23).",
       "category": "core",

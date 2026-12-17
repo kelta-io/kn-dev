@@ -136,7 +136,7 @@ the record API.
 | R20 | **Content.** (a) For every **data** collection the caller may read (collection read permission, spec p2/04; a system data collection included, config types excluded): `GET`/`POST /api/{name}`, `GET`/`PATCH`/`DELETE /api/{name}/{id}` with the operations the caller's write permission allows; a resource schema built from the collection's `schema` (`collection-type-schema.v1`, which `collection-definitions` already serves per collection, spec p2/10: the field types, `required`, `enum` from picklists, the constraints, `readOnly`), embedded under `components.schemas` and wrapped in the JSON:API resource envelope, with `deprecated` added (R27); references as relationships with the target `type`; the list parameters (`filter[<field>][<op>]` with the operators of that field's type from `openapi/core/records.yaml`'s matrix, `sort`, `fields[<type>]`, `include` with an `enum` of the relationship paths, `page[…]`). (b) A field the caller's profile has `HIDDEN` (field security, spec p2/24) is **absent**, a `READ_ONLY` one is `readOnly` (to confirm whether `schema` is already filtered per caller; if not, the document applies the record API's own field-read rule). (c) The platform operations an app calls: the operations of kn-protocol's `openapi/**` tagged `x-kn-app-surface: true` (`me`, `me/org-assignments`, `me/permissions`, the files routes, the push device routes, `collection-definitions`, `settings`) merged by `$ref` from a generated `kn-protocol/generated/app-surface.json` (the pattern of `agent-surface.json`). (d) `components.schemas.Error` with the error object and `code` an `enum` of the catalog's codes, `x-kn-error-catalog` a link to `errors.yaml`'s published form. (e) For each collection, `x-kn-validation-rules`: the names of its active validation rules and their `errorField` (never a formula or message), so an app maps `meta.rule` to its own localized text. |
 | R21 | **Identity.** `info.version` is `<contract major>+<definitionVersion>` where `definitionVersion` is the SHA-256 of the served collections' `schemaHash` values (`collection-schema.v1`, each the hash of the collection's schema) in name order; `ETag` is that value; `If-None-Match` answers `304`. `Cache-Control: private, max-age=0, must-revalidate`. A schema change in a collection changes the version, and nothing else does. |
 | R22 | **Same data, one source.** The document is generated from the same collection definitions as `collection-definitions` and from the same permission and field-security filters, by one function in `core-api`; a test fails when a field the schema endpoint serves is missing from the document or the reverse (the agreement `acceptance/metadata-contract/` already checks between the collection schema and the record API, spec p2/10 → Scope). |
-| R23 | **Limits.** The document is served from core's in-memory definitions (no per-request database walk beyond what `collection-definitions` does), capped at `core.openapi.max-bytes` (setting, platform, 262144–33554432, default 8388608); past it `413 OPENAPI_TOO_LARGE` with `meta.hint` "request one collection with `?collection=<name>`". `?collection=<name>` (repeatable) narrows the document to named collections, `404` for one the caller cannot read. |
+| R23 | **Limits.** The document is served from core's in-memory definitions (no per-request database walk beyond what `collection-definitions` does), capped at `api.openapi-max-bytes` (setting, platform, 262144–33554432, default 8388608); past it `413 OPENAPI_TOO_LARGE` with `meta.hint` "request one collection with `?collection=<name>`". `?collection=<name>` (repeatable) narrows the document to named collections, `404` for one the caller cannot read. |
 | R24 | **Generators.** kn-sdk-web's `kn-sdk-types` gains `--from-openapi <url>` (the document in place of `collection-definitions`), producing the same `CollectionTypes`; a recipe in kn-protocol `docs/app-profile.md` names the generators for Swift and Kotlin from the document. CI validates the document with an OpenAPI 3.1 validator and runs `openapi-typescript` over it for the fixture tenant (R32); a Swift or Kotlin generation is documented, not a CI gate (§5 Q6). |
 | R25 | The document never carries a value, a record, a secret, another tenant's name, an org node's id or a setting's value; it describes shapes. A `PORTAL` caller's document lists only what that caller may read (the same filters). |
 
@@ -174,7 +174,7 @@ small.
 | C3 | Assertion: `capp` on every route for `amr` `app`; `cexp`/`cjti` admitted for `amr` `app` on a `ws` route. | no (services) | G3, G4. |
 | C4 | Core's realtime handshake admits `amr` `app` of an active `realtime` app. | yes | G3. |
 | C5 | A per-app budget key and the setting `edge.rate-limit.app-per-minute`, default unlimited. | yes | G4; p2/18's decision. |
-| C6 | `GET /api/openapi.json`, the generated `app-surface.json`, `kn-sdk-types --from-openapi`, the setting `core.openapi.max-bytes`, the error code `OPENAPI_TOO_LARGE`. | yes | G5. |
+| C6 | `GET /api/openapi.json`, the generated `app-surface.json`, `kn-sdk-types --from-openapi`, the setting `api.openapi-max-bytes`, the error code `OPENAPI_TOO_LARGE`. | yes | G5. |
 | C7 | `Deprecation`, `Sunset` and `Link` headers from `x-kn-sunset`; the `deprecated` attribute of collections and fields; the deprecation lint. | yes | G6. |
 | C8 | `meta.warnings` `API_ORIGIN_NOT_ALLOWED` on a connected app. | yes | G9. |
 | C9 | `docs/app-profile.md` and `acceptance/app-profile/`. | no | G8. |
@@ -265,7 +265,7 @@ beside `agent-surface.json`'s); `x-kn-sunset`, `x-kn-replaced-by` in the OpenAPI
 `SESSION_UNBOUND_NEEDS_DPOP`, `REALTIME_NEEDS_FIRST_PARTY`, `OPENAPI_TOO_LARGE`, the warning
 `API_ORIGIN_NOT_ALLOWED`); `asyncapi/realtime.v1.yaml` (the admitted authentication methods);
 `modules/kn-edge/package/platform/setting-definitions.json` (`edge.rate-limit.app-per-minute`);
-core's settings (`core.openapi.max-bytes`); `docs/app-profile.md` (new). kn-sdk-rust: `kn-service`
+core's settings (`api.openapi-max-bytes`); `docs/app-profile.md` (new). kn-sdk-rust: `kn-service`
 assertion (`capp` on every `app` route, `cexp`/`cjti` on a `ws` route for `app`).
 
 kn-core: the config type's members and validator (`connected-app-rules`), the realtime handshake,
@@ -310,7 +310,7 @@ Built, with tests named in the §6 map unless noted:
   the app's grants and the marker closes the socket with 4001).
 - R19-R23, R25: `core_api::openapi` (pure generator, unit-tested incl. `agrees_with_collection_definitions`
   and the version rule) and `GET /api/openapi.json` in core-authz (`collections::openapi`), setting
-  `core.openapi.max-bytes`, `OPENAPI_TOO_LARGE`, edge route `core.api.openapi`; `app-surface.json` is
+  `api.openapi-max-bytes`, `OPENAPI_TOO_LARGE`, edge route `core.api.openapi`; `app-surface.json` is
   generated by `kn-protocol/scripts/app-surface.mjs` and embedded through a listed symlink.
 - R26, R27, R29, R31: `kn-protocol/docs/app-profile.md`, the `x-kn-sunset` lint and
   `generated/deprecations.json` (`scripts/deprecations.test.mjs`).
