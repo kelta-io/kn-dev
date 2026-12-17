@@ -277,6 +277,9 @@ pub const OIDC_DISCOVERY_FIELDS: &[(&str, &str)] = &[
     ("oidc-providers", "tokenEndpointAuthMethod"),
     ("oidc-providers", "idTokenSigningAlgs"),
     ("oidc-providers", "issParameterSupported"),
+    // Kn-dev spec p10/14: the back-channel logout support the document announces.
+    ("oidc-providers", "backchannelLogoutSupported"),
+    ("oidc-providers", "backchannelLogoutSessionSupported"),
 ];
 
 /// A package's maintained fields: the definition fields and `profiles.isSystem`.

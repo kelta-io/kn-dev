@@ -44744,6 +44744,24 @@
             "ref": "core.calendars"
           },
           "title": "Calendars"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "The cutoffs that stop records changing at a calendar time",
+          "enabled": true,
+          "icon": "calendar",
+          "name": "core.calendar-cutoffs",
+          "path": "/calendars/cutoffs",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 37,
+          "target": {
+            "kind": "view",
+            "ref": "core.calendar-cutoffs"
+          },
+          "title": "Calendar cutoffs"
         }
       ]
     },
@@ -65865,10 +65883,6 @@
                     {
                       "label": "Schedules",
                       "value": "schedules"
-                    },
-                    {
-                      "label": "Cutoffs",
-                      "value": "cutoffs"
                     }
                   ]
                 },
@@ -66024,50 +66038,6 @@
                       "slots": {},
                       "type": "kn.record-list"
                     }
-                  ],
-                  "tab5": [
-                    {
-                      "componentVersion": "1.7.0",
-                      "events": {},
-                      "id": "cutoffs",
-                      "kind": "component",
-                      "props": {
-                        "collection": "cutoff-rules",
-                        "columnLayout": [
-                          {
-                            "field": "calendar"
-                          },
-                          {
-                            "field": "key"
-                          },
-                          {
-                            "field": "anchor"
-                          },
-                          {
-                            "field": "offsetWorkingDays"
-                          },
-                          {
-                            "field": "roll"
-                          },
-                          {
-                            "field": "localTime"
-                          },
-                          {
-                            "field": "effectiveFrom"
-                          }
-                        ],
-                        "defaultSort": "calendar",
-                        "routes": {
-                          "detail": "core.calendars",
-                          "edit": "core.calendars",
-                          "list": "core.calendars",
-                          "new": "core.calendars"
-                        },
-                        "rowActions": []
-                      },
-                      "slots": {},
-                      "type": "kn.record-list"
-                    }
                   ]
                 },
                 "type": "kn.setup-tabs"
@@ -66080,6 +66050,65 @@
           "description": "Working calendars, their work weeks, holidays, period schedules and cutoff rules (kn-dev spec p10/20).",
           "displayName": "Calendars",
           "name": "core.calendars",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "cutoffs",
+                "kind": "component",
+                "props": {
+                  "collection": "cutoff-rules",
+                  "columnLayout": [
+                    {
+                      "field": "calendar"
+                    },
+                    {
+                      "field": "key"
+                    },
+                    {
+                      "field": "anchor"
+                    },
+                    {
+                      "field": "offsetWorkingDays"
+                    },
+                    {
+                      "field": "roll"
+                    },
+                    {
+                      "field": "localTime"
+                    },
+                    {
+                      "field": "effectiveFrom"
+                    }
+                  ],
+                  "defaultSort": "calendar",
+                  "routes": {
+                    "detail": "core.calendar-cutoffs",
+                    "edit": "core.calendar-cutoffs",
+                    "list": "core.calendar-cutoffs",
+                    "new": "core.calendar-cutoffs"
+                  },
+                  "rowActions": []
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The cutoffs that stop records changing at a calendar time (kn-dev spec p10/20).",
+          "displayName": "Calendar cutoffs",
+          "name": "core.calendar-cutoffs",
           "published": true,
           "systemView": true
         }
@@ -70091,7 +70120,8 @@
       ],
       "readPermission": [
         "VIEW_SETUP",
-        "MANAGE_LLM_MODELS"
+        "MANAGE_LLM_MODELS",
+        "MANAGE_CREDENTIALS"
       ],
       "table": "llm_model",
       "writePermission": [
@@ -81339,7 +81369,8 @@
       "readPermission": [
         "VIEW_SETUP",
         "MANAGE_CONNECTORS",
-        "VIEW_CONNECTOR_LOG"
+        "VIEW_CONNECTOR_LOG",
+        "MANAGE_WORKFLOWS"
       ],
       "table": "connector",
       "writePermission": [

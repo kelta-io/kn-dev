@@ -227,7 +227,7 @@ through the generic record routes, and `POST /api/calendar-evaluations`, `x-kn-c
 `MANAGE_CALENDARS`; for part 2 the formula builtin list, `shared-parity.vectors.json`, the wasm wrapper and
 `@kn/formula`. kn-core: a migration for the five tables (tenant-scoped, `org_node_reach` for `treeScope: tenant`,
 p9/03 R11), `core.calendar.rescan` as a queue kind, `core-calendars`. Seeded views `core.calendars` (a
-`kn.setup-tabs` view: calendars with their rules, days, schedules and cutoffs; a day list takes a bulk upload)
+`kn.setup-tabs` view: calendars with their rules, days and schedules (`kn.setup-tabs` holds at most 4), the route `core.calendar-cutoffs` for the cutoffs; a day list takes a bulk upload)
 under setup category `automation` (README design call 8: no kn-shell code).
 
 ## 8. Docs to update

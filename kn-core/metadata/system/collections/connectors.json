@@ -15,7 +15,8 @@
   "readPermission": [
     "VIEW_SETUP",
     "MANAGE_CONNECTORS",
-    "VIEW_CONNECTOR_LOG"
+    "VIEW_CONNECTOR_LOG",
+    "MANAGE_WORKFLOWS"
   ],
   "writePermission": [
     "MANAGE_CONNECTORS"

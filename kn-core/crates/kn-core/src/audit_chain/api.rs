@@ -403,15 +403,6 @@ async fn start_verification_in(
     head: RequestHead,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
-    let attrs = parse_body(&bytes, VERIFICATIONS, &["class", "fromBlock", "toBlock", "sampleRows"])?;
-    let class = class_name(&attrs)?;
-    let from = number(&attrs, "fromBlock", 1, i64::MAX as u64)?;
-    let to = number(&attrs, "toBlock", 1, i64::MAX as u64)?;
-    if let (Some(from), Some(to)) = (from, to)
-        && from > to
-    {
-        return Err(invalid("fromBlock is not after toBlock", "/data/attributes/fromBlock"));
-    }
     let mut holder = None;
     let mut a = enter(
         scope,
@@ -423,6 +414,15 @@ async fn start_verification_in(
         Some("An agent never verifies the audit chain"),
     )
     .await?;
+    let attrs = parse_body(&bytes, VERIFICATIONS, &["class", "fromBlock", "toBlock", "sampleRows"])?;
+    let class = class_name(&attrs)?;
+    let from = number(&attrs, "fromBlock", 1, i64::MAX as u64)?;
+    let to = number(&attrs, "toBlock", 1, i64::MAX as u64)?;
+    if let (Some(from), Some(to)) = (from, to)
+        && from > to
+    {
+        return Err(invalid("fromBlock is not after toBlock", "/data/attributes/fromBlock"));
+    }
     let max_sample = setting(records, &a.tx, "audit.verify.max-sample-rows", 100_000).await;
     let sample = number(&attrs, "sampleRows", 0, max_sample)?;
     let max_concurrent = setting(records, &a.tx, "audit.verify.max-concurrent", 1).await;
@@ -662,6 +662,17 @@ async fn start_export_in(
     head: RequestHead,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
+    let mut holder = None;
+    let mut a = enter(
+        scope,
+        records,
+        authz,
+        &head,
+        &mut holder,
+        Operation::Create,
+        Some("An agent never exports the audit log"),
+    )
+    .await?;
     let attrs = parse_body(&bytes, EXPORTS, &["class", "from", "to", "format"])?;
     let class = class_name(&attrs)?.unwrap_or_else(|| "default".to_owned());
     let from = timestamp(&attrs, "from")?;
@@ -677,17 +688,6 @@ async fn start_export_in(
             "/data/attributes/format",
         ));
     }
-    let mut holder = None;
-    let mut a = enter(
-        scope,
-        records,
-        authz,
-        &head,
-        &mut holder,
-        Operation::Create,
-        Some("An agent never exports the audit log"),
-    )
-    .await?;
     let tenant = a.tx.tenant().as_uuid();
     let max_rows = setting(records, &a.tx, "audit.export.max-rows", 5_000_000).await;
     let count = match scope {

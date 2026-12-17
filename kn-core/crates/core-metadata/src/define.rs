@@ -46,7 +46,7 @@ pub const COLLECTION_KEYS: [&str; 13] = [
 ];
 
 /// The field keys a tenant may set.
-pub const FIELD_KEYS: [&str; 24] = [
+pub const FIELD_KEYS: [&str; 26] = [
     "name",
     "type",
     "displayName",
@@ -56,6 +56,9 @@ pub const FIELD_KEYS: [&str; 24] = [
     "default",
     "encrypted",
     "classification",
+    // Kn-dev spec p10/08 R1: what an erasure does to the field.
+    "erasureAction",
+    "erasureReplacement",
     "enum",
     "validation",
     "reference",
@@ -314,6 +317,8 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("systemMaintained", "systemMaintained"),
         ("encrypted", "encrypted"),
         ("classification", "classification"),
+        ("erasureAction", "erasureAction"),
+        ("erasureReplacement", "erasureReplacement"),
         ("typeConfig", "fieldTypeConfig"),
         ("picklist", "picklist"),
         ("formula", "formula"),

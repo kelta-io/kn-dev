@@ -3640,6 +3640,14 @@ pub async fn record_transition<G: Gate>(
     head: RequestHead,
     bytes: Bytes,
 ) -> Response {
+    // A caller with no subject is refused before the body is read.
+    match state.gate.identify(&head).await {
+        Ok(identity) if state.gate.subject(&identity).is_none() => {
+            return context(request_id, &head, &state.settings).error(ApiError::no_credential());
+        }
+        Err(error) => return context(request_id, &head, &state.settings).error(error),
+        Ok(_) => {}
+    }
     match body::transition(&bytes) {
         Ok((collection, id, _)) => handle(&state, request_id, head, &collection, Op::Transition(id, bytes)).await,
         Err(error) => context(request_id, &head, &state.settings).error(error),

@@ -235,8 +235,8 @@ pub(crate) async fn add(
 ) -> Response {
     let ctx = core_api::records::context(request_id.clone(), &head, state.records.settings());
     let answer = async {
-        let request = parse_create(&bytes)?;
         let mut opened = open(&state, &head, true).await?;
+        let request = parse_create(&bytes)?;
         let kind = store::kind(&mut opened.tx, &request.kind)
             .await
             .map_err(|e| ApiError::internal(&e))?
@@ -568,6 +568,7 @@ pub(crate) async fn patch(
 ) -> Response {
     let ctx = core_api::records::context(request_id.clone(), &head, state.records.settings());
     let answer = async {
+        let mut opened = open(&state, &head, true).await?;
         let document: Value = serde_json::from_slice(&bytes).map_err(|_| {
             ApiError::new(
                 StatusCode::BAD_REQUEST,
@@ -594,7 +595,6 @@ pub(crate) async fn patch(
             Some(_) | None => return Err(invalid("status", "enum", "status is CANCELLED or CLOSED")),
         };
         let reason = attributes.get("reason").and_then(Value::as_str).map(str::to_owned);
-        let mut opened = open(&state, &head, true).await?;
         let seen = visible(&state, &mut opened, &id).await?;
         let run = store::lock_run(&mut opened.tx, seen.id)
             .await
@@ -684,6 +684,7 @@ pub(crate) async fn retries(
 ) -> Response {
     let ctx = core_api::records::context(request_id, &head, state.records.settings());
     let answer = async {
+        let mut opened = open(&state, &head, true).await?;
         let document: Value = serde_json::from_slice(&bytes).map_err(|_| {
             ApiError::new(
                 StatusCode::BAD_REQUEST,
@@ -712,7 +713,7 @@ pub(crate) async fn retries(
                 ));
             }
         };
-        let mut opened = open(&state, &head, true).await?;
+
         let seen = visible(&state, &mut opened, &id).await?;
         let run = store::lock_run(&mut opened.tx, seen.id)
             .await

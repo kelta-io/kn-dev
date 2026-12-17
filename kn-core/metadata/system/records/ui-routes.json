@@ -2655,6 +2655,24 @@
       "description": "Working calendars, holidays and cutoffs that decide when work runs and when records stop changing",
       "icon": "calendar",
       "setupCategory": "automation"
+    },
+    {
+      "name": "core.calendar-cutoffs",
+      "path": "/calendars/cutoffs",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.calendar-cutoffs"
+      },
+      "title": "Calendar cutoffs",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 37,
+      "description": "The cutoffs that stop records changing at a calendar time",
+      "icon": "calendar"
     }
   ]
 }

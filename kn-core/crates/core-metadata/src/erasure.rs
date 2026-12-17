@@ -114,7 +114,10 @@ pub fn field_problems(entry: Option<&core_catalogs::FieldTypeEntry>, after: &Rec
             "A secret field is always cleared; it cannot be kept",
         ));
     }
-    let clears = secret || action == Some("clear") || (action.is_none() && class.is_some());
+    // R3: a `replace` is the replacement a required field needs, a secret's included (R2 refuses
+    // only `keep` on a secret).
+    let clears =
+        action != Some("replace") && (secret || action == Some("clear") || (action.is_none() && class.is_some()));
     if clears && flag(after, "required") {
         let mut error = FieldError::new(
             "erasureAction",

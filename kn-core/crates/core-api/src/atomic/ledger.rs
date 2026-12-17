@@ -525,6 +525,10 @@ pub async fn postings<G: Gate>(
 ) -> Response {
     let ctx = context(request_id, &head, &state.settings);
     let outcome = async {
+        let caller = state.gate.identify(&head).await?;
+        if state.gate.subject(&caller).is_none() {
+            return Err(ApiError::no_credential());
+        }
         let attributes = attributes_of(&bytes, "ledger-postings")?;
         let key = posting_key(&attributes)?;
         let entries = entries_of(&attributes)?;
@@ -658,6 +662,10 @@ pub async fn reversals<G: Gate>(
 ) -> Response {
     let ctx = context(request_id, &head, &state.settings);
     let outcome = async {
+        let caller = state.gate.identify(&head).await?;
+        if state.gate.subject(&caller).is_none() {
+            return Err(ApiError::no_credential());
+        }
         let attributes = attributes_of(&bytes, "ledger-reversals")?;
         let key = posting_key(&attributes)?;
         let group = attributes

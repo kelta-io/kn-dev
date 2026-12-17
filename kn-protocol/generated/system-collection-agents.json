@@ -337,7 +337,8 @@
       "readPermission": [
         "VIEW_SETUP",
         "MANAGE_CONNECTORS",
-        "VIEW_CONNECTOR_LOG"
+        "VIEW_CONNECTOR_LOG",
+        "MANAGE_WORKFLOWS"
       ],
       "source": "collections/connectors.json"
     },
@@ -848,7 +849,8 @@
       "readOnly": false,
       "readPermission": [
         "VIEW_SETUP",
-        "MANAGE_LLM_MODELS"
+        "MANAGE_LLM_MODELS",
+        "MANAGE_CREDENTIALS"
       ],
       "source": "collections/llm-models.json"
     },

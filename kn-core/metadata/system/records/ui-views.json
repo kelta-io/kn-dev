@@ -8317,10 +8317,6 @@
                 {
                   "label": "Schedules",
                   "value": "schedules"
-                },
-                {
-                  "label": "Cutoffs",
-                  "value": "cutoffs"
                 }
               ]
             },
@@ -8476,52 +8472,67 @@
                   "slots": {},
                   "events": {}
                 }
-              ],
-              "tab5": [
-                {
-                  "kind": "component",
-                  "id": "cutoffs",
-                  "type": "kn.record-list",
-                  "componentVersion": "1.7.0",
-                  "props": {
-                    "collection": "cutoff-rules",
-                    "routes": {
-                      "list": "core.calendars",
-                      "detail": "core.calendars",
-                      "new": "core.calendars",
-                      "edit": "core.calendars"
-                    },
-                    "columnLayout": [
-                      {
-                        "field": "calendar"
-                      },
-                      {
-                        "field": "key"
-                      },
-                      {
-                        "field": "anchor"
-                      },
-                      {
-                        "field": "offsetWorkingDays"
-                      },
-                      {
-                        "field": "roll"
-                      },
-                      {
-                        "field": "localTime"
-                      },
-                      {
-                        "field": "effectiveFrom"
-                      }
-                    ],
-                    "defaultSort": "calendar",
-                    "rowActions": []
-                  },
-                  "slots": {},
-                  "events": {}
-                }
               ]
             },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.calendar-cutoffs",
+      "displayName": "Calendar cutoffs",
+      "description": "The cutoffs that stop records changing at a calendar time (kn-dev spec p10/20).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "cutoffs",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "cutoff-rules",
+              "routes": {
+                "list": "core.calendar-cutoffs",
+                "detail": "core.calendar-cutoffs",
+                "new": "core.calendar-cutoffs",
+                "edit": "core.calendar-cutoffs"
+              },
+              "columnLayout": [
+                {
+                  "field": "calendar"
+                },
+                {
+                  "field": "key"
+                },
+                {
+                  "field": "anchor"
+                },
+                {
+                  "field": "offsetWorkingDays"
+                },
+                {
+                  "field": "roll"
+                },
+                {
+                  "field": "localTime"
+                },
+                {
+                  "field": "effectiveFrom"
+                }
+              ],
+              "defaultSort": "calendar",
+              "rowActions": []
+            },
+            "slots": {},
             "events": {}
           }
         ]

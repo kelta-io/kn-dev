@@ -694,6 +694,10 @@ pub(crate) async fn capture(
     };
     let limits = SnapshotSettings::of_view(&view);
     let answer = async {
+        // A caller with no subject is refused before the body is parsed, like every record route.
+        if gate.subject(&identity).is_none() {
+            return Err(ApiError::no_credential());
+        }
         let body = body(&bytes)?;
         let prepared = prepare(&state, &identity, &scope, &slug, body, &limits, &view, false).await?;
         // R9 (7): one transaction.

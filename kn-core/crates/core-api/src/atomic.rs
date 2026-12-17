@@ -1374,6 +1374,10 @@ async fn serve<G: Gate>(
     slug: &str,
     bytes: Bytes,
 ) -> Result<Response, Reply> {
+    let identity = state.gate.identify(head).await?;
+    if state.gate.is_guest(&identity) || state.gate.subject(&identity).is_none() {
+        return Err(ApiError::no_credential().into());
+    }
     // R1: the extension is required on this route.
     if !carries_ext(&head.headers) {
         return Err(ApiError::of(
@@ -1385,10 +1389,6 @@ async fn serve<G: Gate>(
             .with_source(Source::Header("Content-Type".into())),
         )
         .into());
-    }
-    let identity = state.gate.identify(head).await?;
-    if state.gate.is_guest(&identity) {
-        return Err(ApiError::no_credential().into());
     }
     let scope = state.gate.scope(&identity);
     let view = state

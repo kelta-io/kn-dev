@@ -588,7 +588,8 @@ async fn a_secret_clears_with_null_unless_required(pool: PgPoolOptions, connect:
         None,
         json!([
             {"name": "free", "type": "STRING", "classification": "secret"},
-            {"name": "must", "type": "STRING", "classification": "secret", "required": true},
+            {"name": "must", "type": "STRING", "classification": "secret", "required": true,
+             "erasureAction": "replace", "erasureReplacement": "erased-{id}"},
         ]),
         true,
     )

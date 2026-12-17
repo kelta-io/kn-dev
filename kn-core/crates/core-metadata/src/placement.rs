@@ -127,7 +127,7 @@ pub async fn writable(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) ->
             let Tx::Tenant(tenant_tx) = tx else {
                 return Ok(());
             };
-            let table = tenant_tx.user_table(collection.table())?.quoted();
+            let table = table_of(tenant_tx, collection)?;
             // Read through the binding's `SELECT` policy (down and up).
             let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
                 "SELECT t.{ORG_NODE_COLUMN} FROM {table} AS t WHERE t.tenant_id = "
@@ -145,7 +145,7 @@ pub async fn writable(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) ->
             let Tx::Tenant(tenant_tx) = tx else {
                 return Ok(());
             };
-            let table = tenant_tx.user_table(collection.table())?.quoted();
+            let table = table_of(tenant_tx, collection)?;
             let mut qb = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
                 "SELECT t.{ORG_NODE_COLUMN} FROM {table} AS t WHERE t.tenant_id = "
             ));
@@ -248,6 +248,24 @@ async fn target_node(
     qb.push_bind(tenant).push(" AND t.id = ").push_bind(id);
     let node: Option<Uuid> = qb.build_query_scalar().fetch_optional(tenant_tx.conn()).await?;
     Ok(node.map(|node| (tree, node)))
+}
+
+/// The quoted table of `collection`: a user collection's in the tenant's data schema, a system
+/// collection's in `public` (a placement read of a system collection, such as a bulk job, is the
+/// same query).
+fn table_of(tx: &kn_db::TenantTx<'_>, collection: &Collection) -> Result<String, WriteError> {
+    if collection.origin == core_model::Origin::User {
+        return Ok(tx.user_table(collection.table())?.quoted());
+    }
+    let table = collection.table();
+    if table.is_empty()
+        || !table
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    {
+        return Err(WriteError::Internal(format!("not a system table name: {table}")));
+    }
+    Ok(format!("public.\"{table}\""))
 }
 
 /// The pointer of a record's placement.

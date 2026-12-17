@@ -839,6 +839,8 @@ async fn the_route_table_refuses_a_subject_less_assertion_alike(pool: PgPoolOpti
             .map(|segment| match segment {
                 "{slug}" => w.h.b.slug.to_owned(),
                 "{collection}" => COLLECTION.to_owned(),
+                // A number in the path (an export part), not an id.
+                "{n}" => "1".to_owned(),
                 s if s.starts_with('{') => id.clone(),
                 s => s.to_owned(),
             })

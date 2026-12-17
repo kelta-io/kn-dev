@@ -649,6 +649,13 @@ pub(crate) async fn patch(
     Path((_slug, _id)): Path<(String, String)>,
 ) -> Response {
     let ctx = core_api::records::context(request_id, &head, state.records.settings());
+    // A caller with no subject is refused first, like every record route (spec p2/25).
+    let gate = state.records.gate();
+    match gate.identify(&head).await {
+        Ok(identity) if gate.subject(&identity).is_none() => return no_store(ctx.error(ApiError::no_credential())),
+        Err(error) => return no_store(ctx.error(error)),
+        Ok(_) => {}
+    }
     no_store(
         ctx.error(
             ApiError::new(StatusCode::FORBIDDEN, "FORBIDDEN", "a snapshot never changes")

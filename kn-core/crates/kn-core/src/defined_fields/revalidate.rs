@@ -83,8 +83,14 @@ pub(crate) async fn create<G: Gate>(
     body: Bytes,
 ) -> Response {
     let ctx = core_api::records::context(request_id, &head, state.settings());
-    let answer = match parse(&body) {
-        Ok(ask) => run(&state, &head, ctx.request_id.as_str(), ask).await,
+    // A caller with no subject is refused before the body is parsed, like every record route.
+    let gate = state.gate();
+    let answer = match gate.identify(&head).await {
+        Ok(identity) if gate.subject(&identity).is_none() => Err(ApiError::no_credential()),
+        Ok(_) => match parse(&body) {
+            Ok(ask) => run(&state, &head, ctx.request_id.as_str(), ask).await,
+            Err(error) => Err(error),
+        },
         Err(error) => Err(error),
     };
     match answer {
