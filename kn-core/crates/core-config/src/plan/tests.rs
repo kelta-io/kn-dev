@@ -421,6 +421,37 @@ fn delete_restricted_is_in_use() {
     ));
 }
 
+/// Kn-dev spec p10/05 R12, C5: a formula's lookup names its table and result field, so a plan
+/// that deletes either while the formula stays is refused `InUse`; one that deletes the formula
+/// too is not.
+#[test]
+fn lookup_refs_are_graph_edges() {
+    let mut world = accounts();
+    world.collection("rates");
+    world.field("rates", "rate", "NUMBER");
+    world.field("accounts", "total", "NUMBER");
+    world.set(
+        "fields",
+        "accounts.total",
+        "formula",
+        json!({"expression": "LOOKUP('rates', 'rate', TODAY(), 'rate', total)", "returnType": "NUMBER"}),
+    );
+    for named in [node("collections", "rates"), node("fields", "rates.rate")] {
+        let deletes = [named].into_iter().collect();
+        assert!(
+            matches!(
+                world.plan_deletes(BTreeMap::new(), deletes).unwrap_err(),
+                PlanError::InUse { .. }
+            ),
+            "a lookup's table and result field restrict their deletes"
+        );
+    }
+    let both = [node("collections", "rates"), node("fields", "accounts.total")]
+        .into_iter()
+        .collect();
+    assert!(world.plan_deletes(BTreeMap::new(), both).is_ok());
+}
+
 /// C3: the deletes are steps, so they are in the digest.
 #[test]
 fn deletes_are_in_the_digest() {

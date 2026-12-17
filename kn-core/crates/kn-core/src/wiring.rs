@@ -298,6 +298,11 @@ fn bind_authorization(
         Some(authorization) => core_authz::menu_counts::MenuCounts::bind(builder, authorization),
         None => builder,
     };
+    // Kn-dev spec p10/05 R11: a lookup's table and result field are ones its author can read.
+    let builder = match authorization {
+        Some(authorization) => core_authz::lookup_reads::LookupReads::bind(builder, authorization),
+        None => builder,
+    };
     let builder = core_metadata::theme::Rules::bind(builder);
     // Kn-dev spec p2/42 C1: the shape and level order of `ui-hierarchies`.
     let builder = core_metadata::hierarchies::Rules::bind(builder);

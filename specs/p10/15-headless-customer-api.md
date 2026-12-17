@@ -1,6 +1,6 @@
 # P10.15 — Headless customer apps: what the public API must give a first-party app
 
-> **Status:** 🟡 Built except three items (2026-12-16, second pass): R1-R29, R31 and R32's suite are built; **remain:** R28's `deprecated` attribute on collection and field definitions (the document already reads it), R30 (b) a tenant's own app ids for push, and a run of the app-profile suite on a stack (see Implementation notes). **Security slice**: it changes which tokens an app receives,
+> **Status:** 🟢 Built (2026-12-16, third pass): R1-R32 are built. Not run: the app-profile suite on a stack (`acceptance/app-profile` typechecks and its cases are written; see Implementation notes, third pass) and the stack-level deprecated-fixture case (`DEPRECATED_FIXTURE`). **Security slice**: it changes which tokens an app receives,
 > which origins may call the identity endpoints, which callers may open the realtime socket, and
 > adds a claim to the signed assertion and a budget to the edge. Craig reviews the spec; the
 > reviewer bot reviews it too. Its code PRs touch security paths (all of `kn-identity/` and
@@ -385,3 +385,27 @@ Built, with the tests named:
 `collection` and `field`, the kernel spec, `collection-definitions`, config plan and the
 generated types; the document generator already reads it from the served definition); R30 (b);
 running the suite; `x-kn-sunset` fixture operations to prove the headers on a stack.
+
+## Implementation notes (2026-12-16, third pass)
+
+- R28 `deprecated`: a boolean on `collections` and `fields` (migration `0416_deprecated_attribute.sql`,
+  kernel members, `define.rs` key lists, the served definition and its two JSON Schemas). The OpenAPI
+  generator already read it; `authz_it::definition_reads::deprecated_is_served_and_drawn_into_the_document`
+  proves the flag reaches the document. The deprecated fixture operation is a test on the listener
+  router (`kn-service router::tests`), not a production route; the stack-level case runs only when
+  `DEPRECATED_FIXTURE` names an operation.
+- R30 (b): the tenant setting `notify.push.app-ids` (array, tenant scope, admin exposure) extends
+  the registration check of `native.apple.app-ids` and `native.android.app-ids` for that workspace
+  only (`Values::registration_app_ids`). The platform lists also hold the platform client's redirect
+  schemes, so they are not widened. Sending to a tenant's own app id still needs a platform
+  credential bound to that id: the sender and the vault read the platform lists only.
+- R9's `app_origin_warnings.rs` is advisory (`meta.warnings` on a read) and enforces nothing, so it is
+  not a security path and is not added to `.github/security-paths.yaml`.
+- R16-R18: `kn_edge_core::pipeline::tests::an_app_token_asks_core_for_its_budget_only_when_the_setting_is_a_number`
+  is the edge-decision pipeline test of the app admission call.
+- R24: `--from-openapi` read the document through the JSON:API client, which refuses the
+  `application/vnd.oai.openapi+json` media type; it now downloads the file and parses it. CLI cases:
+  `kn-sdk-web/packages/sdk/src/codegen/sources.test.ts`.
+- R32: the suite gained the DPoP cases (bound code needs a proof; refresh is bound; another key revokes
+  the family; an unbound-session app survives sign-out), the private-use native scheme case, and the
+  push registration case. Typechecked with `tsc --noEmit`; not run on a stack.

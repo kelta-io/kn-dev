@@ -705,7 +705,11 @@ Compile diagnostics (`FORMULA_INVALID`, `meta.diagnostics[].code`): `LOOKUP_LITE
 `meta.formulaErrors[field]`, no key value in a message): `LOOKUP_NOT_FOUND` (`LOOKUPREQUIRED` only),
 `LOOKUP_AMBIGUOUS`, `LOOKUP_TIMEOUT`, `LOOKUP_LIMIT`, `DECISION_NO_MATCH`, `DECISION_AMBIGUOUS`,
 `DECISION_LIMIT`, `DECISION_INPUT_INVALID`. `409 IN_USE`: a delete of a collection, field or decision
-table a formula or derivation names (`meta.dependants`).
+table a formula or derivation names (`meta.dependants`), a rename of a field one names as result or key, and
+a `rangeKeys` change that leaves a dated lookup without its key set (R12; collection and field names are also
+immutable). Also a save diagnostic, from core-authz `lookup_reads` (R11): `LOOKUP_NOT_READABLE` in a
+`400 FORMULA_INVALID` of a `fields` or `validation-rules` write whose user author cannot read the table or
+the result field (platform writers and packages are trusted).
 
 ## Relationship reach (kn-dev spec p10/10)
 

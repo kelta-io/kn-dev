@@ -56,6 +56,7 @@ pub mod identity_copy;
 pub mod internal;
 pub mod list_views;
 pub mod loader;
+pub mod lookup_reads;
 pub mod menu_counts;
 pub mod metrics;
 pub mod node_admin;

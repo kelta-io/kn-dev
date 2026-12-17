@@ -9,6 +9,7 @@ import {
   createUserCollection,
   deleteCollection,
   postField,
+  patch,
   postRecord,
   show,
   tenantA,
@@ -173,6 +174,19 @@ test.describe('P10.05 lookups', forSlice('p10/05'), () => {
     expect(errorsWith(field, 409)[0].code, show(field)).toBe('IN_USE');
     const whole = await call(request, tenantA, 'DELETE', `/api/collections/${table.id}?confirmDestructive=true`);
     expect(errorsWith(whole, 409)[0].code, show(whole)).toBe('IN_USE');
+  });
+
+  test('a field or a key a formula uses cannot be renamed, nor its range key changed (IN_USE)', async ({ request }) => {
+    const table = await rates(request);
+    await orders(request, `LOOKUP("${table.name}", "rate", placedOn, "region", region)`);
+    for (const field of ['rate', 'region']) {
+      const renamed = await patch(request, tenantA, 'fields', table.fieldIds[field], { name: `${field}Renamed` });
+      expect(errorsWith(renamed, 409)[0].code, show(renamed)).toBe('IN_USE');
+    }
+    const keys = await patchCollection(request, tenantA, table.id, {
+      rangeKeys: [{ key: ['region', 'code'], from: 'startsOn', to: 'endsOn' }],
+    });
+    expect(errorsWith(keys, 409)[0].code, show(keys)).toBe('IN_USE');
   });
 
   test('a derive freezes, a formula field is live', async ({ request }) => {

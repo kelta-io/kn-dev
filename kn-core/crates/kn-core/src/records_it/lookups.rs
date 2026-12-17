@@ -308,6 +308,76 @@ async fn a_field_a_formula_names_is_in_use(pool: PgPoolOptions, connect: PgConne
     h.stop().await;
 }
 
+/// R12: a rename of a result or key field a formula names, and a change of range
+/// keys that leaves the dated lookup without its key set, answer `409 IN_USE`; unnamed items
+/// are not the guard's.
+#[sqlx::test(migrations = false)]
+async fn a_rename_or_a_range_key_change_a_lookup_depends_on_is_in_use(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_query::Fresh;
+    let h = Harness::new(pool, connect).await;
+    setup(&h).await;
+    h.define("notes", None, json!([{"name": "body", "type": "STRING"}]), true)
+        .await;
+    let ids = async |collection: &str, field: Option<&str>| {
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
+        let resolved = h
+            .engine
+            .resolve(&mut tx, collection, Fresh::Database { lock: false })
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        match field {
+            Some(field) => resolved.collection.field(field).unwrap().id.unwrap(),
+            None => resolved.collection.id.unwrap(),
+        }
+    };
+    let update = async |kind: &str, id: Uuid, body: Value| {
+        let actor = h.actor();
+        let request = Request::testing(&actor, None, None);
+        let collection = h.pipeline.registry().get(kind).unwrap();
+        let mut tx =
+            h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
+        let result = h
+            .pipeline
+            .update(&mut Tx::Tenant(&mut tx), &request, collection, id, record(body))
+            .await;
+        tx.rollback().await.unwrap();
+        result.map(|_| ())
+    };
+    for field in ["rate", "region"] {
+        let refused = update(FIELDS, ids("rates", Some(field)).await, json!({"name": "renamed"}))
+            .await
+            .unwrap_err();
+        assert_eq!((refused.status(), refused.code()), (409, "IN_USE"), "rates.{field}");
+    }
+    let table = ids("rates", None).await;
+    let refused = update(COLLECTIONS, table, json!({"name": "renamedRates"}))
+        .await
+        .unwrap_err();
+    // A collection's name is immutable (spec p1/07), so a table is never renamed from under a
+    // lookup; the guard covers the field names and the range keys.
+    assert_eq!(refused.status(), 400, "the table: {refused:?}");
+    let refused = update(
+        COLLECTIONS,
+        table,
+        json!({"rangeKeys": [{"key": ["region", "rate"], "from": "startsOn", "to": "endsOn"}]}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!((refused.status(), refused.code()), (409, "IN_USE"), "the key set");
+    // A name nothing names is refused by the immutability rule, not by the lookup guard.
+    let free = update(FIELDS, ids("notes", Some("body")).await, json!({"name": "text"}))
+        .await
+        .unwrap_err();
+    assert_eq!(free.status(), 400, "{free:?}");
+    h.stop().await;
+}
+
 /// A call of a flow tool as the engine makes it, in a transaction that is rolled back.
 async fn run_tool(
     h: &Harness,

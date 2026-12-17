@@ -619,3 +619,65 @@ async fn count_collection_is_a_graph_edge(pool: PgPoolOptions, connect: PgConnec
     let (status, body) = h.delete(&h.a, h.a.admin, "collections", &collection).await;
     assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "IN_USE"), "{body}");
 }
+
+/// Kn-dev spec p10/05 R11: a formula that looks up a table its author cannot read is refused at
+/// save with a `LOOKUP_NOT_READABLE` diagnostic, the same for every write path; the admin, who
+/// reads the table, saves the same formula.
+#[sqlx::test(migrations = false)]
+async fn a_lookup_over_an_unreadable_table_is_not_saved(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let rates = json!({"data": {"type": "collection-definitions", "attributes": {
+    "name": "rates", "displayName": "Rates", "displayField": "region", "treeScope": "tenant",
+    "rangeKeys": [{"key": ["region"], "from": "startsOn", "to": "endsOn"}],
+    "fields": [
+        {"name": "region", "type": "STRING", "required": true},
+        {"name": "startsOn", "type": "DATE", "required": true},
+        {"name": "endsOn", "type": "DATE"},
+        {"name": "rate", "type": "DOUBLE"},
+    ]}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.a, None),
+            &h.a,
+            Some(h.a.admin),
+            Some(rates),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let orders = |name: &str| {
+        definition(
+            name,
+            json!([
+                {"name": "title", "type": "STRING"},
+                {"name": "region", "type": "STRING"},
+                {"name": "placedOn", "type": "DATE"},
+                {"name": "rate", "type": "FORMULA", "formula": {
+                    "expression": "LOOKUP(\"rates\", \"rate\", placedOn, \"region\", region)",
+                    "returnType": "NUMBER"}},
+            ]),
+        )
+    };
+    let author = h.user(&h.a, "author@a.example.com", "Solution Manager").await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.a, None),
+            &h.a,
+            Some(author),
+            Some(orders("authored")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("LOOKUP_NOT_READABLE"), "{body}");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.a, None),
+            &h.a,
+            Some(h.a.admin),
+            Some(orders("administered")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}

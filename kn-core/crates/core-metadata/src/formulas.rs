@@ -773,6 +773,26 @@ pub fn reference_edges(
         let Some(expression) = expression.and_then(serde_json::Value::as_str) else {
             continue;
         };
+        // Kn-dev spec p10/05 R12: a lookup or decision the expression names keeps its table,
+        // result field, key fields and decision table from a delete or a rename.
+        if let Ok(hosts) = Engine::default().extract_host_refs(expression, limits) {
+            let to = |kind: &str, key: String| Edge {
+                to: NodeId::new(kind, &key),
+                ..edge("", path)
+            };
+            for host in hosts {
+                match host {
+                    core_formula::HostRef::Lookup { table, field, keys, .. } => {
+                        edges.push(to("collections", table.clone()));
+                        for named in std::iter::once(&field).chain(keys.iter()) {
+                            edges.push(to("fields", format!("{table}{separator}{named}")));
+                        }
+                    }
+                    core_formula::HostRef::Decide { table } => edges.push(to("decision-tables", table)),
+                    _ => {}
+                }
+            }
+        }
         let Ok(refs) = Engine::default().extract_field_refs(expression, limits) else {
             continue;
         };
@@ -826,6 +846,28 @@ mod reference_tests {
                 .map(|edge| (edge.to.key.as_str(), edge.path.as_str()))
                 .collect::<Vec<_>>(),
             [("employees.country", "/applicableWhen")]
+        );
+    }
+
+    /// Kn-dev spec p10/05 R12: a lookup's table, result, key fields and a decision table are
+    /// restrict-delete edges of the formula field that names them.
+    #[test]
+    fn a_lookup_and_a_decision_are_graph_edges() {
+        let from = crate::graph::NodeId::new("fields", "orders.Rate");
+        let item = json!({"collectionId":"orders","formula":{"expression":"LOOKUP('rates','rate',Day,'region',Region) + DECIDE('tiers', Region)","returnType":"NUMBER"}});
+        let edges = reference_edges(&from, item.as_object().expect("fixture object"), ".");
+        let keys: Vec<(&str, &str)> = edges
+            .iter()
+            .map(|edge| (edge.to.kind.as_str(), edge.to.key.as_str()))
+            .collect();
+        assert!(keys.contains(&("collections", "rates")), "{keys:?}");
+        assert!(keys.contains(&("fields", "rates.rate")), "{keys:?}");
+        assert!(keys.contains(&("fields", "rates.region")), "{keys:?}");
+        assert!(keys.contains(&("decision-tables", "tiers")), "{keys:?}");
+        assert!(
+            edges
+                .iter()
+                .all(|e| e.on_delete == core_model::OnDelete::Restrict && e.by_key)
         );
     }
 

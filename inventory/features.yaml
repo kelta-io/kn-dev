@@ -9030,7 +9030,7 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/05"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: done
   owns: []
   docs:
     - "kn-dev:specs/p10/05-lookups-and-decision-tables.md"
@@ -9040,11 +9040,15 @@
     - "kn-core:records_it::lookups::lookup_uses_the_range_index"
     - "kn-core:records_it::lookups::a_field_a_formula_names_is_in_use"
     - "kn-core:records_it::lookups::the_lookup_flow_tool_reads_what_the_formula_reads"
+    - "kn-core:records_it::lookups::a_rename_or_a_range_key_change_a_lookup_depends_on_is_in_use"
+    - "kn-core:authz_it::menus::a_lookup_over_an_unreadable_table_is_not_saved"
+    - "kn-core:core_config::plan::tests::lookup_refs_are_graph_edges"
+    - "kn-core:core_metadata::formulas::reference_tests::a_lookup_and_a_decision_are_graph_edges"
     - "kn-core:core_formula::host::tests::lookup_arity_and_literals"
     - "kn-core:core_formula::host::tests::lookup_results_and_null_matching"
     - "kn-core:core_formula::host::tests::host_capabilities_gate_functions"
     - "kn-core:core_formula::test_vectors::all_vectors_pass_natively"
-  notes: "Built: the engine side, the server catalog and SQL host, DECIDE on server surfaces, lookup.evaluate. Not built: LOOKUP_NOT_READABLE (R11) and the rename and range-key guards of R12 (a delete is IN_USE); MONEY result fields."
+  notes: "Built: the engine side, the server catalog and SQL host, DECIDE on server surfaces, lookup.evaluate. Built: LOOKUP_NOT_READABLE at save (R11, core-authz lookup_reads), the field-rename and range-key-change guards and the plan graph edges (R12; collection and field names are immutable, so a rename is refused anyway). Not built: MONEY result fields."
 
 - id: core.config.decision-tables
   name: "Lookups over dated reference data, and decision tables (decision-tables)"
@@ -9401,15 +9405,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
   tests:
     - "kn-dev:kn-core/crates/core-identity-data/src/connected_apps/tests.rs › first_party_validation"
     - "kn-dev:kn-identity/crates/kn-identity/src/preflight.rs › public_app_origins_get_cors_without_credentials"
-    - "kn-dev:acceptance/app-profile (written, not run)"
-  notes: "Built: connected-apps customer-app members (R1-R7), CORS for public code-flow apps (R8), the profile doc (R31). R9 API_ORIGIN_NOT_ALLOWED warning (app_origin_warnings). Remaining: R30 (b) tenant app ids for push, running the R32 reference client on a stack."
+    - "kn-dev:kn-notify/crates/kn-notify/src/push/api.rs › a_workspaces_own_app_ids_extend_the_registration_check"
+    - "kn-dev:acceptance/app-profile (typechecked, not yet run on a stack)"
+  notes: "Built: connected-apps customer-app members (R1-R7), CORS for public code-flow apps (R8), the profile doc (R31), R30 (b) the tenant setting notify.push.app-ids read by the registration check, the R32 reference client with the DPoP, native-scheme and push cases. R9 API_ORIGIN_NOT_ALLOWED warning (app_origin_warnings). Not run: the app-profile suite on a stack; a send to a tenant's own app id needs a platform credential bound to it."
 
 - id: api.tenant-openapi
   name: "Headless customer apps (tenant-openapi)"
@@ -9418,14 +9423,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
   tests:
     - "kn-dev:kn-core/crates/core-api/src/openapi.rs › tests"
     - "kn-dev:kn-protocol/scripts/deprecations.test.mjs"
-  notes: "Built: GET /api/openapi.json generator and handler (R19-R23, R25), app-surface generation. kn-sdk-types --from-openapi (R24, unit-tested; not run against a stack)."
+  notes: "Built: GET /api/openapi.json generator and handler (R19-R23, R25), app-surface generation. kn-sdk-types --from-openapi (R24: reads the document as a file, the CLI cases in sdk codegen sources.test.ts; not run against a stack)."
 
 - id: api.deprecation
   name: "Headless customer apps (deprecation)"
@@ -9434,14 +9439,16 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/15"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/15-headless-customer-api.md"
   tests:
     - "kn-dev:kn-protocol/scripts/deprecations.test.mjs"
     - "kn-dev:kn-sdk-rust/crates/kn-service/src/deprecation.rs › tests"
-  notes: "Built: policy, x-kn-sunset lint, generated deprecations.json (R26, R27, R29). Built (R28): kn-service deprecation layer (Deprecation/Sunset/Link, kn_api_deprecated_calls_total, span field), edge span field. Remaining: the deprecated attribute on collection and field definitions."
+    - "kn-dev:kn-sdk-rust/crates/kn-service/src/router.rs › a_deprecated_fixture_operation_answers_its_headers_on_the_listener_router"
+    - "kn-core:authz_it::definition_reads::deprecated_is_served_and_drawn_into_the_document"
+  notes: "Built: policy, x-kn-sunset lint, generated deprecations.json (R26, R27, R29). Built (R28): kn-service deprecation layer (Deprecation/Sunset/Link, kn_api_deprecated_calls_total, span field), edge span field. Built (R28): the deprecated attribute on collection and field definitions (migration 0416, served, drawn into the OpenAPI document) and the deprecated fixture operation on the listener router."
 
 - id: realtime.app-tokens
   name: "Headless customer apps (app-tokens)"
