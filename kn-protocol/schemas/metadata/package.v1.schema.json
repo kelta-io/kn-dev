@@ -2344,6 +2344,58 @@
                 "keys": "Escape"
               }
             ],
+            "notes": "Returns focus to the record action menu; the result is a live status list of closed values, never the vendor's answer.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_CONNECTORS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "Tests a connector after explicit confirmation by posting connector-tests, and shows its credential, operation and inbound results; never displays a secret or the vendor's answer.",
+          "displayName": "Test connector",
+          "events": [],
+          "icon": "check-circle",
+          "key": "core.connectors.test",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Confirms one test; disabled while pending.",
+                "id": "connector-test-confirm"
+              },
+              {
+                "description": "Closes without starting another test.",
+                "id": "connector-test-close"
+              },
+              {
+                "description": "The credential, operation and inbound results.",
+                "id": "connector-test-result"
+              }
+            ],
+            "root": "connector-test-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog.",
+                "keys": "Escape"
+              }
+            ],
             "notes": "Returns focus to the record action menu; the result is a live status with its code, never the destination's answer.",
             "pattern": "dialog"
           },
@@ -49156,6 +49208,126 @@
         },
         {
           "area": "setup",
+          "key": "core.connectorTest.action",
+          "locale": "en",
+          "text": "Self-test"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.close",
+          "locale": "en",
+          "text": "Close"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.confirm",
+          "locale": "en",
+          "text": "Run self-test"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.denied",
+          "locale": "en",
+          "text": "Your account cannot test this connector."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.effect",
+          "locale": "en",
+          "text": "Tests the connector's credential, calls one operation marked safe to test against the vendor, and sends a signed test message to the connector's own inbound route. No secret is shown."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.explanation",
+          "locale": "en",
+          "text": "Each part shows Passed, Not applicable, Skipped or a code, never the vendor's answer."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.failed",
+          "locale": "en",
+          "text": "Failed"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.notFound",
+          "locale": "en",
+          "text": "This connector no longer exists."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.notRun",
+          "locale": "en",
+          "text": "The self-test did not run"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.part.credential",
+          "locale": "en",
+          "text": "Credential"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.part.inbound",
+          "locale": "en",
+          "text": "Inbound"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.part.operation",
+          "locale": "en",
+          "text": "Operation"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.pending",
+          "locale": "en",
+          "text": "Testing…"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.title",
+          "locale": "en",
+          "text": "Self-test {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.tooSoon",
+          "locale": "en",
+          "text": "This connector was tested a moment ago. Try again shortly."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.unconfirmed",
+          "locale": "en",
+          "text": "The self-test result could not be confirmed."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.value.not-applicable",
+          "locale": "en",
+          "text": "Not applicable"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.value.passed",
+          "locale": "en",
+          "text": "Passed"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectorTest.value.skipped",
+          "locale": "en",
+          "text": "Skipped"
+        },
+        {
+          "area": "setup",
           "key": "core.credentialEditor.active",
           "locale": "en",
           "text": "Active"
@@ -64289,6 +64461,9 @@
                 "id": "editor",
                 "kind": "component",
                 "props": {
+                  "actions": [
+                    "core.connectors.test"
+                  ],
                   "configType": "connectors",
                   "id": {
                     "$route": "id"
