@@ -227,7 +227,8 @@ pub fn view_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Valu
 /// and a plan orders the host before the API (and leaves the API unresolved without it). The
 /// port is the API validator's (`egressHostNotApproved`).
 pub fn api_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Value>) -> Vec<Edge> {
-    if from.kind != crate::apis::COLLECTION {
+    // Kn-dev spec p10/12 R15: a model's `baseUrl` is the same edge to its approved host.
+    if from.kind != crate::apis::COLLECTION && from.kind != crate::llm::MODELS {
         return Vec::new();
     }
     let host = item

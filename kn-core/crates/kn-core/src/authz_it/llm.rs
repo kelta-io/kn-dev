@@ -201,6 +201,21 @@ pub(crate) mod bodies {
         assert_eq!(rows, vec![json!({"model": "m", "change": "created"})]);
     }
 
+    /// R15: a host or a credential a model names cannot be deleted (`409 IN_USE`).
+    pub(crate) async fn a_host_or_credential_a_model_uses_is_kept(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(pool, connect, &[]).await;
+        let t = f.tenant();
+        let (status, hosts) = f.h.get(&api_path(t, "egress-hosts"), t, t.admin).await;
+        assert_eq!(status, StatusCode::OK, "{hosts}");
+        let host = hosts["data"][0]["id"].as_str().unwrap().to_owned();
+        let (status, body) = f.h.delete(t, t.admin, "egress-hosts", &host).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        let (_, credentials) = f.h.get(&api_path(t, "credentials"), t, t.admin).await;
+        let credential = credentials["data"][0]["id"].as_str().unwrap().to_owned();
+        let (status, body) = f.h.delete(t, t.admin, "credentials", &credential).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    }
+
     /// R15: a PAT creates or repoints a model only with the tenant's consent to destructive PAT
     /// writes; a session needs none.
     pub(crate) async fn a_pat_manages_models_only_with_consent(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -237,4 +252,5 @@ cases!(
     the_per_run_limit_stops_a_loop,
     a_model_save_is_audited,
     a_pat_manages_models_only_with_consent,
+    a_host_or_credential_a_model_uses_is_kept,
 );
