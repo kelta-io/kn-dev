@@ -26,8 +26,6 @@ use crate::store::sql::impersonation::{self as store, Impersonation};
 use crate::store::sql::{self};
 use crate::web::{AppState, Identity};
 
-const LABEL: &str = "kn-identity:impersonation/sweep";
-
 /// The most rows one step takes in one tenant.
 const BATCH: i64 = 200;
 
@@ -62,7 +60,7 @@ async fn end(
 ) -> Result<bool, String> {
     let mut tx = state
         .db
-        .begin_tenant(scope, kn_db::NodeBinding::root(LABEL))
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:impersonation/sweep"))
         .await
         .map_err(|e| e.to_string())?;
     let lock = sql::lock_user(&mut tx, row.actor_user_id)
@@ -100,7 +98,7 @@ async fn read<T>(
 ) -> Result<T, String> {
     let mut tx = state
         .db
-        .begin_tenant(scope, kn_db::NodeBinding::root(LABEL))
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:impersonation/sweep"))
         .await
         .map_err(|e| e.to_string())?;
     let found = what(&mut tx).await.map_err(|e| e.to_string())?;
@@ -171,7 +169,7 @@ async fn audit(state: &Identity, tenant: Uuid, scope: &kn_db::TenantScope, swept
     }
     let mut tx = state
         .db
-        .begin_tenant(scope, kn_db::NodeBinding::root(LABEL))
+        .begin_tenant(scope, kn_db::NodeBinding::root("kn-identity:impersonation/sweep"))
         .await
         .map_err(|e| e.to_string())?;
     let mut staged = Staged::new();

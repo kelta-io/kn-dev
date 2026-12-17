@@ -42,8 +42,6 @@ use crate::store::sql::impersonation::{self as store, Impersonation, NewImperson
 use crate::store::sql::{self, NewServiceToken};
 use crate::web::{AppState, Identity, TenantCtx, api_created, api_error, cors, create_attributes, resolve};
 
-const LABEL: &str = "kn-identity:impersonation";
-
 fn error(status: StatusCode, code: &str, detail: &str) -> ErrorObject {
     ErrorObject::new(status, code, detail)
 }
@@ -251,7 +249,11 @@ async fn record_refusal(state: &Identity, ctx: &TenantCtx, actor: Uuid, target: 
     let Some(scope) = ctx.scope() else {
         return;
     };
-    let Ok(mut tx) = state.db.begin_tenant(&scope, kn_db::NodeBinding::root(LABEL)).await else {
+    let Ok(mut tx) = state
+        .db
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:impersonation"))
+        .await
+    else {
         return;
     };
     let Ok(event) = events::impersonation_refused(actor, target, code)
@@ -317,7 +319,7 @@ async fn open(state: &Identity, ctx: &TenantCtx, body: &str) -> Result<Resource,
     let auth_time = {
         let mut tx = state
             .db
-            .begin_tenant(&scope, kn_db::NodeBinding::root(LABEL))
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:impersonation"))
             .await
             .map_err(storage)?;
         let found = crate::mfa::store::grant_auth_time(&mut tx, caller.user, jti)
@@ -385,7 +387,7 @@ async fn mint(
     let scope = ctx.scope().ok_or_else(unavailable)?;
     let mut tx = state
         .db
-        .begin_tenant(&scope, kn_db::NodeBinding::root(LABEL))
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:impersonation"))
         .await
         .map_err(storage)?;
     let (first, second) = if actor < target {
@@ -647,7 +649,7 @@ pub async fn list(
         let scope = ctx.scope().ok_or_else(unavailable)?;
         let mut tx = state
             .db
-            .begin_tenant(&scope, kn_db::NodeBinding::root(LABEL))
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:impersonation"))
             .await
             .map_err(storage)?;
         let rows = match as_target {
@@ -698,7 +700,7 @@ async fn end(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), ErrorObj
     let row = {
         let mut tx = state
             .db
-            .begin_tenant(&scope, kn_db::NodeBinding::root(LABEL))
+            .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:impersonation"))
             .await
             .map_err(storage)?;
         let row = store::by_id(&mut tx, id).await.map_err(storage)?;
@@ -715,7 +717,7 @@ async fn end(state: &Identity, ctx: &TenantCtx, id: &str) -> Result<(), ErrorObj
     }
     let mut tx = state
         .db
-        .begin_tenant(&scope, kn_db::NodeBinding::root(LABEL))
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:impersonation"))
         .await
         .map_err(storage)?;
     let lock = sql::lock_user(&mut tx, if own { caller.user } else { row.user_id })

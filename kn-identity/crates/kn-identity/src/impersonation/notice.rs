@@ -20,8 +20,6 @@ use crate::delivery::{fence, notices};
 use crate::store::revoke::Revocations;
 use crate::web::Identity;
 
-const LABEL: &str = "kn-identity:impersonation-notice";
-
 /// Why the notice was not staged (the audit entry's closed `reason`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Skipped {
@@ -89,7 +87,7 @@ async fn stage(state: &Identity, tenant: Uuid, user: Uuid, opened: Opened) -> Re
         .map_err(unavailable)?;
     let mut tx = state
         .db
-        .begin_tenant(&scope, kn_db::NodeBinding::root(LABEL))
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:impersonation-notice"))
         .await
         .map_err(unavailable)?;
     let lock = fence::lock(&mut tx, user, deadline).await.map_err(unavailable)?;
@@ -124,7 +122,7 @@ async fn record_failure(state: &Identity, tenant: Uuid, user: Uuid, skipped: Ski
     let scope = crate::store::scope(tenant_id);
     let mut tx = state
         .db
-        .begin_tenant(&scope, kn_db::NodeBinding::root(LABEL))
+        .begin_tenant(&scope, kn_db::NodeBinding::root("kn-identity:impersonation-notice"))
         .await
         .map_err(|_| ())?;
     let event = events::impersonation_notice_failed(user, skipped.as_str())

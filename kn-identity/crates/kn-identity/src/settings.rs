@@ -243,7 +243,7 @@ pub const REFRESH_IDLE: &str = "identity.refresh.idle-timeout-seconds";
 /// `identity.refresh.max-age-seconds` (spec 09b P1).
 pub const REFRESH_MAX_AGE: &str = "identity.refresh.max-age-seconds";
 /// The lifetimes a tenant may only shorten (spec 09b finding 19).
-pub const SHORTEN_ONLY: [&str; 11] = [
+pub const SHORTEN_ONLY: [&str; 12] = [
     SESSION_MAX_AGE,
     SESSION_IDLE,
     REFRESH_IDLE,
@@ -261,6 +261,8 @@ pub const SHORTEN_ONLY: [&str; 11] = [
     // live grants per URL client.
     RESOURCE_TOKEN_TTL,
     RESOURCE_MAX_LIVE_GRANTS,
+    // kn-dev spec p10/14 R38: a tenant may only lower an impersonation's longest lifetime.
+    IMPERSONATION_MAX_TTL,
 ];
 /// `identity.outbox.relay.tasks` and the other relay knobs of kn-identity's own outbox.
 pub const RELAY_TASKS: &str = "identity.outbox.relay.tasks";
