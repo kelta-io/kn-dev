@@ -1,0 +1,222 @@
+//! Kn-dev spec p10/12 on the core process: a flow's `llm.complete` task against a local HTTPS
+//! model, run by the process's own job workers (the harness of [`super::apis`]).
+//!
+//! The model is the API of `apis::Fixture`: `HOST` approved as an egress host, its credential an
+//! `api-key` bound to the model's base URL.
+
+use super::apis::{Answer, Fixture, HOST, as_amr, audited, call};
+use super::*;
+
+const MODELS: &str = "llm-models";
+const PROMPTS: &str = "llm-prompts";
+const CALLS: &str = "llm-calls";
+
+/// A chat-completions answer carrying `text` and `usage`.
+fn answer(text: &str, input: u64, output: u64) -> Answer {
+    Answer::json(
+        200,
+        json!({"choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": input, "completion_tokens": output}}),
+    )
+}
+
+/// The fixture with the model's host approved, a credential, one model `m` and a published
+/// prompt `p` (version 1) whose user text is `Say {{name}}`.
+async fn fixture(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Fixture {
+    let mut all = vec![("llm.enabled", "true")];
+    all.extend_from_slice(settings);
+    let f = Fixture::new(pool, connect, &all).await;
+    f.approve(HOST).await;
+    let base = format!("https://{HOST}:{}", f.api.port);
+    f.credential(
+        "llm-key",
+        "bearer-token",
+        &base,
+        json!({}),
+        json!({"token": "secret-model-key"}),
+    )
+    .await;
+    let t = f.tenant();
+    let (status, body) =
+        f.h.post(
+            t,
+            t.admin,
+            MODELS,
+            json!({"name": "m", "displayName": "M", "protocol": "chat-completions", "baseUrl": base,
+                "model": "provider-model", "credential": "llm-key",
+                "pricing": {"currency": "USD", "inputPerMillionTokens": "1.00", "outputPerMillionTokens": "2.00"}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    f
+}
+
+async fn publish(f: &Fixture, name: &str, extra: Value) -> String {
+    let t = f.tenant();
+    let mut attributes = json!({"name": name, "version": 1, "status": "DRAFT", "user": "Say {{name}}",
+        "outputSchema": {"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}}},
+        "variables": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}});
+    if let (Some(a), Value::Object(e)) = (attributes.as_object_mut(), extra) {
+        a.extend(e);
+    }
+    let (status, body) = f.h.post(t, t.admin, PROMPTS, attributes).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let (status, body) =
+        f.h.patch(t, t.admin, PROMPTS, &id, json!({"status": "PUBLISHED"}))
+            .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    id
+}
+
+async fn flow(f: &Fixture, name: &str, parameters: Value) -> String {
+    f.flow(name, call("llm.complete", parameters, json!({}))).await
+}
+
+fn params() -> Value {
+    json!({"prompt": {"name": "p"}, "model": "m", "variables": {"name": "hello"}})
+}
+
+async fn rows(f: &Fixture) -> Vec<Value> {
+    let t = f.tenant();
+    let (status, body) = f.h.get(&api_path(t, CALLS), t, t.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"].as_array().cloned().unwrap_or_default()
+}
+
+fn error_name(run: &Value) -> &str {
+    run["error"]["name"].as_str().unwrap_or_default()
+}
+
+/// R10, R17, R18: a call goes to the model with its own credential, the answer is the step's
+/// result, and one `SUCCEEDED` row holds the tokens and the cost, never the key.
+pub(crate) mod bodies {
+    use super::*;
+
+    pub(crate) async fn a_call_answers_and_is_recorded(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(pool, connect, &[]).await;
+        publish(&f, "p", json!({})).await;
+        f.api
+            .answer("/v1/chat/completions", answer(r#"{"a":"hello back"}"#, 1000, 500));
+        let flow = flow(&f, "ask", params()).await;
+        let run = f.ended(&f.launch(&flow, json!({})).await).await;
+        assert_eq!(run["status"], "SUCCEEDED", "{run}");
+        let seen = f.api.seen_at_least(1).await;
+        assert_eq!(
+            seen[0].header("authorization").as_deref(),
+            Some("Bearer secret-model-key")
+        );
+        assert!(seen[0].body.contains("Say hello"), "{}", seen[0].body);
+        let rows = rows(&f).await;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let a = &rows[0]["attributes"];
+        assert_eq!(a["status"], "SUCCEEDED", "{a}");
+        assert_eq!(a["inputTokens"], 1000, "{a}");
+        assert_eq!(a["outputTokens"], 500, "{a}");
+        assert_eq!(a["cost"], "0.002000", "{a}");
+        assert!(!a.to_string().contains("secret-model-key"));
+    }
+
+    /// R22: the tenant switch is off by default.
+    pub(crate) async fn a_tenant_without_the_switch_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = Fixture::new(pool, connect, &[]).await;
+        f.approve(HOST).await;
+        let flow = flow(&f, "ask", params()).await;
+        let run = f.ended(&f.launch(&flow, json!({})).await).await;
+        assert_eq!(run["status"], "FAILED", "{run}");
+        assert_eq!(error_name(&run), "Llm.Disabled", "{run}");
+        assert!(f.api.seen().is_empty());
+    }
+
+    /// R12: a model whose host is not approved never goes out.
+    pub(crate) async fn an_unapproved_host_is_blocked(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = Fixture::new(pool, connect, &[("llm.enabled", "true")]).await;
+        let base = format!("https://{HOST}:{}", f.api.port);
+        f.credential(
+            "llm-key",
+            "bearer-token",
+            &base,
+            json!({}),
+            json!({"token": "k-token-value"}),
+        )
+        .await;
+        let t = f.tenant();
+        let (status, body) =
+            f.h.post(
+                t,
+                t.admin,
+                MODELS,
+                json!({"name": "m", "displayName": "M", "protocol": "chat-completions", "baseUrl": base,
+                    "model": "x", "credential": "llm-key"}),
+            )
+            .await;
+        assert!(
+            status.is_client_error(),
+            "an unapproved host is refused at save: {status} {body}"
+        );
+    }
+
+    /// R13, R14: an answer that is not the declared JSON is repaired once, then fails.
+    pub(crate) async fn an_invalid_answer_fails_after_the_repair_attempts(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        let f = fixture(pool, connect, &[("llm.max-repair-attempts", "1")]).await;
+        publish(
+            &f,
+            "p",
+            json!({"outputSchema": {"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}}}}),
+        )
+        .await;
+        f.api.answer("/v1/chat/completions", answer("not json", 10, 5));
+        let flow = flow(&f, "ask", params()).await;
+        let run = f.ended(&f.launch(&flow, json!({})).await).await;
+        assert_eq!(run["status"], "FAILED", "{run}");
+        assert_eq!(error_name(&run), "Llm.OutputInvalid", "{run}");
+        assert_eq!(f.api.seen().len(), 2, "one call and one repair");
+        assert_eq!(rows(&f).await.len(), 2);
+    }
+
+    /// R25: the run tree's call count caps the loop.
+    pub(crate) async fn the_per_run_limit_stops_a_loop(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(pool, connect, &[("llm.max-calls-per-run", "1")]).await;
+        publish(&f, "p", json!({})).await;
+        f.api.answer("/v1/chat/completions", answer(r#"{"a":"x"}"#, 1, 1));
+        let definition = json!({"startAt": "A", "states": {
+            "A": {"type": "task", "tool": "llm.complete", "parameters": params(), "resultPath": "$.a", "next": "B"},
+            "B": {"type": "task", "tool": "llm.complete", "parameters": params(), "resultPath": "$.b", "end": true}}});
+        let flow = f.flow("loop", definition).await;
+        let run = f.ended(&f.launch(&flow, json!({})).await).await;
+        assert_eq!(run["status"], "FAILED", "{run}");
+        assert_eq!(error_name(&run), "Llm.LimitExceeded", "{run}");
+        assert_eq!(f.api.seen().len(), 1);
+    }
+
+    /// R5: a published version cannot change; a PAT may not manage models without consent is
+    /// covered with the consent piece. Here: a model save is audited as `llm-model.changed`.
+    pub(crate) async fn a_model_save_is_audited(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(pool, connect, &[]).await;
+        let t = f.tenant();
+        let rows = audited(&f.h, t, "llm-model.changed", 1).await;
+        assert_eq!(rows, vec![json!({"model": "m", "change": "created"})]);
+        let _ = as_amr;
+    }
+}
+
+macro_rules! cases {
+    ($($name:ident),* $(,)?) => {$(
+        #[sqlx::test(migrations = false)]
+        async fn $name(pool: PgPoolOptions, connect: PgConnectOptions) {
+            bodies::$name(pool, connect).await;
+        }
+    )*};
+}
+
+cases!(
+    a_call_answers_and_is_recorded,
+    a_tenant_without_the_switch_is_refused,
+    an_unapproved_host_is_blocked,
+    an_invalid_answer_fails_after_the_repair_attempts,
+    the_per_run_limit_stops_a_loop,
+    a_model_save_is_audited,
+);

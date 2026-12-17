@@ -399,8 +399,8 @@ impl Complete {
                 .as_ref()
                 .and_then(|p| {
                     let price = cost::Price::parse(
-                        p.get("inputPerMillion").and_then(Value::as_str)?,
-                        p.get("outputPerMillion").and_then(Value::as_str)?,
+                        p.get("inputPerMillionTokens").and_then(Value::as_str)?,
+                        p.get("outputPerMillionTokens").and_then(Value::as_str)?,
                     )?;
                     Some(cost::cost(&price, input_tokens, output_tokens).to_string())
                 })

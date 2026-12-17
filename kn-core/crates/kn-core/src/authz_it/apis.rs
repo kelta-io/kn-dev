@@ -517,7 +517,7 @@ async fn pat_consent(h: &Harness, tenant: &T) {
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
-async fn audited(h: &Harness, tenant: &T, event_type: &str, expected: usize) -> Vec<Value> {
+pub(crate) async fn audited(h: &Harness, tenant: &T, event_type: &str, expected: usize) -> Vec<Value> {
     let mut last = Vec::new();
     for _ in 0..100 {
         let mut admin = h.tdb.admin().await;

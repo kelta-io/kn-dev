@@ -3316,6 +3316,7 @@ mod connected_apps;
 mod connector_audit;
 mod connectors;
 mod lifecycles;
+mod llm;
 pub(crate) mod operation_plans;
 mod request_evidence;
 mod touch;
