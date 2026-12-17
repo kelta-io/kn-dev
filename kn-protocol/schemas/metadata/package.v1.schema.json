@@ -45058,6 +45058,10 @@
               "key": "tokens"
             },
             {
+              "action": "shell.impersonate",
+              "key": "impersonate"
+            },
+            {
               "key": "apps",
               "route": "core.account.apps"
             },
