@@ -95,7 +95,7 @@ For Craig. Each has my recommendation.
 | R5 | `range-keys.spec.ts › adjacent dates do not overlap, a shared end date does (DATE); half-open (DATETIME)` | black-box |
 | R6 | `range-keys.spec.ts › an inverted range is 400 before the database` | black-box |
 | R7 | `records_it::range_keys::overlap_race_one_commits_one_409` (two transactions, as `unique_race_answers_409_with_pointer`) | kn-core DB test |
-| R7 | `range-keys.spec.ts › null key values never conflict`; `…› node scope allows the same period in two nodes, tenant scope refuses` | black-box |
+| R7 | `range-keys.spec.ts › null key values never conflict`; `range-key-scope.spec.ts › node range keys permit the same period across nodes, tenant range keys refuse it` | black-box (API and org-tree) |
 | R8 | `kn_db::migrate::tests::requires_btree_gist`; `compose.rs` check of the init script | kn-sdk-rust; kn unit |
 | R9 | `range-keys.spec.ts › the 409 names the fields and no other record`; `core_query::constraint::tests::exclusion_kind`; `kn_db::tests::sqlstate_23p01_maps_to_exclusion_violation` | black-box; unit |
 | R10 | `range-keys.spec.ts › existing overlaps refuse the key and change nothing` | black-box |

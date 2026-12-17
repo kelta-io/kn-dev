@@ -406,6 +406,7 @@
     - "kn-dev:acceptance/api/tests/range-keys.spec.ts"
     - "kn-dev:acceptance/automation/tests/bulk-jobs.spec.ts"
     - "kn-dev:acceptance/config/tests/range-keys.spec.ts"
+    - "kn-dev:acceptance/org-tree/tests/range-key-scope.spec.ts"
   notes: |
     complete: slice p2/48 (security: tenant DDL; §5 decided as recommended: closed DATE and half-open DATETIME ranges, a required `from`, no plan-time data check, at most 8 key fields, an empty `key` allowed)
     Spec specs/p2/48-range-keys.md. `collections.rangeKeys` (`range-keys.v1`), `rk_<t>_<hash>` exclusion constraints built in the write's DDL session (kn-db `DdlOp::CreateRangeKey` / `DropRangeKey`, `btree_gist` in the init script and migration 0240), reconcile, `DbError::ExclusionViolation` to `409 RANGE_OVERLAP`, `400 rangeInverted`, setting `metadata.range-keys.max-per-collection`. Black-box cases: `forSlice('p2/48')`.
@@ -8824,6 +8825,7 @@
     - "kn-core:core_metadata::seal::tests::evaluation_error_fails_closed"
     - "kn-core:records_it::seal::platform_infrastructure_is_exempt"
     - "kn-core:core_metadata::admission::tests::held_permissions_are_a_fact"
+    - "kn-dev:acceptance/ui/tests/admin/record-policy-setup.spec.ts"
   notes: ""
 
 - id: core.formula.prior-value
@@ -8868,7 +8870,8 @@
     - "kn-core:authz_it::lifecycles::a_failed_outcome_keeps_the_request_pending"
     - "kn-core:records_it::retention::transition_records_are_kept_until_a_window_is_set"
     - "kn-core:core_metadata::lifecycles::tests::check_order"
-  notes: "built: R1-R13, R22-R23, R27, R31-R32 (the config type, the whole-graph save, stage 4b, the audit, in-use refs, approvals outcomeTransitions, retention). the kn-shell setup page is planned."
+    - "kn-dev:acceptance/ui/tests/admin/record-policy-setup.spec.ts"
+  notes: "built: R1-R13, R22-R23, R27, R31-R32 (the config type, the whole-graph save, stage 4b, the audit, in-use refs, approvals outcomeTransitions, retention). the kn-shell setup list and forms are built."
 
 - id: core.api.record-transitions
   name: "Lifecycles (record-transitions)"

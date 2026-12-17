@@ -121,6 +121,7 @@ form, so it is an entry too.
 | `tests/end-user/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/admin/rollup-auto-number-fields.spec.ts` | `core.formula.rollup-summary`, `core.formula.auto-number` |
 | `tests/admin/generated-config-editors.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
+| `tests/admin/record-policy-setup.spec.ts` | `core.metadata.seal-rules`, `core.metadata.lifecycles` | @p2-47, @p10-01 |
 | `tests/admin/generated-admin-workflows.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 | `tests/end-user/search.spec.ts` | `core.search.full-text` |
 | `tests/admin/search-settings.spec.ts` | `core.search.search-settings` |

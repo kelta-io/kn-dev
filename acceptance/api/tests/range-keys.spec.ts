@@ -170,15 +170,13 @@ test.describe('P2.48 range keys', forSlice('p2/48'), () => {
     await write(request, owner, row, 201);
   });
 
-  test('node scope allows the same period in two nodes, tenant scope refuses', async ({ request }) => {
+  test('a tenant-scoped key rejects repeated periods', async ({ request }) => {
     const owner = await collection(request, { treeScope: 'node' });
     await setKeys(request, owner, [{ ...dates, scope: 'tenant' }]);
     const row = { plan: 'p', startsOn: '2026-01-01', endsOn: '2026-12-31', startsAt: '2026-01-01T00:00:00Z' };
     await write(request, owner, row, 201);
     const refused = await postRecord(request, tenantA, owner.name, row);
     expect(errorsWith(refused, 409)[0].code).toBe('RANGE_OVERLAP');
-    // Two nodes of one tenant are covered by the org-tree suite's placement cases; a node-scope key
-    // keeps the node in front of the key, shown here by the stored scope.
     await setKeys(request, owner, [{ ...dates, scope: 'node' }]);
     expect((await collectionRow(request, tenantA, owner.id)).attributes.rangeKeys).toEqual([{ ...dates, scope: 'node' }]);
   });
