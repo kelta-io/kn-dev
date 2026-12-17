@@ -185,7 +185,7 @@ async fn reapply_clears_a_restored_row_and_is_idempotent(pool: PgPoolOptions, co
         .to_owned();
     assert_eq!(erase(&h, "people", &id, Mode::Anonymize).await, Outcome::Erased);
     let table = {
-        let mut tx =
+        let tx =
             h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
                 .await
                 .unwrap();

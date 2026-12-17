@@ -214,7 +214,11 @@ fn platform_writers_are_used_only_by_their_owners() {
             ],
         ),
         // Kn-dev spec p10/08 R11: the erase operation's writer, held by the erasure jobs only.
-        (concat!("PlatformWriter::", "ERASURE"), &["kn-core/src/erasure_jobs.rs"]),
+        (
+            concat!("PlatformWriter::", "ERASURE"),
+            // R18: the grant-holder hook admits the erasure's user anonymization beside the purge's.
+            &["core-authz/src/users.rs", "kn-core/src/erasure_jobs.rs"],
+        ),
         // Kn-dev spec p10/12 R17, R31: the LLM step's call rows and recordings, and the guard closing its scope.
         (
             concat!("PlatformWriter::", "LLM_CALLS"),
@@ -351,6 +355,9 @@ fn direct_store_reads_are_the_checked_list() {
             // Kn-dev spec p10/08 R8, R9: the erasure jobs read the record they erase or anonymize,
             // through the erase operation; they serve none of its fields.
             "kn-core/src/erasure_jobs.rs",
+            // Kn-dev spec p10/08 R40: `kn erasure reapply` reads the tombstones and the restored row
+            // it clears again; it prints counts only.
+            "kn-core/src/erasure_cli.rs",
             "core-api/src/formula_checks.rs",
             // Kn-dev spec p3/11: the approvals engine reads the record it locks and decides on,
             // its process's users and the references a pin holds; it serves none of them (§2).
@@ -487,6 +494,10 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/erasure/hooks.rs",
             "core-metadata/src/pipeline.rs",
             "kn-core/src/erasure_jobs.rs",
+            // Kn-dev spec p10/08 R33, R40: the history job's held-collection lookup and the reapply
+            // command's tombstone read: ids, names and counts.
+            "core-jobs/src/retention/history.rs",
+            "kn-core/src/erasure_cli.rs",
             // Kn-dev spec p10/11 R33: the revalidate job's set-to-field lookup.
             "kn-core/src/defined_fields/revalidate.rs",
             // Kn-dev spec p9/09: the email domains' store (the only Rust that names

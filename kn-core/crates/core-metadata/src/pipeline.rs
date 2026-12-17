@@ -2678,6 +2678,7 @@ impl Pipeline {
     /// the hold check (R30), the approval lock, the seal check (R43), the write or the delete, the
     /// history scrub and the search removal (R14), the tombstone (R16). Idempotent: an anonymized
     /// or missing record is `skipped-already`. The events and the request's items are the caller's.
+    #[allow(clippy::too_many_arguments)]
     pub async fn erase(
         &self,
         tx: &mut Tx<'_, '_>,
