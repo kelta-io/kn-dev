@@ -7,15 +7,34 @@
 //! (`kn-core.audit`, version 1); without it core refuses `403 CAPABILITY_NOT_DECLARED`.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::client::{ClientError, PlatformClient, PortOutcome};
 
 /// The port's name.
 pub const PORT: &str = "kn-core.audit";
-/// The operation.
+/// The operation that records a row.
 pub const RECORD: &str = "record";
+/// The operation that defines the module's own audit type.
+pub const DEFINE: &str = "define";
+
+/// An audit type this module owns: `custom.<segment>`, its `detailsSchema` (a draft 2020-12 subset) and a severity.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditTypeDefinition {
+    /// The type's name, `custom.<segment>(.<segment>)*`.
+    pub event_type: String,
+    /// What `details` must look like; `{"type":"object"}` when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details_schema: Option<Value>,
+    /// `info` (default) or `warning`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub severity: Option<String>,
+    /// What the type records.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
 
 /// What an audit row is about (`target`): a type, an id and an optional label.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -30,7 +49,7 @@ pub struct AuditTarget {
     pub name: Option<String>,
 }
 
-/// One audit row to record: an owned `eventType`, an optional target and the `details` the type's
+/// One audit row to record: an owned `eventType` (defined with `define`), an optional target and the `details` the type's
 /// schema describes.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,6 +87,23 @@ impl PlatformClient<'_> {
         match result.outcome {
             PortOutcome::Output(output) => serde_json::from_value(Value::Object(output))
                 .map_err(|_| ClientError::Answer("the audit receipt is not an id and a time".into())),
+            PortOutcome::Error { name, .. } => Err(ClientError::Answer(format!("the audit port answered {name}"))),
+        }
+    }
+
+    /// Defines (or re-states) an audit type of this module: `define` on `kn-core.audit`. A name another
+    /// module or the tenant holds is `409`; the schema of a type with rows is kept.
+    ///
+    /// # Errors
+    /// [`ClientError`] as [`PlatformClient::record_audit`].
+    pub async fn define_audit_type(&self, definition: &AuditTypeDefinition) -> Result<String, ClientError> {
+        let result = self.port_call(PORT, DEFINE, definition).await?;
+        match result.outcome {
+            PortOutcome::Output(output) => output
+                .get("eventType")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| ClientError::Answer("the definition answer names no type".into())),
             PortOutcome::Error { name, .. } => Err(ClientError::Answer(format!("the audit port answered {name}"))),
         }
     }

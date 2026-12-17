@@ -186,7 +186,7 @@ async fn a_record_get_coalesces_to_one_touch_per_window(pool: PgPoolOptions, con
     let closed: Vec<&Value> = found.iter().filter(|d| d["coalescing"]["phase"] == "closed").collect();
     assert_eq!(closed.len(), 1, "{found:?}");
     assert_eq!(closed[0]["repeats"], 2);
-    assert_eq!(closed[0]["coalescing"]["firstEventId"].is_string(), true);
+    assert!(closed[0]["coalescing"]["firstEventId"].is_string());
 }
 
 /// R20: a record's trail (`audit-events` filtered to `targetType` `record`, the record's collection

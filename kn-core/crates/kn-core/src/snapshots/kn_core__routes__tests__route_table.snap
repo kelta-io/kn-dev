@@ -233,6 +233,15 @@ GET /{slug}/api/audit-exports/{id}
 GET /{slug}/api/audit-exports/{id}/parts/{n}
 DELETE /{slug}/api/audit-exports/{id}
 GET /{slug}/api/audit-signing-keys
+POST /{slug}/api/admin/audit-verifications
+GET /{slug}/api/admin/audit-verifications
+GET /{slug}/api/admin/audit-verifications/{id}
+POST /{slug}/api/admin/audit-exports
+GET /{slug}/api/admin/audit-exports
+GET /{slug}/api/admin/audit-exports/{id}
+GET /{slug}/api/admin/audit-exports/{id}/parts/{n}
+DELETE /{slug}/api/admin/audit-exports/{id}
+GET /{slug}/api/admin/audit-signing-keys
 POST /{slug}/api/audit-records
 POST /{slug}/api/audit-custom-types
 GET /{slug}/api/audit-custom-types

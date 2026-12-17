@@ -20,7 +20,7 @@ fn sealer(f: &Fixture) -> Arc<Sealer> {
     Sealer::new(
         f.db.clone(),
         f.settings.clone(),
-        Arc::new(core_protection::FieldKeys::new([7; 32], Vec::new()).unwrap()),
+        crate::testing::test_field_keys_on(&f.db),
         f.queue.clone(),
     )
 }
@@ -171,7 +171,7 @@ async fn a_forged_signature_and_a_removed_key_fail(pool: PgPoolOptions, connect:
 async fn signing_key_rotation_keeps_old_public_keys(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     sealed(&f, &f.a, 1).await;
-    let field_keys = core_protection::FieldKeys::new([7; 32], Vec::new()).unwrap();
+    let field_keys = crate::testing::test_field_keys_on(&f.db);
     let rotated = keys::rotate(&f.db, &field_keys, 365, true).await.unwrap().unwrap();
     let all = keys::public_keys(&f.db).await.unwrap();
     assert_eq!(all.len(), 2);
@@ -317,7 +317,7 @@ async fn the_platform_chain_seals_and_verifies(pool: PgPoolOptions, connect: PgC
         .execute(&mut admin)
         .await
         .unwrap();
-    let field_keys = core_protection::FieldKeys::new([7; 32], Vec::new()).unwrap();
+    let field_keys = crate::testing::test_field_keys_on(&f.db);
     let sealed = super::platform::seal(&f.db, &f.settings, &field_keys).await.unwrap();
     assert_eq!((sealed.blocks, sealed.rows), (1, 2));
     let request = request();
@@ -401,4 +401,88 @@ async fn a_custom_type_is_stored_by_its_tenant_row_and_chains_by_its_class(
     let v = verify_tenant(&f.db, &f.a.scope, &touch).await.unwrap();
     assert!(v.ok(), "{v:?}");
     assert_eq!(v.checked_rows, 1);
+}
+
+/// R16: a module defines an audit type of its own through `kn-core.audit` and records rows of it as the
+/// install's service principal; another module, and the tenant's own route and tool, cannot use it;
+/// a name another owner holds is 409; details outside the schema are 400.
+#[sqlx::test(migrations = false)]
+async fn a_module_records_only_its_own_audit_types(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use bytes::Bytes;
+    use core_modules::ports::{Answer, CorePort, PortError, PortRequest, Requester, Sensitive};
+
+    let f = Fixture::new(pool, connect).await;
+    let tenant = f.tenants.get(f.a.id).unwrap();
+    let port = super::port::AuditPort::new(f.db.clone(), f.settings.clone(), f.queue.clone());
+    let install = |module: &str, principal: Uuid| Requester::Install {
+        id: Uuid::now_v7(),
+        principal,
+        module_id: module.to_owned(),
+        binding: None,
+    };
+    let request = |op: &str, input: serde_json::Value| PortRequest {
+        port: "kn-core.audit".into(),
+        op: op.into(),
+        input: Sensitive::new(Bytes::from(input.to_string())),
+        idempotency_key: None,
+        timeout_ms: None,
+    };
+    let (billing, other) = (install("kn-billing", Uuid::now_v7()), install("kn-other", Uuid::now_v7()));
+    let schema = serde_json::json!({
+        "type": "object", "required": ["amount"], "additionalProperties": false,
+        "properties": {"amount": {"type": "integer", "minimum": 0}}
+    });
+    let defined = port
+        .call(
+            &tenant,
+            &billing,
+            1,
+            &request("define", serde_json::json!({"eventType": "custom.billing.paid", "detailsSchema": schema})),
+        )
+        .await;
+    assert!(matches!(defined, Ok(Answer::Output(_))));
+    // Another module cannot take the name, record it, or define over it.
+    let taken = port
+        .call(&tenant, &other, 1, &request("define", serde_json::json!({"eventType": "custom.billing.paid"})))
+        .await;
+    assert!(matches!(&taken, Err(PortError::Core(e)) if e.status() == axum::http::StatusCode::CONFLICT));
+    let foreign = port
+        .call(
+            &tenant,
+            &other,
+            1,
+            &request("record", serde_json::json!({"eventType": "custom.billing.paid", "details": {"amount": 1}})),
+        )
+        .await;
+    assert!(matches!(&foreign, Err(PortError::Core(e)) if e.status() == axum::http::StatusCode::BAD_REQUEST));
+    // The owner records; details outside the schema and an actor member are 400.
+    let ok = port
+        .call(
+            &tenant,
+            &billing,
+            1,
+            &request("record", serde_json::json!({"eventType": "custom.billing.paid", "details": {"amount": 12}})),
+        )
+        .await;
+    assert!(matches!(ok, Ok(Answer::Output(_))));
+    for bad in [
+        serde_json::json!({"eventType": "custom.billing.paid", "details": {"amount": "x"}}),
+        serde_json::json!({"eventType": "custom.billing.paid", "actor": "someone", "details": {"amount": 1}}),
+    ] {
+        let refused = port.call(&tenant, &billing, 1, &request("record", bad)).await;
+        assert!(matches!(&refused, Err(PortError::Core(e)) if e.status() == axum::http::StatusCode::BAD_REQUEST));
+    }
+    // One row, written by the writer as the service principal of the install.
+    let messages = f.messages(&f.a).await;
+    assert_eq!(messages.len(), 1);
+    f.writer.handle(&messages[0]).await.unwrap();
+    let mut admin = f.tdb.admin().await;
+    let (event_type, actor_id): (String, Option<Uuid>) =
+        sqlx::query_as("SELECT event_type, actor_id FROM audit_event WHERE tenant_id = $1")
+            .bind(f.a.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(event_type, "custom.billing.paid");
+    assert!(actor_id.is_some());
 }

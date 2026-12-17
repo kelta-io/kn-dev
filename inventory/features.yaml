@@ -9758,7 +9758,7 @@
   decisionSource: reviewed
   why: "leaf hash per row, signed Merkle blocks per retention class, append-only by privilege, whole-block retention with an anchor, online verification and a verifiable export (slice p10/19 R22-R40)"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: complete
   owns:
     - "table:audit_block"
     - "table:audit_chain_anchor"
@@ -9776,9 +9776,9 @@
     - "kn-core:audit::retention_it::retention_deletes_whole_blocks_and_writes_an_anchor"
     - "kn-db:tests::migrate::mirror_does_not_widen_audit_privileges"
     - "kn-dev:acceptance/api/tests/audit-chain.spec.ts"
+    - "kn-dev:acceptance/api/tests/platform-audit-chain.spec.ts"
   notes: |
-    Built so far: the migration (columns, blocks, anchors, signing keys, the SECURITY DEFINER retention and redaction functions), the writer's leaf, the sealer, the key ring and rotation, whole-block retention, the online verifier and `kn audit verify|redact`. The verification and export resources and the signing-keys route are built (tenant scope; `audit-chain.spec.ts` is written, not run). `sampleRows` is applied (`Walker::sample_rows`); the `kn_audit_*` metrics are built (`audit_chain::metrics`). The platform chain's seal and verify are built (`audit_chain::platform`); its `/{slug}/api/admin/audit-*` routes and export are not (R40). The `ERASURE` write source and `erasureDeleteAllowed` wait for p10/08.
-
+    Built: the migration (columns, blocks, anchors, signing keys, the SECURITY DEFINER retention and redaction functions), the writer's leaf, the sealer, the key ring and rotation, whole-block retention, the online verifier, `kn audit verify|redact`, the verification and export resources and the signing-keys route (tenant scope and the platform admin routes `/api/admin/audit-*`, R40), `sampleRows`, and the `kn_audit_*` metrics. The `ERASURE` write source and `erasureDeleteAllowed` are p10/08's, built there.
 - id: core.audit.actor-kinds
   name: "Audit actor kinds"
   area: core.audit
@@ -9806,7 +9806,7 @@
   decisionSource: reviewed
   why: "profile- and place-driven touch events for record writes, reads and flow steps (slice p10/19 R10-R14)"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: complete
   owns:
     - "audit-event:touch.*"
   docs:
@@ -9815,9 +9815,9 @@
     - "kn-core:authz_it::touch::a_marked_profile_writes_touch_events_with_names_never_values"
     - "kn-core:authz_it::touch::a_touch_rolls_back_with_its_write"
     - "kn-dev:acceptance/api/tests/audit-touch.spec.ts"
+    - "kn-core:authz_it::touch::a_record_get_coalesces_to_one_touch_per_window"
   notes: |
-    Built: `profiles.touchMode`, `core_metadata::touch::Touch` (an every-collection effect hook and delete guard in the write's own transaction; the ancestor-actor setting), `touch.flow-step` for an approval decision and the process step's `touch` option. Not built: `touch.record-read` and its `audit_touch_window` coalescing (R12).
-
+    Built: `profiles.touchMode`, `core_metadata::touch::Touch` (an every-collection effect hook and delete guard in the write's own transaction; the ancestor-actor setting), `touch.flow-step` for an approval decision and the process step's `touch` option, and `touch.record-read` with its `audit_touch_window` coalescing (first event at window open, closed event with `repeats`, swept by the seal job).
 - id: core.audit.record-api
   name: "Audit recording and reading surface"
   area: core.audit
@@ -9825,7 +9825,7 @@
   decisionSource: reviewed
   why: "one way to record (kn_audit, the kn-core.audit port, POST /api/audit-records, the audit.record flow tool) and read (audit-events filters, a record's trail) (slice p10/19 R15-R21)"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: complete
   owns:
     - "endpoint:worker:POST /api/audit-records"
     - "flow-tool:audit.record"
@@ -9838,9 +9838,10 @@
     - "kn-core:audit_chain::record::tests::the_details_schema_is_a_subset"
     - "kn-core:audit_chain::it::a_custom_type_is_stored_by_its_tenant_row_and_chains_by_its_class"
     - "kn-dev:acceptance/api/tests/audit-touch.spec.ts"
+    - "kn-core:authz_it::touch::a_records_trail_needs_read_of_the_record"
+    - "kn-module:audit::tests::record_port_uses_the_call_actor"
   notes: |
-    Built: `Target::record`, `POST /api/audit-records`, `/api/audit-custom-types` (the tenant table `audit_custom_type`, resolved by `(tenant, name)`), the `audit.record` flow tool. Not built: the `kn-core.audit` native port and its module client (R16), and a record's trail's record-read check (R20).
-
+    Built: `Target::record`, `POST /api/audit-records`, `/api/audit-custom-types` (the tenant table `audit_custom_type`, resolved by `(tenant, name)`), the `audit.record` flow tool, the `kn-core.audit` port (`record`, `define`; module-owned types by `owner_module`) with `kn_module::audit`, and a record's trail's record-read check (404).
 - id: core.audit.verifiable-export
   name: "Verifiable audit export"
   area: core.audit
@@ -9848,7 +9849,7 @@
   decisionSource: reviewed
   why: "POST /api/audit-exports bundles and the offline `kn audit verify` (slice p10/19 R36, R37)"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: complete
   owns:
     - "command:kn audit verify"
     - "command:kn audit redact"
@@ -9862,8 +9863,7 @@
     - "kn-core:scans::audit_export_parts_are_read_only_by_their_routes"
     - "kn-dev:acceptance/api/tests/audit-chain.spec.ts"
   notes: |
-    The offline verifier, the command, the export builder, `POST /api/audit-exports` with its part fetch and erasure, and the online verification are built for the tenant chain; the platform scope (R40) is not.
-
+    The offline verifier, the command, the export builder, `POST /api/audit-exports` with its part fetch and erasure, and the online verification are built for the tenant chain and, through `/api/admin/audit-*`, for the platform chain (R40).
 - id: connectors.framework
   name: "Vendor connectors: api- or module-backed operations with enablement, limits, retry, records and a test double"
   area: external-data

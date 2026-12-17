@@ -1,6 +1,6 @@
 # P10.19 — The audit store and the touch SDK: tamper-evident audit, actor kinds, one way to record and read
 
-> **Status:** 🟡 Partly built (2026-12-16, fourth piece): everything of the third piece, plus touch for record writes and approval decisions (R10, R11, R13, R14), the recording surface for tenants and flows (`POST /api/audit-records`, tenant `custom.*` types, the `audit.record` tool: R15, R17-R19), the `audit-events` `redacted` attribute (R20), `sampleRows`, and the `kn_audit_*` metrics. Not built: read touches (R12), the `kn-core.audit` native port and module client (R16), a record's trail's record-read check (R20), the platform chain's `/{slug}/api/admin/audit-*` routes and export (R40), and the audit redaction for an anonymized user (p10/08 R46; the `ERASURE` write source and `erasureDeleteAllowed` are built by p10/08's first piece). Draft of 2026-12-15. Security slice: it changes the audit writer, the audit table's
+> **Status:** ✅ Built (2026-12-16, fifth piece): everything of the fourth piece, plus read touches with coalescing windows (R12), the `kn-core.audit` port and its module client (R16), a record's trail with its record-read check (R20), and the platform chain's `/{slug}/api/admin/audit-*` routes and export (R40). The audit redaction for an anonymized user (p10/08 R46) and the `ERASURE` write source are p10/08's, built there. Draft of 2026-12-15. Security slice: it changes the audit writer, the audit table's
 > privileges, the audit event contract and what is signed, and adds a signing key. Craig reviews
 > the spec; the reviewer bot reviews it too.
 > **Repos:** kn-core (`kn-core` `audit_writer`, `core-jobs`, `core-metadata`, `core-authz`),
@@ -439,3 +439,43 @@ Decisions and spec changes:
   trail check; R40's admin routes and export (`audit_chain::platform` already seals and verifies the chain; the
   routes bind the platform admin's home tenant as `tenant_id` with `scope = 'platform'`).
 
+## Implementation outcomes (fifth piece, 2026-12-16)
+
+Built: `touch.record-read` (R12), the `kn-core.audit` port with `kn_module::audit` (R16), a record's trail check
+(R20) and the platform admin routes and export (R40). Tests: kn-core `authz_it::touch::a_record_get_coalesces_to_one_touch_per_window`,
+`a_records_trail_needs_read_of_the_record`; kn-core `core_api::records::trail_tests::a_trail_names_one_record`;
+kn-module `audit::tests::record_port_uses_the_call_actor`; acceptance `audit-touch.spec.ts` (two cases added),
+`platform/` none: `acceptance/api/tests/platform-audit-chain.spec.ts` (written, not run).
+
+Decisions and spec changes:
+
+- **R12 windows.** A record get by a `User` actor under a `reads-and-writes` profile calls `Gate::record_read` after
+  the response is decided (the same post-commit point as the ancestor-read audit, p9/06 R57), in its own transaction.
+  `touch::record_read` upserts `audit_touch_window` by (tenant, user, record): a new or expired window emits a
+  `first` event (p2/11 `Coalescing::first`) and later reads in the window only bump `repeats`. A list and a 404
+  emit nothing. The window length is `audit.touch.read-window-seconds` (10..86400, default 600). The `closed`
+  event (carrying `repeats`) is emitted when the next read finds the window expired, or by `touch::close_due`,
+  which the `core.audit.seal` job runs per tenant, so a window never stays open for a user who stops reading.
+  The closed event's actor kind is `person`: the window row stores the actor id only.
+- **R16 port.** Core serves `kn-core.audit` in process: `core_modules::ports::CorePort`, wired into
+  `ModulesState::with_core_port`, is called by `ports::call` for any port whose provider is `kn-core`, after the
+  same consent, deadline and requester checks as a module-provided port. Ops: `record` (the type, optional
+  target, details) and `define` (a type of the module's own). The actor is the install's service principal
+  (kind `service`, `via.module` from the call), never an input member. **Spec change:** a module's `event-types`
+  rows may not be audit entries (p4/05 C20), so a module's audit types are `audit_custom_type` rows with the new
+  `owner_module` column (migration `0313`): only that module records them; a tenant's `audit-records` route, the
+  `audit.record` tool and the type delete never reach a module-owned type; a name taken by a tenant or another
+  module is `409`; a type that is not the caller's is a plain `400` so a name's owner is not probed.
+- **R20.** The trail check lives in `core_api::records::perform` for `audit-events` (the one generic list path):
+  when the filter names `targetType` `record` with a collection and an id, `record_extension::Reader::readable` must
+  contain the id, else `404`, the same answer as for a missing record or an unreadable collection.
+- **R40.** The nine routes are the tenant handlers parameterized by `Scope`; the platform scope admits a platform
+  admin (an `Amr::Oidc` caller when it acts for another) and binds the admin's home tenant for the verification and
+  export rows (`scope = 'platform'`). The export builder and the verify job read `platform_audit_*` for that scope;
+  the manifest's `tenantId` is the nil uuid. `sampleRows` now applies to the platform walk.
+- **p10/14 build fix.** `Amr::Impersonation` made three core-authz matches non-exhaustive; they treat it as `Delegated`
+  where an initiator is refused.
+- **Erasure (p10/08).** `erasureDeleteAllowed` is forced false for a ledger collection
+  (`core-storage::definition`, `erasure_delete_allowed && ledger.is_none()`); erasure redacts audit rows through
+  `audit_chain::cli::redact_in` and writes `audit-row.redacted` as the `ERASURE` source. No change here.
+- **Remaining:** none for this slice.

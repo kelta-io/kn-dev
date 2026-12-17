@@ -1227,6 +1227,15 @@ paths:
   - path: /kn-core/crates/kn-core/migrations/0311_audit_custom_types.sql
     spec: p10/19
     reason: "the tenant's own audit types (the writer's lookup by tenant and name) and the touch mode column a profile marks writes with"
+  - path: /kn-core/crates/kn-core/migrations/0313_audit_module_types.sql
+    spec: p10/19
+    reason: "the owner of a module-defined audit type: only that module install records rows of it (R16)"
+  - path: /kn-protocol/schemas/ports/kn-core.audit.v1.schema.json
+    spec: p10/19
+    reason: "the contract of the port a module records audit rows through: no actor, tenant or client member in its input (R16)"
+  - path: /kn-sdk-rust/crates/kn-module/src/audit.rs
+    spec: p10/19
+    reason: "the module client of the audit port: the actor is the call's, never the input's (R16)"
   - path: /kn-core/crates/core-metadata/src/touch.rs
     spec: p10/19
     reason: "the touch hook: which record writes and approval decisions the audit log records as a person's touch (R10, R11, R13)"

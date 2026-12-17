@@ -119,10 +119,28 @@ approval decision by a marked profile, or on a step with `touch: true`, writes `
 `kn_audit_blocks_total{class}`, `kn_audit_seal_failures_total{reason}`, `kn_audit_seal_seconds`,
 `kn_audit_chain_failures_total{kind}` and `kn_audit_redactions_total` (`audit_chain::metrics`).
 
-## Not built yet
+## Read touches (R12)
 
-Read touches (`touch.record-read`, R12: `audit_touch_window` exists, no read path emits yet), the
-`kn-core.audit` native port (R16), the platform chain's `/{slug}/api/admin/audit-*` routes and export (R40;
-`audit_chain::platform` seals and verifies it), the `ERASURE` write source and `erasureDeleteAllowed` (they
-belong to p10/08, which is not built), and a record's trail's record-read check (R20): see spec p10/19,
-Implementation outcomes.
+A record get by a user under a `reads-and-writes` profile calls `Gate::record_read` after the response is
+decided. `touch::record_read` upserts the `audit_touch_window` row of (tenant, user, record): a new or expired
+window emits `touch.record-read` with `coalescing.phase = first`; reads inside it only count. The closed event
+(with `repeats`) is written when the next read finds the window expired, or by the `core.audit.seal` job
+(`touch::close_due`). The window is `audit.touch.read-window-seconds` (10..86400, default 600). A list and a 404
+emit nothing.
+
+## The `kn-core.audit` port (R16)
+
+Core serves it in process (`core_modules::ports::CorePort`, `audit_chain::port::AuditPort`). `define` creates
+an `audit_custom_type` row owned by the calling module (`owner_module`), `record` writes a row of one of the
+module's own types as the install's service principal. A tenant route never reaches a module-owned type.
+
+## Record trail (R20)
+
+`GET /api/audit-events?filter[targetType]=record&filter[targetName]=<collection>&filter[targetId]=<id>` is `404`
+unless the caller can read that record.
+
+## Platform scope (R40)
+
+`/api/admin/audit-verifications`, `-exports` and `-signing-keys` are the tenant handlers with `Scope::Platform`: a
+platform admin only; the rows live under the admin's home tenant with `scope = 'platform'`; the export and verify
+read `platform_audit_*`.

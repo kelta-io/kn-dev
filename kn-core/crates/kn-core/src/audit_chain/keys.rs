@@ -136,8 +136,18 @@ async fn active_row(tx: &mut PlatformTx<'_>) -> Result<Option<(String, Vec<u8>, 
     sqlx::query_as(ACTIVE).fetch_optional(tx.conn()).await
 }
 
+/// Fills the key cache with the platform's vault keys before a transaction seals or opens a key
+/// (kn-dev spec p10/18 R16). A failure surfaces as the seal or open that needs the key.
+async fn warm(keys: &FieldKeys) {
+    let _ = keys
+        .ensure_seal(core_protection::Owner::Platform, core_protection::PURPOSE_VAULT)
+        .await;
+    let _ = keys.ensure_owner(core_protection::Owner::Platform).await;
+}
+
 /// The active key, made if the ring is empty (the first seal of a deployment).
 pub async fn active(db: &Db, keys: &FieldKeys) -> Result<ActiveKey, KeyError> {
+    warm(keys).await;
     let mut tx = db.begin_platform(LABEL).await?;
     sqlx::query(LOCK).execute(tx.conn()).await?;
     let key = match active_row(&mut tx).await? {
@@ -173,6 +183,7 @@ pub struct Rotated {
 /// Rotates the active key when it is older than `max_age_days` (or `force`), retiring it and
 /// keeping its public half. Returns what changed, `None` when the key is still young.
 pub async fn rotate(db: &Db, keys: &FieldKeys, max_age_days: u64, force: bool) -> Result<Option<Rotated>, KeyError> {
+    warm(keys).await;
     let mut tx = db.begin_platform(LABEL).await?;
     sqlx::query(LOCK).execute(tx.conn()).await?;
     let Some((old, _, created_us)) = active_row(&mut tx).await? else {

@@ -817,6 +817,12 @@
 /kn-core/crates/kn-core/migrations/0310_audit_store.sql @cklinker
 # spec p10/19: the tenant's own audit types (the writer's lookup by tenant and name) and the touch mode column a profile marks writes with
 /kn-core/crates/kn-core/migrations/0311_audit_custom_types.sql @cklinker
+# spec p10/19: the owner of a module-defined audit type: only that module install records rows of it (R16)
+/kn-core/crates/kn-core/migrations/0313_audit_module_types.sql @cklinker
+# spec p10/19: the contract of the port a module records audit rows through: no actor, tenant or client member in its input (R16)
+/kn-protocol/schemas/ports/kn-core.audit.v1.schema.json @cklinker
+# spec p10/19: the module client of the audit port: the actor is the call's, never the input's (R16)
+/kn-sdk-rust/crates/kn-module/src/audit.rs @cklinker
 # spec p10/19: the touch hook: which record writes and approval decisions the audit log records as a person's touch (R10, R11, R13)
 /kn-core/crates/core-metadata/src/touch.rs @cklinker
 # spec p10/19: the flow tool that writes an audit row as the run's actor: the actor binding and WRITE_AUDIT (R17)
