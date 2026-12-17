@@ -1148,12 +1148,21 @@ mod tests {
             refused,
             vec![
                 "BULK_RECORD_JOBS",
+                // Kn-dev spec p10/16, p10/08, p10/17, p10/03, p10/12, p10/19: the connector, erasure,
+                // analytics, FX-rate, LLM-model and audit-write permissions are never delegated.
+                "CALL_CONNECTORS",
                 "DELETE_DOCUMENTS",
+                "ERASE_PERSONAL_DATA",
+                "MANAGE_ANALYTICS",
                 "MANAGE_CONNECTED_APPS",
+                "MANAGE_CONNECTORS",
                 "MANAGE_CREDENTIALS",
                 "MANAGE_DELEGATED_ADMINS",
                 "MANAGE_DOMAINS",
                 "MANAGE_EGRESS",
+                "MANAGE_FX_RATES",
+                "MANAGE_LEGAL_HOLDS",
+                "MANAGE_LLM_MODELS",
                 "MANAGE_MODULES",
                 "MANAGE_ORG_TREE",
                 "MANAGE_SANDBOXES",
@@ -1163,6 +1172,8 @@ mod tests {
                 // Kn-dev spec p9/12 R22: offboarding is never delegated.
                 "OFFBOARD_ORG_NODES",
                 "OVERRIDE_SEAL",
+                "VIEW_AUDIT",
+                "WRITE_AUDIT",
             ]
         );
         for row in seed["records"].as_array().unwrap() {

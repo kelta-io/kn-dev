@@ -1353,9 +1353,9 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
     );
     let not_setup_grade = [
         "GENERATE_DOCUMENTS",
+        "VIEW_CONNECTOR_LOG",
         "VIEW_CREDENTIALS",
         "VIEW_NODE_USAGE",
-        "VIEW_CONNECTOR_LOG",
         "VIEW_NOTIFICATION_LOG",
         "SEND_EMAIL",
         "KN_FILES__USE",
@@ -1392,6 +1392,7 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
         &grants::Owned::default(),
         &caller,
     ));
+    refused.sort();
     let mut expected: Vec<(String, Option<String>)> = (0..delegated.system.len())
         .map(|i| format!("/permissions/delegated/system/{i}"))
         .chain((0..delegated.read_only_system.len()).map(|i| format!("/permissions/delegated/readOnlySystem/{i}")))

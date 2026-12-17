@@ -9,6 +9,7 @@ core.components userInterface
 core.config-dictionary dataModel
 core.config-git dataModel
 core.connected-apps administration
+core.connectors automation
 core.credentials administration
 core.document-templates userInterface
 core.email-domains administration

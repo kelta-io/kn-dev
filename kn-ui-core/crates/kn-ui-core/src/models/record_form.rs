@@ -4027,14 +4027,14 @@ mod tests {
             {"code": "JPY", "exponent": 0, "name": "Yen", "symbol": "¥", "active": true},
             {"code": "DEM", "exponent": 2, "name": "Mark", "symbol": "DM", "active": false}
         ]);
-        // The fixture's field types answer a `currency` entry; this test makes it the MONEY one.
+        // The fixture's field types answer a `money` entry; this test names it as the field type is.
         for step in fixture["steps"].as_array_mut().into_iter().flatten() {
             for entry in step["input"]["result"]["body"]["data"]
                 .as_array_mut()
                 .into_iter()
                 .flatten()
             {
-                if entry["id"] == "currency" {
+                if entry["id"] == "money" {
                     entry["attributes"] =
                         json!({"key": "MONEY", "renderer": "money", "storageType": "money"});
                     entry["id"] = json!("MONEY");

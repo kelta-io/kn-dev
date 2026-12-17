@@ -167,6 +167,9 @@
             "componentVersion": "1.7.0",
             "props": {
               "collection": "notifications",
+              "routes": {
+                "list": "kn-notify.inbox"
+              },
               "columnLayout": [
                 {
                   "field": "title"

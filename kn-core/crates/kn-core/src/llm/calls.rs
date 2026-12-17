@@ -160,7 +160,7 @@ impl Calls {
                     via: None,
                     credential: None,
                 },
-                None => request.actor.clone(),
+                None => *request.actor,
             };
             let event = core_metadata::audit::builder("llm.call", &actor, Some(&correlation), None)
                 .target(Some(kn_audit::Target::new("llm-call", id.to_string(), None)))
