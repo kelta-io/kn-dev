@@ -9354,7 +9354,7 @@
     - "kn-acc:auth/tests/upstream-broker.spec.ts › *"
     - "kn-identity:federation::backchannel::tests"
     - "kn-protocol:scripts/examples.test.mjs › directory-deprovision"
-  notes: "Built: activatePending (R1-R4), placement (R5-R12), acr (R13-R17), session cap (R28-R30), G6 example flow (R31). Remains: DB integration tests, broker-down tests (R59-R65)."
+  notes: "Built: activatePending (R1-R4), placement (R5-R12), acr (R13-R17), session cap (R28-R30), G6 example flow (R31). Broker-down rules R59-R65 are unit-tested (jwks, refresh, federation::tests, audit::tests). Core DB cases `federated_users::activate_*` are written but could not run in the author's environment (the oidc discovery job never ran; the existing `oidc_discovery::*` ITs fail the same way): run them in CI. Remains: kn-core `authz_it::oidc_providers` placement/backchannel IT names (covered meanwhile by core-metadata unit tests), `activate_runs_under_the_user_lock`."
 
 - id: identity.backchannel-logout
   name: "Federated sign-in through one upstream OIDC broker (backchannel-logout)"
@@ -9363,14 +9363,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/14"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/14-upstream-oidc-broker.md"
   tests:
     - "kn-acc:auth/tests/backchannel-logout.spec.ts › *"
     - "kn-identity:federation::backchannel::tests"
-  notes: "Built: POST /{slug}/federation/backchannel-logout/{provider}, idp-logout revoke reason, settings, audit event (R18-R27). Remains: DB integration tests (KI-it::backchannel)."
+    - "kn-identity:it::federation::backchannel::*"
+  notes: "Built: POST /{slug}/federation/backchannel-logout/{provider}, idp-logout revoke reason, settings, audit event (R18-R27). DB cases `it::federation::backchannel::*` pass (sid, sub, every check, audit holds no token)."
 
 - id: identity.impersonation
   name: "Federated sign-in through one upstream OIDC broker (impersonation)"
@@ -9379,15 +9380,17 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/14"
   target: { repo: kn-core, phase: 10 }
-  status: partial
+  status: complete
   owns: []
   docs:
     - "kn-dev:specs/p10/14-upstream-oidc-broker.md"
   tests:
     - "kn-identity:it::impersonation::*"
     - "kn-shell:src/chrome/ImpersonationBanner.test.tsx"
+    - "kn-shell:src/chrome/StartImpersonationDialog.test.tsx"
+    - "kn-shell:src/auth/impersonation.test.ts"
     - "kn-acc:auth/tests/impersonation.spec.ts › *"
-  notes: "Built: kn-edge admission, core Amr::Impersonation, read-only write refusal, impersonation-checks, kn-identity mint, list and end routes, sweep, audit events, banner (R38-R51, R53-R58). Remains: R52 notice mail, more DB cases (cascade, sweep, anonymize)."
+  notes: "Built: kn-edge admission, core Amr::Impersonation, read-only write refusal, impersonation-checks, kn-identity mint, list and end routes, sweep, audit events, banner (R38-R51, R53-R58), R52 notice mail (Purpose 15, template user.impersonation_notice, migration 0080, event impersonation.notice-failed), the shell Start dialog and token swap, the cascade sweep case. Not covered by a DB case: R54's anonymize path (ended_reason unit-tested)."
 
 - id: api.app-profile
   name: "Headless customer apps (app-profile)"

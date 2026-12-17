@@ -1,12 +1,32 @@
 # P10.14 — Federated sign-in through one upstream OIDC broker
 
-> **Status:** 🟡 Partly built (2026-12-16): G1 to G6 are built, the back-channel endpoint is built, and
-> G7 impersonation is built except the R52 notice mail (core `activate` and placement, identity
-> `activatePending`, `acr`, `sid` session cap, back-channel logout, the example flow, the impersonation
-> mint, list, end and sweep, kn-edge admission, `Amr::Impersonation`, the read-only refusal, the
-> `impersonation-checks` route, the shell banner, contracts, events, settings and tests). **Not built:**
-> R52 (the notice mail), the broker-down rule tests (R59 to R65) as unit tests (the black-box specs are
-> written), and the remaining DB cases of the test map. Deviations: R3 reuses core's existing `anyStatus`
+> **Status:** 🟡 Built, with DB cases still to run (2026-12-16): G1 to G7 are built: core `activate` and
+> placement, identity `activatePending`, `acr`, the `sid` session cap, back-channel logout, the example flow,
+> the impersonation mint, list, end and sweep, the R52 notice mail, kn-edge admission, `Amr::Impersonation`,
+> the read-only refusal, the `impersonation-checks` route, the shell banner and Start dialog, contracts,
+> events, settings and tests. The broker-down rules R59 to R65 are unit tests. **Not done:** kn-core's
+> `authz_it::federated_users::activate_*` cases are written and compile but did not run where the author
+> worked (the oidc discovery job never ran there; the existing `authz_it::oidc_discovery::*` ITs failed the
+> same way), so CI is their first run; `activate_runs_under_the_user_lock`,
+> `placement_sends_one_more_pointer_and_never_reads_the_tree` and R54's anonymize DB case have no DB test
+> yet (the placement and ceiling rules are `core-metadata` unit tests: `placement_rules`,
+> `activate_pending_needs_verified_email`). Design records of the last pass: **R52** is sent after the mint's
+> commit in its own transaction (`impersonation/notice.rs`; a crash between the commits loses the notice,
+> the `started` audit entry is in the mint's), as the delivery intent `Purpose::ImpersonationNotice` (tag 15,
+> template `user.impersonation_notice`, migration `0080`, variables `openedAt`, `until`, `mode`), admitted by
+> the `active_password_user` fence (decided by `user_type`, so a federated user is told too), the setting
+> `identity.impersonation.notify-user` turns it off, and a failure writes `impersonation.notice-failed`
+> (`recipient-missing`, `not-deliverable`, `unavailable`); **R62** was fixed in `federation/jwks.rs`: with the
+> provider down a known `kid` still verifies and an unknown one is `unavailable`, no longer
+> `id-token-invalid`; **the shell's Start flow**: the user-menu action `shell.impersonate` (needs
+> `IMPERSONATE_USERS`) opens a dialog (exact email, reason, mode), the token is held in tab memory only and
+> answered by `createApiSession`, and the shell boots again in place (`retry`), so the in-memory token
+> survives; a `401` drops the impersonation and keeps the person's session. Test names that differ from the
+> map: R17 `audit::tests::acr_value_is_never_logged`, R26 `federation::tests::sign_out_does_not_call_the_provider`,
+> R59 `oidc::refresh::tests::no_provider_call`, R60/R65 `federation::tests::broker_outage_reasons_are_closed_audit_reasons`,
+> R61 `a_failure_keeps_the_last_good_endpoints` (core IT), R62 `federation::jwks::tests::an_unknown_kid_with_the_provider_down_is_unavailable`,
+> `KI-it::backchannel` is `it::federation::backchannel::*`, R53 is `it::impersonation::each_cascade_reason_writes_a_marker`.
+> Deviations: R3 reuses core's existing `anyStatus`
 > lookup (`lookup_any`) instead of a new `statuses` member; the migration numbers are kn-core `0400` and
 > kn-identity `0060`/`0070`; `/api/me`'s `meta.impersonation` omits `expiresAt` (no assertion names it;
 > the opening tab has it from the `201`); staff attribution rides in `actor.via` of requests, and the
