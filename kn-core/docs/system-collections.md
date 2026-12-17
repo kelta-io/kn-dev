@@ -1965,8 +1965,8 @@ Job runs · table `job_run` · core package · kind `log` · tenancy `tenant`
 | `trigger` | `STRING` | `trigger` | system-maintained, ≤ 10 chars, pattern `^(SCHEDULE\|MANUAL)$` | SCHEDULE (a slot) or MANUAL (run now). |
 | `dueAt` | `DATETIME` | `due_at` | system-maintained | The slot; the request time of a manual run. |
 | `status` | `STRING` | `status` | system-maintained, ≤ 10 chars, pattern `^(QUEUED\|RUNNING\|SUCCEEDED\|FAILED\|SKIPPED\|CANCELLED)$` | QUEUED, RUNNING, SUCCEEDED, FAILED, SKIPPED or CANCELLED. |
-| `reason` | `STRING` | `reason` | system-maintained, ≤ 20 chars | Why a run was SKIPPED: OVERLAP or MISSED. |
-| `errorCode` | `STRING` | `error_code` | system-maintained, ≤ 30 chars | Why a run FAILED: TIMEOUT, TARGET_MISSING, TARGET_INACTIVE, PARAMETERS_INVALID, HANDLER_FAILED or ABANDONED. |
+| `reason` | `STRING` | `reason` | system-maintained, ≤ 20 chars | Why a run was SKIPPED: OVERLAP, MISSED or NON_WORKING_DAY (the schedule's calendar says its slot is not a working day, kn-dev spec p10/20 R21). |
+| `errorCode` | `STRING` | `error_code` | system-maintained, ≤ 30 chars | Why a run FAILED: TIMEOUT, TARGET_MISSING, TARGET_INACTIVE, PARAMETERS_INVALID, HANDLER_FAILED, ABANDONED or CALENDAR_NOT_DEFINED (no rule of the schedule's calendar covers the slot's date, kn-dev spec p10/20 R7). |
 | `errorDetail` | `STRING` | `error_detail` | system-maintained, ≤ 1000 chars | The failure, in a sentence. |
 | `attempts` | `INTEGER` | `attempts` | system-maintained | Attempts made. |
 | `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When the run was queued. |
