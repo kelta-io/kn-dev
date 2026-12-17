@@ -268,7 +268,8 @@ components:
           const: data-keys
         id:
           type: string
-          format: uuid
+          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: from-type
           description: The DEK id (the 16 bytes an envelope's header names).
         attributes:
           type: object
@@ -354,7 +355,8 @@ components:
           const: data-key-actions
         id:
           type: string
-          format: uuid
+          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: from-type
         attributes:
           type: object
           required: [action, purpose, tenant, status, errorCode, detail, keysChanged, actor, createdAt]

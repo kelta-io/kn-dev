@@ -58,9 +58,11 @@ paths:
                         userId:
                           type: string
                           format: uuid
+                          x-kn-internal-id: true
                         tenantId:
                           type: string
                           format: uuid
+                          x-kn-internal-id: true
                           description: The target's tenant; defaults to the URL's tenant.
       responses:
         '201':
@@ -378,6 +380,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
           not:
             const: 00000000-0000-0000-0000-000000000000
         description: Target tenant; defaults to caller issuer tenant. Foreign target requires platform authority.
@@ -440,6 +443,7 @@ components:
             id:
               type: string
               format: uuid
+              x-kn-internal-id: true
             attributes:
               type: object
               required:
@@ -451,9 +455,11 @@ components:
                 tenantId:
                   type: string
                   format: uuid
+                  x-kn-internal-id: true
                 userId:
                   type: string
                   format: uuid
+                  x-kn-internal-id: true
                 url:
                   type: string
                   format: uri

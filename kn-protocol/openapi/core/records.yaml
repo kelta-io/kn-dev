@@ -1012,7 +1012,7 @@ components:
                     required: [type, id, attributes]
                     properties:
                       type: { enum: [ledger-postings, ledger-reversals] }
-                      id: { type: string, format: uuid }
+                      id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
                       attributes:
                         type: object
                         required: [postingKey, entryIds]
@@ -1115,7 +1115,7 @@ components:
       additionalProperties: false
       properties:
         type: { type: string }
-        id: { type: string, format: uuid }
+        id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
         meta:
           type: object
           properties:
@@ -1220,14 +1220,14 @@ components:
           additionalProperties: false
           properties:
             type: { const: org-nodes }
-            id: { type: string, format: uuid }
+            id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
     resource-identifier:
       type: object
       required: [type, id]
       additionalProperties: false
       properties:
         type: { type: string, description: The target collection's name. }
-        id: { type: string, format: uuid }
+        id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
     single-document:
       allOf:
         - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }

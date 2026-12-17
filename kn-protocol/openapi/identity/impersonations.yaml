@@ -98,6 +98,7 @@ paths:
         schema:
           type: string
           format: uuid
+          x-kn-internal-id: true
       security:
       - bearer: []
       responses:
@@ -183,6 +184,7 @@ components:
       schema:
         type: string
         format: uuid
+        x-kn-internal-id: true
   securitySchemes:
     bearer:
       type: http
@@ -206,6 +208,7 @@ components:
         id:
           type: string
           format: uuid
+          x-kn-internal-id: true
           description: The grant's id.
         attributes:
           $ref: ../../schemas/identity/impersonation.v1.schema.json#/$defs/attributes

@@ -35,6 +35,9 @@ def documents():
                 continue
             if path.name == "wire-id.v1.schema.json" or "examples" in path.parts:
                 continue
+            # Service-to-service contracts (`internal/`) keep UUIDs (spec p10/09 §2 Surfaces).
+            if "internal" in path.parts:
+                continue
             try:
                 text = path.read_text()
                 yield path, (json.loads(text) if path.suffix == ".json" else yaml.safe_load(text))

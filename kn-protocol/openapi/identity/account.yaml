@@ -151,7 +151,7 @@ components:
           additionalProperties: false
           properties:
             type: { const: password-changes }
-            id: { type: string, format: uuid, description: A UUIDv7. }
+            id: { type: string, format: uuid, x-kn-internal-id: true, description: A UUIDv7. }
             attributes:
               type: object
               required: [changedAt]

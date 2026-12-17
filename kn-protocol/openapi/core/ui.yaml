@@ -502,7 +502,7 @@ components:
           required: [type, attributes]
           properties:
             type: { const: ui-menus }
-            id: { type: string, format: uuid }
+            id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
             attributes: { $ref: '../../schemas/ui/generated/ui-menus-attributes.v1.schema.json' }
     PersonalListViewWrite:
       description: A write of a saved list view. `ownerId` is refused; `collectionId` is a to-one relationship to `collections`, immutable after create.
@@ -514,7 +514,7 @@ components:
           required: [type, attributes]
           properties:
             type: { const: list-views }
-            id: { type: string, format: uuid }
+            id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
             attributes: { $ref: '../../schemas/ui/generated/list-views-attributes.v1.schema.json' }
             relationships:
               type: object
@@ -528,7 +528,7 @@ components:
                       required: [type, id]
                       properties:
                         type: { const: collections }
-                        id: { type: string, format: uuid }
+                        id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
   securitySchemes:
     bearer:
       type: http

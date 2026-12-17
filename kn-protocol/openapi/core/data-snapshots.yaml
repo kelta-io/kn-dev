@@ -335,4 +335,4 @@ components:
                       required: [type, id]
                       properties:
                         type: { type: string }
-                        id: { type: string, format: uuid }
+                        id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }

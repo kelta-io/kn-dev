@@ -149,7 +149,8 @@ components:
           const: tenants
         id:
           type: string
-          format: uuid
+          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: from-type
         attributes:
           type: object
           additionalProperties: false

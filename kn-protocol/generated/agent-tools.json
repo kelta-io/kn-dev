@@ -138,7 +138,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         }
       ],
@@ -4984,7 +4985,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         },
         {
@@ -5026,7 +5028,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         }
       ],
@@ -5579,7 +5582,8 @@
                             },
                             "id": {
                               "type": "string",
-                              "format": "uuid"
+                              "format": "uuid",
+                              "x-kn-internal-id": true
                             }
                           }
                         }
@@ -8173,7 +8177,8 @@
           "description": "The attachment id. Not a UUID is `404 NOT_FOUND`.",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         }
       ],
@@ -8205,7 +8210,8 @@
           "description": "The attachment id. Not a UUID is `404 NOT_FOUND`.",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         }
       ],
@@ -8238,7 +8244,8 @@
           "description": "The attachment id. Not a UUID is `404 NOT_FOUND`.",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "from-type"
           }
         }
       ],
@@ -9043,7 +9050,8 @@
           "description": "The app's id (the `connected-apps` item's).",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "x-kn-internal-id": true
           }
         },
         {
@@ -9126,7 +9134,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "x-kn-internal-id": true
           }
         }
       ],
@@ -9166,7 +9175,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "x-kn-internal-id": true
           }
         }
       ],
@@ -9254,6 +9264,7 @@
           "schema": {
             "type": "string",
             "format": "uuid",
+            "x-kn-internal-id": true,
             "not": {
               "const": "00000000-0000-0000-0000-000000000000"
             }
@@ -9377,7 +9388,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9480,7 +9492,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "from-type"
             },
             "attributes": {
               "type": "object",
@@ -9561,7 +9574,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9585,7 +9599,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9613,7 +9628,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9690,7 +9706,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9747,7 +9764,8 @@
         },
         "id": {
           "type": "string",
-          "format": "uuid"
+          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+          "x-kn-id-prefix": "from-type"
         }
       }
     },
@@ -9858,7 +9876,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "from-type"
             },
             "attributes": {
               "$ref": "schemas/ui/generated/list-views-attributes.v1.schema.json#"
@@ -9884,7 +9903,8 @@
                         },
                         "id": {
                           "type": "string",
-                          "format": "uuid"
+                          "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+                          "x-kn-id-prefix": "from-type"
                         }
                       }
                     }
@@ -9915,7 +9935,8 @@
             },
             "id": {
               "type": "string",
-              "format": "uuid"
+              "pattern": "^[a-z]{3}_[0-9A-Za-z]{22}$",
+              "x-kn-id-prefix": "from-type"
             },
             "attributes": {
               "$ref": "schemas/ui/generated/ui-menus-attributes.v1.schema.json#"

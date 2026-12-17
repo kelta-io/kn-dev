@@ -262,7 +262,7 @@ components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
   parameters:
-    id: { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: 'The attachment id. Not a UUID is `404 NOT_FOUND`.' }
+    id: { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }, description: 'The attachment id. Not a UUID is `404 NOT_FOUND`.' }
   headers:
     NoStore:
       schema: { const: no-store }
@@ -307,7 +307,7 @@ components:
           description: The caller at create.
           properties:
             type: { enum: [user, module], description: '`module`: the calling install''s service principal (the port).' }
-            id: { type: string, format: uuid }
+            id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
         createdAt: { type: string, format: date-time }
         storedAt: { type: [string, 'null'], format: date-time, description: Set at completion. }
     attachment:
@@ -316,7 +316,7 @@ components:
       additionalProperties: false
       properties:
         type: { const: attachments }
-        id: { type: string, format: uuid, description: A UUIDv7. }
+        id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type, description: A UUIDv7. }
         attributes: { $ref: '#/components/schemas/attachmentAttributes' }
         links:
           type: object
@@ -373,7 +373,7 @@ components:
               additionalProperties: false
               properties:
                 type: { const: attachments }
-                id: { type: string, format: uuid }
+                id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
                 attributes:
                   allOf:
                     - { $ref: '#/components/schemas/attachmentAttributes' }
@@ -424,7 +424,7 @@ components:
               additionalProperties: false
               properties:
                 type: { const: attachment-download-links }
-                id: { type: string, format: uuid, description: A UUIDv7 that is not stored. }
+                id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type, description: A UUIDv7 that is not stored. }
                 attributes:
                   type: object
                   required: [url, expiresAt]

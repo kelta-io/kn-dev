@@ -382,6 +382,7 @@ components:
       schema:
         type: string
         format: uuid
+        x-kn-internal-id: true
     connectedApp:
       name: filter[connectedApp]
       in: query
@@ -390,6 +391,7 @@ components:
       schema:
         type: string
         format: uuid
+        x-kn-internal-id: true
   responses:
     Error:
       description: The JSON:API error document (codes in `errors.yaml`).
@@ -414,6 +416,7 @@ components:
             id:
               type: string
               format: uuid
+              x-kn-internal-id: true
     SecretAttributes:
       type: object
       required:
@@ -454,6 +457,7 @@ components:
         id:
           type: string
           format: uuid
+          x-kn-internal-id: true
         attributes:
           allOf:
           - $ref: '#/components/schemas/SecretAttributes'
@@ -482,6 +486,7 @@ components:
             id:
               type: string
               format: uuid
+              x-kn-internal-id: true
             attributes:
               allOf:
               - $ref: '#/components/schemas/SecretAttributes'
@@ -506,6 +511,7 @@ components:
         id:
           type: string
           format: uuid
+          x-kn-internal-id: true
         attributes:
           type: object
           required:
@@ -573,6 +579,7 @@ components:
                     id:
                       type: string
                       format: uuid
+                      x-kn-internal-id: true
   securitySchemes:
     bearer:
       type: http

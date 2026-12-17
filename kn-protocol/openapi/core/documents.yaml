@@ -448,7 +448,8 @@ components:
                           const: data-snapshots
                         id:
                           type: string
-                          format: uuid
+                          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                          x-kn-id-prefix: from-type
     document:
       type: object
       required:
@@ -460,7 +461,8 @@ components:
           const: documents
         id:
           type: string
-          format: uuid
+          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: from-type
         attributes:
           type: object
           additionalProperties: false
@@ -542,7 +544,8 @@ components:
                   const: user
                 id:
                   type: string
-                  format: uuid
+                  pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+                  x-kn-id-prefix: from-type
                 actorVia:
                   type: object
                   description: The delegated caller that acted for the user (kn-dev spec p5/01).
@@ -702,7 +705,8 @@ components:
           const: document-previews
         id:
           type: string
-          format: uuid
+          pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$'
+          x-kn-id-prefix: from-type
           description: A fresh UUIDv7 per answer; nothing is stored under it.
         attributes:
           type: object

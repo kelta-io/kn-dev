@@ -129,7 +129,7 @@ paths:
         - { name: code_challenge_method, in: query, schema: { const: S256 } }
         - { name: prompt, in: query, description: "(kn-dev spec p9/02 C10) `select_account` shows the assignment picker even with one live assignment.", schema: { enum: [none, login, consent, select_account] } }
         - { name: max_age, in: query, schema: { type: integer, minimum: 0 } }
-        - { name: kn_org_node, in: query, required: false, description: "(kn-dev spec p9/08 R15, R16) An org node id: the sign-in form, the picker and every page of this authorization wear that node's brand (theme, copy, `ui.brand.name`). Unsigned and for looks only: it never picks or preselects an assignment, never changes the methods offered or how a credential is checked, and never appears in a token, a grant, a code or the audit log. A value that is not a UUID is ignored; a node that is not the tenant's shows the tenant's page.", schema: { type: string, format: uuid } }
+        - { name: kn_org_node, in: query, required: false, description: "(kn-dev spec p9/08 R15, R16) An org node id: the sign-in form, the picker and every page of this authorization wear that node's brand (theme, copy, `ui.brand.name`). Unsigned and for looks only: it never picks or preselects an assignment, never changes the methods offered or how a credential is checked, and never appears in a token, a grant, a code or the audit log. A value that is not a UUID is ignored; a node that is not the tenant's shows the tenant's page.", schema: { type: string, format: uuid, x-kn-internal-id: true } }
         - { name: claims, in: query, description: "Not supported (`claims_parameter_supported: false`): a JSON object is ignored, anything else is `invalid_request`.", schema: { type: string } }
         - { name: acr_values, in: query, description: "`password` puts `acr: password` in the ID token, the only way to ask for `acr`; other values are ignored.", schema: { type: string } }
         - { name: dpop_jkt, in: query, description: "(kn-dev spec p8/03 R4, RFC 9449 §10) The RFC 7638 thumbprint of the DPoP key that will redeem the code: required for a client with `requireDpop` (else `invalid_request`), ignored for any other.", schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
@@ -892,7 +892,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/slug' }
         - { name: request, in: query, required: true, schema: { type: string }, description: "The picker request id. A secret: never logged." }
-        - { name: assignment, in: query, required: true, schema: { type: string, format: uuid }, description: "The disabled row's assignment." }
+        - { name: assignment, in: query, required: true, schema: { type: string, format: uuid, x-kn-internal-id: true }, description: "The disabled row's assignment." }
       responses:
         '303': { description: "To the sign-in page of the new pending request (`I/login?auth_request=…`)." }
         '400': { description: "An unknown or expired picker request, or another browser's: the error page." }
@@ -1113,7 +1113,7 @@ components:
         refresh_token: { type: string, description: "As issued: opaque, 43 base64url characters. A secret: never logged." }
         scope: { type: string, description: "Space-separated. A subset of the grant's scope narrows only the new access token; anything else is `invalid_scope`." }
         resource: { type: string, description: "(kn-dev spec p8/07 C13) Optional; another resource than the grant's is `invalid_target`." }
-        org_assignment: { type: string, format: uuid, description: "(kn-dev spec p9/02 C15) Optional: switch the grant to this live org assignment of its user. `firstParty` clients only (`invalid_request` from any other); `invalid_target` for anything but a live assignment of the grant's user; `insufficient_user_authentication` when the sign-in method or `amr` does not satisfy the target's profile." }
+        org_assignment: { type: string, format: uuid, x-kn-internal-id: true, description: "(kn-dev spec p9/02 C15) Optional: switch the grant to this live org assignment of its user. `firstParty` clients only (`invalid_request` from any other); `invalid_target` for anything but a live assignment of the grant's user; `insufficient_user_authentication` when the sign-in method or `amr` does not satisfy the target's profile." }
         client_id: { type: string }
         client_secret: { type: string }
     ClientCredentialsGrant:
@@ -1185,13 +1185,13 @@ components:
       required: [iss, sub, aud, azp, auth_time, at_hash, iat, exp, jti]
       properties:
         iss: { type: string, format: uri }
-        sub: { type: string, format: uuid }
+        sub: { type: string, format: uuid, x-kn-internal-id: true }
         aud: { type: array, items: { type: string }, minItems: 1, maxItems: 1, description: "`[client_id]`." }
         azp: { type: string }
         auth_time: { type: integer }
         nonce: { type: string, description: "When the authorization request sent one; never on a refreshed ID token." }
         at_hash: { type: string }
-        sid: { type: string, format: uuid, description: "The session's public id; absent for direct login." }
+        sid: { type: string, format: uuid, x-kn-internal-id: true, description: "The session's public id; absent for direct login." }
         acr: { const: password, description: "Only when `acr_values` asked for `password`." }
         amr:
           type: array
@@ -1206,16 +1206,16 @@ components:
             empty. A refresh keeps the session's value. The access token's `amr` is unchanged.
         iat: { type: integer }
         exp: { type: integer }
-        jti: { type: string, format: uuid }
+        jti: { type: string, format: uuid, x-kn-internal-id: true }
         email: { type: string, description: "Only when the client's `idTokenClaims` lists it." }
         name: { type: string, description: "As `email`." }
         preferred_username: { type: string, description: "As `email`." }
-        tenant_id: { type: string, format: uuid, description: "As `email`." }
-        profile_id: { type: string, format: uuid, description: "As `email`, when the user has a profile." }
+        tenant_id: { type: string, format: uuid, x-kn-internal-id: true, description: "As `email`." }
+        profile_id: { type: string, format: uuid, x-kn-internal-id: true, description: "As `email`, when the user has a profile." }
         profile_name: { type: string, description: "As `profile_id`." }
         user_type: { enum: [INTERNAL, PORTAL], description: "As `email`." }
-        org_node: { type: string, format: uuid, description: "(kn-dev spec p9/02) As `email`: the grant's org node." }
-        org_assignment: { type: string, format: uuid, description: "(kn-dev spec p9/02) As `email`: the grant's org assignment." }
+        org_node: { type: string, format: uuid, x-kn-internal-id: true, description: "(kn-dev spec p9/02) As `email`: the grant's org node." }
+        org_assignment: { type: string, format: uuid, x-kn-internal-id: true, description: "(kn-dev spec p9/02) As `email`: the grant's org assignment." }
     UserInfo:
       type: object
       description: |
@@ -1226,7 +1226,7 @@ components:
       required: [sub]
       additionalProperties: false
       properties:
-        sub: { type: string, format: uuid }
+        sub: { type: string, format: uuid, x-kn-internal-id: true }
         email: { type: string, description: "Scope `email`." }
         email_verified: { type: boolean, description: "Scope `email`: the user's `emailVerifiedAt` is set (kn-dev spec p5/03 C10). A changed email is unverified." }
         name: { type: string, description: "Scope `profile`: the display name (first and last name, or the email when both are blank)." }
