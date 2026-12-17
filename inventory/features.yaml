@@ -9290,48 +9290,6 @@
     - "kn-dev:acceptance/org-tree/tests/assignment-nodes.spec.ts"
   notes: ""
 
-- id: core.flows.llm-step
-  name: "The LLM step (llm-step)"
-  area: core.flows
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/12"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/12-llm-step.md"
-  tests: []
-  notes: ""
-
-- id: core.flows.llm-models
-  name: "The LLM step (llm-models)"
-  area: core.flows
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/12"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/12-llm-step.md"
-  tests: []
-  notes: ""
-
-- id: core.flows.llm-prompts
-  name: "The LLM step (llm-prompts)"
-  area: core.flows
-  decision: change
-  decisionSource: reviewed
-  why: "Kelta Next only (2026-12-15): slice p10/12"
-  target: { repo: kn-core, phase: 10 }
-  status: planned
-  owns: []
-  docs:
-    - "kn-dev:specs/p10/12-llm-step.md"
-  tests: []
-  notes: ""
-
 - id: notify.channels
   name: "Notification channels (channels)"
   area: notify
@@ -10141,7 +10099,8 @@
   tests:
     - "kn-core:core_llm::template::tests::grammar_vectors"
     - "kn-core:core_metadata::llm::tests::a_published_version_is_immutable"
-  notes: "Partly built (2026-12-16): tool, call rows, validation, cost, record and replay; not built: review gate, deferral, events, stand-in; see spec section 9."
+    - "kn-core:authz_it::llm::a_call_answers_and_is_recorded"
+  notes: "Partly built (2026-12-17): tool, call rows, validation, cost, quota reservation, record and replay, audit events, retention, DB tests; not built: review gate, deferral, agent parity, stand-in; see spec section 9."
 
 - id: core.flows.llm-models
   name: "LLM step (models)"
@@ -10157,7 +10116,8 @@
   tests:
     - "kn-core:core_llm::template::tests::grammar_vectors"
     - "kn-core:core_metadata::llm::tests::a_published_version_is_immutable"
-  notes: "Built: llm-models save rules and credential binding; not built: PAT consent, in-use guards; see spec section 9."
+    - "kn-core:authz_it::llm::a_call_answers_and_is_recorded"
+  notes: "Built: llm-models save rules, credential binding, PAT consent, in-use guards, audit, seeded pages; see spec section 9."
 
 - id: core.flows.llm-prompts
   name: "LLM step (prompts)"
@@ -10173,4 +10133,5 @@
   tests:
     - "kn-core:core_llm::template::tests::grammar_vectors"
     - "kn-core:core_metadata::llm::tests::a_published_version_is_immutable"
+    - "kn-core:authz_it::llm::a_call_answers_and_is_recorded"
   notes: "Built: immutable numbered versions and publish checks; not built: flow-save check of a literal reference and promptTooLarge; see spec section 9."

@@ -32,3 +32,16 @@ Set `llm.replay.mode` to `record` for the failing run, then `replay`: a call who
 
 `llm.calls.record-content` is `none`, `output` (default) or `full`; `full` stores the rendered
 messages and is for debugging only.
+
+## Audit and retention
+
+`llm.call` (one per settled call, details: model, prompt, status, tokens, cost; never content) and
+`llm-model.changed` (created, updated, deleted) are ordinary audit events. `core.llm-calls.retention`
+(scheduled daily) deletes settled call rows and recordings older than `llm.calls.keep-days`; a `STARTED`
+row is kept.
+
+## Who may change a model
+
+A model names a destination and the credential sent there. A PAT may create or repoint one only when the
+tenant allows destructive PAT writes (`config.apply.destructive-by-pat`); otherwise
+`403 DESTRUCTIVE_NEEDS_SESSION`. A host or credential a model names cannot be deleted (`409 IN_USE`).
