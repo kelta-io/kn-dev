@@ -2275,6 +2275,8 @@ mod tests {
                 "connected-app.grants-revoked",
                 "consent.withdrawn",
                 "federated-identity.unlinked",
+                "impersonation.started",
+                "impersonation.ended",
                 "federation.backchannel-logout"
             ]
         );
