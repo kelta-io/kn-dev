@@ -20,6 +20,7 @@ pub mod deliveries;
 pub mod ops;
 pub mod plan;
 pub mod receipts;
+pub mod retention;
 pub mod store;
 
 use std::collections::BTreeMap;

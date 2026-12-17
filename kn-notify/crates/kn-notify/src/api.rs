@@ -719,12 +719,15 @@ pub fn modules(state: Arc<Api>) -> Routes {
         .get(HEALTH_PATH, module_health)
         .post(tools::PATH, action_email)
         .post(JOB_PATH, job_retention)
+        .post(INBOX_JOB_PATH, job_inbox_retention)
+        .post(DELIVERIES_JOB_PATH, job_deliveries_retention)
         .post(ports::PATH, port_send)
         .post(ports::STATUSES_PATH, port_statuses)
         .post(notifications::ops::ACTION_PATH, action_notify)
         .post(ports::NOTIFY_PATH, port_notify)
         .post(ports::REPORT_PATH, port_report)
         .post(CREDENTIAL_TEST_PATH, credential_test)
+        .post(FCM_CREDENTIAL_TEST_PATH, fcm_credential_test)
         .with_state(state)
 }
 /// The health check (spec p4/04 C30's answer).
@@ -733,6 +736,13 @@ pub const HEALTH_PATH: &str = "/modules/kn-notify/health";
 pub const JOB_PATH: &str = "/modules/kn-notify/jobs/email-log.retention";
 /// The `smtp-login` credential test (kn-dev spec p4/07 C23), a platform-scope call.
 pub const CREDENTIAL_TEST_PATH: &str = "/modules/kn-notify/credential-tests/smtp-login";
+/// The native job `inbox.retention` (kn-dev spec p10/13 R34).
+pub const INBOX_JOB_PATH: &str = "/modules/kn-notify/jobs/inbox.retention";
+/// The native job `deliveries.retention` (kn-dev spec p10/13 R48).
+pub const DELIVERIES_JOB_PATH: &str = "/modules/kn-notify/jobs/deliveries.retention";
+/// The `fcm-service-account` credential test (kn-dev spec p10/13 R40), a platform-scope call.
+pub const FCM_CREDENTIAL_TEST_PATH: &str =
+    "/modules/kn-notify/credential-tests/fcm-service-account";
 /// The job's key in the manifest.
 pub const JOB_KEY: &str = "email-log.retention";
 /// The internal listener's router: the module protocol. The process supplies readiness, health
@@ -742,6 +752,11 @@ pub fn modules_router(state: Arc<Api>) -> axum::Router {
         .route(HEALTH_PATH, axum::routing::get(module_health))
         .route(tools::PATH, axum::routing::post(action_email))
         .route(JOB_PATH, axum::routing::post(job_retention))
+        .route(INBOX_JOB_PATH, axum::routing::post(job_inbox_retention))
+        .route(
+            DELIVERIES_JOB_PATH,
+            axum::routing::post(job_deliveries_retention),
+        )
         .route(ports::PATH, axum::routing::post(port_send))
         .route(ports::STATUSES_PATH, axum::routing::post(port_statuses))
         .route(
@@ -751,6 +766,10 @@ pub fn modules_router(state: Arc<Api>) -> axum::Router {
         .route(ports::NOTIFY_PATH, axum::routing::post(port_notify))
         .route(ports::REPORT_PATH, axum::routing::post(port_report))
         .route(CREDENTIAL_TEST_PATH, axum::routing::post(credential_test))
+        .route(
+            FCM_CREDENTIAL_TEST_PATH,
+            axum::routing::post(fcm_credential_test),
+        )
         .with_state(state)
 }
 async fn list(
@@ -1215,6 +1234,91 @@ async fn job_retention(State(api): State<Arc<Api>>, request: Request) -> Respons
         Err(failure) => internal_error(&context, failure),
     }
 }
+/// The job `inbox.retention` (kn-dev spec p10/13 R34): as `email-log.retention`.
+async fn job_inbox_retention(State(api): State<Arc<Api>>, request: Request) -> Response {
+    channel_retention(api, request, notifications::retention::Kind::Inbox).await
+}
+/// The job `deliveries.retention` (kn-dev spec p10/13 R48): as `email-log.retention`.
+async fn job_deliveries_retention(State(api): State<Arc<Api>>, request: Request) -> Response {
+    channel_retention(api, request, notifications::retention::Kind::Deliveries).await
+}
+async fn channel_retention(
+    api: Arc<Api>,
+    request: Request,
+    kind: notifications::retention::Kind,
+) -> Response {
+    let (parts, bytes, call) = match api.module_call(request).await {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
+    let context = context(&parts, "");
+    let idempotency_key = call.idempotency_key.clone();
+    let Some((tenant, _)) = tenant_of(call) else {
+        return module_calls::Refused::Unauthorized.into_response();
+    };
+    let result = async {
+        let invalid = || {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "INVALID_PAYLOAD",
+                "The body is not a job-call.v1 request of the retention job",
+            )
+        };
+        let run: JobCall = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+        if run.job != kind.key()
+            || run.timeout_ms == 0
+            || idempotency_key.as_deref() != Some(run.run_id.to_string().as_str())
+        {
+            return Err(invalid());
+        }
+        if run
+            .parameters
+            .as_object()
+            .is_none_or(|members| !members.is_empty())
+        {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "PARAMETERS_INVALID",
+                "The job takes no parameters",
+            )
+            .with_source(Source::Pointer("/parameters".to_owned())));
+        }
+        let platform = api.settings.platform();
+        let typed = TenantId::from_uuid(tenant.id).map_err(|_| unavailable())?;
+        let values = api
+            .settings
+            .tenant(typed)
+            .await
+            .map_err(|_| unavailable())?;
+        let (bounds, per_user) = notifications::retention::bounds(kind, &values, &platform);
+        let summary = tokio::time::timeout(
+            std::time::Duration::from_millis(run.timeout_ms),
+            notifications::retention::sweep(
+                &api.db,
+                &store::scope(typed),
+                kind,
+                bounds,
+                per_user,
+                run.due_at,
+            ),
+        )
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())?;
+        Ok::<_, ApiError>(
+            (
+                StatusCode::OK,
+                axum::Json(json!({"output": notifications::retention::output(&summary)})),
+            )
+                .into_response(),
+        )
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(failure) => internal_error(&context, failure),
+    }
+}
 /// The port `kn-notify.send`'s `send` ([`ports`]): `400` for a body that is not a `port-call.v1`
 /// request of it; `503` past the call's deadline or while a dependency fails; else `200` with
 /// `output` or a named `error`.
@@ -1306,6 +1410,45 @@ async fn credential_test(State(api): State<Arc<Api>>, request: Request) -> Respo
                 .await
             }
         };
+        Ok::<_, ApiError>(
+            (
+                StatusCode::OK,
+                axum::Json(credential_test::answer(code, duration)),
+            )
+                .into_response(),
+        )
+    }
+    .await;
+    let mut response = match result {
+        Ok(response) => response,
+        Err(failure) => internal_error(&context, failure),
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+/// The `fcm-service-account` credential test (kn-dev spec p10/13 R40).
+async fn fcm_credential_test(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, bytes, call) = match api.module_call(request).await {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
+    let context = context(&parts, "");
+    let result = async {
+        let request = credential_test::fcm::parse(&bytes)
+            .map_err(|detail| ApiError::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail))?;
+        drop(bytes);
+        if call.tenant.is_some() {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "INVALID_PAYLOAD",
+                "An fcm-service-account credential is platform scope",
+            ));
+        }
+        let (url, token_url, _) = api.settings.platform().fcm();
+        let client = push::fcm::Client::new(&api.roots).ok_or_else(unavailable)?;
+        let (code, duration) = credential_test::fcm::run(&request, &url, &token_url, &client).await;
         Ok::<_, ApiError>(
             (
                 StatusCode::OK,

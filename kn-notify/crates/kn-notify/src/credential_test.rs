@@ -35,6 +35,8 @@ pub enum Code {
     Rejected,
     /// A tenant relay's port or address is not allowed (kn-dev spec p5/12 C5, C6).
     DestinationBlocked,
+    /// Accepted without the access the type needs (FCM `403`).
+    InsufficientAccess,
     /// Any other answer.
     UnexpectedAnswer,
 }
@@ -49,6 +51,7 @@ impl Code {
             Self::TlsFailed => "TLS_FAILED",
             Self::Rejected => "REJECTED",
             Self::DestinationBlocked => "DESTINATION_BLOCKED",
+            Self::InsufficientAccess => "INSUFFICIENT_ACCESS",
             Self::UnexpectedAnswer => "UNEXPECTED_ANSWER",
         }
     }
@@ -181,3 +184,163 @@ pub fn answer(code: Code, duration: Duration) -> serde_json::Value {
 
 #[cfg(test)]
 mod it;
+
+/// The `fcm-service-account` credential test (kn-dev spec p10/13 R40, p4/07 C23): exchanges a
+/// token with the service account, then sends a `validate_only` message to a token that is not
+/// one, so FCM validates the credential's access without delivering anything. Neither the
+/// request, the token nor FCM's reply text is logged, stored or answered.
+pub mod fcm {
+    use super::{Code, TIMEOUT_MS};
+    use crate::push::fcm::{Account, Client, Outcome, Parts, message};
+    use kn_config::Secret;
+    use serde::Deserialize;
+    use std::time::{Duration, Instant};
+
+    /// A parsed test request. No Debug: it holds the private key.
+    pub struct Request {
+        account: Account,
+        /// The whole test's deadline.
+        pub timeout: Duration,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Body {
+        credential_type: String,
+        properties: Properties,
+        secret: SecretBody,
+        timeout_ms: u64,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Properties {
+        project_id: String,
+        client_email: String,
+        #[serde(default, rename = "appId")]
+        _app_id: Option<String>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct SecretBody {
+        #[serde(deserialize_with = "super::secret")]
+        private_key: Secret<String>,
+    }
+
+    /// Parses the request. A refusal is a static reason: never a value or a parser message.
+    pub fn parse(bytes: &[u8]) -> Result<Request, &'static str> {
+        let body: Body =
+            serde_json::from_slice(bytes).map_err(|_| "The credential test request is invalid")?;
+        if body.credential_type != crate::credential_types::FCM_SERVICE_ACCOUNT {
+            return Err("Only fcm-service-account credentials are tested here");
+        }
+        if !TIMEOUT_MS.contains(&body.timeout_ms) {
+            return Err("timeoutMs must be from 1000 to 30000");
+        }
+        let account = Account::new(
+            body.properties.project_id,
+            body.properties.client_email,
+            &body.secret.private_key,
+        )
+        .ok_or("The credential's properties or secret are invalid")?;
+        Ok(Request {
+            account,
+            timeout: Duration::from_millis(body.timeout_ms),
+        })
+    }
+
+    /// The code an FCM answer to the validate-only send means (R40).
+    pub fn code_of(outcome: Outcome) -> Code {
+        match outcome {
+            Outcome::Delivered | Outcome::Unregistered => Code::Ok,
+            Outcome::TokenRefused => Code::InsufficientAccess,
+            Outcome::Temporary => Code::Unreachable,
+            Outcome::Rejected => Code::UnexpectedAnswer,
+        }
+    }
+
+    /// Runs the test against `fcm_url` and `token_url` (the platform's settings).
+    pub async fn run(
+        request: &Request,
+        fcm_url: &str,
+        token_url: &str,
+        client: &Client,
+    ) -> (Code, Duration) {
+        let started = Instant::now();
+        let code = async {
+            let access = match client
+                .exchange(
+                    "credential-test",
+                    &request.account,
+                    token_url,
+                    request.timeout,
+                )
+                .await
+            {
+                Ok(access) => access,
+                Err(Outcome::Rejected | Outcome::TokenRefused) => return Code::Rejected,
+                Err(_) => return Code::Unreachable,
+            };
+            client.drop_token("credential-test");
+            let params = serde_json::json!({});
+            let probe = message(
+                &Parts {
+                    title: "test",
+                    body: "test",
+                    template_key: "credential.test",
+                    workspace: "",
+                    notification_id: uuid::Uuid::nil(),
+                    route: "",
+                    params: &params,
+                    collapse_key: None,
+                },
+                "credential-test-not-a-device-token",
+                true,
+            );
+            let (outcome, _) = client
+                .send(
+                    fcm_url,
+                    &request.account.project_id,
+                    &access,
+                    &probe,
+                    request.timeout,
+                )
+                .await;
+            code_of(outcome)
+        };
+        let code = tokio::time::timeout(request.timeout, code)
+            .await
+            .unwrap_or(Code::Timeout);
+        (code, started.elapsed())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// R40: only the type, the shape and the deadline pass; the answers map to codes.
+        #[test]
+        fn requests_and_answers() {
+            assert!(parse(b"{}").is_err());
+            let wrong = br#"{"credentialType":"smtp-login","properties":{"projectId":"p","clientEmail":"a@b"},"secret":{"privateKey":"x"},"timeoutMs":5000}"#;
+            assert_eq!(
+                parse(wrong).err(),
+                Some("Only fcm-service-account credentials are tested here")
+            );
+            let slow = br#"{"credentialType":"fcm-service-account","properties":{"projectId":"p","clientEmail":"a@b"},"secret":{"privateKey":"x"},"timeoutMs":50}"#;
+            assert_eq!(
+                parse(slow).err(),
+                Some("timeoutMs must be from 1000 to 30000")
+            );
+            let bad_key = br#"{"credentialType":"fcm-service-account","properties":{"projectId":"p","clientEmail":"a@b"},"secret":{"privateKey":"x"},"timeoutMs":5000}"#;
+            assert_eq!(
+                parse(bad_key).err(),
+                Some("The credential's properties or secret are invalid")
+            );
+            assert_eq!(code_of(Outcome::Unregistered), Code::Ok);
+            assert_eq!(code_of(Outcome::Delivered), Code::Ok);
+            assert_eq!(code_of(Outcome::TokenRefused), Code::InsufficientAccess);
+            assert_eq!(code_of(Outcome::Temporary), Code::Unreachable);
+            assert_eq!(code_of(Outcome::Rejected), Code::UnexpectedAnswer);
+        }
+    }
+}
