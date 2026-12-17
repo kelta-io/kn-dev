@@ -262,7 +262,7 @@ async fn decide(
     }
     // (4) The target.
     let not_found = || ApiError::not_found("No such user");
-    let target_row: Option<(String, String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+    let target_row: Option<TargetRow> = sqlx::query_as(
         "SELECT status, user_type, email, first_name, last_name FROM platform_user \
          WHERE tenant_id = $1 AND id = $2",
     )
@@ -367,3 +367,6 @@ async fn decide(
         "mode": body.mode.as_str(),
     }))
 }
+
+/// The target's `status, user_type, email, first_name, last_name`.
+type TargetRow = (String, String, Option<String>, Option<String>, Option<String>);

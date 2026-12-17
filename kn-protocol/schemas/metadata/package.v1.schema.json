@@ -40698,6 +40698,30 @@
         {
           "category": "User & Group Management",
           "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Open a read-only support session as another user of the tenant within your org-tree reach (kn-dev spec p10/14 R38). Admin-grade: you see exactly what that user sees; the tenant must turn the feature on.",
+          "displayName": "Impersonate Users (Read Only)",
+          "name": "IMPERSONATE_USERS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 50
+        },
+        {
+          "category": "User & Group Management",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Also open a read-write support session as another user (kn-dev spec p10/14 R38). Admin-grade: writes are the target's, with you named as the one who made them.",
+          "displayName": "Impersonate Users (Read and Write)",
+          "name": "IMPERSONATE_USERS_WRITE",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": true,
+          "sortOrder": 55
+        },
+        {
+          "category": "User & Group Management",
+          "dataActions": [],
           "delegationGrantable": true,
           "description": "Create and manage public and private groups",
           "displayName": "Manage Groups",
@@ -44451,6 +44475,24 @@
             "ref": "core.erasure"
           },
           "title": "Erasure and retention"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "The tombstones of what was erased, ids and field names only",
+          "enabled": true,
+          "icon": "eraser",
+          "name": "core.erasure-tombstones",
+          "path": "/erasure/tombstones",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 37,
+          "target": {
+            "kind": "view",
+            "ref": "core.erasure-tombstones"
+          },
+          "title": "Erasure tombstones"
         },
         {
           "area": "setup",
@@ -64745,10 +64787,6 @@
                     {
                       "label": "Erasure rules",
                       "value": "rules"
-                    },
-                    {
-                      "label": "Tombstones",
-                      "value": "tombstones"
                     }
                   ]
                 },
@@ -64913,41 +64951,6 @@
                       "slots": {},
                       "type": "kn.record-list"
                     }
-                  ],
-                  "tab5": [
-                    {
-                      "componentVersion": "1.7.0",
-                      "events": {},
-                      "id": "tombstones",
-                      "kind": "component",
-                      "props": {
-                        "collection": "erasure-tombstones",
-                        "columnLayout": [
-                          {
-                            "field": "collection"
-                          },
-                          {
-                            "field": "mode"
-                          },
-                          {
-                            "field": "erasedAt"
-                          },
-                          {
-                            "field": "request"
-                          },
-                          {
-                            "field": "policy"
-                          }
-                        ],
-                        "defaultSort": "-erasedAt",
-                        "routes": {
-                          "list": "core.erasure"
-                        },
-                        "title": "Erasure tombstones (ids and field names only)"
-                      },
-                      "slots": {},
-                      "type": "kn.record-list"
-                    }
                   ]
                 },
                 "type": "kn.setup-tabs"
@@ -64960,6 +64963,56 @@
           "description": "Erasure requests, legal holds, retention policies, erasure rules and the tombstones of what was erased (kn-dev spec p10/08).",
           "displayName": "Erasure and retention",
           "name": "core.erasure",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.7.0",
+                "events": {},
+                "id": "tombstones",
+                "kind": "component",
+                "props": {
+                  "collection": "erasure-tombstones",
+                  "columnLayout": [
+                    {
+                      "field": "collection"
+                    },
+                    {
+                      "field": "mode"
+                    },
+                    {
+                      "field": "erasedAt"
+                    },
+                    {
+                      "field": "request"
+                    },
+                    {
+                      "field": "policy"
+                    }
+                  ],
+                  "defaultSort": "-erasedAt",
+                  "routes": {
+                    "list": "core.erasure-tombstones"
+                  },
+                  "title": "Erasure tombstones (ids and field names only)"
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The tombstones of what was erased: ids and field names only (kn-dev spec p10/08 R16).",
+          "displayName": "Erasure tombstones",
+          "name": "core.erasure-tombstones",
           "published": true,
           "systemView": true
         },
@@ -91118,11 +91171,11 @@
           "allowedScopes": [
             "platform"
           ],
-          "category": "core",
+          "category": "api",
           "default": 8388608,
           "description": "The most bytes GET /api/openapi.json may answer; past it 413 OPENAPI_TOO_LARGE with a hint to request one collection with ?collection=<name> (Kn-dev spec p10/15 R23).",
           "exposure": "platform",
-          "key": "core.openapi.max-bytes",
+          "key": "api.openapi-max-bytes",
           "label": "Tenant OpenAPI document cap",
           "schema": {
             "maximum": 33554432,

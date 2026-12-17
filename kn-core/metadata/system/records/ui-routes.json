@@ -2409,6 +2409,24 @@
       "setupCategory": "administration"
     },
     {
+      "name": "core.erasure-tombstones",
+      "path": "/erasure/tombstones",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.erasure-tombstones"
+      },
+      "title": "Erasure tombstones",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 37,
+      "description": "The tombstones of what was erased, ids and field names only",
+      "icon": "eraser"
+    },
+    {
       "name": "core.legal-holds.new",
       "path": "/erasure/holds/new",
       "area": "setup",

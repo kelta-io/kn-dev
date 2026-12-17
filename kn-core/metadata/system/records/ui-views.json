@@ -7283,10 +7283,6 @@
                 {
                   "label": "Erasure rules",
                   "value": "rules"
-                },
-                {
-                  "label": "Tombstones",
-                  "value": "tombstones"
                 }
               ]
             },
@@ -7451,43 +7447,58 @@
                   "slots": {},
                   "events": {}
                 }
-              ],
-              "tab5": [
-                {
-                  "kind": "component",
-                  "id": "tombstones",
-                  "type": "kn.record-list",
-                  "componentVersion": "1.7.0",
-                  "props": {
-                    "collection": "erasure-tombstones",
-                    "title": "Erasure tombstones (ids and field names only)",
-                    "routes": {
-                      "list": "core.erasure"
-                    },
-                    "columnLayout": [
-                      {
-                        "field": "collection"
-                      },
-                      {
-                        "field": "mode"
-                      },
-                      {
-                        "field": "erasedAt"
-                      },
-                      {
-                        "field": "request"
-                      },
-                      {
-                        "field": "policy"
-                      }
-                    ],
-                    "defaultSort": "-erasedAt"
-                  },
-                  "slots": {},
-                  "events": {}
-                }
               ]
             },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.erasure-tombstones",
+      "displayName": "Erasure tombstones",
+      "description": "The tombstones of what was erased: ids and field names only (kn-dev spec p10/08 R16).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tombstones",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "erasure-tombstones",
+              "title": "Erasure tombstones (ids and field names only)",
+              "routes": {
+                "list": "core.erasure-tombstones"
+              },
+              "columnLayout": [
+                {
+                  "field": "collection"
+                },
+                {
+                  "field": "mode"
+                },
+                {
+                  "field": "erasedAt"
+                },
+                {
+                  "field": "request"
+                },
+                {
+                  "field": "policy"
+                }
+              ],
+              "defaultSort": "-erasedAt"
+            },
+            "slots": {},
             "events": {}
           }
         ]

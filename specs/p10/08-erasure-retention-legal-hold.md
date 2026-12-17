@@ -373,5 +373,6 @@ erases data for good, so it waits for Craig's review (CLAUDE.md rule 10).
   a write the root binding already keeps checks on. Recorded in `scans::ROOT_BINDINGS` as a
   background job.
 - **Shell.** Seeded data, no code: the route `core.erasure` (setup, `VIEW_SETUP`) with tabs for
-  requests, holds, policies, rules and tombstones, and the form, detail and config-editor views its
+  requests, holds, policies and rules (`kn.setup-tabs` holds at most 4), the route
+  `core.erasure-tombstones` for the tombstones, and the form, detail and config-editor views its
   rows open.

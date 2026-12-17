@@ -75,7 +75,7 @@ async fn two_pods_share_one_window(pool: PgPoolOptions, connect: PgConnectOption
     let caps = limits(Some(3), None);
     let mut handles = Vec::new();
     for _ in 0..2 {
-        let (db, scope, caps) = (stack.db.clone(), stack.a.clone(), caps.clone());
+        let (db, scope, caps) = (stack.db.clone(), stack.a.clone(), caps);
         handles.push(tokio::spawn(async move {
             let mut counted = 0;
             for _ in 0..3 {

@@ -844,6 +844,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/api_calls/caller.rs",
             // Kn-dev spec p10/15 R13, R17: core's view of the connected apps (active, realtime,
             // per-minute budget) loaded for the config registry; no record field is served.
+            // Kn-dev spec p10/15 R9, R10: a connected app's redirect origins and the tenant's
+            // effective CORS patterns, read for the item's `meta.warnings`; no record field.
+            "kn-core/src/app_origin_warnings.rs",
             "kn-core/src/app_registry.rs",
             "kn-core/src/audit/capacity.rs",
             "kn-core/src/audit/intake.rs",
