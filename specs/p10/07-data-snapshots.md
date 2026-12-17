@@ -251,7 +251,7 @@ The two items the spec left "to confirm", and what the build did differently fro
   transaction's reach; retention runs bound to the root, so it sees all.
 - **Event category.** The three `data-snapshot.*` events are in category `record`, not `data`, which
   the audit catalog does not have; `snapshot-spec.changed` is `config` as written.
-- **`specVersion`** is stored NULL: no config-history version is captured with the spec yet (R30).
+- **`specVersion`** pins the latest config-history version visible to the capture's read transaction (R30). Snapshots captured before this change keep their stored NULL.
 - **`fieldsOmitted`** lists only the sparse fields a selector named and the caller could not read; a
   field outside a selector's own `fields` is not listed as omitted.
 - **Setting context.** Settings resolve against the tenant view (no caller profile, user or
@@ -270,6 +270,5 @@ The two items the spec left "to confirm", and what the build did differently fro
   record and field checks (R16 row visibility, R17 content, `404` or `403 SNAPSHOT_CONTENT_WITHHELD`),
   before any render. A repeated idempotency key naming another snapshot is `IDEMPOTENCY_KEY_REUSED`.
   The flow tool `document.generate` takes no snapshot.
-- **R30, `specVersion`.** Not recorded: the config history version of a spec is not read at capture.
-  The test `a_changed_spec_leaves_a_stored_snapshot_alone` pins the part that matters: a spec change
-  leaves stored snapshots alone.
+- **R30, `specVersion`.** A capture stores the version read alongside its spec. The API acceptance
+  case captures before and after an update and checks that the earlier snapshot keeps its version.

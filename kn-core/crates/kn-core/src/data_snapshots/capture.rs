@@ -537,7 +537,7 @@ pub(crate) async fn prepare(
     let snap = Snap {
         id: Uuid::now_v7(),
         spec: row.name.clone(),
-        spec_version: None,
+        spec_version: row.version,
         label: body.label,
         parameters: Value::Object(body.params),
         algorithm: core_metadata::snapshots::ALGORITHM.to_owned(),

@@ -14,6 +14,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import {
   call,
+  resourceOf,
   createNamedCollection,
   createRecord,
   deleteCollection,
@@ -61,9 +62,18 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     return result;
   }
 
-  async function capture(request: APIRequestContext, name: string, params: Record<string, unknown> = {}) {
+  async function capture(
+    request: APIRequestContext,
+    name: string,
+    params: Record<string, unknown> = {},
+    subject?: { type: string; id: string },
+  ) {
     const result = await call(request, tenantA, 'POST', SNAPSHOTS, {
-      body: { data: { type: 'data-snapshots', attributes: { spec: name, params } } },
+      body: { data: {
+        type: 'data-snapshots',
+        attributes: { spec: name, params },
+        ...(subject ? { relationships: { subject: { data: subject } } } : {}),
+      } },
     });
     if (result.status === 201) snapshots.push(idOf(result));
     return result;
@@ -138,6 +148,56 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     const second = await capture(request, name);
     const pair = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/_diff?withSnapshot=${idOf(second)}`);
     expect(metaOf(pair).identical, show(pair)).toBe(false);
+  });
+
+  test('a capture pins the config version used even after the spec changes', async ({ request }) => {
+    const { collection, record } = await invoices(request);
+    const name = uniqueName('acc-spec').replace(/_/g, '-');
+    const made = await spec(request, { name, records: [{ collection: collection.name, id: record.id }] });
+    expect(made.status, show(made)).toBe(201);
+
+    const first = await capture(request, name);
+    expect(first.status, show(first)).toBe(201);
+    expect(resourceOf(first).attributes.specVersion).toBe(1);
+
+    const id = idOf(made);
+    const patched = await call(request, tenantA, 'PATCH', `${SPECS}/${id}`, {
+      body: { data: { type: 'snapshot-specs', id, attributes: { retainDays: 5 } } },
+    });
+    expect(patched.status, show(patched)).toBe(200);
+    const second = await capture(request, name);
+    expect(second.status, show(second)).toBe(201);
+    expect(resourceOf(second).attributes.specVersion).toBe(2);
+    const stored = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${idOf(first)}`);
+    expect(stored.status, show(stored)).toBe(200);
+    expect(resourceOf(stored).attributes.specVersion).toBe(1);
+  });
+
+  test('a wire subject filter matches only that subject on every page', async ({ request }) => {
+    const { collection, record } = await invoices(request);
+    const other = await createRecord(request, tenantA, collection.name, { number: '2026-2' });
+    const name = uniqueName('acc-spec').replace(/_/g, '-');
+    const made = await spec(request, { name, records: [{ collection: collection.name, id: record.id }] });
+    expect(made.status, show(made)).toBe(201);
+
+    const first = await capture(request, name, {}, { type: collection.name, id: record.id });
+    const unrelated = await capture(request, name, {}, { type: collection.name, id: other.id });
+    const last = await capture(request, name, {}, { type: collection.name, id: record.id });
+    for (const result of [first, unrelated, last]) expect(result.status, show(result)).toBe(201);
+
+    const filter = `filter[spec]=${name}&filter[subjectType]=${collection.name}&filter[subject]`;
+    const page = await call(request, tenantA, 'GET', `${SNAPSHOTS}?${filter}=${record.id}&page[size]=1`);
+    expect(page.status, show(page)).toBe(200);
+    expect(page.body.data).toEqual([expect.objectContaining({ id: idOf(last) })]);
+    const next = (page.body.links as { next: string }).next;
+    const following = await call(request, tenantA, 'GET', next.slice(next.indexOf('/api/')));
+    expect(following.status, show(following)).toBe(200);
+    expect(following.body.data).toEqual([expect.objectContaining({ id: idOf(first) })]);
+    expect((following.body.links as { next?: string }).next).toBeUndefined();
+
+    const wrongPrefix = `usr_${record.id.slice(4)}`;
+    const invalid = await call(request, tenantA, 'GET', `${SNAPSHOTS}?${filter}=${wrongPrefix}`);
+    expectError(invalid, 400, 'INVALID_QUERY');
   });
 
   test('the audit event names the digest and no values', async ({ request }) => {

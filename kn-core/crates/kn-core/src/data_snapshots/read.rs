@@ -357,8 +357,36 @@ pub(crate) async fn list(
             spec: param(&pairs, "filter[spec]").map(str::to_owned),
             digest: param(&pairs, "filter[digest]").map(str::to_owned),
             subject: match (param(&pairs, "filter[subjectType]"), param(&pairs, "filter[subject]")) {
-                (Some(c), Some(id)) => id.parse::<Uuid>().ok().map(|id| (c.to_owned(), id)),
-                _ => None,
+                (Some(collection), Some(id)) => {
+                    let stored = state
+                        .records
+                        .stored_id(collection, id)
+                        .or_else(|| Uuid::try_parse(id).ok());
+                    let id = stored.ok_or_else(|| {
+                        ApiError::of(
+                            kn_jsonapi::ErrorObject::new(
+                                StatusCode::BAD_REQUEST,
+                                kn_jsonapi::INVALID_QUERY,
+                                "Invalid subject id",
+                            )
+                            .with_source(kn_jsonapi::Source::Parameter("filter[subject]".into())),
+                        )
+                    })?;
+                    Some((collection.to_owned(), id))
+                }
+                (None, None) => None,
+                (None, Some(_)) => {
+                    return Err(ApiError::required_parameter(
+                        "filter[subjectType]",
+                        "The subject type is required",
+                    ));
+                }
+                (Some(_), None) => {
+                    return Err(ApiError::required_parameter(
+                        "filter[subject]",
+                        "The subject id is required",
+                    ));
+                }
             },
             candidates_for: if manager { None } else { opened.user() },
             after: None,
@@ -396,12 +424,13 @@ pub(crate) async fn list(
         let mut links = Map::new();
         links.insert("self".to_owned(), json!(format!("/{slug}/api/data-snapshots")));
         if more && let Some(last) = page.last() {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            query.extend_pairs(pairs.iter().filter(|(name, _)| name.starts_with("filter[")));
+            query.append_pair("page[after]", &last.id.to_string());
+            query.append_pair("page[size]", &size.to_string());
             links.insert(
                 "next".to_owned(),
-                json!(format!(
-                    "/{slug}/api/data-snapshots?page[after]={}&page[size]={size}",
-                    last.id
-                )),
+                json!(format!("/{slug}/api/data-snapshots?{}", query.finish())),
             );
         }
         Ok(json!({"links": links, "data": page.iter().map(|s| super::resource(&slug, s)).collect::<Vec<_>>()}))
