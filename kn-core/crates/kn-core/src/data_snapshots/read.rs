@@ -358,10 +358,7 @@ pub(crate) async fn list(
             digest: param(&pairs, "filter[digest]").map(str::to_owned),
             subject: match (param(&pairs, "filter[subjectType]"), param(&pairs, "filter[subject]")) {
                 (Some(collection), Some(id)) => {
-                    let stored = state
-                        .records
-                        .stored_id(collection, id)
-                        .or_else(|| Uuid::try_parse(id).ok());
+                    let stored = super::subject_id(&state, &mut opened.tx, collection, id).await?;
                     let id = stored.ok_or_else(|| {
                         ApiError::of(
                             kn_jsonapi::ErrorObject::new(

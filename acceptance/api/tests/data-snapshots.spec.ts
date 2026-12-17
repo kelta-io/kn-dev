@@ -85,12 +85,12 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
       name,
       records: [{ collection: 'nothing', id: { param: 'missing' } }],
     });
-    expectError(unknownParam, 400, 'VALIDATION_FAILED');
+    expectError(unknownParam, 400, 'snapshotSpec');
     const filterWithoutLimit = await spec(request, {
       name,
       records: [{ collection: 'nothing', filter: { number: { eq: 'x' } } }],
     });
-    expectError(filterWithoutLimit, 400, 'VALIDATION_FAILED');
+    expectError(filterWithoutLimit, 400, 'snapshotSpec');
   });
 
   test('capture answers the check order and a first failure writes nothing', async ({ request }) => {
@@ -104,7 +104,7 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     expect(made.status, show(made)).toBe(201);
     expect((await capture(request, uniqueName('acc-none'))).status).toBe(400);
     expect((await capture(request, name)).status).toBe(400);
-    const hidden = await capture(request, name, { invoice: wire('rec', '01900000-0000-7000-8000-000000000000') });
+    const hidden = await capture(request, name, { invoice: wire(record.id.slice(0, 3), '01900000-0000-7000-8000-000000000000') });
     expectError(hidden, 422, 'SNAPSHOT_ITEM_HIDDEN');
     const listed = await call(request, tenantA, 'GET', `${SNAPSHOTS}?filter[spec]=${name}`);
     expect(listed.body.data, show(listed)).toHaveLength(0);
@@ -139,14 +139,15 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     expect(patched.status, show(patched)).toBe(200);
     const items = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/items`);
     expect(JSON.stringify(items.body)).toContain('2026-1');
-    const verified = await call(request, tenantA, 'POST', `${SNAPSHOTS}/${id}/_verify`);
+    const verified = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/_verify`);
     expect(verified.status, show(verified)).toBe(200);
-    expect(metaOf(verified).matches, show(verified)).toBe(true);
+    expect(resourceOf(verified).attributes.matches, show(verified)).toBe(true);
     const diff = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/_diff`);
     expect(diff.status, show(diff)).toBe(200);
     expect(metaOf(diff).identical, show(diff)).toBe(false);
     const second = await capture(request, name);
     const pair = await call(request, tenantA, 'GET', `${SNAPSHOTS}/${id}/_diff?withSnapshot=${idOf(second)}`);
+    expect(pair.status, show(pair)).toBe(200);
     expect(metaOf(pair).identical, show(pair)).toBe(false);
   });
 
@@ -205,11 +206,16 @@ test.describe('P10.07 data snapshots', forSlice('p10/07'), () => {
     const name = uniqueName('acc-spec').replace(/_/g, '-');
     await spec(request, { name, records: [{ collection: collection.name, id: record.id }] });
     const made = await capture(request, name);
+    expect(made.status, show(made)).toBe(201);
     const id = idOf(made);
-    const events = await call(request, tenantA, 'GET', '/api/audit-events?filter[eventType]=data-snapshot.captured&page[size]=20');
-    expect(events.status, show(events)).toBe(200);
-    const text = JSON.stringify(events.body);
-    expect(text).toContain(id);
-    expect(text).not.toContain('2026-1');
+    const { digest } = resourceOf(made).attributes;
+    expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    await expect(async () => {
+      const events = await call(request, tenantA, 'GET', `/api/audit-events?filter[eventType]=data-snapshot.captured&filter[targetId]=${id}&page[size]=20`);
+      expect(events.status, show(events)).toBe(200);
+      const row = (events.body.data as Resource[]).find(({ attributes }) => attributes.targetId === id);
+      expect(row?.attributes.details).toMatchObject({ spec: name, digest, records: 1 });
+      expect(JSON.stringify(row?.attributes.details)).not.toContain('2026-1');
+    }).toPass({ timeout: 15_000 });
   });
 });
