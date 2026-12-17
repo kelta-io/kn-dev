@@ -345,7 +345,7 @@ async fn domains_are_root_only(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let binding = kn_service::assertion::Binding {
         node: north,
-        assignment: Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap(),
+        assignment: crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap(),
     };
     let one = format!("{}/{id}", api_path(t, DOMAINS));
     for (method, path, body) in [

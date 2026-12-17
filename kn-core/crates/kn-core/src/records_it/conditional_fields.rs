@@ -105,7 +105,7 @@ async fn flow_write_is_checked(pool: PgPoolOptions, connect: PgConnectOptions) {
     h.system_update(FIELDS, kind, json!({"applicableWhen": "size > 2"}), true)
         .await;
     let created = h.create("gadgets", json!({"name": "a", "size": 5, "kind": "x"})).await;
-    let record_id = Uuid::parse_str(&id(&created)).unwrap();
+    let record_id = crate::testing::parse_any(&id(&created)).unwrap();
 
     let actor = h.actor();
     let open = core_metadata::Admissions::testing_open();

@@ -25,7 +25,7 @@ async fn sent(h: &Harness, run: &str, attributes: Value) -> Value {
 async fn signals(h: &Harness, run: &str) -> Vec<(String, Option<Uuid>)> {
     let mut admin = h.tdb.admin().await;
     sqlx::query_as("SELECT status, delivered_to_id FROM flow_signal WHERE run_id = $1 ORDER BY created_at, id")
-        .bind(Uuid::parse_str(run).unwrap())
+        .bind(crate::testing::parse_any(run).unwrap())
         .fetch_all(&mut admin)
         .await
         .unwrap()
@@ -120,7 +120,7 @@ async fn a_resume_never_runs_before_its_due_time(pool: PgPoolOptions, connect: P
     let mut admin = h.tdb.admin().await;
     let waited: i32 =
         sqlx::query_scalar("SELECT duration_ms FROM flow_run_step WHERE run_id = $1 AND state_name = 'Wait'")
-            .bind(Uuid::parse_str(&run_id).unwrap())
+            .bind(crate::testing::parse_any(&run_id).unwrap())
             .fetch_one(&mut admin)
             .await
             .unwrap();
@@ -228,7 +228,7 @@ async fn a_resume_does_nothing_unless_the_run_waits_on_that_step(pool: PgPoolOpt
             "SELECT org_node_id, org_assignment_id, (extract(epoch FROM bound_at) * 1000000)::bigint \
              FROM flow_run WHERE id = $1",
         )
-        .bind(Uuid::parse_str(&run_id).unwrap())
+        .bind(crate::testing::parse_any(&run_id).unwrap())
         .fetch_one(&mut admin)
         .await
         .unwrap()
@@ -294,7 +294,7 @@ async fn a_resume_keeps_the_pinned_version_and_the_tree_counts(pool: PgPoolOptio
     assert_eq!(ended["stepCount"], 3, "{ended}");
     let mut admin = h.tdb.admin().await;
     let tree: i32 = sqlx::query_scalar("SELECT tree_steps FROM flow_run WHERE id = $1")
-        .bind(Uuid::parse_str(&run_id).unwrap())
+        .bind(crate::testing::parse_any(&run_id).unwrap())
         .fetch_one(&mut admin)
         .await
         .unwrap();
@@ -381,11 +381,11 @@ async fn a_signal_resumes_its_wait_with_the_payload(pool: PgPoolOptions, connect
     let ended = run(&h, &run_id).await;
     assert_eq!(ended["status"], "SUCCEEDED", "{ended}");
     assert_eq!(ended["output"]["answer"], json!({"ok": true}), "{ended}");
-    let wait_step = step_id(&h, Uuid::parse_str(&run_id).unwrap(), "Wait").await;
+    let wait_step = step_id(&h, crate::testing::parse_any(&run_id).unwrap(), "Wait").await;
     assert_eq!(signals(&h, &run_id).await, [("DELIVERED".to_owned(), Some(wait_step))]);
     let mut admin = h.tdb.admin().await;
     let sender: Option<Uuid> = sqlx::query_scalar("SELECT sent_by_id FROM flow_signal WHERE run_id = $1")
-        .bind(Uuid::parse_str(&run_id).unwrap())
+        .bind(crate::testing::parse_any(&run_id).unwrap())
         .fetch_one(&mut admin)
         .await
         .unwrap();
@@ -411,7 +411,7 @@ async fn the_resumed_run_keeps_its_actor(pool: PgPoolOptions, connect: PgConnect
     let other = Uuid::now_v7();
     let mut admin = h.tdb.admin().await;
     sqlx::query("UPDATE flow_run SET actor_id = $2 WHERE id = $1")
-        .bind(Uuid::parse_str(&run_id).unwrap())
+        .bind(crate::testing::parse_any(&run_id).unwrap())
         .bind(other)
         .execute(&mut admin)
         .await
@@ -653,7 +653,7 @@ async fn pending_signals_are_discarded_when_the_run_ends(pool: PgPoolOptions, co
 
     let mut admin = h.tdb.admin().await;
     let signal: Uuid = sqlx::query_scalar("SELECT id FROM flow_signal WHERE run_id = $1")
-        .bind(Uuid::parse_str(&cancelled).unwrap())
+        .bind(crate::testing::parse_any(&cancelled).unwrap())
         .fetch_one(&mut admin)
         .await
         .unwrap();

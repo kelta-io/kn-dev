@@ -445,7 +445,7 @@ async fn no_generic_read_selects_credential_secret(pool: PgPoolOptions, connect:
     )
     .bind(Uuid::now_v7())
     .bind(h.b.uuid())
-    .bind(Uuid::parse_str(&id).unwrap())
+    .bind(crate::testing::parse_any(&id).unwrap())
     .execute(&mut admin)
     .await
     .unwrap();

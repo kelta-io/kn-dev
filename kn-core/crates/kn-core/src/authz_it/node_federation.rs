@@ -79,7 +79,7 @@ impl Harness {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()
+        crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()
     }
 
     /// An email domain of `tenant` at `node` in `status`, written as the platform (its proof is

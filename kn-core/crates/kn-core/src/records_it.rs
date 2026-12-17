@@ -94,19 +94,7 @@ fn platform_setting(key: &str, value: &str) -> String {
     )
 }
 
-/// A wire id prefix for a collection a test defines (kn-dev spec p10/09 R7: required on create):
-/// `x` and two letters taken from the name's hash, so test collections never meet a system prefix
-/// (none begins with `x`).
-pub(crate) fn test_prefix(name: &str) -> String {
-    let hash = name.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ u32::from(b));
-    let letter = |n: u32| char::from(b'a' + (n % 26) as u8);
-    format!("x{}{}", letter(hash), letter(hash / 26))
-}
-
-/// The stored UUID of a wire id a response served (tests write SQL by it).
-pub(crate) fn bare(wire: &str) -> Uuid {
-    kn_wire_id::decode(wire).unwrap().1
-}
+pub(crate) use crate::testing::{bare, test_prefix};
 
 fn record(value: Value) -> Record {
     match value {
@@ -116,7 +104,7 @@ fn record(value: Value) -> Record {
 }
 
 fn id_of(record: &Record) -> Uuid {
-    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(record["id"].as_str().unwrap()).unwrap()
 }
 
 fn code(body: &Value) -> &str {
@@ -560,6 +548,8 @@ impl Harness {
         let state = RecordsState::new(gate, engine.clone(), db.clone(), settings.clone(), dispatcher.clone());
         let limit = crate::settings::body_limit(&settings, &tenants);
         let server = Server::start(state, settings.clone(), limit).await;
+        crate::testing::learn("usr", admin);
+        crate::testing::learn("org", scope.id().as_uuid());
         Self {
             tdb,
             db,
@@ -640,7 +630,9 @@ impl Harness {
             .unwrap();
         let pending = std::mem::take(&mut defined.pending);
         self.commit(tx, pending, echo).await;
-        id_of(&defined.collection)
+        let id = id_of(&defined.collection);
+        crate::testing::learn("col", id);
+        id
     }
 
     /// A system record of `kind` written through the pipeline, committed without the echo.
@@ -712,7 +704,11 @@ impl Harness {
     ) -> reqwest::Response {
         // Kn-dev spec p10/09 R44: a test names a record by the UUID it holds; the routes take the
         // wire id, so a bare UUID in the path or a linkage is written as one here.
-        let rest = &if wired { self.wired_path(rest) } else { rest.to_owned() };
+        let rest = &if wired {
+            self.wired_path(&crate::testing::rewire(rest))
+        } else {
+            rest.to_owned()
+        };
         let body = body.map(|b| {
             let b = identified(&method, rest, b);
             if wired { self.wired_body(&b) } else { b }
@@ -758,36 +754,26 @@ impl Harness {
         }
     }
 
-    /// A body whose resource id and linkage ids are bare UUIDs, written as wire ids.
+    /// A body whose identifiers (`{"type", "id"}`, at any depth) carry bare UUIDs, written as wire ids.
     fn wired_body(&self, body: &str) -> String {
+        fn walk(this: &Harness, value: &mut Value) {
+            match value {
+                Value::Object(object) => {
+                    if let (Some(Value::String(kind)), Some(Value::String(id))) = (object.get("type"), object.get("id"))
+                    {
+                        let wired = this.wire(kind, id);
+                        object.insert("id".into(), Value::String(wired));
+                    }
+                    object.values_mut().for_each(|v| walk(this, v));
+                }
+                Value::Array(items) => items.iter_mut().for_each(|v| walk(this, v)),
+                _ => {}
+            }
+        }
         let Ok(mut document) = serde_json::from_str::<Value>(body) else {
             return body.to_owned();
         };
-        let identifier = |this: &Self, value: &mut Value| {
-            if let Value::Object(object) = value
-                && let (Some(Value::String(kind)), Some(Value::String(id))) = (object.get("type"), object.get("id"))
-            {
-                let wired = this.wire(kind, id);
-                object.insert("id".into(), Value::String(wired));
-            }
-        };
-        if let Some(Value::Object(data)) = document.get_mut("data") {
-            identifier(self, &mut Value::Object(data.clone()));
-            if let (Some(Value::String(kind)), Some(Value::String(id))) =
-                (data.get("type").cloned(), data.get("id").cloned())
-            {
-                data.insert("id".into(), Value::String(self.wire(&kind, &id)));
-            }
-            if let Some(Value::Object(relationships)) = data.get_mut("relationships") {
-                for relationship in relationships.values_mut() {
-                    match relationship.get_mut("data") {
-                        Some(Value::Array(items)) => items.iter_mut().for_each(|item| identifier(self, item)),
-                        Some(item) => identifier(self, item),
-                        None => {}
-                    }
-                }
-            }
-        }
+        walk(self, &mut document);
         document.to_string()
     }
 
@@ -810,7 +796,7 @@ impl Harness {
         } else {
             &[]
         };
-        read(self.send_with(false, method, rest, text.as_deref(), headers).await).await
+        read_wire(self.send_with(false, method, rest, text.as_deref(), headers).await).await
     }
 
     async fn create(&self, collection: &str, attributes: Value) -> Value {
@@ -853,6 +839,13 @@ impl Harness {
 }
 
 async fn read(response: reqwest::Response) -> (StatusCode, Value) {
+    let (status, mut body) = read_wire(response).await;
+    crate::testing::unwire_value(&mut body);
+    (status, body)
+}
+
+/// [`read`] with the wire ids as served.
+async fn read_wire(response: reqwest::Response) -> (StatusCode, Value) {
     let status = response.status();
     let bytes = response.bytes().await.unwrap();
     let body = if bytes.is_empty() {
@@ -1040,7 +1033,9 @@ async fn collection_without_fields_serves_crud(pool: PgPoolOptions, connect: PgC
         .call(
             Method::POST,
             "collections",
-            Some(document(json!({"name": "bare", "displayName": "Bare"}))),
+            Some(document(
+                json!({"name": "bare", "idPrefix": "bre", "displayName": "Bare"}),
+            )),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");

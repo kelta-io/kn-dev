@@ -88,7 +88,12 @@ pub enum Asked {
 pub fn parse(params: &[(String, String)]) -> Result<Asked, ApiError> {
     let (mut one, mut parent, mut number, mut size) = (None, None, None, None);
     for (key, value) in params {
-        let id = || Uuid::parse_str(value).map_err(|_| invalid(key, format!("{key} is a node id")));
+        // Kn-dev spec p10/09 R23: a node id is the wire id `org_…`.
+        let id = || {
+            kn_wire_id::Prefix::parse("org")
+                .and_then(|org| kn_wire_id::decode_as(org, value).ok())
+                .ok_or_else(|| invalid(key, format!("{key} is a node id (org_…)")))
+        };
         match key.as_str() {
             "filter[orgNode][eq]" => one = Some(id()?),
             "filter[parent][eq]" => parent = Some(id()?),

@@ -76,7 +76,7 @@ fn record(value: Value) -> Record {
 }
 
 fn id_of(record: &Record) -> Uuid {
-    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(record["id"].as_str().unwrap()).unwrap()
 }
 
 async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &'static str) -> T {
@@ -367,6 +367,8 @@ impl Harness {
         user: Option<Uuid>,
         body: Option<Value>,
     ) -> reqwest::Response {
+        let path = &crate::testing::wire_path(self.registry.prefixes(), path);
+        let body = body.map(|b| crate::testing::wire_body(self.registry.prefixes(), &b));
         let assertion = self.running.assertion(tenant.uuid(), user, method.as_str(), path);
         let mut request = self
             .http
@@ -541,11 +543,12 @@ impl Harness {
 async fn read(response: reqwest::Response) -> (StatusCode, Value) {
     let status = response.status();
     let bytes = response.bytes().await.unwrap();
-    let body = if bytes.is_empty() {
+    let mut body = if bytes.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&bytes).unwrap_or(Value::Null)
     };
+    crate::testing::unwire_value(&mut body);
     (status, body)
 }
 
@@ -963,9 +966,9 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
     assert_eq!(attributes["status"], json!("ACTIVE"), "status is not on the allow-list");
     assert_eq!(attributes["parentTenantId"], Value::Null);
     let c = T {
-        id: TenantId::from_uuid(Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()).unwrap(),
+        id: TenantId::from_uuid(crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()).unwrap(),
         slug: "tenant-c",
-        admin: Uuid::parse_str(body["meta"]["adminUserId"].as_str().unwrap()).unwrap(),
+        admin: crate::testing::parse_any(body["meta"]["adminUserId"].as_str().unwrap()).unwrap(),
     };
     // Runtime first-admin trigger/receipt is source-finalized only after package/profile effects.
     let work = &body["meta"]["adminIdentityWork"];
@@ -1108,7 +1111,7 @@ async fn platform_admins_are_granted_and_revoked(pool: PgPoolOptions, connect: P
     let mut admin = h.tdb.admin().await;
     let (revoked_at, revoked_by): (Option<i64>, Option<Uuid>) =
         sqlx::query_as("SELECT extract(epoch FROM revoked_at)::bigint, revoked_by FROM platform_admin WHERE id = $1")
-            .bind(Uuid::parse_str(&first).unwrap())
+            .bind(crate::testing::parse_any(&first).unwrap())
             .fetch_one(&mut admin)
             .await
             .unwrap();
@@ -1459,7 +1462,7 @@ async fn nested_setting_write_stamps_null_and_logs(pool: PgPoolOptions, connect:
         "key": "query.page-size.default", "scope": "tenant", "value": 77}}});
     let (status, body) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(create)).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let id = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
 
     let mut admin = h.tdb.admin().await;
     let stamps: (Uuid, Option<Uuid>, Option<Uuid>) =
@@ -1694,7 +1697,7 @@ fn definitions_path(tenant: &T, name: Option<&str>) -> String {
 
 fn definition(name: &str, fields: Value) -> Value {
     json!({"data": {"type": "collection-definitions", "attributes": {
-        "name": name, "displayName": "Projects", "displayField": "title", "fields": fields}}})
+        "idPrefix": crate::testing::test_prefix(name), "name": name, "displayName": "Projects", "displayField": "title", "fields": fields}}})
 }
 
 fn names(resources: &Value) -> Vec<String> {
@@ -2906,7 +2909,7 @@ async fn profiles_are_tenant_data(pool: PgPoolOptions, connect: PgConnectOptions
     let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
     let mut db = h.tdb.admin().await;
     sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
-        .bind(Uuid::parse_str(&profile).unwrap())
+        .bind(crate::testing::parse_any(&profile).unwrap())
         .bind(member)
         .execute(&mut db)
         .await
@@ -3012,7 +3015,7 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let member = h.user(&h.b, "reader@tenant-b.example.com", "Standard User").await;
     let mut db = h.tdb.admin().await;
     sqlx::query("SELECT kn_test.root_profile((SELECT tenant_id FROM platform_user WHERE id = $2), $2, $1)")
-        .bind(Uuid::parse_str(&profile).unwrap())
+        .bind(crate::testing::parse_any(&profile).unwrap())
         .bind(member)
         .execute(&mut db)
         .await

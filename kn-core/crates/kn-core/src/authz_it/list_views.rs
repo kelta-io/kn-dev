@@ -304,7 +304,10 @@ async fn a_shared_view_protects_its_field(pool: PgPoolOptions, connect: PgConnec
     let rows: i64 = {
         let mut admin = w.h.tdb.admin().await;
         sqlx::query_scalar("SELECT count(*) FROM list_view WHERE id = ANY($1)")
-            .bind(vec![Uuid::parse_str(&shared).unwrap(), Uuid::parse_str(&mine).unwrap()])
+            .bind(vec![
+                crate::testing::parse_any(&shared).unwrap(),
+                crate::testing::parse_any(&mine).unwrap(),
+            ])
             .fetch_one(&mut admin)
             .await
             .unwrap()

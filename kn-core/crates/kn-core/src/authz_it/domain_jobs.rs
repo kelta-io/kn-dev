@@ -148,7 +148,7 @@ impl World {
 
     /// An added `PENDING` domain of `t`.
     pub(crate) async fn add(&self, t: &T, host: &str) -> Uuid {
-        Uuid::parse_str(&added(&self.h, t, host).await).unwrap()
+        crate::testing::parse_any(&added(&self.h, t, host).await).unwrap()
     }
 
     /// An `ACTIVE` domain of `t` that holds `host` through a real check.

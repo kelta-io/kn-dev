@@ -48,7 +48,7 @@ async fn stored(h: &Harness, collection: &str, column: &str, id: &str) -> Option
     let mut admin = h.tdb.admin().await;
     let mut query =
         QueryBuilder::<Postgres>::new(format!("SELECT \"{column}\" FROM {} WHERE id = ", table(h, collection)));
-    query.push_bind(Uuid::parse_str(id).unwrap());
+    query.push_bind(crate::testing::parse_any(id).unwrap());
     query.build_query_scalar().fetch_one(&mut admin).await.unwrap()
 }
 
@@ -57,7 +57,7 @@ async fn store(h: &Harness, collection: &str, column: &str, id: &str, bytes: Opt
     let mut query = QueryBuilder::<Postgres>::new(format!("UPDATE {} SET \"{column}\" = ", table(h, collection)));
     query.push_bind(bytes.map(<[u8]>::to_vec));
     query.push(" WHERE id = ");
-    query.push_bind(Uuid::parse_str(id).unwrap());
+    query.push_bind(crate::testing::parse_any(id).unwrap());
     query.build().execute(&mut admin).await.unwrap();
 }
 
@@ -86,7 +86,7 @@ async fn sealed_by_a_stranger(h: &Harness, id: &str, value: &str) -> Vec<u8> {
     let slot = slot(
         h.scope.id().as_uuid(),
         &resolved.collection,
-        Uuid::parse_str(id).unwrap(),
+        crate::testing::parse_any(id).unwrap(),
         field,
     )
     .unwrap();
@@ -464,7 +464,7 @@ async fn a_ciphertext_copied_to_another_record_field_or_tenant_does_not_open(
     let resolved = h.engine.resolve(&mut tx, "vault", Fresh::Registry).await.unwrap();
     drop(tx);
     let field = resolved.collection.field("note").unwrap();
-    let id = Uuid::parse_str(&source).unwrap();
+    let id = crate::testing::parse_any(&source).unwrap();
     let keys = h.engine.field_keys().unwrap();
     keys.ensure_seal(
         core_protection::Owner::Tenant(other.id().as_uuid()),
@@ -701,7 +701,7 @@ async fn a_body_naming_a_protected_field_is_internal(pool: PgPoolOptions, connec
             &mut Tx::Tenant(&mut tx),
             &request,
             &vault,
-            Uuid::parse_str(&id).unwrap(),
+            crate::testing::parse_any(&id).unwrap(),
             body,
         )
         .await;
@@ -834,7 +834,7 @@ async fn the_wizard_refuses_a_protected_display_field(pool: PgPoolOptions, conne
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
-        "name": "logs", "displayName": "Logs", "displayField": "pin",
+        "idPrefix": crate::testing::test_prefix("logs"), "name": "logs", "displayName": "Logs", "displayField": "pin",
         "fields": [{"name": "pin", "type": "STRING", "encrypted": true}],
     }}});
     let mut tx =

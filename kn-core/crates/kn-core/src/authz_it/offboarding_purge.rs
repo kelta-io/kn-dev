@@ -57,7 +57,7 @@ impl Harness {
             .call(Method::POST, &api_path(t, collection), t, Some(t.admin), Some(body))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{answer}");
-        Uuid::parse_str(answer["data"]["id"].as_str().unwrap()).unwrap()
+        crate::testing::parse_any(answer["data"]["id"].as_str().unwrap()).unwrap()
     }
 
     /// The manifest's digest, fetched as the requester.
@@ -1265,7 +1265,7 @@ async fn revokes_the_pats_and_enqueues_each_user_once(pool: PgPoolOptions, conne
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        tokens.push(Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap());
+        tokens.push(crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap());
     }
     let id = h.offboard(w.tree.north).await;
     assert_eq!(h.exported(id).await.0, "EXPORTED");

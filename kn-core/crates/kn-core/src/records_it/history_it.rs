@@ -43,7 +43,7 @@ async fn stored_rows(h: &Harness, record: &str) -> Vec<(i32, String, Value, Valu
         "SELECT version_number, change_source, changed_fields, snapshot FROM data_record_version \
          WHERE record_id = $1 ORDER BY version_number",
     )
-    .bind(Uuid::parse_str(record).unwrap())
+    .bind(crate::testing::parse_any(record).unwrap())
     .fetch_all(&mut admin)
     .await
     .unwrap()
@@ -105,7 +105,7 @@ async fn sealed(h: &Harness) -> Uuid {
 async fn stored_text(h: &Harness, record: &str) -> Vec<String> {
     let mut admin = h.tdb.admin().await;
     sqlx::query_scalar("SELECT snapshot::text || changed_fields::text FROM data_record_version WHERE record_id = $1")
-        .bind(Uuid::parse_str(record).unwrap())
+        .bind(crate::testing::parse_any(record).unwrap())
         .fetch_all(&mut admin)
         .await
         .unwrap()
@@ -674,7 +674,7 @@ async fn version_id_is_not_time_ordered(pool: PgPoolOptions, connect: PgConnectO
     tracked(&h, fields()).await;
     let record = id(&h.create("gadgets", json!({"name": "a"})).await);
     let (_, body) = h.call(Method::GET, &format!("gadgets/{record}/_history"), None).await;
-    let version = Uuid::parse_str(body["data"][0]["id"].as_str().unwrap()).unwrap();
+    let version = crate::testing::parse_any(body["data"][0]["id"].as_str().unwrap()).unwrap();
     assert_eq!(version.get_version_num(), 4);
     h.stop().await;
 }
@@ -1046,7 +1046,7 @@ async fn versions_read_in_the_checks_transaction(pool: PgPoolOptions, connect: P
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let id = Uuid::try_parse(&g).unwrap();
+    let id = crate::testing::parse_any(&g).unwrap();
     let scope = ReadScope::testing_all().with_reach(Reach::Nodes(vec![t.a, t.a1].into()));
     let page = Page {
         number: 1,
@@ -1069,16 +1069,40 @@ async fn versions_read_in_the_checks_transaction(pool: PgPoolOptions, connect: P
     let doc = linked(json!({}), &[("orgNode", "org-nodes", Some(b.as_str()))]);
     let (status, body) = h.call(Method::PATCH, &format!("gadgets/{g}"), Some(doc)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let versions = h.engine.history(&mut tx, &gadgets, &g, &page, &scope).await.unwrap();
+    let versions = h
+        .engine
+        .history(
+            &mut tx,
+            &gadgets,
+            &gadgets.prefixes.wire(gadgets.name(), &g),
+            &page,
+            &scope,
+        )
+        .await
+        .unwrap();
     assert_eq!(versions.versions.len(), 2, "the move's version is not in the snapshot");
-    assert!(h.engine.version(&mut tx, &gadgets, &g, 2, &scope).await.is_ok());
+    assert!(
+        h.engine
+            .version(&mut tx, &gadgets, &gadgets.prefixes.wire(gadgets.name(), &g), 2, &scope)
+            .await
+            .is_ok()
+    );
     tx.rollback().await.unwrap();
     let mut tx =
         h.db.begin_tenant_read(&h.scope, kn_db::NodeBinding::node(t.a))
             .await
             .unwrap();
     assert!(
-        h.engine.history(&mut tx, &gadgets, &g, &page, &scope).await.is_err(),
+        h.engine
+            .history(
+                &mut tx,
+                &gadgets,
+                &gadgets.prefixes.wire(gadgets.name(), &g),
+                &page,
+                &scope
+            )
+            .await
+            .is_err(),
         "the next transaction sees the move"
     );
     tx.rollback().await.unwrap();

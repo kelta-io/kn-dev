@@ -34,7 +34,10 @@ impl Tree {
         file["content"] = json!(serde_json::to_string_pretty(&content).unwrap() + "\n");
     }
 
-    pub(super) fn add(&mut self, path: &str, content: Value) {
+    pub(super) fn add(&mut self, path: &str, mut content: Value) {
+        if path.contains("collections") && !path.contains("fields") {
+            crate::testing::add_id_prefix(&mut content);
+        }
         self.0
             .push(json!({"path": path, "content": serde_json::to_string_pretty(&content).unwrap() + "\n"}));
     }
@@ -777,14 +780,14 @@ async fn cascade_history_names_the_apply(pool: PgPoolOptions, connect: PgConnect
     let before = tree.clone();
     tree.add_orders();
     let created = h.applied(&h.a, &tree, json!({})).await;
-    let id = Uuid::parse_str(created["data"]["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(created["data"]["id"].as_str().unwrap()).unwrap();
     assert_eq!(
         h.versions_of(id).await,
         6,
         "the collection, its field and its audit fields"
     );
     let removed = h.applied(&h.a, &before, json!({"allowDestructive": true})).await;
-    let id = Uuid::parse_str(removed["data"]["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(removed["data"]["id"].as_str().unwrap()).unwrap();
     assert_eq!(
         h.versions_of(id).await,
         6,

@@ -175,6 +175,13 @@ pub fn tool_entry_pointers(error: ApiError, entries: usize) -> ApiError {
     ApiError::from_objects(status, objects)
 }
 
+/// The entry ids as the wire ids of the ledger collection (kn-dev spec p10/09 R14).
+fn wired(collection: &core_model::Collection, ids: &[String]) -> Vec<String> {
+    ids.iter()
+        .map(|id| collection.prefixes.wire(collection.name(), id))
+        .collect()
+}
+
 /// The route's resource, `id` the group, as `POST` serves it.
 fn resource(kind: &Kind2<'_>, group: &str, key: &str, ids: &[String]) -> Value {
     let mut attributes = Map::from_iter([
@@ -383,7 +390,7 @@ async fn post<G: Gate>(
     // R14: the key's rows at the caller's node.
     if let Some(posted) = replay(&mut tx, &resolved.collection, key, &hash).await? {
         tx.rollback().await.ok();
-        let document = json!({ "data": resource(kind, &posted.group, key, &posted.ids) });
+        let document = json!({ "data": resource(kind, &posted.group, key, &wired(&resolved.collection, &posted.ids)) });
         return Ok(ctx.document(StatusCode::OK, &document));
     }
     let mut runner = RouteRunner {
@@ -446,7 +453,7 @@ async fn post<G: Gate>(
             tracing::warn!(%error, "local echo of a ledger posting failed");
         }
     }
-    let document = json!({ "data": resource(kind, &group, key, &ids) });
+    let document = json!({ "data": resource(kind, &group, key, &wired(&resolved.collection, &ids)) });
     let mut response = ctx.document(StatusCode::CREATED, &document);
     if let Ok(location) = HeaderValue::from_str(&format!("/{slug}/api/{collection}?filter[entryGroup]={group}")) {
         response.headers_mut().insert(header::LOCATION, location);
@@ -618,7 +625,7 @@ fn contra(
         reverses: resource
             .get("id")
             .and_then(Value::as_str)
-            .and_then(|id| Uuid::parse_str(id).ok()),
+            .and_then(|id| collection.prefixes.stored(collection.name(), id).ok()),
     })
 }
 

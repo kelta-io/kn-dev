@@ -52,7 +52,8 @@ impl Harness {
     ) -> Result<(), core_metadata::WriteError> {
         let actor = self.actor();
         let request = Request::testing(&actor, None, None);
-        let mut attributes = json!({"name": name, "displayName": name, "fields": fields});
+        let mut attributes =
+            json!({"name": name, "idPrefix": crate::testing::test_prefix(name), "displayName": name, "fields": fields});
         for (key, value) in extra.as_object().unwrap() {
             attributes[key] = value.clone();
         }
@@ -111,6 +112,9 @@ impl Harness {
         let a = self.node("A", "region", root).await;
         let a1 = self.node("A1", "team", a).await;
         let b = self.node("B", "region", root).await;
+        for node in [a, a1, b] {
+            crate::testing::learn("org", node);
+        }
         Tree { root, a, a1, b }
     }
 

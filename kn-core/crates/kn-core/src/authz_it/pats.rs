@@ -40,7 +40,7 @@ impl Harness {
             .call(Method::POST, path, tenant, Some(user), Some(mint_body(name)))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        let id = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+        let id = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
         (id, body["data"]["attributes"]["token"].as_str().unwrap().to_owned())
     }
 
@@ -104,7 +104,7 @@ async fn only_the_hash_is_stored(pool: PgPoolOptions, connect: PgConnectOptions)
     assert!(pats::is_token_shape(&token));
     assert_eq!(data["attributes"]["tokenPrefix"], &token[..8]);
     assert!(data["attributes"]["lastUsedAt"].is_null());
-    let id = Uuid::parse_str(data["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(data["id"].as_str().unwrap()).unwrap();
 
     // The row holds the hash (32 bytes) and nothing else of the token (C9).
     let mut admin = h.tdb.admin().await;

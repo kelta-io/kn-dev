@@ -258,7 +258,7 @@ async fn names_the_node(pool: PgPoolOptions, connect: PgConnectOptions) {
     let named = f.publish(principal, SERVICE, &at(x)).await;
     assert_eq!(named.status, StatusCode::CREATED, "{}", named.body);
     assert_eq!(named.body["data"]["relationships"]["orgNode"]["data"]["id"], json!(x));
-    let id = Uuid::parse_str(named.body["data"]["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(named.body["data"]["id"].as_str().unwrap()).unwrap();
     assert_eq!(f.published(id).await["eventType"], PAID);
 
     let root = f

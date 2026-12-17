@@ -503,7 +503,7 @@ impl World {
              VALUES (gen_random_uuid(), $1, $2, $3, $4, now(), now())",
         )
         .bind(self.h.b.uuid())
-        .bind(Uuid::parse_str(&self.profile).unwrap())
+        .bind(crate::testing::parse_any(&self.profile).unwrap())
         .bind(self.fields[field])
         .bind(visibility)
         .execute(writer.conn())
@@ -664,7 +664,7 @@ async fn a_write_admitted_before_a_grant_is_refused_at_the_fence(pool: PgPoolOpt
     sqlx::query("SELECT pg_temp.hold($1, $2, $3)")
         .bind(scope.data_schema().as_str())
         .bind(COLLECTION)
-        .bind(Uuid::parse_str(&w.record).unwrap())
+        .bind(crate::testing::parse_any(&w.record).unwrap())
         .execute(&mut sql)
         .await
         .unwrap();
@@ -716,7 +716,7 @@ async fn a_definition_admitted_before_a_revoke_is_refused(pool: PgPoolOptions, c
          WHERE tenant_id = $1 AND profile_id = $2 AND permission_name = 'MODIFY_ALL_DATA'",
     )
     .bind(w.h.b.uuid())
-    .bind(Uuid::parse_str(&w.profile).unwrap())
+    .bind(crate::testing::parse_any(&w.profile).unwrap())
     .execute(writer.conn())
     .await
     .unwrap();
@@ -751,7 +751,7 @@ async fn a_write_in_flight_does_not_outrun_a_profile_move(pool: PgPoolOptions, c
         w.h.post(&w.h.b, w.h.b.admin, "profiles", json!({"name": "Tighter"}))
             .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let tighter = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let tighter = crate::testing::parse_any(&resource_id(&body)).unwrap();
     let grant = json!({"profileId": tighter, "permissionName": "API_ACCESS"});
     let (status, body) = w.h.post(&w.h.b, w.h.b.admin, "profile-system-permissions", grant).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");

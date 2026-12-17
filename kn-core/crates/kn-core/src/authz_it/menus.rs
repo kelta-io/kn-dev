@@ -85,7 +85,7 @@ impl Harness {
     async fn rows_for(&self, sql: &'static str, id: &str) -> i64 {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar(sql)
-            .bind(Uuid::parse_str(id).unwrap())
+            .bind(crate::testing::parse_any(id).unwrap())
             .fetch_one(&mut admin)
             .await
             .unwrap()
@@ -629,7 +629,7 @@ async fn count_collection_is_a_graph_edge(pool: PgPoolOptions, connect: PgConnec
 async fn a_lookup_over_an_unreadable_table_is_not_saved(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let rates = json!({"data": {"type": "collection-definitions", "attributes": {
-    "name": "rates", "displayName": "Rates", "displayField": "region", "treeScope": "tenant",
+    "idPrefix": crate::testing::test_prefix("rates"), "name": "rates", "displayName": "Rates", "displayField": "region", "treeScope": "tenant",
     "rangeKeys": [{"key": ["region"], "from": "startsOn", "to": "endsOn"}],
     "fields": [
         {"name": "region", "type": "STRING", "required": true},

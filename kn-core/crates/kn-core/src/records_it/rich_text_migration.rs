@@ -25,7 +25,7 @@ async fn define_notes(h: &Harness, scope: &TenantScope, admin: Uuid) {
         credential: Default::default(),
     };
     let request = Request::testing(&actor, None, None);
-    let attributes = json!({"name": "notes", "displayName": "Notes", "fields": [
+    let attributes = json!({"name": "notes", "idPrefix": crate::testing::test_prefix("notes"), "displayName": "Notes", "fields": [
         {"name": "title", "type": "STRING"},
         {"name": "body", "type": "RICH_TEXT"},
     ]});

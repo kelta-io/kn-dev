@@ -615,7 +615,7 @@ async fn auth_methods_lockout_is_kept(pool: PgPoolOptions, connect: PgConnectOpt
     let Setup { h, .. } = setup(pool, connect, rules(), false).await;
     let (status, body) = h.post(&h.b, h.b.admin, "profiles", json!({"name": "Ops"})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let ops = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let ops = crate::testing::parse_any(&resource_id(&body)).unwrap();
     let (status, body) = h
         .post(
             &h.b,

@@ -55,7 +55,7 @@ fn record(value: Value) -> Record {
 }
 
 fn id_of(record: &Record) -> Uuid {
-    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(record["id"].as_str().unwrap()).unwrap()
 }
 
 fn new_tenant(slug: &str) -> NewTenant {
@@ -545,7 +545,7 @@ async fn failed_definition_write_rolls_back_the_ddl(pool: PgPoolOptions, connect
     let f = Fixture::new(pool, connect).await;
     let error = f
         .define(json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
-            "name": "projects",
+            "idPrefix": crate::testing::test_prefix("projects"), "name": "projects",
             "fields": [
                 {"name": "title", "type": "STRING"},
                 // Only the write pipeline's generic checks see this: the table exists by then.
@@ -620,7 +620,7 @@ async fn version_increases_with_each_definition_write(pool: PgPoolOptions, conne
 
     let defined = f
         .define(json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
-            "name": "tasks",
+            "idPrefix": crate::testing::test_prefix("tasks"), "name": "tasks",
             "displayField": "title",
             "fields": [{"name": "title", "type": "STRING"}, {"name": "done", "type": "BOOLEAN"}],
         }}}))
@@ -1679,7 +1679,7 @@ async fn all_or_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let document = |name: &str, fields: Value| {
         json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
-            "name": name, "displayName": "Projects", "displayField": "title", "fields": fields,
+            "idPrefix": crate::testing::test_prefix(name), "name": name, "displayName": "Projects", "displayField": "title", "fields": fields,
         }}})
     };
     let defined = f

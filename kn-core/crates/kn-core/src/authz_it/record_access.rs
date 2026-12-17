@@ -292,7 +292,7 @@ async fn decides_at_the_assertions_binding(pool: PgPoolOptions, connect: PgConne
     drop(admin);
     let (status, body) = h.assign(&h.b, h.b.admin, owner, x, readers).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let at_x_assignment = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let at_x_assignment = crate::testing::parse_any(&resource_id(&body)).unwrap();
 
     let placed = json!({"data": {"type": COLLECTION, "attributes": {"title": "x"},
         "relationships": {"orgNode": {"data": {"type": "org-nodes", "id": x.to_string()}}}}});
@@ -360,7 +360,7 @@ async fn answers_within_the_users_reach(pool: PgPoolOptions, connect: PgConnectO
     drop(admin);
     let (status, body) = h.assign(&h.b, h.b.admin, owner, x, profile).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let assignment = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let assignment = crate::testing::parse_any(&resource_id(&body)).unwrap();
 
     let at_root = note(&h, owner, "root").await;
     let placed = json!({"data": {"type": COLLECTION, "attributes": {"title": "x"},

@@ -89,7 +89,7 @@ async fn an_awaiting_task_parks_and_resumes_with_the_result(pool: PgPoolOptions,
     core_flow_runs::deliver_signal(
         &mut tx,
         &core_jobs::engine::queue(),
-        Uuid::parse_str(&run_id).unwrap(),
+        crate::testing::parse_any(&run_id).unwrap(),
         core_flow_runs::CONNECTOR_RESULT,
         &request.to_string(),
         &json!({"status": "SUCCEEDED", "output": {"score": 7}}),

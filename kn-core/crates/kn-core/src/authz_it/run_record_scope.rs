@@ -649,7 +649,7 @@ async fn manual_collection_admits_a_record(pool: PgPoolOptions, connect: PgConne
         body["data"]["attributes"]["flowDisplayName"], "Stamp the invoice",
         "{body}"
     );
-    let run = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let run = crate::testing::parse_any(&resource_id(&body)).unwrap();
     let mut sql = w.h.tdb.admin().await;
     let kept: Value = sqlx::query_scalar("SELECT record_state FROM flow_run WHERE id = $1")
         .bind(run)
@@ -803,8 +803,8 @@ async fn retry_keeps_the_record(pool: PgPoolOptions, connect: PgConnectOptions) 
     let states: Vec<Option<Value>> =
         sqlx::query_scalar("SELECT record_state FROM flow_run WHERE id = ANY($1) ORDER BY queued_at")
             .bind(vec![
-                Uuid::parse_str(&run).unwrap(),
-                Uuid::parse_str(&resource_id(&body)).unwrap(),
+                crate::testing::parse_any(&run).unwrap(),
+                crate::testing::parse_any(&resource_id(&body)).unwrap(),
             ])
             .fetch_all(&mut sql)
             .await

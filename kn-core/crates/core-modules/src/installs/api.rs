@@ -1311,7 +1311,11 @@ async fn read_back(
         State(state.records.clone()),
         request_id.clone(),
         head,
-        Path((slug.to_owned(), collection.to_owned(), id.to_string())),
+        Path((
+            slug.to_owned(),
+            collection.to_owned(),
+            state.records.wire_id(collection, id),
+        )),
     )
     .await
 }

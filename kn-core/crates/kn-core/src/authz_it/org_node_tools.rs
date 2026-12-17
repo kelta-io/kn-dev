@@ -130,7 +130,7 @@ async fn parked_run(h: &Harness) -> Uuid {
             "Done": {"type": "succeed"}}}),
     )
     .await;
-    Uuid::parse_str(&start(h, &parked, json!({})).await).unwrap()
+    crate::testing::parse_any(&start(h, &parked, json!({})).await).unwrap()
 }
 
 /// R20, R21: `org-node.provision` makes the node with the step (its output R14's counts, the node
@@ -160,7 +160,7 @@ async fn provision_commits_with_the_step(pool: PgPoolOptions, connect: PgConnect
     assert_eq!(made["seedCount"], json!(0), "{ended}");
     assert_eq!(made["settingCount"], json!(1), "{ended}");
     assert_eq!(made["invitation"], Value::Null, "{ended}");
-    let node = Uuid::parse_str(made["orgNode"].as_str().unwrap()).unwrap();
+    let node = crate::testing::parse_any(made["orgNode"].as_str().unwrap()).unwrap();
     assert_eq!(ended["output"]["suspended"]["status"], json!("SUSPENDED"), "{ended}");
     assert_eq!(ended["output"]["resumed"]["status"], json!("ACTIVE"), "{ended}");
     assert_eq!(node_status(&h, node).await, json!("ACTIVE"));
@@ -374,7 +374,7 @@ async fn a_run_below_the_root_acts_within_its_subtree(pool: PgPoolOptions, conne
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let below = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let root_run = parked_run(&h).await;
     // The admin's own assignment at North, with its root profile: a node admin there (07).
     let (_, profile, _) = h.assignment_at(&h.b, h.b.admin, h.b.uuid()).await.unwrap();

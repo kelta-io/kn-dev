@@ -274,7 +274,10 @@ async fn an_apply_decides_on_the_pinned_principal(pool: PgPoolOptions, connect: 
         let grant = json!({"profileId": profile, "permissionName": name});
         let (status, body) = h.post(&h.b, admin, "profile-system-permissions", grant).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        held.insert(name, Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap());
+        held.insert(
+            name,
+            crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap(),
+        );
     }
     let user = h.user(&h.b, "applier@example.test", "Applier").await;
     let w = wired(&h).await;

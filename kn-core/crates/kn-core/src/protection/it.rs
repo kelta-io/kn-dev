@@ -83,7 +83,7 @@ impl Fixture {
             admin_last_name: None,
         };
         let done = provisioner.provision(&mut tx, &PROVISIONING, None, new).await.unwrap();
-        let tenant = Uuid::parse_str(done.tenant["id"].as_str().unwrap()).unwrap();
+        let tenant = crate::testing::parse_any(done.tenant["id"].as_str().unwrap()).unwrap();
         emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
         let scope = tenants
             .scope(TenantId::from_uuid(tenant).unwrap())
@@ -123,7 +123,8 @@ impl Fixture {
             credential: Default::default(),
         };
         let request = Request::testing(&actor, None, None);
-        let attributes = json!({"name": name, "displayName": name, "fields": fields});
+        let attributes =
+            json!({"name": name, "idPrefix": crate::testing::test_prefix(name), "displayName": name, "fields": fields});
         let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": attributes}});
         let mut tx = self
             .db

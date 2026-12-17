@@ -649,7 +649,7 @@ async fn admin_at_north(h: &Harness) -> kn_service::assertion::Binding {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     kn_service::assertion::Binding {
         node: north,
-        assignment: Uuid::parse_str(&resource_id(&body)).unwrap(),
+        assignment: crate::testing::parse_any(&resource_id(&body)).unwrap(),
     }
 }
 

@@ -187,7 +187,7 @@ impl Ready {
     async fn close(&self, tx: &mut TenantTx<'_>) -> Result<StepAnswer, FlowError> {
         let id = self
             .text("run")
-            .and_then(|s| s.parse::<Uuid>().ok())
+            .and_then(|s| core_api::body::stored_uuid(&s))
             .ok_or_else(|| FlowError::new(errors::PARAMETERS_INVALID, "the parameters need run"))?;
         let internal = |e: sqlx::Error| refusal(&ApiError::internal(&e));
         let seen = store::get_run(tx, id)

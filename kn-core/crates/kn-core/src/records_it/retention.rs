@@ -106,7 +106,7 @@ async fn final_ages(h: &Harness, job: &str) -> Vec<i32> {
         "SELECT round(extract(epoch FROM now() - finished_at) / 86400)::integer FROM job_run \
          WHERE scheduled_job_id = $1 AND finished_at IS NOT NULL ORDER BY finished_at",
     )
-    .bind(Uuid::parse_str(job).unwrap())
+    .bind(crate::testing::parse_any(job).unwrap())
     .fetch_all(&mut admin)
     .await
     .unwrap()
@@ -115,7 +115,7 @@ async fn final_ages(h: &Harness, job: &str) -> Vec<i32> {
 async fn run_count(h: &Harness, job: &str) -> i64 {
     let mut admin = h.tdb.admin().await;
     sqlx::query_scalar("SELECT count(*) FROM job_run WHERE scheduled_job_id = $1")
-        .bind(Uuid::parse_str(job).unwrap())
+        .bind(crate::testing::parse_any(job).unwrap())
         .fetch_one(&mut admin)
         .await
         .unwrap()

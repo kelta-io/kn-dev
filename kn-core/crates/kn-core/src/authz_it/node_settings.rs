@@ -45,7 +45,7 @@ fn at_profile(key: &str, profile: Uuid, value: Value) -> Value {
 }
 
 fn id_in(body: &Value) -> Uuid {
-    Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()
 }
 
 fn pointer(body: &Value) -> &str {

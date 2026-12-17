@@ -183,9 +183,12 @@ pub async fn serve<G: Gate>(
     let evidence = gate.authorization(&identity, &caller);
     engine.verify_setup_snapshot(&mut tx, evidence.as_deref()).await?;
     let input = parse(bytes)?;
-    let id = Uuid::try_parse(&input.relationships.collection_id.data.id)
-        .map_err(|_| malformed("/data/relationships/collectionId/data/id"))?;
     let registry = engine.pipeline().registry();
+    // Kn-dev spec p10/09 R22: the linkage ids are wire ids of `collections` and `fields`.
+    let id = registry
+        .prefixes()
+        .stored("collections", &input.relationships.collection_id.data.id)
+        .map_err(|problem| crate::body::invalid_id("/data/relationships/collectionId/data/id", &problem))?;
     let collections = registry
         .get("collections")
         .ok_or_else(|| ApiError::internal(&"collections metadata unavailable"))?;
@@ -200,7 +203,10 @@ pub async fn serve<G: Gate>(
     let mut collection = resolved.collection.clone();
     let mut immutable = false;
     if let Some(field) = input.relationships.field_id {
-        let field_id = Uuid::try_parse(&field.data.id).map_err(|_| malformed("/data/relationships/fieldId/data/id"))?;
+        let field_id = registry
+            .prefixes()
+            .stored("fields", &field.data.id)
+            .map_err(|problem| crate::body::invalid_id("/data/relationships/fieldId/data/id", &problem))?;
         let fields = registry
             .get("fields")
             .ok_or_else(|| ApiError::internal(&"fields metadata unavailable"))?;

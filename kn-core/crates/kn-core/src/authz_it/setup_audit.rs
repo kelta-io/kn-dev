@@ -361,7 +361,7 @@ impl RowHold {
         let mut connection = h.tdb.admin().await;
         sqlx::query("BEGIN").execute(&mut connection).await.unwrap();
         sqlx::query("SELECT 1 FROM global_picklist WHERE id = $1 FOR UPDATE")
-            .bind(Uuid::parse_str(id).unwrap())
+            .bind(crate::testing::parse_any(id).unwrap())
             .execute(&mut connection)
             .await
             .unwrap();

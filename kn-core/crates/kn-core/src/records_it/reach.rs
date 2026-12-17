@@ -100,12 +100,31 @@ async fn predicate_alone_isolates(pool: PgPoolOptions, connect: PgConnectOptions
     assert_eq!(listed.total, 2);
 
     let scope = ReadScope::testing_all().with_reach(reach);
-    assert!(h.engine.get(&mut tx, &gadgets, &a, &scope).await.is_ok());
-    assert!(h.engine.get(&mut tx, &gadgets, &b, &scope).await.is_err(), "get");
+    assert!(
+        h.engine
+            .get(&mut tx, &gadgets, &gadgets.prefixes.wire(gadgets.name(), &a), &scope)
+            .await
+            .is_ok()
+    );
+    assert!(
+        h.engine
+            .get(&mut tx, &gadgets, &gadgets.prefixes.wire(gadgets.name(), &b), &scope)
+            .await
+            .is_err(),
+        "get"
+    );
     let renamed = record(json!({"size": 9}));
     let updated = h
         .engine
-        .update(&mut tx, &request, &gadgets, &b, renamed, None, &[])
+        .update(
+            &mut tx,
+            &request,
+            &gadgets,
+            &gadgets.prefixes.wire(gadgets.name(), &b),
+            renamed,
+            None,
+            &[],
+        )
         .await;
     assert!(updated.is_err(), "update");
     let options = DeleteOptions {
@@ -115,7 +134,16 @@ async fn predicate_alone_isolates(pool: PgPoolOptions, connect: PgConnectOptions
         conditions: &[],
     };
     assert!(
-        h.engine.delete(&mut tx, &request, &gadgets, &b, options).await.is_err(),
+        h.engine
+            .delete(
+                &mut tx,
+                &request,
+                &gadgets,
+                &gadgets.prefixes.wire(gadgets.name(), &b),
+                options
+            )
+            .await
+            .is_err(),
         "delete"
     );
     let part = record(json!({"name": "p", "gadget": b}));
@@ -327,9 +355,29 @@ async fn surfaces_isolate_under_predicate_only(pool: PgPoolOptions, connect: PgC
         size: 10,
         requested: None,
     };
-    assert!(h.engine.history(&mut tx, &gadgets, &a, &page, &scope).await.is_ok());
     assert!(
-        h.engine.history(&mut tx, &gadgets, &b, &page, &scope).await.is_err(),
+        h.engine
+            .history(
+                &mut tx,
+                &gadgets,
+                &gadgets.prefixes.wire(gadgets.name(), &a),
+                &page,
+                &scope
+            )
+            .await
+            .is_ok()
+    );
+    assert!(
+        h.engine
+            .history(
+                &mut tx,
+                &gadgets,
+                &gadgets.prefixes.wire(gadgets.name(), &b),
+                &page,
+                &scope
+            )
+            .await
+            .is_err(),
         "history out of reach"
     );
     tx.rollback().await.unwrap();
@@ -539,9 +587,9 @@ async fn surface_statements_are_unnamed(pool: PgPoolOptions, connect: PgConnectO
             &[("parent", "tickets", Some(&top))],
         )
         .await;
-    let under_id = Uuid::try_parse(&under).unwrap();
+    let under_id = crate::testing::parse_any(&under).unwrap();
     for id in [&top, &under] {
-        super::search::index(&h, Uuid::try_parse(id).unwrap()).await;
+        super::search::index(&h, crate::testing::parse_any(id).unwrap()).await;
     }
     let db = h.tdb.db();
     let mut tx = db
@@ -555,7 +603,10 @@ async fn surface_statements_are_unnamed(pool: PgPoolOptions, connect: PgConnectO
         .unwrap()
         .collection;
     let scope = ReadScope::testing_all().with_reach(Reach::Nodes(vec![t.a, t.a1].into()));
-    let params = vec![("filter[parent][descendantOf]".to_owned(), top.clone())];
+    let params = vec![(
+        "filter[parent][descendantOf]".to_owned(),
+        tickets.prefixes.wire(tickets.name(), &top),
+    )];
     let mut aggregate =
         core_query::aggregate::parse(&params, &tickets, &scope, core_query::aggregate::Limits::new(200, 3)).unwrap();
     core_query::hierarchy::bind(&mut aggregate.filters, scope.conditions(), 32);
@@ -587,7 +638,13 @@ async fn surface_statements_are_unnamed(pool: PgPoolOptions, connect: PgConnectO
         assert!(!h.engine.truncated(&mut tx, &tickets, &list).await.unwrap());
         assert!(h.engine.readable(&mut tx, &tickets, &scope, under_id).await.unwrap());
         h.engine
-            .history(&mut tx, &tickets, &under, &page, &scope)
+            .history(
+                &mut tx,
+                &tickets,
+                &tickets.prefixes.wire(tickets.name(), &under),
+                &page,
+                &scope,
+            )
             .await
             .unwrap();
         h.engine

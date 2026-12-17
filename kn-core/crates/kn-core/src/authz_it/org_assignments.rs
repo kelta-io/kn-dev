@@ -66,7 +66,7 @@ impl Harness {
             )
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()
+        crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()
     }
 
     /// `POST /api/org-assignments` as `writer`.
@@ -359,7 +359,7 @@ async fn a_profile_held_only_below_the_root_is_in_use(pool: PgPoolOptions, conne
     let member = h.user(t, "member@tenant-b.example.com", "Standard User").await;
     let (status, body) = h.post(t, t.admin, "profiles", json!({"name": "Regional"})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let regional = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let regional = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let (status, body) = h.assign(t, t.admin, member, north, regional).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let (status, body) = h.delete(t, t.admin, "profiles", &regional.to_string()).await;
@@ -501,7 +501,7 @@ async fn each_write_audits_and_invalidates(pool: PgPoolOptions, connect: PgConne
         .unwrap();
     let (status, body) = h.assign(t, t.admin, member, north, standard).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let id = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let (status, body) = h
         .change(
             t,
@@ -559,7 +559,7 @@ async fn every_write_bumps_the_user_epoch(pool: PgPoolOptions, connect: PgConnec
     let mut last = epoch().await;
     let (status, body) = h.assign(t, t.admin, member, north, standard).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let id = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     assert!(epoch().await > last, "create");
     last = epoch().await;
     let (status, body) = h
@@ -584,7 +584,7 @@ async fn a_use_is_recorded_and_bumps_nothing(pool: PgPoolOptions, connect: PgCon
     let standard = h.profile(t, "Standard User").await;
     let (status, body) = h.assign(t, t.admin, member, north, standard).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let id = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let read = || async {
         let mut admin = h.tdb.admin().await;
         sqlx::query_as::<_, (i64, bool)>(
@@ -625,7 +625,7 @@ async fn answers_the_assignment_profile(pool: PgPoolOptions, connect: PgConnectO
     let admin_profile = h.profile(t, "System Administrator").await;
     let (status, body) = h.assign(t, t.admin, member, north, admin_profile).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let below = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let path = format!("/internal/principals/{}/{member}?orgAssignment={below}", t.uuid());
     let (status, body) = h.internal(Method::GET, &path, Some(TOKEN), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -662,7 +662,7 @@ async fn platform_admin_needs_the_root_binding(pool: PgPoolOptions, connect: PgC
     let admin_profile = h.profile(t, "System Administrator").await;
     let (status, body) = h.assign(t, t.admin, t.admin, north, admin_profile).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let below = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let me = api_path(t, "me");
     let (status, body) = h.get(&me, t, t.admin).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -698,7 +698,7 @@ async fn profile_comes_from_the_assignment(pool: PgPoolOptions, connect: PgConne
     let admin_profile = h.profile(t, "System Administrator").await;
     let (status, body) = h.assign(t, t.admin, member, north, admin_profile).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let below = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let me = format!("{}?include=permissions", api_path(t, "me"));
     let manages_users =
         |body: &Value| body["included"][0]["attributes"]["systemPermissions"]["MANAGE_USERS"] == json!(true);
@@ -730,12 +730,12 @@ async fn a_recreated_assignment_is_not_the_old_one(pool: PgPoolOptions, connect:
     let standard = h.profile(t, "Standard User").await;
     let (status, body) = h.assign(t, t.admin, member, north, standard).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let old = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let old = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let (status, body) = h.delete(t, t.admin, ASSIGNMENTS, &old.to_string()).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let (status, body) = h.assign(t, t.admin, member, north, standard).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let new = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let new = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     assert_ne!(old, new);
     let me = api_path(t, "me");
     let stale = Binding {
@@ -762,7 +762,7 @@ async fn a_suspended_node_is_refused_at_once(pool: PgPoolOptions, connect: PgCon
     let standard = h.profile(t, "Standard User").await;
     let (status, body) = h.assign(t, t.admin, member, north, standard).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let below = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let me = api_path(t, "me");
     let binding = Binding {
         node: north,
@@ -816,7 +816,7 @@ async fn a_pat_is_bound_to_the_minting_assignment(pool: PgPoolOptions, connect: 
     let admin_profile = h.profile(t, "System Administrator").await;
     let (status, body) = h.assign(t, t.admin, t.admin, north, admin_profile).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let below = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let path = format!("/{}/api/me/tokens", t.slug);
     let binding = Binding {
         node: north,
@@ -845,7 +845,7 @@ async fn the_admin_route_binds_an_assignment_of_the_owner(pool: PgPoolOptions, c
     let standard = h.profile(t, "Standard User").await;
     let (status, body) = h.assign(t, t.admin, member, north, standard).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let below = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     let path = format!("/{}/api/admin/users/{member}/tokens", t.slug);
     let mut named = mint("north");
     named["data"]["relationships"] = json!({"orgAssignment": link(ASSIGNMENTS, below)});
@@ -884,7 +884,7 @@ async fn removing_the_assignment_revokes_its_pats(pool: PgPoolOptions, connect: 
     for _ in 0..2 {
         let (status, body) = h.assign(t, t.admin, member, north, standard).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        let below = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+        let below = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
         let mut named = mint("north");
         named["data"]["relationships"] = json!({"orgAssignment": link(ASSIGNMENTS, below)});
         let (status, body) = h.call(Method::POST, &path, t, Some(t.admin), Some(named)).await;

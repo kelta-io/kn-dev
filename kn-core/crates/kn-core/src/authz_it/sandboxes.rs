@@ -97,9 +97,9 @@ async fn active(h: &Harness, tenant: &T, name: &str, copy: bool) -> (String, T) 
     let row = settled(h, tenant, &id).await;
     assert_eq!(row["status"], json!("ACTIVE"), "{row}");
     let sandbox = T {
-        id: TenantId::from_uuid(Uuid::parse_str(row["sandboxTenantId"].as_str().unwrap()).unwrap()).unwrap(),
+        id: TenantId::from_uuid(crate::testing::parse_any(row["sandboxTenantId"].as_str().unwrap()).unwrap()).unwrap(),
         slug: Box::leak(row["slug"].as_str().unwrap().to_owned().into_boxed_str()),
-        admin: Uuid::parse_str(row["adminUserId"].as_str().unwrap()).unwrap(),
+        admin: crate::testing::parse_any(row["adminUserId"].as_str().unwrap()).unwrap(),
     };
     (id, sandbox)
 }
@@ -144,7 +144,7 @@ async fn refreshed(h: &Harness, tenant: &T, id: &str) -> Value {
 async fn sql_row_status(h: &Harness, id: &str, status: &str) {
     let mut admin = h.tdb.admin().await;
     sqlx::query("UPDATE sandbox SET status = $2 WHERE id = $1")
-        .bind(Uuid::parse_str(id).unwrap())
+        .bind(crate::testing::parse_any(id).unwrap())
         .bind(status)
         .execute(&mut admin)
         .await
@@ -724,7 +724,7 @@ async fn a_resumed_run_makes_no_second_tenant(pool: PgPoolOptions, connect: PgCo
     // The row as a crash after step 4 leaves it.
     let mut admin = h.tdb.admin().await;
     sqlx::query("UPDATE sandbox SET status = 'PROVISIONING', run_token = 'resume-token' WHERE id = $1")
-        .bind(Uuid::parse_str(&id).unwrap())
+        .bind(crate::testing::parse_any(&id).unwrap())
         .execute(&mut admin)
         .await
         .unwrap();
@@ -790,7 +790,7 @@ async fn an_edit_before_the_create_copy_withdraws_its_consent(pool: PgPoolOption
     sqlx::query(
         "UPDATE sandbox SET status = 'PROVISIONING', run_token = 'copy-token', copy_config = true WHERE id = $1",
     )
-    .bind(Uuid::parse_str(&id).unwrap())
+    .bind(crate::testing::parse_any(&id).unwrap())
     .execute(&mut admin)
     .await
     .unwrap();

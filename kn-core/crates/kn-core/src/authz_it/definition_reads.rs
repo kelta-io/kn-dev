@@ -263,7 +263,7 @@ async fn deprecated_is_served_and_drawn_into_the_document(pool: PgPoolOptions, c
     let h = Harness::new(pool, connect).await;
     let admin = h.a.admin;
     let body = json!({"data": {"type": "collection-definitions", "attributes": {
-        "name": "legacy_orders", "displayName": "Legacy orders", "displayField": "title", "deprecated": true,
+        "idPrefix": crate::testing::test_prefix("legacy_orders"), "name": "legacy_orders", "displayName": "Legacy orders", "displayField": "title", "deprecated": true,
         "fields": [{"name": "title", "type": "STRING"},
             {"name": "note", "type": "STRING", "deprecated": true}]}}});
     let (status, created) = h

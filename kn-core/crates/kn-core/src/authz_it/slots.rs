@@ -40,7 +40,7 @@ impl Harness {
         }
         let (status, body) = self.post(tenant, tenant.admin, "ui-views", attributes).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-        Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()
+        crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()
     }
 
     async fn slot(&self, tenant: &T, attributes: Value) -> (StatusCode, Value) {
@@ -253,7 +253,7 @@ async fn setup_rows_reach_only_a_caller_with_a_setup_route(pool: PgPoolOptions, 
 async fn a_form_and_a_placed_field_are_checked_on_a_user_collection(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let define = json!({"data": {"type": "collection-definitions", "attributes": {
-        "name": "tickets", "displayName": "Tickets",
+        "idPrefix": crate::testing::test_prefix("tickets"), "name": "tickets", "displayName": "Tickets",
         "fields": [{"name": "subject", "type": "STRING", "required": true}, {"name": "notes", "type": "STRING"}],
     }}});
     let path = format!("/{}/api/collection-definitions", h.a.slug);
@@ -320,7 +320,7 @@ async fn the_definition_lists_reverse_references_the_caller_may_read(pool: PgPoo
     let h = Harness::new(pool, connect).await;
     let member = h.user(&h.a, "member@tenant-a.example.com", "Standard User").await;
     let path = format!("/{}/api/collection-definitions", h.a.slug);
-    let define = |name: &str, fields: Value| json!({"data": {"type": "collection-definitions", "attributes": {"name": name, "displayName": name, "fields": fields}}});
+    let define = |name: &str, fields: Value| json!({"data": {"type": "collection-definitions", "attributes": {"idPrefix": crate::testing::test_prefix(name), "name": name, "displayName": name, "fields": fields}}});
     let parent = define("tickets", json!([{"name": "subject", "type": "STRING"}]));
     assert_eq!(
         h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(parent)).await.0,

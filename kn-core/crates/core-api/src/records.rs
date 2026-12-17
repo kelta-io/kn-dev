@@ -628,6 +628,17 @@ impl<G> std::fmt::Debug for RecordsState<G> {
 }
 
 impl<G: Gate> RecordsState<G> {
+    /// The wire id of the system collection `collection`'s record `id`, for a route that reads a row
+    /// it wrote back through the generic read (kn-dev spec p10/09 R2).
+    #[must_use]
+    pub fn wire_id(&self, collection: &str, id: Uuid) -> String {
+        self.engine
+            .pipeline()
+            .registry()
+            .prefixes()
+            .wire(collection, &id.to_string())
+    }
+
     /// The state: `gate` admits callers, `engine` runs the requests in `db`'s transactions,
     /// `settings` holds the limits, `dispatcher` echoes a committed write's `ConfigChanged`.
     pub fn new(gate: G, engine: Engine, db: Db, settings: Settings, dispatcher: ConfigDispatcher) -> Self {
@@ -875,7 +886,7 @@ fn history_page(params: &[(String, String)], view: &View) -> Page {
 
 /// The filters of `GET /api/{collection}/_history` (spec p2/30 C15): `filter[changeType][eq]` and
 /// `filter[recordId][eq]`, nothing else.
-fn history_filter(params: &[(String, String)]) -> Result<history_data::Filter, ApiError> {
+fn history_filter(params: &[(String, String)], collection: &Collection) -> Result<history_data::Filter, ApiError> {
     let mut filter = history_data::Filter::default();
     for (name, value) in params.iter().filter(|(name, _)| name.starts_with("filter")) {
         match name.as_str() {
@@ -886,8 +897,14 @@ fn history_filter(params: &[(String, String)]) -> Result<history_data::Filter, A
                 return Err(QueryError::new(name, "changeType is CREATED, UPDATED or DELETED".to_owned()).into());
             }
             "filter[recordId][eq]" => {
-                let id =
-                    Uuid::try_parse(value).map_err(|_| QueryError::new(name, "recordId is a record id".to_owned()))?;
+                // Kn-dev spec p10/09 R23: a record id of the collection, as a wire id.
+                let id = collection
+                    .prefixes
+                    .stored_or_bare(collection.name(), value)
+                    .map_err(|problem| {
+                        QueryError::new(name, "recordId is a record id".to_owned())
+                            .bad_id(problem.reason(), problem.expected().map(|p| p.to_string()))
+                    })?;
                 filter.record_id = Some(id);
             }
             _ => {
@@ -2757,7 +2774,7 @@ async fn perform<G: Gate>(
             if !scope.is_all() {
                 return Err(ApiError::forbidden(op.operation().action(), collection.name()).into());
             }
-            let filter = history_filter(params)?;
+            let filter = history_filter(params, collection)?;
             let page = history_page(params, view);
             let found = state
                 .engine
@@ -4210,6 +4227,8 @@ fn touched_by(op: &Op, collection: &str, written: &core_metadata::Written) -> Op
         _ => return None,
     };
     let id = id.or_else(|| written.record.get("id").and_then(Value::as_str).map(str::to_owned))?;
+    // The group checks read stored ids (kn-dev spec p10/09 R30).
+    let id = crate::body::stored_text(&id);
     Some(core_metadata::Touched {
         operation: 0,
         collection: collection.to_owned(),

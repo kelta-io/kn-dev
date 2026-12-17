@@ -267,11 +267,12 @@ async fn read(
     id: Uuid,
     status: StatusCode,
 ) -> Response {
+    let wire = records.wire_id(OFFBOARDINGS, id);
     let mut response = core_api::records::get::<RecordGate>(
         State(records),
         request_id,
         head,
-        Path((slug, OFFBOARDINGS.to_owned(), id.to_string())),
+        Path((slug, OFFBOARDINGS.to_owned(), wire)),
     )
     .await;
     if response.status() == StatusCode::OK {

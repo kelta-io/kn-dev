@@ -66,7 +66,10 @@ fn caller_and_tenant_come_from_the_assertion() {
     let key = key();
     let forwarded = verify(&signed(&key, &route()), &keys(&key), ISSUER, NOW).unwrap();
     assert_eq!(forwarded.tenant, TenantId::parse(TENANT).unwrap());
-    assert_eq!(forwarded.principal, Principal::User(Uuid::parse_str(USER).unwrap()));
+    assert_eq!(
+        forwarded.principal,
+        Principal::User(crate::testing::parse_any(USER).unwrap())
+    );
     assert_eq!(forwarded.module_id, "kn-files");
     // A body naming a tenant or a user is refused before anything else.
     for extra in [r#","tenant":"x""#, r#","user":"x""#, r#","tenantId":"x""#] {
@@ -157,7 +160,7 @@ fn the_same_assertion_may_ask_twice_within_its_lifetime() {
 fn the_principal_follows_the_call_kind() {
     let key = key();
     let set = keys(&key);
-    let user = Uuid::parse_str(USER).unwrap();
+    let user = crate::testing::parse_any(USER).unwrap();
     let portal = verify(
         &signed(&key, &claims("/routes", Some(caller("PORTAL")))),
         &set,
@@ -224,8 +227,8 @@ fn a_route_call_names_the_callers_binding() {
     let key = key();
     let forwarded = verify(&signed(&key, &route()), &keys(&key), ISSUER, NOW).unwrap();
     let binding = forwarded.binding.unwrap();
-    assert_eq!(binding.node, Uuid::parse_str(NODE).unwrap());
-    assert_eq!(binding.assignment, Uuid::parse_str(ASSIGNMENT).unwrap());
+    assert_eq!(binding.node, crate::testing::parse_any(NODE).unwrap());
+    assert_eq!(binding.assignment, crate::testing::parse_any(ASSIGNMENT).unwrap());
     for strip in [true, false] {
         let mut unbound = caller("INTERNAL");
         if strip {
@@ -264,9 +267,9 @@ fn a_route_call_names_the_callers_binding() {
 fn purged_record_answers_from_the_ledger() {
     let purged = Uuid::now_v7();
     let other_id = Uuid::now_v7();
-    let requester = Uuid::parse_str(USER).unwrap();
-    let assignment = Uuid::parse_str(ASSIGNMENT).unwrap();
-    let node = Uuid::parse_str(NODE).unwrap();
+    let requester = crate::testing::parse_any(USER).unwrap();
+    let assignment = crate::testing::parse_any(ASSIGNMENT).unwrap();
+    let node = crate::testing::parse_any(NODE).unwrap();
     let held = [(purged, requester, assignment)];
     let forwarded = |principal: Principal, via: Option<Uuid>, assignment: Uuid| Forwarded {
         module_id: "kn-files".to_owned(),

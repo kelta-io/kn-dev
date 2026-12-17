@@ -353,7 +353,7 @@ mod module_records {
         );
         let mut admin = h.tdb.admin().await;
         let created_by: Option<Uuid> = sqlx::query_scalar("SELECT created_by FROM email_suppression WHERE id = $1")
-            .bind(Uuid::parse_str(id).unwrap())
+            .bind(crate::testing::parse_any(id).unwrap())
             .fetch_one(&mut admin)
             .await
             .unwrap();

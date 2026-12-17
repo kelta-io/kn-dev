@@ -930,7 +930,7 @@ pub async fn run<R: Runner>(operations: &[Operation], limits: Limits, runner: &m
                     finished.touched.push(Touched {
                         operation: operation.index,
                         collection: operation.collection.clone(),
-                        id: id.clone(),
+                        id: crate::body::stored_text(id),
                         change: operation.kind.change(),
                     });
                 }

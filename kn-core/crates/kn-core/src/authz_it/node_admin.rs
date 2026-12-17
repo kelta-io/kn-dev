@@ -169,7 +169,7 @@ pub(super) struct Tree {
 }
 
 fn id_in(body: &Value) -> Uuid {
-    Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap()
 }
 
 fn ids(body: &Value) -> Vec<Uuid> {
@@ -177,7 +177,7 @@ fn ids(body: &Value) -> Vec<Uuid> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|row| Uuid::parse_str(row["id"].as_str().unwrap()).unwrap())
+        .map(|row| crate::testing::parse_any(row["id"].as_str().unwrap()).unwrap())
         .collect()
 }
 

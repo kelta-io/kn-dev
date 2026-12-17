@@ -898,7 +898,7 @@ async fn a_principal_write_is_field_secured_owner_scoped_and_historied(pool: PgP
     let changed: Vec<Option<Uuid>> =
         sqlx::query_scalar("SELECT changed_by FROM data_record_version WHERE tenant_id = $1 AND record_id = $2")
             .bind(h.b.uuid())
-            .bind(Uuid::parse_str(&own).unwrap())
+            .bind(crate::testing::parse_any(&own).unwrap())
             .fetch_all(&mut sql)
             .await
             .unwrap();

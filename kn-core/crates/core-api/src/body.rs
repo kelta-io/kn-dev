@@ -335,6 +335,22 @@ fn linkage_id(prefixes: &core_model::Prefixes, collection: &str, id: &str, point
     }
 }
 
+/// A wire id as the stored UUID text; any other text unchanged. For the code that hands a request's
+/// id to a check that reads stored ids (the group checks).
+pub fn stored_text(id: &str) -> String {
+    kn_wire_id::decode(id).map_or_else(|_| id.to_owned(), |(_, uuid)| uuid.to_string())
+}
+
+/// The UUID a wire id encodes, or a bare UUID: for a flow tool's parameter, which a flow author may
+/// have read from a wire id or from a stored one (kn-dev spec p10/09 R35).
+#[must_use]
+pub fn stored_uuid(id: &str) -> Option<uuid::Uuid> {
+    kn_wire_id::decode(id)
+        .map(|(_, uuid)| uuid)
+        .ok()
+        .or_else(|| uuid::Uuid::try_parse(id).ok())
+}
+
 /// The `400 INVALID_ID` of kn-dev spec p10/09 R22, R29.
 pub(crate) fn invalid_id(pointer: &str, problem: &core_model::IdProblem) -> ApiError {
     let mut meta = Map::new();

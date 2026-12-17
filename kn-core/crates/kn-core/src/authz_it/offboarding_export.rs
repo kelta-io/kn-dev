@@ -82,7 +82,7 @@ impl Harness {
             )
             .await;
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
-        Uuid::parse_str(answer["data"]["id"].as_str().unwrap()).unwrap()
+        crate::testing::parse_any(answer["data"]["id"].as_str().unwrap()).unwrap()
     }
 
     /// The offboarding's status once it leaves `EXPORTING`, and its error code.
@@ -382,7 +382,9 @@ async fn early_erase_only_after_the_purge(pool: PgPoolOptions, connect: PgConnec
         assert_eq!(envelope["eventType"], json!("records.erased"), "{envelope}");
         assert_eq!(envelope["tenantId"], json!(tenant), "{envelope}");
         assert!(
-            envelope["eventId"].as_str().is_some_and(|e| Uuid::parse_str(e).is_ok()),
+            envelope["eventId"]
+                .as_str()
+                .is_some_and(|e| crate::testing::parse_any(e).is_ok()),
             "{envelope}"
         );
         let payload = &envelope["payload"];
@@ -392,7 +394,7 @@ async fn early_erase_only_after_the_purge(pool: PgPoolOptions, connect: PgConnec
         assert!((1..=500).contains(&ids.len()), "{envelope}");
         for record in ids {
             assert!(
-                record.as_str().is_some_and(|r| Uuid::parse_str(r).is_ok()),
+                record.as_str().is_some_and(|r| crate::testing::parse_any(r).is_ok()),
                 "{envelope}"
             );
             named.push((collection.to_owned(), record.as_str().unwrap().to_owned()));
@@ -697,7 +699,7 @@ async fn a_user_part_without_manage_users_is_incomplete(pool: PgPoolOptions, con
     let t = &h.b;
     let (status, body) = h.post(t, t.admin, "profiles", json!({"name": "Offboarder"})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let profile = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let profile = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     for permission in ["API_ACCESS", "OFFBOARD_ORG_NODES", "MANAGE_ORG_TREE", "VIEW_SETUP"] {
         let grant = json!({"profileId": profile, "permissionName": permission});
         let (status, body) = h.post(t, t.admin, "profile-system-permissions", grant).await;
@@ -732,7 +734,7 @@ async fn a_user_part_without_manage_users_is_incomplete(pool: PgPoolOptions, con
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(started.0, StatusCode::ACCEPTED, "{}", started.1);
-    let id = Uuid::parse_str(started.1["data"]["id"].as_str().unwrap()).unwrap();
+    let id = crate::testing::parse_any(started.1["data"]["id"].as_str().unwrap()).unwrap();
     assert_eq!(h.exported(id).await.0, "EXPORTED");
     let file = h
         .export_call(Method::GET, &h.export_path(id, "/manifest"), requester, None)
@@ -791,7 +793,7 @@ async fn start_as(h: &Harness, requester: Uuid, node: Uuid) -> Uuid {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(started.0, StatusCode::ACCEPTED, "{}", started.1);
-    Uuid::parse_str(started.1["data"]["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(started.1["data"]["id"].as_str().unwrap()).unwrap()
 }
 
 /// Suspends `node` as `b`'s admin.
@@ -857,7 +859,7 @@ async fn a_masked_field_makes_it_incomplete(pool: PgPoolOptions, connect: PgConn
     h.placed(t, "cases", tree.north, "inside", None).await;
     let (status, body) = h.post(t, t.admin, "profiles", json!({"name": "Offboarder"})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let profile = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let profile = crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap();
     for permission in [
         "API_ACCESS",
         "OFFBOARD_ORG_NODES",

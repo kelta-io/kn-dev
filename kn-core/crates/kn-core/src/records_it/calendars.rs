@@ -206,7 +206,7 @@ async fn follower(h: &Harness, calendar: &str, mode: &str, cron: &str, first: &s
 async fn next_run(h: &Harness, id: &str) -> Timestamp {
     let mut admin = h.tdb.admin().await;
     let text: String = sqlx::query_scalar("SELECT to_char(next_run_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM scheduled_job WHERE id = $1")
-        .bind(Uuid::parse_str(id).unwrap())
+        .bind(crate::testing::parse_any(id).unwrap())
         .fetch_one(&mut admin)
         .await
         .unwrap();
@@ -254,7 +254,7 @@ async fn a_job_skips_moves_or_fails_on_a_non_working_day(pool: PgPoolOptions, co
     let due: String = sqlx::query_scalar(
         "SELECT to_char(due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI') FROM job_run WHERE scheduled_job_id = $1",
     )
-    .bind(Uuid::parse_str(&previous).unwrap())
+    .bind(crate::testing::parse_any(&previous).unwrap())
     .fetch_one(&mut admin)
     .await
     .unwrap();

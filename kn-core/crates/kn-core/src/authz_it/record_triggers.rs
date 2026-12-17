@@ -484,7 +484,7 @@ async fn fields_and_the_condition_decide_the_match(pool: PgPoolOptions, connect:
         let records = &records;
         let h = &h;
         async move {
-            let event = Uuid::parse_str(envelope["eventId"].as_str().unwrap()).unwrap();
+            let event = crate::testing::parse_any(envelope["eventId"].as_str().unwrap()).unwrap();
             records.start(&message(h, &envelope)).await.unwrap();
             runs_of(h, event)
                 .await
@@ -795,7 +795,7 @@ async fn a_launch_runs_against_a_named_record(pool: PgPoolOptions, connect: PgCo
         "{body}"
     );
     assert!(body["data"]["attributes"].get("recordState").is_none(), "{body}");
-    let run = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let run = crate::testing::parse_any(&resource_id(&body)).unwrap();
     let mut admin = h.tdb.admin().await;
     let kept: Value = sqlx::query_scalar("SELECT record_state FROM flow_run WHERE id = $1")
         .bind(run)
@@ -830,7 +830,7 @@ async fn a_launch_runs_against_a_named_record(pool: PgPoolOptions, connect: PgCo
         json!(record),
         "{body}"
     );
-    let retried = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let retried = crate::testing::parse_any(&resource_id(&body)).unwrap();
     let again: Value = sqlx::query_scalar("SELECT record_state FROM flow_run WHERE id = $1")
         .bind(retried)
         .fetch_one(&mut admin)

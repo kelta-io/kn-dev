@@ -100,7 +100,11 @@ pub(crate) async fn resolve<G: Gate>(
                 }
                 as_of = Some(value.clone());
             } else if name == "orgNode" {
-                node = Some(Uuid::parse_str(value).map_err(|_| invalid(name, "orgNode is a node id".to_owned()))?);
+                node = Some(
+                    kn_wire_id::Prefix::parse("org")
+                        .and_then(|org| kn_wire_id::decode_as(org, value).ok())
+                        .ok_or_else(|| invalid(name, "orgNode is a node id (org_…)".to_owned()))?,
+                );
             }
         }
         // A selector with a key missing has no exact match: only the default can answer.

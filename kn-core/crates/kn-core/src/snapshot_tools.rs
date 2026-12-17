@@ -124,7 +124,7 @@ fn body(value: &Value) -> Result<Body, FlowError> {
             let id = s
                 .get("id")
                 .and_then(Value::as_str)
-                .and_then(|id| id.parse::<Uuid>().ok());
+                .and_then(core_api::body::stored_uuid);
             match (collection, id) {
                 (Some(c), Some(id)) => Some((c.to_owned(), id)),
                 _ => return Err(invalid("subject as {collection, id}")),
@@ -241,10 +241,9 @@ impl StepTool for ReadTool {
     fn prepare<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Box<dyn Prepared + 'a>, FlowError>> {
         async move {
             let text = |key: &str| call.parameters.get(key).and_then(Value::as_str).map(str::to_owned);
-            let id = text("id")
-                .ok_or_else(|| FlowError::new(errors::PARAMETERS_INVALID, "the parameters need id"))?
-                .parse::<Uuid>()
-                .map_err(|_| FlowError::new(FORBIDDEN, "the snapshot does not exist or cannot be read"))?;
+            let id = text("id").ok_or_else(|| FlowError::new(errors::PARAMETERS_INVALID, "the parameters need id"))?;
+            let id = core_api::body::stored_uuid(&id)
+                .ok_or_else(|| FlowError::new(FORBIDDEN, "the snapshot does not exist or cannot be read"))?;
             let identity = identity_of(&self.snapshots, &call)?;
             let items = tokio::time::timeout_at(
                 call.deadline,

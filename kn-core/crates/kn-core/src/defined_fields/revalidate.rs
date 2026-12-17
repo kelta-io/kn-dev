@@ -62,7 +62,7 @@ fn parse(bytes: &[u8]) -> Result<Ask, ApiError> {
         None | Some(Value::Null) => None,
         Some(v) => Some(
             v.as_str()
-                .and_then(|s| Uuid::parse_str(s).ok())
+                .and_then(|s| kn_wire_id::decode(s).ok().map(|(_, id)| id))
                 .ok_or_else(|| invalid("/data/attributes/after", "a record id is required"))?,
         ),
     };
@@ -111,7 +111,8 @@ pub(crate) async fn after_publish<G: Gate>(state: &RecordsState<G>, head: &Reque
             .begin_tenant_read(&scope, gate.binding(&identity))
             .await
             .map_err(|e| ApiError::internal(&e))?;
-        let set = Uuid::parse_str(set).map_err(|e| ApiError::internal(&e))?;
+        // The route's path id: a wire id of `field-definition-sets` (kn-dev spec p10/09 R21).
+        let (_, set) = kn_wire_id::decode(set).map_err(|e| ApiError::internal(&e))?;
         let row = sqlx::query_as::<_, (String, String)>(
             "SELECT c.name, f.name FROM field_definition_set s \
              JOIN field f ON f.tenant_id = s.tenant_id AND f.id = s.field_id \
@@ -254,7 +255,16 @@ async fn run<G: Gate>(
         let (mut pass, mut unchanged, mut fail) = (0_u64, 0_u64, 0_u64);
         let mut failures: Vec<Value> = Vec::new();
         for (id, node) in ids {
-            let Ok(before) = state.engine().get(&mut tx, &collection, &id.to_string(), &read).await else {
+            let Ok(before) = state
+                .engine()
+                .get(
+                    &mut tx,
+                    &collection,
+                    &collection.prefixes.wire(collection.name(), &id.to_string()),
+                    &read,
+                )
+                .await
+            else {
                 continue;
             };
             let Some(stored) = before.get(field.name()).filter(|v| !v.is_null()) else {
@@ -274,7 +284,7 @@ async fn run<G: Gate>(
                     &mut tx,
                     &request,
                     &collection,
-                    &id.to_string(),
+                    &collection.prefixes.wire(collection.name(), &id.to_string()),
                     body,
                     None,
                     read.conditions(),

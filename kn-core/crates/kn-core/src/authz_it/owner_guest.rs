@@ -978,7 +978,7 @@ impl World {
         sqlx::query("SELECT pg_temp.hold($1, $2, $3)")
             .bind(scope.data_schema().as_str())
             .bind(table)
-            .bind(Uuid::parse_str(record).unwrap())
+            .bind(crate::testing::parse_any(record).unwrap())
             .execute(&mut sql)
             .await
             .unwrap();
@@ -992,8 +992,8 @@ impl World {
             .bind(scope.data_schema().as_str())
             .bind(table)
             .bind(column)
-            .bind(Uuid::parse_str(value).unwrap())
-            .bind(Uuid::parse_str(record).unwrap())
+            .bind(crate::testing::parse_any(value).unwrap())
+            .bind(crate::testing::parse_any(record).unwrap())
             .execute(&mut sql)
             .await
             .unwrap();

@@ -492,7 +492,7 @@ async fn the_run_state_holds_only_what_the_actor_reads(pool: PgPoolOptions, conn
     let logged: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM flow_run_step WHERE run_id = $1 AND (output -> 'result')::text LIKE '%private-written%'",
     )
-    .bind(Uuid::parse_str(&id).unwrap())
+    .bind(crate::testing::parse_any(&id).unwrap())
     .fetch_one(&mut sql)
     .await
     .unwrap();

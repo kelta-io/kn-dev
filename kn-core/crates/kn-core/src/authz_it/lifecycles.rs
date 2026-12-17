@@ -426,7 +426,7 @@ async fn an_approval_moves_a_record_by_a_transition(pool: PgPoolOptions, connect
     let assignment: Uuid =
         sqlx::query_scalar("SELECT id FROM approval_assignment WHERE tenant_id = $1 AND request_id = $2")
             .bind(h.b.uuid())
-            .bind(Uuid::parse_str(&request).unwrap())
+            .bind(crate::testing::parse_any(&request).unwrap())
             .fetch_one(&mut sql)
             .await
             .unwrap();
@@ -492,7 +492,7 @@ async fn a_failed_outcome_keeps_the_request_pending(pool: PgPoolOptions, connect
     let assignment: Uuid =
         sqlx::query_scalar("SELECT id FROM approval_assignment WHERE tenant_id = $1 AND request_id = $2")
             .bind(h.b.uuid())
-            .bind(Uuid::parse_str(&request).unwrap())
+            .bind(crate::testing::parse_any(&request).unwrap())
             .fetch_one(&mut sql)
             .await
             .unwrap();

@@ -68,7 +68,7 @@ fn record(value: Value) -> Record {
 }
 
 fn id_of(record: &Record) -> Uuid {
-    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+    crate::testing::parse_any(record["id"].as_str().unwrap()).unwrap()
 }
 
 fn new_tenant(slug: &str) -> NewTenant {
@@ -657,7 +657,8 @@ async fn tenants_excludes_decommissioned(pool: PgPoolOptions, connect: PgConnect
 async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     f.provision(new_tenant("fine")).await.unwrap();
-    let fixture_id = TenantId::from_uuid(Uuid::parse_str("00000000-0000-7000-8000-0000000000c6").unwrap()).unwrap();
+    let fixture_id =
+        TenantId::from_uuid(crate::testing::parse_any("00000000-0000-7000-8000-0000000000c6").unwrap()).unwrap();
     let mut tx = crate::testing::security_fixture_tx(&f.db, &[fixture_id]).await;
     sqlx::query(
         "INSERT INTO tenant(id,slug,name,edition,status,updated_at) VALUES($1,$2,$3,'PROFESSIONAL','ACTIVE',now())",
@@ -670,7 +671,8 @@ async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: P
     .unwrap();
     tx.commit().await.unwrap();
     // Kn-dev spec p5/19 C25: kn-cli's `/cli/**` reserves `cli`.
-    let cli_id = TenantId::from_uuid(Uuid::parse_str("00000000-0000-7000-8000-0000000000c8").unwrap()).unwrap();
+    let cli_id =
+        TenantId::from_uuid(crate::testing::parse_any("00000000-0000-7000-8000-0000000000c8").unwrap()).unwrap();
     let mut tx = crate::testing::security_fixture_tx(&f.db, &[cli_id]).await;
     sqlx::query(
         "INSERT INTO tenant(id,slug,name,edition,status,updated_at) VALUES($1,$2,$3,'PROFESSIONAL','ACTIVE',now())",
@@ -693,7 +695,8 @@ async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: P
     assert!(report.is_ok(), "a warning, not a failure");
 
     // Spec p1/10 Q7: the issuer base's segment, once `migrate` reads one.
-    let fixture_id = TenantId::from_uuid(Uuid::parse_str("00000000-0000-7000-8000-0000000000c7").unwrap()).unwrap();
+    let fixture_id =
+        TenantId::from_uuid(crate::testing::parse_any("00000000-0000-7000-8000-0000000000c7").unwrap()).unwrap();
     let mut tx = crate::testing::security_fixture_tx(&f.db, &[fixture_id]).await;
     sqlx::query(
         "INSERT INTO tenant(id,slug,name,edition,status,updated_at) VALUES($1,$2,$3,'PROFESSIONAL','ACTIVE',now())",

@@ -7,7 +7,7 @@ use super::*;
 fn wire(prefix: &str, uuid: &str) -> String {
     kn_wire_id::encode(
         kn_wire_id::Prefix::parse(prefix).unwrap(),
-        Uuid::parse_str(uuid).unwrap(),
+        crate::testing::parse_any(uuid).unwrap(),
     )
 }
 
@@ -37,14 +37,16 @@ async fn shop(h: &Harness) {
 async fn a_record_its_relationships_and_links_serve_wire_ids(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     shop(&h).await;
-    let customer = h.create("customers", json!({"name": "Ann"})).await;
-    let customer_id = id(&customer);
+    let (_, created) = h
+        .call_raw(Method::POST, "customers", Some(document(json!({"name": "Ann"}))))
+        .await;
+    let customer_id = id(&created["data"]);
     assert!(
         customer_id.starts_with(&format!("{}_", test_prefix("customers"))),
         "{customer_id}"
     );
     let (status, body) = h
-        .call(
+        .call_raw(
             Method::POST,
             "invoices",
             Some(json!({"data": {"type": "invoices",
@@ -75,7 +77,7 @@ async fn a_record_its_relationships_and_links_serve_wire_ids(pool: PgPoolOptions
         "{body}"
     );
 
-    let (status, read) = h.call(Method::GET, &format!("invoices/{invoice_id}"), None).await;
+    let (status, read) = h.call_raw(Method::GET, &format!("invoices/{invoice_id}"), None).await;
     assert_eq!(status, StatusCode::OK, "{read}");
 
     // R21, R26: a bare UUID, another collection's id and a malformed one are the unknown record's 404.
@@ -101,8 +103,10 @@ async fn a_record_its_relationships_and_links_serve_wire_ids(pool: PgPoolOptions
 async fn body_and_query_ids_are_checked_against_their_prefix(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     shop(&h).await;
-    let customer = h.create("customers", json!({"name": "Ann"})).await;
-    let customer_id = id(&customer);
+    let (_, created) = h
+        .call_raw(Method::POST, "customers", Some(document(json!({"name": "Ann"}))))
+        .await;
+    let customer_id = id(&created["data"]);
     let bare = kn_wire_id::decode(&customer_id).unwrap().1.to_string();
     for (sent, reason) in [
         (bare.as_str(), "bareUuid"),
@@ -124,15 +128,17 @@ async fn body_and_query_ids_are_checked_against_their_prefix(pool: PgPoolOptions
         );
         assert_eq!(body["errors"][0]["meta"]["reason"], json!(reason), "{body}");
     }
-    let invoice = h
-        .create_document(
+    let (_, made) = h
+        .call_raw(
+            Method::POST,
             "invoices",
-            json!({"data": {"type": "invoices", "attributes": {"number": "C"},
-                "relationships": {"customer": {"data": {"type": "customers", "id": customer_id}}}}}),
+            Some(json!({"data": {"type": "invoices", "attributes": {"number": "C"},
+                "relationships": {"customer": {"data": {"type": "customers", "id": customer_id}}}}})),
         )
         .await;
+    let invoice = made["data"].clone();
     let (status, list) = h
-        .call(
+        .call_raw(
             Method::GET,
             &format!("invoices?filter[customer][eq]={customer_id}"),
             None,

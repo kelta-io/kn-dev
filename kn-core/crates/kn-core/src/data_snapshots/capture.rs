@@ -85,7 +85,10 @@ pub(crate) fn body(bytes: &[u8]) -> Result<Body, ApiError> {
         None | Some(Value::Null) => None,
         Some(Value::Object(m)) => {
             let collection = m.get("type").and_then(Value::as_str);
-            let id = m.get("id").and_then(Value::as_str).and_then(|s| s.parse::<Uuid>().ok());
+            let id = m
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(core_api::body::stored_uuid);
             match (collection, id) {
                 (Some(c), Some(id)) => Some((c.to_owned(), id)),
                 _ => return Err(invalid("subject", "format", "subject is {type, id} of a record")),

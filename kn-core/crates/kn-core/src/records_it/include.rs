@@ -108,14 +108,8 @@ async fn include_never_crosses_tenants(pool: PgPoolOptions, connect: PgConnectOp
         .call(Method::GET, &format!("accounts/{acme}?include=owner,createdBy"), None)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(
-        related(&body["data"], "owner"),
-        &json!(h.wire("users", &other_admin.to_string()))
-    );
-    assert_eq!(
-        included(&body),
-        [("users".to_owned(), h.wire("users", &h.admin.to_string()))]
-    );
+    assert_eq!(related(&body["data"], "owner"), &json!(other_admin.to_string()));
+    assert_eq!(included(&body), [("users".to_owned(), h.admin.to_string())]);
     let (status, body) = h.call(Method::GET, "accounts?include=owner", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(included(&body), []);
@@ -156,7 +150,7 @@ async fn include_reads_one_snapshot(pool: PgPoolOptions, connect: PgConnectOptio
     assert_eq!(linkage(&body["data"], "contacts"), std::slice::from_ref(&first));
     h.rules.lock().unwrap().delay_on.clear();
     let (_, body) = h.call(Method::GET, &path, None).await;
-    let mut both = vec![first, h.wire("contacts", &late.to_string())];
+    let mut both = vec![first, late.to_string()];
     both.sort();
     assert_eq!(linkage(&body["data"], "contacts"), both);
     h.stop().await;

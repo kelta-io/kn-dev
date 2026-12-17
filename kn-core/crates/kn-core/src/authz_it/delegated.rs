@@ -232,7 +232,7 @@ async fn a_delegated_write_records_changed_via(pool: PgPoolOptions, connect: PgC
          WHERE tenant_id = $1 AND record_id = $2 ORDER BY version_number",
     )
     .bind(f.h.b.uuid())
-    .bind(Uuid::parse_str(&id).unwrap())
+    .bind(crate::testing::parse_any(&id).unwrap())
     .fetch_all(&mut db)
     .await
     .unwrap();
@@ -340,7 +340,7 @@ async fn a_delegated_run_records_actor_via_and_decides_each_step(pool: PgPoolOpt
     let actor: (Option<Uuid>, Option<Uuid>) =
         sqlx::query_as("SELECT actor_id, actor_via FROM flow_run WHERE tenant_id = $1 AND id = $2")
             .bind(f.h.b.uuid())
-            .bind(Uuid::parse_str(&run).unwrap())
+            .bind(crate::testing::parse_any(&run).unwrap())
             .fetch_one(&mut db)
             .await
             .unwrap();
@@ -349,7 +349,7 @@ async fn a_delegated_run_records_actor_via_and_decides_each_step(pool: PgPoolOpt
         "SELECT changed_by, changed_via FROM data_record_version WHERE tenant_id = $1 AND flow_run = $2",
     )
     .bind(f.h.b.uuid())
-    .bind(Uuid::parse_str(&run).unwrap())
+    .bind(crate::testing::parse_any(&run).unwrap())
     .fetch_all(&mut db)
     .await
     .unwrap();
@@ -686,7 +686,7 @@ async fn a_delegated_apply_records_via(pool: PgPoolOptions, connect: PgConnectOp
     let row: (Option<Uuid>, Option<Uuid>) =
         sqlx::query_as("SELECT actor_id, actor_via_id FROM config_apply WHERE tenant_id = $1 AND id = $2")
             .bind(f.h.b.uuid())
-            .bind(Uuid::parse_str(&id).unwrap())
+            .bind(crate::testing::parse_any(&id).unwrap())
             .fetch_one(&mut db)
             .await
             .unwrap();
@@ -1213,7 +1213,7 @@ async fn a_delegated_member_run_records_actor_via(pool: PgPoolOptions, connect: 
     let actor: (Option<Uuid>, Option<Uuid>, String) =
         sqlx::query_as("SELECT actor_id, actor_via, actor_source FROM flow_run WHERE tenant_id = $1 AND id = $2")
             .bind(f.h.b.uuid())
-            .bind(Uuid::parse_str(&run).unwrap())
+            .bind(crate::testing::parse_any(&run).unwrap())
             .fetch_one(&mut db)
             .await
             .unwrap();

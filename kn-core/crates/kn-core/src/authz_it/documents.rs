@@ -927,7 +927,7 @@ async fn north_member(h: &Harness) -> (Uuid, kn_service::assertion::Binding, Uui
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let binding = kn_service::assertion::Binding {
         node: north,
-        assignment: Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap(),
+        assignment: crate::testing::parse_any(body["data"]["id"].as_str().unwrap()).unwrap(),
     };
     (member, binding, north, south)
 }

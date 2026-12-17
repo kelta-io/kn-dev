@@ -58,7 +58,7 @@ pub(super) async fn holding(h: &Harness, t: &T, host: &str) -> Uuid {
         .call(Method::POST, &api_path(t, DOMAINS), t, Some(t.admin), Some(body))
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let id = Uuid::parse_str(&resource_id(&body)).unwrap();
+    let id = crate::testing::parse_any(&resource_id(&body)).unwrap();
     let mut admin = h.tdb.admin().await;
     sqlx::query("UPDATE org_node_domain SET status = 'ACTIVE' WHERE id = $1")
         .bind(id)

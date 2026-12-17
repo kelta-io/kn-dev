@@ -93,11 +93,11 @@ pub(crate) fn bound(mut claims: serde_json::Value) -> serde_json::Value {
         && let Some(subject) = object
             .get("sub")
             .and_then(|v| v.as_str())
-            .and_then(|v| Uuid::try_parse(v).ok())
+            .and_then(|v| crate::testing::parse_any(v).ok())
         && let Some(tenant) = object
             .get("tid")
             .and_then(|v| v.as_str())
-            .and_then(|v| Uuid::try_parse(v).ok())
+            .and_then(|v| crate::testing::parse_any(v).ok())
     {
         let binding = kn_service::assertion::testing::default_binding(tenant, subject);
         object.insert("nid".to_owned(), serde_json::json!(binding.node.to_string()));
@@ -1417,4 +1417,181 @@ pub(crate) async fn drop_root_audits(tdb: &TestDatabase) -> usize {
         sqlx::query(statement).bind(&ids).execute(&mut admin).await.unwrap();
     }
     ids.len()
+}
+
+/// A UUID from the text a test holds: the stored form, or the wire id a response served (kn-dev
+/// spec p10/09 R44). Tests that read an id out of a response and need its UUID go through this.
+pub(crate) fn parse_any(text: &str) -> Result<Uuid, uuid::Error> {
+    match kn_wire_id::decode(text) {
+        Ok((_, id)) => Ok(id),
+        Err(_) => Uuid::parse_str(text),
+    }
+}
+
+/// A wire id prefix for a collection a test defines (kn-dev spec p10/09 R7: required on create):
+/// `x` and two letters taken from the name's hash, so test collections never meet a system prefix
+/// (none begins with `x`).
+pub(crate) fn test_prefix(name: &str) -> String {
+    let hash = name.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ u32::from(b));
+    let letter = |n: u32| char::from(b'a' + (n % 26) as u8);
+    format!("x{}{}", letter(hash), letter(hash / 26))
+}
+
+/// The stored UUID of a wire id a response served (tests write SQL by it).
+pub(crate) fn bare(wire: &str) -> Uuid {
+    parse_any(wire).unwrap()
+}
+
+/// `text` with each wire id inside it written as its UUID, so the labels and `<id>` still apply
+/// (kn-dev spec p10/09).
+pub(crate) fn unwire(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::new();
+    let mut at = 0;
+    let mut i = 0;
+    while i + 26 <= bytes.len() {
+        let end = i + 26;
+        let boundary_before = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        let boundary_after = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if boundary_before && boundary_after && text.is_char_boundary(i) && text.is_char_boundary(end) {
+            if let Ok((prefix, id)) = kn_wire_id::decode(&text[i..end]) {
+                LEARNED.lock().unwrap().insert(id, prefix.to_string());
+                out.push_str(&text[at..i]);
+                out.push_str(&id.to_string());
+                at = end;
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// `value` with every wire id in its strings written as the UUID it encodes: a test reads the ids
+/// a response served as the stored ids it already works with (kn-dev spec p10/09 R44).
+pub(crate) fn unwire_value(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => *text = unwire(text),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(unwire_value),
+        serde_json::Value::Object(map) => map.values_mut().for_each(unwire_value),
+        _ => {}
+    }
+}
+
+/// The prefix each id a response served carried: a test that writes an id back (a path, a query
+/// value, a linkage) as the bare UUID it read gets the wire id it needs (kn-dev spec p10/09 R44).
+static LEARNED: std::sync::Mutex<std::collections::BTreeMap<Uuid, String>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Remembers that `id` is a record of the collection `prefix` names.
+pub(crate) fn learn(prefix: &str, id: Uuid) {
+    LEARNED.lock().unwrap().insert(id, prefix.to_owned());
+}
+
+/// `text` with each bare UUID a response taught us written as its wire id.
+pub(crate) fn rewire(text: &str) -> String {
+    let learned = LEARNED.lock().unwrap();
+    let bytes = text.as_bytes();
+    let mut out = String::new();
+    let mut at = 0;
+    let mut i = 0;
+    while i + 36 <= bytes.len() {
+        let end = i + 36;
+        let before = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-');
+        let after = end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'-');
+        if before && after && text.is_char_boundary(i) && text.is_char_boundary(end) {
+            if let Ok(id) = Uuid::parse_str(&text[i..end])
+                && let Some(prefix) = learned.get(&id)
+                && let Some(prefix) = kn_wire_id::Prefix::parse(prefix)
+            {
+                out.push_str(&text[at..i]);
+                out.push_str(&kn_wire_id::encode(prefix, id));
+                at = end;
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// `path` (with its query) with each bare-UUID segment written as a wire id: a learned id keeps the
+/// prefix it was served with, any other takes the prefix of the segment before it (kn-dev spec
+/// p10/09 R44).
+pub(crate) fn wire_path(prefixes: &core_model::Prefixes, path: &str) -> String {
+    let (head, query) = path.split_once('?').map_or((path, None), |(p, q)| (p, Some(q)));
+    let mut previous = "";
+    let mut out: Vec<String> = Vec::new();
+    for segment in head.split('/') {
+        let wired = match Uuid::parse_str(segment) {
+            Ok(id) => wire_one(prefixes, previous, id),
+            Err(_) => segment.to_owned(),
+        };
+        out.push(wired);
+        previous = segment;
+    }
+    let head = out.join("/");
+    match query {
+        Some(query) => format!("{head}?{}", rewire(query)),
+        None => head,
+    }
+}
+
+fn wire_one(prefixes: &core_model::Prefixes, collection: &str, id: Uuid) -> String {
+    let learned = LEARNED.lock().unwrap().get(&id).cloned();
+    // A platform resource with no prefix (module versions, bulk jobs, …) keeps its bare id.
+    let Some(prefix) = learned.or_else(|| prefixes.prefix_of(collection).map(|p| p.to_string())) else {
+        return id.to_string();
+    };
+    kn_wire_id::Prefix::parse(&prefix).map_or_else(|| id.to_string(), |p| kn_wire_id::encode(p, id))
+}
+
+/// `body` with every `{"type", "id"}` identifier written as a wire id, then each learned bare UUID.
+pub(crate) fn wire_body(prefixes: &core_model::Prefixes, body: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    fn walk(prefixes: &core_model::Prefixes, value: &mut Value) {
+        match value {
+            Value::Object(object) => {
+                let kind = object.get("type").and_then(Value::as_str);
+                if matches!(kind, Some("collections" | "collection-definitions")) {
+                    if let Some(attributes) = object.get_mut("attributes") {
+                        add_id_prefix(attributes);
+                    }
+                }
+                if object.get("configType").and_then(Value::as_str) == Some("collections") {
+                    if let Some(content) = object.get_mut("content") {
+                        add_id_prefix(content);
+                    }
+                }
+                if let (Some(Value::String(kind)), Some(Value::String(id))) = (object.get("type"), object.get("id"))
+                    && let Ok(parsed) = Uuid::parse_str(id)
+                {
+                    let wired = wire_one(prefixes, kind, parsed);
+                    object.insert("id".into(), Value::String(wired));
+                }
+                object.values_mut().for_each(|v| walk(prefixes, v));
+            }
+            Value::Array(items) => items.iter_mut().for_each(|v| walk(prefixes, v)),
+            Value::String(text) => *text = rewire(text),
+            _ => {}
+        }
+    }
+    let mut body = body.clone();
+    walk(prefixes, &mut body);
+    body
+}
+
+/// A collection definition `object` (its attributes) with the `idPrefix` it needs (kn-dev spec p10/09 R3),
+/// when it names none: fixtures predate the attribute.
+pub(crate) fn add_id_prefix(object: &mut serde_json::Value) {
+    if let Some(map) = object.as_object_mut()
+        && !map.contains_key("idPrefix")
+        && let Some(name) = map.get("name").and_then(|n| n.as_str()).map(str::to_owned)
+    {
+        map.insert("idPrefix".into(), serde_json::Value::String(test_prefix(&name)));
+    }
 }

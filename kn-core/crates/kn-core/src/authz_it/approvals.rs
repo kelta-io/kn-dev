@@ -150,7 +150,7 @@ async fn assignments(h: &Harness, request: &str) -> Vec<(String, Uuid, String)> 
          WHERE tenant_id = $1 AND request_id = $2 ORDER BY step_index, id",
     )
     .bind(h.b.uuid())
-    .bind(Uuid::parse_str(request).unwrap())
+    .bind(crate::testing::parse_any(request).unwrap())
     .fetch_all(&mut admin)
     .await
     .unwrap();
@@ -224,7 +224,7 @@ async fn an_approval_writes_through_the_pipeline_and_unlocks(pool: PgPoolOptions
          WHERE tenant_id = $1 AND record_id = $2 ORDER BY version_number DESC LIMIT 1",
     )
     .bind(h.b.uuid())
-    .bind(Uuid::parse_str(&record).unwrap())
+    .bind(crate::testing::parse_any(&record).unwrap())
     .fetch_one(&mut admin)
     .await
     .unwrap();
@@ -1135,7 +1135,7 @@ async fn platform_move(h: &Harness, id: &str, node: Uuid) -> Result<(), WriteErr
             &mut Tx::Tenant(&mut tx),
             &request,
             &widgets,
-            Uuid::parse_str(id).unwrap(),
+            crate::testing::parse_any(id).unwrap(),
             super::record(json!({"orgNode": node.to_string()})),
         )
         .await;

@@ -68,7 +68,7 @@ pub(super) fn run_now(job: &str) -> Value {
 pub(super) async fn runs(h: &Harness, job: &str) -> Vec<(String, Option<String>, Option<String>)> {
     let mut admin = h.tdb.admin().await;
     sqlx::query_as("SELECT status, reason, error_code FROM job_run WHERE scheduled_job_id = $1 ORDER BY queued_at, id")
-        .bind(Uuid::parse_str(job).unwrap())
+        .bind(crate::testing::parse_any(job).unwrap())
         .fetch_all(&mut admin)
         .await
         .unwrap()
@@ -405,7 +405,7 @@ async fn scheduled_jobs_round_trip_without_computed_attributes(pool: PgPoolOptio
     let stored = core_metadata::store::find(
         &mut Tx::Tenant(&mut tx),
         collection,
-        Uuid::parse_str(&job).unwrap(),
+        crate::testing::parse_any(&job).unwrap(),
         false,
     )
     .await

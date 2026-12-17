@@ -444,7 +444,7 @@ async fn retention_now(h: &Harness) -> (String, Value) {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    let run = Uuid::parse_str(&resource_id(&created)).unwrap();
+    let run = crate::testing::parse_any(&resource_id(&created)).unwrap();
     let mut admin = h.tdb.admin().await;
     for _ in 0..600 {
         let row: (String, Option<String>, Option<Value>) =
@@ -1116,7 +1116,7 @@ async fn contact_at(h: &Harness, name: &str, node: Uuid) -> Uuid {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    Uuid::parse_str(&resource_id(&body)).unwrap()
+    crate::testing::parse_any(&resource_id(&body)).unwrap()
 }
 
 /// Kn-dev spec p9/06 R30, R31: a job sits at its creator's bound node and acts through their
@@ -1136,7 +1136,7 @@ async fn batch_checks_the_context(pool: PgPoolOptions, connect: PgConnectOptions
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let at_north = kn_service::assertion::Binding {
         node: north,
-        assignment: Uuid::parse_str(&resource_id(&body)).unwrap(),
+        assignment: crate::testing::parse_any(&resource_id(&body)).unwrap(),
     };
     let in_north = contact_at(&h, "N", north).await;
     let in_south = contact_at(&h, "S", south).await;

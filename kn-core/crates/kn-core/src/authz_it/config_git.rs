@@ -221,7 +221,7 @@ async fn post_copies_the_connection_and_enqueues_in_one_transaction(pool: PgPool
         "SELECT credential_name, api_base_url, repository, environment, conn_branch, conn_branch_prefix, \
                 conn_allow_public, via FROM config_git_push WHERE id = $1",
     )
-    .bind(Uuid::parse_str(&id).unwrap())
+    .bind(crate::testing::parse_any(&id).unwrap())
     .fetch_one(&mut admin)
     .await
     .unwrap();
@@ -454,7 +454,7 @@ async fn a_revoked_pat_fails_its_queued_push(pool: PgPoolOptions, connect: PgCon
     committed(&finished(&h, tenant, &id).await);
     let mut admin = h.tdb.admin().await;
     let via: String = sqlx::query_scalar("SELECT via FROM config_git_push WHERE id = $1")
-        .bind(Uuid::parse_str(&id).unwrap())
+        .bind(crate::testing::parse_any(&id).unwrap())
         .fetch_one(&mut admin)
         .await
         .unwrap();
@@ -645,7 +645,7 @@ async fn drift(h: &Harness, tenant: &T) -> (String, Option<String>, Value) {
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    let run = Uuid::parse_str(&resource_id(&created)).unwrap();
+    let run = crate::testing::parse_any(&resource_id(&created)).unwrap();
     let mut admin = h.tdb.admin().await;
     for _ in 0..600 {
         let row: (String, Option<String>, Option<Value>) =
