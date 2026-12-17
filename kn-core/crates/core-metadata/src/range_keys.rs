@@ -264,6 +264,9 @@ pub async fn plan_problems(
     before: &Record,
     after: &Record,
 ) -> Result<Vec<FieldError>, WriteError> {
+    if registry.get(collection).is_some() {
+        return Ok(Vec::new());
+    }
     let (Some(old), Some(new)) = (items(before), items(after)) else {
         return Ok(Vec::new());
     };
