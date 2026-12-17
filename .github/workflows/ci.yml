@@ -531,7 +531,7 @@ jobs:
     needs: [changes, rust-build]
     if: contains(format('{0} ', needs.changes.outputs.rust_test_packages), '-p kn-core ')
     runs-on: kelta-large
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
@@ -570,7 +570,8 @@ jobs:
         with:
           postgres: "true"
       - name: Benchmark PostgreSQL 15
-        timeout-minutes: 7
+        # The shared runner can take several minutes for the full, paced import workload.
+        timeout-minutes: 15
         run: |
           export KN_POSTGRES_BENCHMARK_REPORT="$RUNNER_TEMP/postgres-benchmark/15.json"
           cargo nextest run --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
@@ -589,7 +590,7 @@ jobs:
         with:
           postgres: "true"
       - name: Benchmark PostgreSQL 19
-        timeout-minutes: 7
+        timeout-minutes: 15
         run: |
           export KN_POSTGRES_BENCHMARK_REPORT="$RUNNER_TEMP/postgres-benchmark/19.json"
           cargo nextest run --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
