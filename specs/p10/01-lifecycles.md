@@ -189,8 +189,8 @@ For Craig. Each has my recommendation.
 | R14, R15, R17 | `record-transitions.spec.ts › a firing writes the record, its version and one transition record together` | black-box |
 | R15 (order) | `core_metadata::lifecycles::tests::check_order` (404, seal, lock, 412, state, permission, inputs, guard) | kn-core unit |
 | R16 | `record-transitions.spec.ts › a named permission is held explicitly; a read-only status field still fires` | black-box |
-| R18 | `record-transitions.spec.ts › a record in another state is 409 with the allowed list; two concurrent firings, one wins` | black-box |
-| R19 | `authz_it::lifecycles::meta_transitions_is_per_caller_and_per_state` (kn-core); `record-transitions.spec.ts › meta.transitions is per caller and per state; the list parameter and its cap` (black-box, to run on the stack) | kn-core integration, black-box |
+| R18 | `record-transitions.spec.ts › a record in another state is 409 with the allowed list; two concurrent firings commit exactly one transition` | black-box |
+| R19 | `authz_it::lifecycles::meta_transitions_is_per_caller_and_per_state` (kn-core); `record-transitions.spec.ts › available transitions reflect the guard and state, and lists opt in` (includes the list cap; caller-specific assertions are in the integration test) | kn-core integration, black-box |
 | R20 | `record-transitions.spec.ts › one record.transitioned event with no reason; a flow starts on it` | black-box |
 | R21 | `record-transition-tool.spec.ts › a flow fires as its actor; its errors are the route's` | `acceptance/automation` |
 | R13, R22, R23 | `authz_it::lifecycles::an_approval_moves_a_record_by_a_transition`, `…::a_failed_outcome_keeps_the_request_pending` (kn-core); `record-transitions.spec.ts › an approval's outcome fires a transition, an approvalOnly one fires only there, a failed check keeps the request pending` | black-box |

@@ -4,9 +4,9 @@
 > kn-dev branch `feature/p10-all`: the contracts, `snapshot-specs` and `data-snapshots`, capture,
 > reads, `_verify`, `_diff`, retention with the lookup hold, the audit events, the settings, and the
 > flow tools `snapshot.capture` and `snapshot.read` (R1–R30), the documents `snapshot` relationship and `snapshotDigest` (R25, p6/12) and the
-> kn-sdk-web `readSnapshot` helper. **Not built:** the kn-shell setup page and record-page block. Acceptance cases are written
-> (`acceptance/api/tests/data-snapshots.spec.ts`, `acceptance/automation/tests/snapshot-capture.spec.ts`)
-> and not run on a stack. See "Implementation outcomes" at the end. A snapshot is a **persistent
+> kn-sdk-web `readSnapshot` helper. The kn-shell Setup list and editor are available. **Not built:**
+> the record-page block. The API acceptance file and the Setup browser workflow passed against a
+> live stack. The automation cases still need a live run. See "Implementation outcomes" at the end. A snapshot is a **persistent
 > copy** of values read through field security, kept after the policy that allowed the read may
 > have changed, and it adds a permission, a read rule and an audit event.
 > **Repos:** kn-protocol, kn-core (`core-metadata`, `core-api`, `core-flows`, `core-documents`,
@@ -202,7 +202,7 @@ For Craig. Each has my recommendation.
 | R27 | `core_metadata::snapshots::tests::redact_keeps_key_and_digest`, `…::item_index_finds_a_record` | kn-core unit |
 | R28 | `data-snapshots.spec.ts › a capture emits record.created and no config change` | black-box |
 | R29 | `data-snapshots.spec.ts › the byte budget and the count quota refuse` | black-box |
-| R30 | `kn_core::wiring::tests::snapshot_spec_registry_mutates_only_in_config_changed`; `data-snapshots.spec.ts › specVersion names the spec revision` | kn-core; black-box |
+| R30 | `kn_core::wiring::tests::snapshot_spec_registry_mutates_only_in_config_changed`; `data-snapshots.spec.ts › a capture pins the config version used even after the spec changes` | kn-core; black-box |
 | C6, C7 | `errors.yaml` check; `core_authz::compiler::tests::bundle_is_unchanged` (snapshot) | kn-protocol, kn-core |
 
 Every rule in §2 and every change in §3 has a test above before the slice is built.
@@ -257,9 +257,10 @@ The two items the spec left "to confirm", and what the build did differently fro
 - **Setting context.** Settings resolve against the tenant view (no caller profile, user or
   node-scope context). Exposure: a `client` setting is readable, an `admin` one needs `VIEW_SETUP`,
   a `platform` one is hidden (`SNAPSHOT_ITEM_HIDDEN`).
-- **List filter.** The list filters by `filter[spec]`, `filter[subjectType]` with `filter[subject]`,
-  and `filter[label]`; `_diff` is not paged. A live diff re-runs the spec with the stored
-  parameters as the caller.
+- **List filter.** The list filters by `filter[spec]`, `filter[digest]` and the pair
+  `filter[subjectType]` and `filter[subject]`. It checks the wire ID's prefix against the subject
+  collection and carries filters forward in page links. A live diff re-runs the spec with the stored
+  parameters as the caller. Pagination for `_diff` is still pending.
 - **`snapshots.max-retain-days`** is 0 (no cap) by default; a positive value caps a capture's
   `retainDays`.
 - **Registry.** A `data-snapshots` collection name is exempt from the core-route-segment check in
