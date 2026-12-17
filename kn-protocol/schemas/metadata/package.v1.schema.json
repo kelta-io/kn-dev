@@ -44579,6 +44579,89 @@
             "ref": "core.erasure-rules.edit"
           },
           "title": "Erasure rule"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Models, prompts and the calls flows make to them",
+          "enabled": true,
+          "icon": "sparkles",
+          "name": "core.llm-models",
+          "path": "/llm",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "automation",
+          "sortOrder": 35,
+          "target": {
+            "kind": "view",
+            "ref": "core.llm-models"
+          },
+          "title": "LLM"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.llm-models.new",
+          "path": "/llm/models/new",
+          "permissions": [
+            "MANAGE_LLM_MODELS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.llm-models.new"
+          },
+          "title": "New model"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.llm-models.edit",
+          "path": "/llm/models/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.llm-models.edit"
+          },
+          "title": "Model"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.llm-prompts.new",
+          "path": "/llm/prompts/new",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.llm-prompts.new"
+          },
+          "title": "New prompt"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.llm-prompts.edit",
+          "path": "/llm/prompts/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.llm-prompts.edit"
+          },
+          "title": "Prompt"
         }
       ]
     },
@@ -65351,6 +65434,310 @@
           "name": "core.erasure-rules.edit",
           "published": true,
           "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tabs",
+                "kind": "component",
+                "props": {
+                  "label": "LLM",
+                  "tabs": [
+                    {
+                      "label": "Models",
+                      "value": "models"
+                    },
+                    {
+                      "label": "Prompts",
+                      "value": "prompts"
+                    },
+                    {
+                      "label": "Calls",
+                      "value": "calls"
+                    }
+                  ]
+                },
+                "slots": {
+                  "tab1": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "models",
+                      "kind": "component",
+                      "props": {
+                        "collection": "llm-models",
+                        "columnLayout": [
+                          {
+                            "field": "name"
+                          },
+                          {
+                            "field": "displayName"
+                          },
+                          {
+                            "field": "protocol"
+                          },
+                          {
+                            "field": "model"
+                          },
+                          {
+                            "field": "active"
+                          },
+                          {
+                            "field": "updatedAt"
+                          }
+                        ],
+                        "defaultSort": "name",
+                        "routes": {
+                          "detail": "core.llm-models.edit",
+                          "edit": "core.llm-models.edit",
+                          "list": "core.llm-models",
+                          "new": "core.llm-models.new"
+                        },
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab2": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "prompts",
+                      "kind": "component",
+                      "props": {
+                        "collection": "llm-prompts",
+                        "columnLayout": [
+                          {
+                            "field": "name"
+                          },
+                          {
+                            "field": "version"
+                          },
+                          {
+                            "field": "status"
+                          },
+                          {
+                            "field": "model"
+                          },
+                          {
+                            "field": "updatedAt"
+                          }
+                        ],
+                        "defaultSort": "name",
+                        "routes": {
+                          "detail": "core.llm-prompts.edit",
+                          "edit": "core.llm-prompts.edit",
+                          "list": "core.llm-models",
+                          "new": "core.llm-prompts.new"
+                        },
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab3": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "calls",
+                      "kind": "component",
+                      "props": {
+                        "collection": "llm-calls",
+                        "columnLayout": [
+                          {
+                            "field": "createdAt"
+                          },
+                          {
+                            "field": "promptName"
+                          },
+                          {
+                            "field": "model"
+                          },
+                          {
+                            "field": "status"
+                          },
+                          {
+                            "field": "inputTokens"
+                          },
+                          {
+                            "field": "outputTokens"
+                          },
+                          {
+                            "field": "cost"
+                          }
+                        ],
+                        "defaultSort": "-createdAt",
+                        "routes": {
+                          "detail": "core.llm-models",
+                          "edit": "core.llm-models",
+                          "list": "core.llm-models",
+                          "new": "core.llm-models"
+                        },
+                        "rowActions": []
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ]
+                },
+                "type": "kn.setup-tabs"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The models flows call, their prompts, and the log of calls (kn-dev spec p10/12 R39).",
+          "displayName": "LLM",
+          "name": "core.llm-models",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "llm-models",
+                  "listRoute": "core.llm-models",
+                  "mode": "new",
+                  "newRoute": "core.llm-models.new",
+                  "recordRoute": "core.llm-models.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The model form: protocol, base URL, credential, defaults and pricing.",
+          "displayName": "New model",
+          "name": "core.llm-models.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "llm-models",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.llm-models",
+                  "newRoute": "core.llm-models.new",
+                  "recordRoute": "core.llm-models.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One model: its form and its history.",
+          "displayName": "Model",
+          "name": "core.llm-models.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "llm-prompts",
+                  "listRoute": "core.llm-models",
+                  "mode": "new",
+                  "newRoute": "core.llm-prompts.new",
+                  "recordRoute": "core.llm-prompts.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The prompt form: versioned system and user text, variables and the output schema.",
+          "displayName": "New prompt",
+          "name": "core.llm-prompts.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "llm-prompts",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.llm-models",
+                  "newRoute": "core.llm-prompts.new",
+                  "recordRoute": "core.llm-prompts.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One prompt version.",
+          "displayName": "Prompt",
+          "name": "core.llm-prompts.edit",
+          "published": true,
+          "systemView": true
         }
       ]
     },
@@ -71590,6 +71977,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes llm-calls rows (never one still STARTED) and llm-recordings older than llm.calls.keep-days, in bounded batches (kn-dev spec p10/12 R26).",
+          "displayName": "LLM call retention",
+          "key": "core.llm-calls.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p10/12",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
           "displayName": "Run a flow",
           "fanOut": true,
@@ -72634,6 +73072,17 @@
           "jobType": "core.calculations.retention",
           "missedRuns": "once",
           "name": "calculations-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "46 4 * * *",
+          "description": "Deletes LLM call rows and recordings past llm.calls.keep-days (kn-dev spec p10/12 R26).",
+          "jobType": "core.llm-calls.retention",
+          "missedRuns": "once",
+          "name": "llm-calls-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -79869,6 +80318,68 @@
           "type": "STRING",
           "validation": {
             "maxLength": 2000
+          }
+        },
+        {
+          "access": true,
+          "default": false,
+          "description": "The tenant builds and runs this app (kn-dev spec p10/15 R1): its code flow asks no consent and its refresh families list in the user's device sessions. Needs a public app with authorization_code. Its grants stay amr app. Turning it on needs a signed-in session.",
+          "name": "firstParty",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "default": false,
+          "description": "The app's code is redeemed and its refresh token used with a DPoP proof of one device key (kn-dev spec p10/15 R2, p8/03 R4-R9). Needs a public app with authorization_code and refresh_token.",
+          "name": "requireDpop",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "default": true,
+          "description": "The app's grant records the browser session it came from (kn-dev spec p10/15 R3, p8/03 R11). false needs requireDpop: signing out of the browser then does not end the app.",
+          "name": "browserSessionBound",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "description": "The app's refresh token idle limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.idle-timeout-seconds, never lengthens it. Null: the tenant's.",
+          "name": "refreshIdleTimeoutSeconds",
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 31536000.0,
+            "minValue": 300.0
+          }
+        },
+        {
+          "access": true,
+          "description": "The app's refresh family age limit in seconds (kn-dev spec p10/15 R5): shortens the tenant's identity.refresh.max-age-seconds, never lengthens it. Null: the tenant's.",
+          "name": "refreshMaxAgeSeconds",
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 31536000.0,
+            "minValue": 300.0
+          }
+        },
+        {
+          "access": true,
+          "default": false,
+          "description": "The app's token may open the realtime socket (kn-dev spec p10/15 R11). Needs firstParty. Turning it on needs a signed-in session.",
+          "name": "realtime",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "description": "Requests per minute this app may make across all its users (kn-dev spec p10/15 R16). Null: the platform setting edge.rate-limit.app-per-minute, which is unlimited by default.",
+          "name": "rateLimitPerMinute",
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 1000000.0,
+            "minValue": 1.0
           }
         },
         {
@@ -90600,6 +91111,22 @@
           "schema": {
             "maximum": 64,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "core",
+          "default": 8388608,
+          "description": "The most bytes GET /api/openapi.json may answer; past it 413 OPENAPI_TOO_LARGE with a hint to request one collection with ?collection=<name> (Kn-dev spec p10/15 R23).",
+          "exposure": "platform",
+          "key": "core.openapi.max-bytes",
+          "label": "Tenant OpenAPI document cap",
+          "schema": {
+            "maximum": 33554432,
+            "minimum": 262144,
             "type": "integer"
           }
         },

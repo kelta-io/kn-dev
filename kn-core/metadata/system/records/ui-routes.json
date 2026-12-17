@@ -2535,6 +2535,89 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.llm-models",
+      "path": "/llm",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-models"
+      },
+      "title": "LLM",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 35,
+      "description": "Models, prompts and the calls flows make to them",
+      "icon": "sparkles",
+      "setupCategory": "automation"
+    },
+    {
+      "name": "core.llm-models.new",
+      "path": "/llm/models/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-models.new"
+      },
+      "title": "New model",
+      "permissions": [
+        "MANAGE_LLM_MODELS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.llm-models.edit",
+      "path": "/llm/models/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-models.edit"
+      },
+      "title": "Model",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.llm-prompts.new",
+      "path": "/llm/prompts/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-prompts.new"
+      },
+      "title": "New prompt",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.llm-prompts.edit",
+      "path": "/llm/prompts/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.llm-prompts.edit"
+      },
+      "title": "Prompt",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

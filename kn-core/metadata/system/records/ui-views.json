@@ -7965,6 +7965,310 @@
         ]
       },
       "systemView": true
+    },
+    {
+      "name": "core.llm-models",
+      "displayName": "LLM",
+      "description": "The models flows call, their prompts, and the log of calls (kn-dev spec p10/12 R39).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.setup-tabs",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "LLM",
+              "tabs": [
+                {
+                  "label": "Models",
+                  "value": "models"
+                },
+                {
+                  "label": "Prompts",
+                  "value": "prompts"
+                },
+                {
+                  "label": "Calls",
+                  "value": "calls"
+                }
+              ]
+            },
+            "slots": {
+              "tab1": [
+                {
+                  "kind": "component",
+                  "id": "models",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "llm-models",
+                    "routes": {
+                      "list": "core.llm-models",
+                      "detail": "core.llm-models.edit",
+                      "new": "core.llm-models.new",
+                      "edit": "core.llm-models.edit"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "name"
+                      },
+                      {
+                        "field": "displayName"
+                      },
+                      {
+                        "field": "protocol"
+                      },
+                      {
+                        "field": "model"
+                      },
+                      {
+                        "field": "active"
+                      },
+                      {
+                        "field": "updatedAt"
+                      }
+                    ],
+                    "defaultSort": "name",
+                    "rowActions": [
+                      "edit",
+                      "delete"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab2": [
+                {
+                  "kind": "component",
+                  "id": "prompts",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "llm-prompts",
+                    "routes": {
+                      "list": "core.llm-models",
+                      "detail": "core.llm-prompts.edit",
+                      "new": "core.llm-prompts.new",
+                      "edit": "core.llm-prompts.edit"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "name"
+                      },
+                      {
+                        "field": "version"
+                      },
+                      {
+                        "field": "status"
+                      },
+                      {
+                        "field": "model"
+                      },
+                      {
+                        "field": "updatedAt"
+                      }
+                    ],
+                    "defaultSort": "name",
+                    "rowActions": [
+                      "edit",
+                      "delete"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab3": [
+                {
+                  "kind": "component",
+                  "id": "calls",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "llm-calls",
+                    "routes": {
+                      "list": "core.llm-models",
+                      "detail": "core.llm-models",
+                      "new": "core.llm-models",
+                      "edit": "core.llm-models"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "createdAt"
+                      },
+                      {
+                        "field": "promptName"
+                      },
+                      {
+                        "field": "model"
+                      },
+                      {
+                        "field": "status"
+                      },
+                      {
+                        "field": "inputTokens"
+                      },
+                      {
+                        "field": "outputTokens"
+                      },
+                      {
+                        "field": "cost"
+                      }
+                    ],
+                    "defaultSort": "-createdAt",
+                    "rowActions": []
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.llm-models.new",
+      "displayName": "New model",
+      "description": "The model form: protocol, base URL, credential, defaults and pricing.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "llm-models",
+              "listRoute": "core.llm-models",
+              "recordRoute": "core.llm-models.edit",
+              "newRoute": "core.llm-models.new",
+              "mode": "new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.llm-models.edit",
+      "displayName": "Model",
+      "description": "One model: its form and its history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "llm-models",
+              "listRoute": "core.llm-models",
+              "recordRoute": "core.llm-models.edit",
+              "newRoute": "core.llm-models.new",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.llm-prompts.new",
+      "displayName": "New prompt",
+      "description": "The prompt form: versioned system and user text, variables and the output schema.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "llm-prompts",
+              "listRoute": "core.llm-models",
+              "recordRoute": "core.llm-prompts.edit",
+              "newRoute": "core.llm-prompts.new",
+              "mode": "new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.llm-prompts.edit",
+      "displayName": "Prompt",
+      "description": "One prompt version.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "llm-prompts",
+              "listRoute": "core.llm-models",
+              "recordRoute": "core.llm-prompts.edit",
+              "newRoute": "core.llm-prompts.new",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
     }
   ]
 }
