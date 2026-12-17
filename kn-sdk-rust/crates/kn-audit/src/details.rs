@@ -112,6 +112,9 @@ details! {
         /// On a federated sign-in that provisioning wrote (kn-dev spec p5/07 C14): `created` or
         /// `updated`.
         #[serde(skip_serializing_if = "Option::is_none")] provisioned: Option<String>,
+        /// On a federated sign-in (kn-dev spec p10/14 R17): whether the ID token's `acr` equalled
+        /// an `acceptAcr` value. Never the value.
+        #[serde(skip_serializing_if = "Option::is_none")] idp_acr_matched: Option<bool>,
         /// On `method` `magic-link`: the redeemed sign-in link's purpose (kn-dev spec p5/10 C17).
         #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
         /// The connected app of a headless request (kn-dev spec p5/11 C11).
@@ -927,6 +930,11 @@ details! {
         #[serde(skip_serializing_if = "Option::is_none")] org_node: Option<Uuid>,
         #[serde(skip_serializing_if = "Option::is_none")] assignment: Option<Option<Uuid>>,
     }
+    /// `federated-user.activated` (kn-dev spec p10/14 R4): the provider.
+    "federated-user.activated" => FederatedUserActivated { provider: String }
+    /// `federation.backchannel-logout` (kn-dev spec p10/14 R24): the provider, the sessions ended
+    /// and whether the token named a `sid`. Never the token, `jti`, `sub` or `sid`.
+    "federation.backchannel-logout" => FederationBackchannelLogout { provider: String, sessions_ended: u32, sid_present: bool }
     /// `federated-user.remapped` (kn-dev spec p5/07 C14): the changed fields, the profile names
     /// when the profile changed, the skipped attributes.
     "federated-user.remapped" => FederatedUserRemapped {
@@ -1102,6 +1110,7 @@ mod tests {
             auth_method: Some("password".into()),
             provider: None,
             provisioned: None,
+            idp_acr_matched: None,
             purpose: None,
             client_id: None,
             headless: None,

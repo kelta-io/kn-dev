@@ -423,6 +423,15 @@ impl RedirectUri {
     }
 }
 
+/// The back-channel logout URI of provider `name` (kn-dev spec p10/14 R18):
+/// `<issuer base>/<slug>/federation/backchannel-logout/<name>`.
+pub fn backchannel_logout_uri(issuer_base: &str, slug: &str, name: &str) -> String {
+    format!(
+        "{}/{slug}/federation/backchannel-logout/{name}",
+        issuer_base.trim_end_matches('/')
+    )
+}
+
 /// The redirect URI of provider `name` of the tenant slugged `slug` under `issuer_base`.
 pub fn redirect_uri(issuer_base: &str, slug: &str, name: &str) -> String {
     format!(
@@ -444,7 +453,15 @@ impl core_api::extension::RecordExtension for RedirectUri {
         Box::pin(async move {
             let mut computed: core_api::extension::Computed = ids
                 .iter()
-                .map(|id| (*id, Map::from_iter([("redirectUri".to_owned(), Value::Null)])))
+                .map(|id| {
+                    (
+                        *id,
+                        Map::from_iter([
+                            ("redirectUri".to_owned(), Value::Null),
+                            ("backchannelLogoutUri".to_owned(), Value::Null),
+                        ]),
+                    )
+                })
                 .collect();
             let slug = self.tenants.get(tx.tenant()).map(|tenant| tenant.slug.clone());
             let (Some(base), Some(slug)) = (self.issuer_base.as_deref(), slug) else {
@@ -460,6 +477,10 @@ impl core_api::extension::RecordExtension for RedirectUri {
             for (id, name) in rows {
                 if let Some(attributes) = computed.get_mut(&id) {
                     attributes.insert("redirectUri".to_owned(), json!(redirect_uri(base, &slug, &name)));
+                    attributes.insert(
+                        "backchannelLogoutUri".to_owned(),
+                        json!(backchannel_logout_uri(base, &slug, &name)),
+                    );
                 }
             }
             Ok(computed)

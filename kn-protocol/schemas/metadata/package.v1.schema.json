@@ -79153,6 +79153,37 @@
           "type": "JSON"
         },
         {
+          "access": true,
+          "default": false,
+          "description": "Kn-dev spec p10/14 R1: an unlinked identity whose verified email equals the email of exactly one PENDING_ACTIVATION user links to it and activates it at the first sign-in through this provider. Needs linkRule verified-email (OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL).",
+          "name": "activatePending",
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "default": [],
+          "description": "Kn-dev spec p10/14 R15: 0-5 unique strings of 1-255 characters, sent space-joined as acr_values at every start. A constant of the provider: nothing of the pending request's own acr_values reaches the provider.",
+          "name": "acrValues",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "default": false,
+          "description": "Kn-dev spec p10/14 R18: whether the provider may end this tenant's sessions of its identities with an OpenID Connect Back-Channel Logout token posted to backchannelLogoutUri.",
+          "name": "backchannelLogout",
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "description": "Kn-dev spec p10/14 R28: null (no cap) or 300-31536000. A session and refresh family opened through this provider end at most this long after they were opened (the earlier of this and the tenant's limit).",
+          "name": "sessionMaxAgeSeconds",
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 31536000.0,
+            "minValue": 300.0
+          }
+        },
+        {
           "default": "pending",
           "description": "The last discovery attempt's outcome. Written by discovery only.",
           "enum": [
@@ -79226,6 +79257,20 @@
           "default": false,
           "description": "The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss.",
           "name": "issParameterSupported",
+          "systemMaintained": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": false,
+          "description": "The discovery document's backchannel_logout_supported.",
+          "name": "backchannelLogoutSupported",
+          "systemMaintained": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": false,
+          "description": "The discovery document's backchannel_logout_session_supported.",
+          "name": "backchannelLogoutSessionSupported",
           "systemMaintained": true,
           "type": "BOOLEAN"
         },

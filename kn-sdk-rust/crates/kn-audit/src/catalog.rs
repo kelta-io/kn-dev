@@ -1087,6 +1087,22 @@ pub const ENTRIES: &[CatalogEntry] = &[
         producers: &["kn-core"],
     },
     CatalogEntry {
+        name: "federated-user.activated",
+        category: "sign-in",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "federation.backchannel-logout",
+        category: "sign-in",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
         name: "federated-user.remapped",
         category: "sign-in",
         severity: Severity::Info,
@@ -2138,7 +2154,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 239);
+        assert_eq!(file.len(), 241);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -2226,7 +2242,8 @@ mod tests {
                 "connected-app.grant-revoked",
                 "connected-app.grants-revoked",
                 "consent.withdrawn",
-                "federated-identity.unlinked"
+                "federated-identity.unlinked",
+                "federation.backchannel-logout"
             ]
         );
     }

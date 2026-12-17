@@ -199,6 +199,18 @@ pub struct OidcProvider {
     /// or below; `None` on a tenant-wide provider.
     #[serde(default)]
     pub email_domains: Option<Vec<String>>,
+    /// (v1.7, kn-dev spec p10/14 R1) An invited user's first sign-in activates them.
+    #[serde(default)]
+    pub activate_pending: bool,
+    /// (v1.7, R15) Sent space-joined as `acr_values` at every start.
+    #[serde(default)]
+    pub acr_values: Vec<String>,
+    /// (v1.7, R18) The provider may post a back-channel logout token.
+    #[serde(default)]
+    pub backchannel_logout: bool,
+    /// (v1.7, R28) The cap, in seconds, on a session and refresh family it opened.
+    #[serde(default)]
+    pub session_max_age_seconds: Option<u64>,
 }
 
 impl SignInMethod {

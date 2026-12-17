@@ -16,6 +16,7 @@
 //! `KN_IDENTITY_PENDING` (`f.<sha256(state)>`, `l.<sha256(id)>`), each taken once.
 
 pub mod api;
+pub mod backchannel;
 pub mod discover;
 pub mod flow;
 pub mod idtoken;
@@ -165,6 +166,9 @@ impl Expires for FedState {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkRequest {
+    /// (kn-dev spec p10/14) The provider's `acr`, `sid` and cap, for the confirmation's sign-in.
+    #[serde(default, skip_serializing_if = "Upstream::is_empty")]
+    pub upstream: Upstream,
     /// The tenant.
     pub tenant_id: Uuid,
     /// The `auth-methods` row.
@@ -195,6 +199,46 @@ pub struct LinkRequest {
 impl Expires for LinkRequest {
     fn expires_at(&self) -> Timestamp {
         self.expires_at
+    }
+}
+
+/// What a verified ID token and its provider add to a federated sign-in (kn-dev spec p10/14): the
+/// token's `acr` (R14) and `sid` (R22), and the provider's cap on the session and its refresh
+/// family (R28, R29). Nothing here is logged or audited by value.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Upstream {
+    /// The ID token's `acr`, when a string of 1 to 255 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acr: Option<String>,
+    /// The ID token's `sid`, when a string of 1 to 255 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sid: Option<String>,
+    /// The provider's `sessionMaxAgeSeconds`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap_seconds: Option<u64>,
+}
+
+impl Upstream {
+    /// Whether it carries nothing.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The `acr` and `sid` claims of a verified ID token, and the provider's cap.
+    pub fn of(claims: &serde_json::Map<String, serde_json::Value>, cap_seconds: Option<u64>) -> Self {
+        let text = |name: &str| {
+            claims
+                .get(name)
+                .and_then(serde_json::Value::as_str)
+                .filter(|v| (1..=255).contains(&v.chars().count()))
+                .map(str::to_owned)
+        };
+        Self {
+            acr: text("acr"),
+            sid: text("sid"),
+            cap_seconds,
+        }
     }
 }
 

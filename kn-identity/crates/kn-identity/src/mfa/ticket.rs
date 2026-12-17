@@ -76,6 +76,9 @@ pub struct Federated {
     /// `sign-in.succeeded`'s `provisioned` (kn-dev spec p5/07).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provisioned: Option<String>,
+    /// (kn-dev spec p10/14) The ID token's `sid` and the provider's cap, for the session.
+    #[serde(default, skip_serializing_if = "crate::federation::Upstream::is_empty")]
+    pub upstream: crate::federation::Upstream,
     /// An existing link, re-read by the completion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Uuid>,

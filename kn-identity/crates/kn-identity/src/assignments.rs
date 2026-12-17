@@ -287,7 +287,7 @@ pub fn needs_step_up(method: &SignInMethod, target: crate::mfa::rule::Target<'_>
         return false;
     }
     !matches!(
-        crate::mfa::rule::decide(method, target, false, None),
+        crate::mfa::rule::decide(method, target, false, crate::mfa::rule::Idp::default()),
         crate::mfa::rule::Step::Nothing { .. }
     )
 }

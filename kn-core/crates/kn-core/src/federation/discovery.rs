@@ -55,6 +55,11 @@ pub struct Discovered {
     pub id_token_signing_algs: Vec<&'static str>,
     /// `authorization_response_iss_parameter_supported` (RFC 9207).
     pub iss_parameter_supported: bool,
+    /// `backchannel_logout_supported` (OpenID Connect Back-Channel Logout 1.0 §2.1; kn-dev spec
+    /// p10/14 R18).
+    pub backchannel_logout_supported: bool,
+    /// `backchannel_logout_session_supported`.
+    pub backchannel_logout_session_supported: bool,
 }
 
 impl Discovered {
@@ -73,6 +78,14 @@ impl Discovered {
             ),
             ("idTokenSigningAlgs".to_owned(), json!(self.id_token_signing_algs)),
             ("issParameterSupported".to_owned(), json!(self.iss_parameter_supported)),
+            (
+                "backchannelLogoutSupported".to_owned(),
+                json!(self.backchannel_logout_supported),
+            ),
+            (
+                "backchannelLogoutSessionSupported".to_owned(),
+                json!(self.backchannel_logout_session_supported),
+            ),
         ])
     }
 }
@@ -177,6 +190,14 @@ pub fn judge(issuer: &str, document: &Map<String, Value>) -> Result<Discovered, 
         token_endpoint_auth_method,
         id_token_signing_algs,
         iss_parameter_supported,
+        backchannel_logout_supported: document
+            .get("backchannel_logout_supported")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        backchannel_logout_session_supported: document
+            .get("backchannel_logout_session_supported")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 

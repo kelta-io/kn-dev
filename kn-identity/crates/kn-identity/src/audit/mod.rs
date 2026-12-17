@@ -30,7 +30,7 @@ pub const PRODUCER: &str = "kn-identity";
 /// The subjects kn-identity may publish audit events on (spec p2/11 → Producers; spec p1/05 Q12):
 /// exactly its catalog entries' prefixes, never `kn.audit.>`. Installs that scope NATS permissions
 /// per service grant these.
-pub const PUBLISH_SUBJECTS: [&str; 21] = [
+pub const PUBLISH_SUBJECTS: [&str; 22] = [
     "kn.audit.*.sign-in.>",
     "kn.audit.*.account.>",
     "kn.audit.*.session.>",
@@ -44,6 +44,8 @@ pub const PUBLISH_SUBJECTS: [&str; 21] = [
     "kn.audit.*.acting-principal-token.>",
     "kn.audit.*.connected-app.>",
     "kn.audit.*.federated-identity.>",
+    // Kn-dev spec p10/14 R24.
+    "kn.audit.*.federation.>",
     "kn.audit.*.password-reset.>",
     "kn.audit.*.email.>",
     "kn.audit.*.portal-signup.>",

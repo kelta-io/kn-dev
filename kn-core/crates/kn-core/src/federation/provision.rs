@@ -75,15 +75,19 @@ pub const INVALID_PAYLOAD: &str = "INVALID_PAYLOAD";
 /// Kn-dev spec p9/09 R16: a node-bound create whose email domain is not `ACTIVE` in the
 /// provider's subtree.
 pub const PROVISIONING_DOMAIN_NOT_VERIFIED: &str = "PROVISIONING_DOMAIN_NOT_VERIFIED";
+/// Kn-dev spec p10/14 R6: a placed tenant-wide provider's create or reapply resolves no node.
+pub const PROVISIONING_NODE_UNRESOLVED: &str = "PROVISIONING_NODE_UNRESOLVED";
 /// Kn-dev spec p9/09 R16, R17: the mapped profile is above the provider's ceiling.
 pub const PROVISIONING_CEILING: &str = "PROVISIONING_CEILING";
 /// The audit event of a create.
 pub const PROVISIONED_EVENT: &str = "federated-user.provisioned";
+/// Kn-dev spec p10/14 R4: the audit event of an activation.
+pub const ACTIVATED_EVENT: &str = "federated-user.activated";
 /// The audit event of a reapply that wrote.
 pub const REMAPPED_EVENT: &str = "federated-user.remapped";
 
 /// The most claim pointers a body carries.
-pub const MAX_CLAIMS: usize = 70;
+pub const MAX_CLAIMS: usize = 71;
 
 const FEDERATION: Actor = Actor::Platform(PlatformWriter::FEDERATION);
 
@@ -161,6 +165,9 @@ pub enum Mode {
     Create,
     /// A linked user's sign-in.
     Reapply,
+    /// Kn-dev spec p10/14 R3: an invited (`PENDING_ACTIVATION`) user's first sign-in through a
+    /// provider with `activatePending`.
+    Activate,
 }
 
 impl Mode {
@@ -168,6 +175,7 @@ impl Mode {
         match self {
             Mode::Create => "create",
             Mode::Reapply => "reapply",
+            Mode::Activate => "activate",
         }
     }
 }
@@ -268,7 +276,7 @@ pub fn parse(bytes: &[u8]) -> Result<Body, ApiError> {
         return Err(invalid("The email is 3 to 320 characters", "/email"));
     }
     if body.claims.len() > MAX_CLAIMS {
-        return Err(invalid("At most 70 claims", "/claims"));
+        return Err(invalid("At most 71 claims", "/claims"));
     }
     if !body.claims.keys().all(|pointer| is_pointer(pointer)) {
         return Err(invalid("A claim is named by its JSON pointer", "/claims"));
@@ -286,6 +294,9 @@ pub fn parse(bytes: &[u8]) -> Result<Body, ApiError> {
         }
         Mode::Reapply if body.user_id.is_none() || body.email.is_some() => {
             Err(invalid("A reapply carries the user and no email", "/userId"))
+        }
+        Mode::Activate if body.user_id.is_none() || body.email.is_some() => {
+            Err(invalid("An activation carries the user and no email", "/userId"))
         }
         Mode::Reapply if body.email_verified.is_some() => {
             Err(invalid("A reapply carries no email verification", "/emailVerified"))
@@ -348,6 +359,17 @@ pub struct Rules {
     /// Kn-dev spec p9/09 R14: a node-bound provider's granting profile, by name.
     #[serde(default)]
     ceiling: Option<String>,
+    /// Kn-dev spec p10/14 R5: where a tenant-wide provider places its users.
+    #[serde(default)]
+    placement: Option<Placement>,
+}
+
+/// `provisioning.placement` (kn-dev spec p10/14 R5).
+#[derive(Clone, Debug, Deserialize)]
+pub struct Placement {
+    by: String,
+    #[serde(default)]
+    claim: Option<String>,
 }
 
 /// Whether the claim at `pointer` holds: its string value is one of `one_of`, or its list holds
@@ -507,6 +529,8 @@ struct Provider {
     provisioning: Option<Value>,
     /// Kn-dev spec p9/09 R12: the node the provider is bound to; `None` tenant-wide.
     org_node: Option<Uuid>,
+    /// Kn-dev spec p10/14 R1: whether the provider activates invited users.
+    activate_pending: bool,
 }
 
 /// Kn-dev spec p9/09 R16, R17: where a node-bound provider's create or reapply acted.
@@ -522,8 +546,8 @@ pub struct Placed {
 /// enabled `oidc` method.
 async fn provider(tx: &mut TenantTx<'_>, name: &str, issuer: &str) -> Result<Provider, ApiError> {
     let tenant = tx.tenant();
-    let found: Option<(String, Option<Value>, Option<Uuid>)> = sqlx::query_as(
-        "SELECT p.name, p.provisioning, p.org_node_id FROM oidc_provider p \
+    let found: Option<(String, Option<Value>, Option<Uuid>, bool)> = sqlx::query_as(
+        "SELECT p.name, p.provisioning, p.org_node_id, p.activate_pending FROM oidc_provider p \
          WHERE p.tenant_id = $1 AND p.name = $2 AND p.issuer = $3 AND p.discovered_at IS NOT NULL \
          AND EXISTS (SELECT 1 FROM auth_method m WHERE m.tenant_id = p.tenant_id AND m.kind = 'oidc' \
          AND m.provider = p.name AND m.enabled)",
@@ -534,10 +558,11 @@ async fn provider(tx: &mut TenantTx<'_>, name: &str, issuer: &str) -> Result<Pro
     .fetch_optional(tx.conn())
     .await?;
     found
-        .map(|(name, provisioning, org_node)| Provider {
+        .map(|(name, provisioning, org_node, activate_pending)| Provider {
             name,
             provisioning,
             org_node,
+            activate_pending,
         })
         .ok_or_else(|| {
             ApiError::new(
@@ -605,14 +630,22 @@ pub(crate) async fn run(pipeline: &Pipeline, db: &Db, tx: &mut TenantTx<'_>, bod
         .as_ref()
         .filter(|v| !v.is_null())
         .and_then(|v| serde_json::from_value(v.clone()).ok());
+    // Kn-dev spec p10/14 R3: an activation reads the provider's `activatePending`, not `create`.
+    if body.mode == Mode::Activate {
+        let (outcome, user, pending) = activate(pipeline, db, tx, &found, rules.as_ref(), body).await?;
+        let answer = answer(tx, user).await?;
+        return Ok((outcome, answer, pending, None));
+    }
     let allowed = rules.filter(|rules| match body.mode {
         Mode::Create => rules.create,
         Mode::Reapply => rules.reapply,
+        Mode::Activate => false,
     });
     let Some(rules) = allowed else {
         return Err(conflict(PROVISIONING_OFF, "The provider does not provision this way"));
     };
-    let (outcome, user, pending, placed) = match (body.mode, found.org_node) {
+    let place = node::Place::of(&found, &rules);
+    let (outcome, user, pending, placed) = match (body.mode, place) {
         (Mode::Create, None) => {
             let (outcome, user, pending) = create(pipeline, tx, &found, &rules, body).await?;
             (outcome, user, pending, None)
@@ -621,8 +654,10 @@ pub(crate) async fn run(pipeline: &Pipeline, db: &Db, tx: &mut TenantTx<'_>, bod
             let (outcome, user, pending) = reapply(pipeline, db, tx, &found, &rules, body).await?;
             (outcome, user, pending, None)
         }
-        (Mode::Create, Some(node)) => node_create(pipeline, tx, &found, node, &rules, body).await?,
-        (Mode::Reapply, Some(node)) => node_reapply(pipeline, db, tx, &found, node, &rules, body).await?,
+        (Mode::Create, Some(place)) => node_create(pipeline, tx, &found, &place, &rules, body).await?,
+        (Mode::Reapply, Some(place)) => node_reapply(pipeline, db, tx, &found, &place, &rules, body).await?,
+        // Handled above: an activation never reaches the create and reapply paths.
+        (Mode::Activate, _) => return Err(ApiError::internal(&"an activation reached the provisioning paths")),
     };
     let answer = answer(tx, user).await?;
     Ok((outcome, answer, pending, placed))
@@ -941,6 +976,90 @@ async fn reapply(
     let mut pending = written.pending;
     pending.push(audited(pipeline, tx, REMAPPED_EVENT, user, &details).await?);
     Ok((Outcome::Updated, user, pending))
+}
+
+/// Kn-dev spec p10/14 R3: an invited user's activation by a provider's first sign-in. The user is
+/// `PENDING_ACTIVATION` and an `INTERNAL` or `PORTAL` user who is no signup user and no grant
+/// holder; the provider's `require` conditions hold; the write is `status: ACTIVE` (and
+/// `emailVerifiedAt` when null) as `FEDERATION`.
+async fn activate(
+    pipeline: &Pipeline,
+    db: &Db,
+    tx: &mut TenantTx<'_>,
+    provider: &Provider,
+    rules: Option<&Rules>,
+    body: &Body,
+) -> Result<(Outcome, Uuid, Vec<PendingReceipt>), ApiError> {
+    if !provider.activate_pending {
+        return Err(conflict(
+            PROVISIONING_OFF,
+            "The provider does not activate invited users",
+        ));
+    }
+    let user = body.user_id.unwrap_or_default();
+    let not_user = || {
+        conflict(
+            PROVISIONING_USER,
+            "The user is not a pending user federation may activate",
+        )
+    };
+    let Some((status, kind, _, _, _)) = stored(tx, user).await? else {
+        return Err(not_user());
+    };
+    let (signup, verified): (bool, bool) = sqlx::query_as(
+        "SELECT signup_pending_until IS NOT NULL, email_verified_at IS NOT NULL \
+         FROM platform_user WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(user)
+    .fetch_one(tx.conn())
+    .await?;
+    if status != "PENDING_ACTIVATION" || kind == "SERVICE" || signup {
+        return Err(not_user());
+    }
+    let grant = core_authz::principal::grant_held(db, tx.tenant(), user)
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
+    if grant {
+        return Err(not_user());
+    }
+    if let Some(claim) = rules.and_then(|rules| rules.failed_condition(&body.claims)) {
+        return Err(condition_refused(claim));
+    }
+    let mut changes = Record::new();
+    changes.insert("status".to_owned(), json!("ACTIVE"));
+    if !verified {
+        changes.insert("emailVerifiedAt".to_owned(), json!(jiff::Timestamp::now().to_string()));
+    }
+    let request = Request::platform(PlatformWriter::FEDERATION, None, None);
+    let written = pipeline
+        .update(&mut Tx::Tenant(tx), &request, users(pipeline)?, user, changes)
+        .await
+        .map_err(refused)?;
+    auth_methods::guard_in(tx, [core_model::kernel::USERS])
+        .await
+        .map_err(refused)?;
+    let mut pending = written.pending;
+    pending.push(
+        audited(
+            pipeline,
+            tx,
+            ACTIVATED_EVENT,
+            user,
+            &Activated {
+                provider: &provider.name,
+            },
+        )
+        .await?,
+    );
+    Ok((Outcome::Updated, user, pending))
+}
+
+/// `federated-user.activated` details (kn-protocol `event-types.v1.yaml`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Activated<'a> {
+    provider: &'a str,
 }
 
 fn users(pipeline: &Pipeline) -> Result<&core_model::Collection, ApiError> {

@@ -857,6 +857,54 @@ codes:
     detail: "The email's domain is not verified at the provider's node"
     since: p9/09
     description: "The federated-users route's create for a node-bound provider where the email's domain (after its last `@`, ASCII lower-cased) is not an `ACTIVE` `org-node-email-domains` row at the provider's node or below it, kn-dev spec p9/09 R15, R16. Nothing is written."
+  - code: OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL
+    status: 400
+    title: Bad Request
+    detail: "A provider that activates invited users links by verified email"
+    since: p10/14
+    description: "An `oidc-providers` write with `activatePending: true` and a `linkRule` other than `verified-email`, kn-dev spec p10/14 R1. `source.pointer` is `/data/attributes/activatePending`."
+  - code: PROVISIONING_NODE_UNRESOLVED
+    status: 409
+    title: Conflict
+    detail: "The provider places no node for this user"
+    since: p10/14
+    description: "The federated-users route's create or reapply for a tenant-wide provider whose `provisioning.placement` is `emailDomain` or `claim` where no node resolves: the email domain has no `ACTIVE` row, the claim is absent, not a string or names no node by `externalKey`, or the node is the root or suspended, kn-dev spec p10/14 R6. Nothing is written."
+  - code: IMPERSONATION_DISABLED
+    status: 409
+    title: Conflict
+    detail: "Impersonation is off for this tenant"
+    since: p10/14
+    description: "`POST I/impersonations` where the setting `identity.impersonation.enabled` is false, kn-dev spec p10/14 R40 (1)."
+  - code: IMPERSONATION_NOT_PERMITTED
+    status: 403
+    title: Forbidden
+    detail: "You may not impersonate users"
+    since: p10/14
+    description: "`POST I/impersonations` by an actor who is not an active internal user or does not hold `IMPERSONATE_USERS` (and `IMPERSONATE_USERS_WRITE` for `read-write`) at the bound assignment, kn-dev spec p10/14 R40 (2)."
+  - code: IMPERSONATION_MODE_NOT_ALLOWED
+    status: 400
+    title: Bad Request
+    detail: "This impersonation mode is not allowed"
+    since: p10/14
+    description: "`POST I/impersonations` whose `mode` is not in `identity.impersonation.allowed-modes`, kn-dev spec p10/14 R40 (3)."
+  - code: IMPERSONATION_TARGET_INVALID
+    status: 403
+    title: Forbidden
+    detail: "This user cannot be impersonated"
+    since: p10/14
+    description: "`POST I/impersonations` whose target is not an active internal or portal user, is the actor, a service user, a grant holder, a holder of an impersonation permission or a user who has not been activated, kn-dev spec p10/14 R40 (4), R57."
+  - code: IMPERSONATION_READ_ONLY
+    status: 403
+    title: Forbidden
+    detail: "This impersonation is read-only"
+    since: p10/14
+    description: "A write by a `read-only` impersonation token, refused by the edge for any method but `GET`, `HEAD` and `OPTIONS` and by core's write pipeline for any write whose actor is such an impersonation, kn-dev spec p10/14 R46."
+  - code: IMPERSONATION_FORBIDDEN_ACTION
+    status: 403
+    title: Forbidden
+    detail: "An impersonation cannot do this"
+    since: p10/14
+    description: "A route an impersonation token can never call (a credential, a session-only route, a plan approval, a guard setting, userinfo, the realtime socket, another impersonation, a delegated token), whatever the target holds, kn-dev spec p10/14 R47. `meta.reason` is the route's own code where one exists."
   - code: PROVISIONING_CEILING
     status: 409
     title: Conflict

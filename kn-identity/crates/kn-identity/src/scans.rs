@@ -139,6 +139,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-identity:delivery/worker", BACKGROUND),
     ("kn-identity:device_sessions", ROUTE),
     ("kn-identity:federation/api", ROUTE),
+    ("kn-identity:federation/backchannel", FLOW),
     ("kn-identity:federation/flow", FLOW),
     ("kn-identity:federation/link", FLOW),
     ("kn-identity:federation/provision", FLOW),

@@ -1,6 +1,5 @@
 ---
 source: kn-identity/crates/kn-identity/src/routes.rs
-assertion_line: 433
 expression: "lines.join(\"\\n\")"
 ---
 GET /actuator/health
@@ -70,6 +69,7 @@ POST /{slug}/federation/start
 POST /{slug}/federation/discover
 GET /{slug}/federation/callback/{provider}
 POST /{slug}/federation/confirm
+POST /{slug}/federation/backchannel-logout/{provider}
 GET /{slug}/federated-identities
 OPTIONS /{slug}/federated-identities
 DELETE /{slug}/federated-identities/{id}

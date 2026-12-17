@@ -162,6 +162,9 @@ pub enum Reason {
     MethodRemoved,
     /// Core anonymized the user (kn-dev spec p9/12 R50): the user rule erases its credentials.
     UserAnonymized,
+    /// The identity provider's back-channel logout token ended the session (kn-dev spec p10/14
+    /// R22).
+    IdpLogout,
 }
 
 impl Reason {
@@ -198,11 +201,12 @@ impl Reason {
             Self::AssignmentSwitch => "assignment-switch",
             Self::MethodRemoved => "method-removed",
             Self::UserAnonymized => "user-anonymized",
+            Self::IdpLogout => "idp-logout",
         }
     }
 
     /// Every reason.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::SignOut,
         Self::RefreshReuse,
         Self::CodeReuse,
@@ -233,6 +237,7 @@ impl Reason {
         Self::AssignmentSwitch,
         Self::MethodRemoved,
         Self::UserAnonymized,
+        Self::IdpLogout,
     ];
 }
 

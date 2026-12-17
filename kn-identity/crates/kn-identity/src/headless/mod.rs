@@ -569,7 +569,9 @@ async fn sign_in_run(
         // rule is judged on the assignment the link code will bind (R15's non-interactive pick).
         let profile =
             crate::assignments::mfa_profile(method, &row.user_type, &live, None, false, row.profile_name.as_deref());
-        if let crate::mfa::Decision::Step(_) = crate::mfa::decide(&mut tx, &lock, method, profile, None).await? {
+        if let crate::mfa::Decision::Step(_) =
+            crate::mfa::decide(&mut tx, &lock, method, profile, crate::mfa::rule::Idp::default()).await?
+        {
             tx.rollback().await?;
             return refused(Reason::MfaRequired);
         }

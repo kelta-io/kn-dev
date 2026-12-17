@@ -188,7 +188,7 @@ fn provisioning_entries_hold_no_claim_or_subject() {
     let (user, identity) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
     for event in [
         events::federated_identity_linked(user, identity, "corp", "jit"),
-        events::federated_sign_in_succeeded(user, "client", "corp", "corp", Some("created"), (None, None)),
+        events::federated_sign_in_succeeded(user, "client", "corp", "corp", Some("created"), (None, None), false),
     ] {
         let built = event.build().unwrap();
         let details: serde_json::Value = serde_json::from_str(built.payload().details.get()).unwrap();

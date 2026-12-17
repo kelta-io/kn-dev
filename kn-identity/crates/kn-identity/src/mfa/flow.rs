@@ -1303,6 +1303,7 @@ async fn complete_locked(
                 &fed.provider,
                 fed.provisioned.as_deref(),
                 second,
+                false,
             );
             stage(p, &mut locked.tx, &mut audit, event).await?;
             let new_session = Session::federated(
@@ -1313,7 +1314,8 @@ async fn complete_locked(
                 p.tenant_values.session_max_age(),
                 &value.method,
                 link_id,
-            );
+            )
+            .with_provider(fed.upstream.sid.as_deref(), fed.upstream.cap_seconds);
             start_session_with(
                 p.state,
                 p.ctx,

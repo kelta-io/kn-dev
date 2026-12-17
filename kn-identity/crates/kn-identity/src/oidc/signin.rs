@@ -370,7 +370,15 @@ pub async fn check_password<'a>(
             true,
             found.profile_name.as_deref(),
         );
-        match crate::mfa::decide(&mut tx, &lock, password_method, profile, None).await {
+        match crate::mfa::decide(
+            &mut tx,
+            &lock,
+            password_method,
+            profile,
+            crate::mfa::rule::Idp::default(),
+        )
+        .await
+        {
             Ok(Decision::Done(done)) => Some(done),
             Ok(Decision::Step(factor)) => {
                 let Ok(epoch) = crate::delivery::store::credential_epoch(&mut tx, &lock).await else {

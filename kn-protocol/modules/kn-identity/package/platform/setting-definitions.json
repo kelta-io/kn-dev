@@ -2081,6 +2081,38 @@
       "exposure": "platform"
     },
     {
+      "key": "identity.federation.backchannel.max-bytes",
+      "label": "Back-channel logout body limit",
+      "description": "The most bytes a back-channel logout request body may have (kn-dev spec p10/14 R19).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 512,
+        "maximum": 65536
+      },
+      "default": 8192,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.backchannel.max-age-seconds",
+      "label": "Back-channel logout token age",
+      "description": "The oldest iat a back-channel logout token may have, and twice the time its jti is remembered (kn-dev spec p10/14 R20).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 3600
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "identity.mfa.totp.skew-steps",
       "label": "TOTP clock skew",
       "description": "30-second steps accepted either side of now for an authenticator code. Platform only: a wider window helps guessing.",

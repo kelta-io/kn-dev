@@ -74,6 +74,9 @@ pub const PROFILE_ABOVE_CEILING: &str = "OIDC_PROVIDER_PROFILE_ABOVE_CEILING";
 /// A member that applies only to a node-bound (`ceiling`) or tenant-wide (`emailDomains`) provider.
 pub const NOT_APPLICABLE: &str = "notApplicable";
 
+/// Kn-dev spec p10/14 R1: `activatePending` needs `linkRule: verified-email`.
+pub const ACTIVATE_NEEDS_VERIFIED_EMAIL: &str = "OIDC_PROVIDER_ACTIVATE_NEEDS_VERIFIED_EMAIL";
+
 /// `400`: the issuer is not an https URL with a host and no userinfo, query or fragment.
 pub const ISSUER_INVALID: &str = "OIDC_PROVIDER_ISSUER_INVALID";
 /// `400`: the client id holds a control character.
@@ -142,6 +145,33 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
             "The client id holds no control character".to_owned(),
         ));
     }
+    // Kn-dev spec p10/14 R1: a confirm-by-password link cannot prove an account with no password.
+    if record.get("activatePending") == Some(&Value::Bool(true))
+        && record.get("linkRule").and_then(Value::as_str) != Some("verified-email")
+    {
+        errors.push(FieldError::new(
+            "activatePending",
+            ACTIVATE_NEEDS_VERIFIED_EMAIL,
+            "A provider that activates invited users links by verified email".to_owned(),
+        ));
+    }
+    // Kn-dev spec p10/14 R15: 0-5 unique strings of 1-255 characters.
+    if let Some(values) = record.get("acrValues").filter(|v| !v.is_null()) {
+        let ok = values.as_array().is_some_and(|list| {
+            list.len() <= 5
+                && list
+                    .iter()
+                    .all(|v| v.as_str().is_some_and(|s| (1..=255).contains(&s.chars().count())))
+                && list.iter().enumerate().all(|(i, v)| !list[..i].contains(v))
+        });
+        if !ok {
+            errors.push(FieldError::new(
+                "acrValues",
+                "schema",
+                "acrValues holds at most 5 unique strings of 1-255 characters".to_owned(),
+            ));
+        }
+    }
     if let Some(provisioning) = record.get("provisioning").filter(|v| !v.is_null()) {
         let shape = crate::theme::shape("provisioning", PROVISIONING_SCHEMA_ID, provisioning);
         let bound = crate::node_bound::node_of(record).is_some();
@@ -185,6 +215,26 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
 pub fn node_problems(bound: bool, provisioning: &Value) -> Vec<FieldError> {
     let has = |member: &str| provisioning.get(member).is_some_and(|v| !v.is_null());
     let mut errors = Vec::new();
+    // Kn-dev spec p10/14 R5, R7: `placement` is refused on a node-bound provider; a tenant-wide
+    // provider whose placement is not the root names a ceiling.
+    let placed = placed(provisioning);
+    if bound && has("placement") {
+        errors.push(FieldError::new(
+            "provisioning/placement",
+            NOT_APPLICABLE,
+            "A node-bound provider places its users by its node's email domains",
+        ));
+    }
+    if !bound && placed {
+        if !has("ceiling") {
+            errors.push(FieldError::new(
+                "provisioning/ceiling",
+                CEILING_REQUIRED,
+                "A provider that places users from claims or email domains names the profile ceiling of its users",
+            ));
+        }
+        return errors;
+    }
     if bound {
         if has("emailDomains") {
             errors.push(FieldError::new(
@@ -208,6 +258,17 @@ pub fn node_problems(bound: bool, provisioning: &Value) -> Vec<FieldError> {
         ));
     }
     errors
+}
+
+/// Kn-dev spec p10/14 R5: whether `provisioning.placement.by` is `emailDomain` or `claim`.
+pub fn placed(provisioning: &Value) -> bool {
+    matches!(
+        provisioning
+            .get("placement")
+            .and_then(|p| p.get("by"))
+            .and_then(Value::as_str),
+        Some("emailDomain" | "claim")
+    )
 }
 
 /// Kn-dev spec p9/09 R14: each named profile (pointer, facts) the ceiling may not grant, as
@@ -442,7 +503,8 @@ impl ValidatorHook for Rules {
                     ));
                 }
                 // Kn-dev spec p9/09 R14: a node-bound provider's rules stay under its ceiling.
-                if errors.is_empty() && crate::node_bound::node_of(after).is_some() {
+                // Kn-dev spec p10/14 R7: a placed tenant-wide provider's rules are judged the same.
+                if errors.is_empty() && (crate::node_bound::node_of(after).is_some() || placed(provisioning)) {
                     errors.extend(above_ceiling(tx, provisioning).await?);
                 }
             }

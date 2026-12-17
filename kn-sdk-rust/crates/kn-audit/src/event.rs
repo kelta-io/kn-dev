@@ -1230,6 +1230,7 @@ mod tests {
     #[test]
     fn a_service_api_token_is_no_login() {
         let details = SignInSucceeded {
+            idp_acr_matched: None,
             method: "api-activity".into(),
             auth_method: None,
             provider: None,

@@ -417,6 +417,7 @@ async fn issue_code(
         session_key,
         sign_in_method: session.auth_method.clone(),
         sign_in_method_id: session.method_id(ctx.id()),
+        refresh_cap_seconds: session.refresh_cap_seconds,
         state: CodeState::Issued,
         grant_id: None,
         expires_at: state.clock.now() + CODE_TTL,

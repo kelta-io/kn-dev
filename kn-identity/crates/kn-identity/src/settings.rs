@@ -141,6 +141,15 @@ pub struct Federation {
     pub max_token_age: Duration,
 }
 
+/// The back-channel logout endpoint's live knobs (kn-dev spec p10/14 R19, R20).
+#[derive(Clone, Copy, Debug)]
+pub struct Backchannel {
+    /// `identity.federation.backchannel.max-bytes`.
+    pub max_bytes: usize,
+    /// `identity.federation.backchannel.max-age-seconds`.
+    pub max_age: Duration,
+}
+
 /// The package's definition file.
 pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
 /// The package manifest.
@@ -276,6 +285,10 @@ pub const FEDERATION_JWKS_MIN_REFETCH: &str = "identity.federation.jwks-min-refe
 pub const FEDERATION_SKEW: &str = "identity.federation.clock-skew-seconds";
 /// `identity.federation.max-id-token-age-seconds`.
 pub const FEDERATION_MAX_TOKEN_AGE: &str = "identity.federation.max-id-token-age-seconds";
+/// `identity.federation.backchannel.max-bytes`.
+pub const BACKCHANNEL_MAX_BYTES: &str = "identity.federation.backchannel.max-bytes";
+/// `identity.federation.backchannel.max-age-seconds`.
+pub const BACKCHANNEL_MAX_AGE: &str = "identity.federation.backchannel.max-age-seconds";
 /// `identity.sign-in.min-failure-ms`.
 pub const MIN_FAILURE: &str = "identity.sign-in.min-failure-ms";
 /// `identity.claim-link.ttl-seconds`.
@@ -824,6 +837,14 @@ impl Values {
             jwks_min_refetch: secs(FEDERATION_JWKS_MIN_REFETCH),
             skew: secs(FEDERATION_SKEW),
             max_token_age: secs(FEDERATION_MAX_TOKEN_AGE),
+        }
+    }
+
+    /// The back-channel logout knobs (kn-dev spec p10/14 R19, R20).
+    pub fn backchannel(&self) -> Backchannel {
+        Backchannel {
+            max_bytes: usize::try_from(self.get_u64(BACKCHANNEL_MAX_BYTES)).unwrap_or(8192),
+            max_age: Duration::from_secs(self.get_u64(BACKCHANNEL_MAX_AGE)),
         }
     }
 

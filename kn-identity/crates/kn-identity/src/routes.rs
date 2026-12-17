@@ -242,6 +242,11 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("POST", "/{slug}/federation/discover", Credential::NoBearer),
     ("GET", "/{slug}/federation/callback/{provider}", Credential::NoBearer),
     ("POST", "/{slug}/federation/confirm", Credential::NoBearer),
+    (
+        "POST",
+        "/{slug}/federation/backchannel-logout/{provider}",
+        Credential::NoBearer,
+    ),
     ("GET", "/{slug}/federated-identities", Credential::UserAssertion),
     ("OPTIONS", "/{slug}/federated-identities", Credential::NoBearer),
     ("DELETE", "/{slug}/federated-identities/{id}", Credential::UserAssertion),
@@ -408,6 +413,10 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .post("/{slug}/federation/discover", federation::discover::discover)
         .get("/{slug}/federation/callback/{provider}", federation::flow::callback)
         .post("/{slug}/federation/confirm", federation::flow::confirm)
+        .post(
+            "/{slug}/federation/backchannel-logout/{provider}",
+            federation::backchannel::logout,
+        )
         .get_api("/{slug}/federated-identities", &IDENTITIES_QUERY, federation::api::list)
         .options("/{slug}/federated-identities", preflight::federated_identities)
         .delete_api("/{slug}/federated-identities/{id}", &NO_QUERY, federation::api::delete)

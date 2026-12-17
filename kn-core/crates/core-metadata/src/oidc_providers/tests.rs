@@ -282,3 +282,84 @@ fn reason_order() {
     assert_eq!(reason(service), Some(json!("not-listed")));
     assert_eq!(reason(facts("Staff", &[], &[])), None);
 }
+
+/// Kn-dev spec p10/14 R1: `activatePending` needs `linkRule: verified-email`.
+#[test]
+fn activate_pending_needs_verified_email() {
+    let mut record = provider();
+    record.insert("activatePending".into(), json!(true));
+    assert_eq!(
+        codes(&record),
+        vec![("activatePending".to_owned(), ACTIVATE_NEEDS_VERIFIED_EMAIL.to_owned())]
+    );
+    record.insert("linkRule".into(), json!("verified-email"));
+    assert_eq!(codes(&record), vec![]);
+    record.insert("activatePending".into(), json!(false));
+    record.insert("linkRule".into(), json!("never"));
+    assert_eq!(codes(&record), vec![]);
+}
+
+/// Kn-dev spec p10/14 R15: `acrValues` holds at most 5 unique strings of 1-255 characters.
+#[test]
+fn acr_values_shape() {
+    let mut record = provider();
+    for good in [json!([]), json!(["a", "b"]), json!(["1", "2", "3", "4", "5"])] {
+        record.insert("acrValues".into(), good);
+        assert_eq!(codes(&record), vec![]);
+    }
+    for bad in [
+        json!(["a", "a"]),
+        json!(["1", "2", "3", "4", "5", "6"]),
+        json!([""]),
+        json!([1]),
+        json!("a"),
+    ] {
+        record.insert("acrValues".into(), bad);
+        assert_eq!(codes(&record).len(), 1);
+    }
+    record.insert("acrValues".into(), json!(["x".repeat(256)]));
+    assert_eq!(codes(&record).len(), 1);
+}
+
+/// Kn-dev spec p10/14 R5, R7: `placement` is refused on a node-bound provider; a placed
+/// tenant-wide provider names a ceiling; `claim` goes with `by: claim` only.
+#[test]
+fn placement_rules() {
+    let base = json!({"create": false, "reapply": true, "profile": {"default": "Standard User"}});
+    let with = |extra: Value| {
+        let mut value = base.clone();
+        for (k, v) in extra.as_object().unwrap() {
+            value[k] = v.clone();
+        }
+        let mut record = provider();
+        record.insert("provisioning".to_owned(), value);
+        codes(&record)
+    };
+    assert_eq!(with(json!({})), vec![]);
+    assert_eq!(with(json!({"placement": {"by": "root"}})), vec![]);
+    assert_eq!(
+        with(json!({"placement": {"by": "claim", "claim": "/org"}})),
+        vec![("provisioning/ceiling".to_owned(), CEILING_REQUIRED.to_owned())]
+    );
+    assert_eq!(
+        with(json!({"placement": {"by": "emailDomain"}})),
+        vec![("provisioning/ceiling".to_owned(), CEILING_REQUIRED.to_owned())]
+    );
+    assert_eq!(
+        with(json!({"placement": {"by": "claim", "claim": "/org"}, "ceiling": "System Administrator"})),
+        vec![]
+    );
+    // `claim` is required with `by: claim` and refused otherwise.
+    assert!(!with(json!({"placement": {"by": "claim"}, "ceiling": "Ops"})).is_empty());
+    assert!(!with(json!({"placement": {"by": "emailDomain", "claim": "/org"}, "ceiling": "Ops"})).is_empty());
+    // Node-bound: refused.
+    let mut bound = provider();
+    bound.insert(
+        "provisioning".to_owned(),
+        json!({"create": false, "reapply": true, "profile": {"default": "Standard User"},
+            "ceiling": "Ops", "placement": {"by": "claim", "claim": "/org"}}),
+    );
+    let found = node_problems(true, &bound["provisioning"]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].field.as_deref(), Some("provisioning/placement"));
+}

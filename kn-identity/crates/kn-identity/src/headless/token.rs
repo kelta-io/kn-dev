@@ -382,7 +382,7 @@ async fn redeem(
         // the rule is the picked profile's; kn-dev spec p9/09 R27: and the picked node's.
         let live = found.as_ref().map_or(&[][..], |found| found.assignments.as_slice());
         let target = crate::assignments::target_of(live, &chosen);
-        let done = match crate::mfa::decide(&mut tx, &lock, method, target, None).await? {
+        let done = match crate::mfa::decide(&mut tx, &lock, method, target, crate::mfa::rule::Idp::default()).await? {
             crate::mfa::Decision::Done(done) => done,
             crate::mfa::Decision::Step(_) => {
                 tx.rollback().await.map_err(|_| TokenError::Unavailable)?;
