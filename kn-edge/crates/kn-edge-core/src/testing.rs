@@ -2035,6 +2035,27 @@ impl EdgeBuilder {
         claims
     }
 
+    /// The claims of a valid impersonation token (kn-dev spec p10/14 R41) of the builder's user,
+    /// acted as by the staff user `actor`.
+    pub fn impersonation_claims(&self, actor: Uuid, mode: &str) -> Value {
+        let mut claims = self.claims();
+        claims["auth_method"] = json!("impersonation");
+        claims["client_id"] = json!("kn-impersonation");
+        claims["scope"] = json!([]);
+        claims["user_type"] = json!("INTERNAL");
+        claims["act"] = json!({"sub": actor.to_string()});
+        claims["mode"] = json!(mode);
+        claims
+    }
+
+    /// A valid impersonation token with `change` applied to its claims.
+    pub fn impersonation_token_with(&self, actor: Uuid, mode: &str, change: impl FnOnce(&mut Value)) -> String {
+        let mut claims = self.impersonation_claims(actor, mode);
+        change(&mut claims);
+        self.rebind(&mut claims);
+        self.issuer.sign(&self.issuer.header(), &claims)
+    }
+
     /// A valid delegated token with `change` applied to its claims.
     pub fn delegated_token_with(&self, actor: Uuid, change: impl FnOnce(&mut Value)) -> String {
         let mut claims = self.delegated_claims(actor, Uuid::now_v7());

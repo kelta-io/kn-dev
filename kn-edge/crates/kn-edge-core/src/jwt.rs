@@ -31,6 +31,10 @@ pub const AUTH_METHOD_DELEGATED: &str = "delegated";
 /// p5/08 C17), which the assertion carries as `amr` `app`.
 pub const AUTH_METHOD_APP: &str = "app";
 
+/// The `auth_method` of a staff impersonation token (kn-dev spec p10/14 R41, R45), which the
+/// assertion carries as `amr` `impersonation`.
+pub const AUTH_METHOD_IMPERSONATION: &str = "impersonation";
+
 /// How kn-identity issued an access token: its `auth_method` (kn-dev spec p4/02 C23). Any other
 /// value is refused (check 10), so an unknown method fails closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +48,9 @@ pub enum AuthMethod {
     Delegated,
     /// A user token a connected app holds (kn-dev spec p5/08 C17): `sub` the user; `amr` `app`.
     App,
+    /// A staff impersonation token (kn-dev spec p10/14 R41): `sub` the target user, `act.sub`
+    /// the staff user, a `mode`; `amr` `impersonation`.
+    Impersonation,
 }
 
 impl AuthMethod {
@@ -53,6 +60,7 @@ impl AuthMethod {
             AUTH_METHOD_SERVICE => Some(Self::Service),
             AUTH_METHOD_DELEGATED => Some(Self::Delegated),
             AUTH_METHOD_APP => Some(Self::App),
+            AUTH_METHOD_IMPERSONATION => Some(Self::Impersonation),
             _ => None,
         }
     }
@@ -65,6 +73,7 @@ impl AuthMethod {
             Self::Service => crate::assertion::AMR_SERVICE,
             Self::Delegated => crate::assertion::AMR_DELEGATED,
             Self::App => crate::assertion::AMR_APP,
+            Self::Impersonation => crate::assertion::AMR_IMPERSONATION,
         }
     }
 
@@ -73,7 +82,9 @@ impl AuthMethod {
     /// A mismatch is `401`.
     pub fn admits(self, user_type: &str) -> bool {
         match self {
-            Self::Internal | Self::Delegated | Self::App => matches!(user_type, "INTERNAL" | "PORTAL"),
+            Self::Internal | Self::Delegated | Self::App | Self::Impersonation => {
+                matches!(user_type, "INTERNAL" | "PORTAL")
+            }
             Self::Service => user_type == "SERVICE",
         }
     }
@@ -127,6 +138,8 @@ pub enum Refusal {
     /// Check 12 (kn-dev spec p5/01 C14): `act` or `source` malformed, or present on a token that
     /// is not `delegated`.
     Delegation,
+    /// Check 12 (kn-dev spec p10/14 R45): an impersonation token's `act` or `mode` malformed.
+    Impersonation,
     /// Check 12: the delegated token's source credential has a revocation marker (`j.<jti>` or
     /// `pid.<id>`).
     SourceRevoked,
@@ -158,6 +171,7 @@ impl Refusal {
             Refusal::Jti => "jti",
             Refusal::Revoked => "revoked",
             Refusal::Delegation => "delegated-malformed",
+            Refusal::Impersonation => "impersonation-malformed",
             Refusal::SourceRevoked => "delegated-source-revoked",
         }
     }
@@ -216,6 +230,8 @@ pub struct AccessToken {
     pub auth_method: AuthMethod,
     /// `act` and `source`, exactly on a `delegated` token (kn-dev spec p5/01 C14).
     pub delegation: Option<Delegation>,
+    /// `act` and `mode`, exactly on an `impersonation` token (kn-dev spec p10/14 R45).
+    pub impersonation: Option<Impersonation>,
     /// `client_id`, when the token names one: [`MODULE_HOST_CLIENT`] on a module's principal
     /// token (kn-dev spec p4/02 C21), a connected app's id on its machine token (spec p5/08 C12).
     pub client_id: Option<String>,
@@ -244,6 +260,16 @@ pub struct Delegation {
     pub actor: Uuid,
     /// `source`.
     pub source: Source,
+}
+
+/// What an impersonation token adds (kn-dev spec p10/14 R41, R45): the staff user acting as
+/// `sub`, and whether the token may only read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Impersonation {
+    /// `act.sub`: the staff user.
+    pub actor: Uuid,
+    /// `mode` is `read-only`.
+    pub read_only: bool,
 }
 
 /// A delegated token's `source`: the caller's credential, named by its revocation key's id.
@@ -281,7 +307,7 @@ fn uuid_member(value: Option<&Value>) -> Option<Uuid> {
 /// `{type: "pat", id}`, each a UUID. Any other token carries neither.
 fn delegation(claims: &Map<String, Value>, auth_method: AuthMethod, user: Uuid) -> Result<Option<Delegation>, Refusal> {
     if auth_method != AuthMethod::Delegated {
-        if claims.contains_key("act") || claims.contains_key("source") {
+        if (claims.contains_key("act") && auth_method != AuthMethod::Impersonation) || claims.contains_key("source") {
             return Err(Refusal::Delegation);
         }
         return Ok(None);
@@ -309,6 +335,39 @@ fn delegation(claims: &Map<String, Value>, auth_method: AuthMethod, user: Uuid) 
         _ => return Err(Refusal::Delegation),
     };
     Ok(Some(Delegation { actor, source }))
+}
+
+/// Kn-dev spec p10/14 R45: an impersonation token's `act` is exactly `{sub}`, a UUID other than
+/// `sub`; `mode` is `read-only` or `read-write`; no `source`. Any other token carries neither
+/// `mode` nor, outside a delegated one, `act`.
+fn impersonation(
+    claims: &Map<String, Value>,
+    auth_method: AuthMethod,
+    user: Uuid,
+) -> Result<Option<Impersonation>, Refusal> {
+    if auth_method != AuthMethod::Impersonation {
+        if claims.contains_key("mode") {
+            return Err(Refusal::Impersonation);
+        }
+        return Ok(None);
+    }
+    let act = claims
+        .get("act")
+        .and_then(Value::as_object)
+        .filter(|act| act.len() == 1)
+        .ok_or(Refusal::Impersonation)?;
+    let actor = uuid_member(act.get("sub"))
+        .filter(|actor| *actor != user)
+        .ok_or(Refusal::Impersonation)?;
+    let read_only = match claims.get("mode").and_then(Value::as_str) {
+        Some("read-only") => true,
+        Some("read-write") => false,
+        _ => return Err(Refusal::Impersonation),
+    };
+    if claims.contains_key("source") {
+        return Err(Refusal::Impersonation);
+    }
+    Ok(Some(Impersonation { actor, read_only }))
 }
 
 fn decode_json(part: &str) -> Result<Map<String, Value>, Refusal> {
@@ -481,6 +540,7 @@ pub async fn verify(
     // 12. A delegated token's `act` and `source`, and the source's own marker (kn-dev spec p5/01
     // C14): a sign-out, a PAT revoke or a grant revoke ends every token minted from it.
     let delegation = delegation(&claims, auth_method, user)?;
+    let impersonation = impersonation(&claims, auth_method, user)?;
     if let Some(delegation) = &delegation
         && revoked(&delegation.source.marker_key())
     {
@@ -494,6 +554,7 @@ pub async fn verify(
         expires_at: exp,
         auth_method,
         delegation,
+        impersonation,
         client_id: claims.get("client_id").and_then(Value::as_str).map(str::to_owned),
         resource: resource.map(str::to_owned),
     })

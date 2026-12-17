@@ -47,6 +47,10 @@ pub const AMR_DELEGATED: &str = "delegated";
 /// a person acts through an app, so every rule written `amr != "oidc"` binds it.
 pub const AMR_APP: &str = "app";
 
+/// The `amr` of a staff impersonation token (kn-dev spec p10/14 R41, R45): a staff user acting as
+/// `sub`; every rule written `amr != "oidc"` binds it.
+pub const AMR_IMPERSONATION: &str = "impersonation";
+
 /// The header of an edge call (kn-dev spec p9/10 R18): the one call the edge signs for itself,
 /// core's `GET /internal/custom-hosts/{host}/certificate`.
 pub const EDGE_CALL_HEADER: &str = "kn-system-call";
@@ -102,6 +106,8 @@ pub struct Claims<'a> {
     pub amr: &'a str,
     /// `act` with `subject` and `amr` `delegated`: the acting principal (kn-dev spec p5/01 C14).
     pub actor: Option<Uuid>,
+    /// `ro` with `amr` `impersonation` (kn-dev spec p10/14 R45): a read-only impersonation.
+    pub read_only: bool,
     /// `htm`: the request method.
     pub method: &'a str,
     /// `htu`: the path and query exactly as forwarded.
@@ -225,6 +231,9 @@ impl Signer {
             if let Some(actor) = claims.actor {
                 body["act"] = json!(actor.to_string());
             }
+            if claims.read_only && claims.amr == AMR_IMPERSONATION {
+                body["ro"] = json!(true);
+            }
             match claims.credential {
                 Some(Credential::AccessToken { expires_at, jti }) => {
                     body["cexp"] = json!(expires_at);
@@ -339,6 +348,7 @@ mod tests {
             credential: None,
             amr: AMR_OIDC,
             actor: None,
+            read_only: false,
             resource: None,
             app: None,
             ws_app: false,
@@ -505,6 +515,7 @@ mod tests {
             credential: None,
             amr: AMR_OIDC,
             actor: None,
+            read_only: false,
             resource: None,
             app: None,
             ws_app: false,

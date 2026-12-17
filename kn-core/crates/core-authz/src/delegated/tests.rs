@@ -276,6 +276,7 @@ fn guest_admission_never_applies() {
         subject: Some(Uuid::now_v7()),
         amr: Some(amr),
         actor,
+        read_only: false,
         issued_at: 0,
         expires_at: 0,
         credential: None,

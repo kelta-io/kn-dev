@@ -593,8 +593,11 @@ struct Verified {
     /// `oidc` (a sign-in's access token), `service` (a service principal's), `delegated` (a
     /// module's install acting for `user`, kn-dev spec p5/01) or `pat`.
     amr: &'static str,
-    /// `act.sub` of a delegated token (kn-dev spec p5/01 C14).
+    /// `act.sub` of a delegated token (kn-dev spec p5/01 C14), or of an impersonation token
+    /// (spec p10/14 R45).
     actor: Option<Uuid>,
+    /// A read-only impersonation (kn-dev spec p10/14 R46): the assertion's `ro`.
+    read_only: bool,
     held: Held,
     /// The resource URI a resource token was admitted for on this route (kn-dev spec p8/07 C5):
     /// the assertion's `rsrc`.
@@ -1669,6 +1672,7 @@ impl Edge {
                 binding: verified.as_ref().map(|v| v.binding),
                 amr: verified.as_ref().map_or(AMR_OIDC, |v| v.amr),
                 actor: verified.as_ref().and_then(|v| v.actor),
+                read_only: verified.as_ref().is_some_and(|v| v.read_only),
                 method: &head.method,
                 target: &htu,
                 client,
@@ -2152,19 +2156,41 @@ impl Edge {
                 if let Some(reason) = refusal.delegated_reason() {
                     metrics().delegated_refused(reason);
                 }
+                if matches!(refusal, crate::jwt::Refusal::Impersonation) {
+                    metrics().impersonation_refused(crate::metrics::IMPERSONATION_MALFORMED);
+                }
                 refused(refusal.reason(), EdgeError::from_refusal(refusal))
             })?;
         let auth_method = token.auth_method;
         let amr = auth_method.amr();
-        let actor = token.delegation.as_ref().map(|d| d.actor);
-        if actor.is_some() && (ws || route.kind == Kind::Sse) {
+        let impersonation = token.impersonation;
+        let actor = token
+            .delegation
+            .as_ref()
+            .map(|d| d.actor)
+            .or(impersonation.map(|i| i.actor));
+        if impersonation.is_some() {
+            // Kn-dev spec p10/14 R46, R47: a `read-only` token reads only (the edge's half of the
+            // double enforcement; core's pipeline refuses the rest), and an impersonation never
+            // opens the realtime socket, a stream, or a route that acts for the caller (no
+            // assertion names its credential, and it never makes a module act as the target).
+            if ws || route.kind == Kind::Sse || route.acts_for.is_some() {
+                metrics().impersonation_refused(crate::metrics::IMPERSONATION_MALFORMED);
+                return Err(refused("impersonation-stream", EdgeError::AccessDenied));
+            }
+            if impersonation.is_some_and(|i| i.read_only) && !matches!(caller.method, "GET" | "HEAD" | "OPTIONS") {
+                metrics().impersonation_refused(crate::metrics::IMPERSONATION_READ_ONLY);
+                return Err(refused("impersonation-read-only", EdgeError::ImpersonationReadOnly));
+            }
+        }
+        if actor.is_some() && impersonation.is_none() && (ws || route.kind == Kind::Sse) {
             // Kn-dev spec p5/01 C12: a delegated token never opens the realtime socket, nor any
             // stream: a stream ends with its credential, and no assertion names a delegated one.
             return Err(refused("delegated-stream", EdgeError::AccessDenied));
         }
         if actor.is_some()
             && (is_module_route(route) || route.target == Target::Handler(Handler::ModuleRoutes))
-            && !(route.delegated_callers && caller.method == "GET")
+            && (impersonation.is_some() || !(route.delegated_callers && caller.method == "GET"))
         {
             // Kn-dev spec p5/01 C12: a module never makes another module act for the caller.
             // Every module path, a miss included, is `403` (spec p4/06 C10), except the `GET` of
@@ -2206,7 +2232,16 @@ impl Edge {
             .settled(doc.id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
             .await?;
         let delegated = |reason: &'static str, error: EdgeError| {
-            metrics().delegated_refused(reason);
+            if impersonation.is_some() {
+                let reason = if reason == DELEGATED_SUBJECT_INACTIVE {
+                    crate::metrics::IMPERSONATION_TARGET_INACTIVE
+                } else {
+                    crate::metrics::IMPERSONATION_ACTOR_INACTIVE
+                };
+                metrics().impersonation_refused(reason);
+            } else {
+                metrics().delegated_refused(reason);
+            }
             error
         };
         let binding = token.binding;
@@ -2251,6 +2286,29 @@ impl Edge {
                     .tenant_policies
                     .check(&self.inner.policies, route, principal, amr);
             };
+            if impersonation.is_some() {
+                // Kn-dev spec p10/14 R45: `act.sub` is an `ACTIVE` `INTERNAL` principal and the
+                // token is not older than its status change; the request is decided as the
+                // target (R48), so impersonation adds no permission.
+                let inactive = |reason: &'static str| {
+                    metrics().impersonation_refused(reason);
+                    refused("impersonation-actor-inactive", EdgeError::InvalidJwt)
+                };
+                let acting = acting.map_err(|error| match error {
+                    EdgeError::UserNotActive => inactive(crate::metrics::IMPERSONATION_ACTOR_INACTIVE),
+                    other => other,
+                })?;
+                if acting.user_type != "INTERNAL"
+                    || acting.retired_at.is_some()
+                    || token.issued_at < acting.status_changed_at.as_second()
+                {
+                    return Err(inactive(crate::metrics::IMPERSONATION_ACTOR_INACTIVE));
+                }
+                return self
+                    .inner
+                    .tenant_policies
+                    .check(&self.inner.policies, route, principal, amr);
+            }
             // Kn-dev spec p5/01 C14: `act.sub` is an `ACTIVE`, unretired `SERVICE` principal of
             // this tenant, and the token is not older than its status change.
             let acting = match acting {
@@ -2296,6 +2354,7 @@ impl Edge {
             binding,
             amr,
             actor,
+            read_only: impersonation.is_some_and(|i| i.read_only),
             // A resource token is named by its `exp` and `jti` beside `rsrc` (kn-dev spec p8/07
             // C5); any other `app` token by nothing.
             held: if actor.is_some() || (auth_method == AuthMethod::App && !resource_token && !ws) {
@@ -2694,6 +2753,7 @@ impl Edge {
             binding,
             amr: AMR_PAT,
             actor: None,
+            read_only: false,
             held: Held::Pat {
                 expires_at: doc.expires_at.as_second(),
                 id: doc.id,
@@ -4196,6 +4256,122 @@ mod tests {
         // The caller's own sign-in still reaches the module.
         let own = testing::authorized(&builder, "GET", "/acme/modules/acc-x/plans", &[]);
         assert!(matches!(edge.decide(&own, Phase::Ready).await, Decision::Forward(_)));
+    }
+
+    /// Kn-dev spec p10/14 R45, R46, R47: an impersonation token reaches an ordinary route as `amr`
+    /// `impersonation` with `act` and `ro` (read-only), decided as the target; a write on a
+    /// read-only token is `403 IMPERSONATION_READ_ONLY`; `session-only` and credential issuance
+    /// refuse it by the policies; the realtime socket and module routes refuse it; an inactive
+    /// actor, or an actor that is not `INTERNAL`, is `401`.
+    #[tokio::test]
+    async fn impersonation_claims_are_checked() {
+        let builder = EdgeBuilder::new();
+        let mut feed = testing::route_feed(1);
+        feed["routes"].as_array_mut().unwrap().push(json!({
+            "id": "core.api.admin.session", "owner": "core", "base": "root", "tenant": true,
+            "path": "/api/admin/session/**", "target": {"service": "kn-core"}, "auth": "required",
+            "permission": "API_ACCESS", "tags": ["admin", "session-only"]
+        }));
+        builder.core.set_routes(feed);
+        let staff = builder.core.add_principal(builder.tenant, "ACTIVE", &["API_ACCESS"]);
+        let gone = builder.core.add_principal(builder.tenant, "SUSPENDED", &["API_ACCESS"]);
+        let (service, _) = builder.core.add_service_principal(builder.tenant, &["API_ACCESS"], &[]);
+        let edge = builder.build_loaded().await;
+        let read_only = format!(
+            "Bearer {}",
+            builder.impersonation_token_with(staff, "read-only", |_| {})
+        );
+        let write = format!(
+            "Bearer {}",
+            builder.impersonation_token_with(staff, "read-write", |_| {})
+        );
+        let request =
+            |method: &str, path: &str, bearer: &str| testing::head(method, path, &[("authorization", bearer)]);
+
+        // A read forwards as `impersonation` with `act` and `ro`; kn-service's verifier takes it.
+        let forwarded = plan(
+            edge.decide(&request("GET", "/acme/api/users", &read_only), Phase::Ready)
+                .await,
+        );
+        let claims = assertion_claims(&forwarded);
+        assert_eq!(claims["amr"], "impersonation");
+        assert_eq!(claims["sub"], builder.user.to_string());
+        assert_eq!(claims["act"], staff.to_string());
+        assert_eq!(claims["ro"], true);
+        let keys = kn_service::assertion::AssertionKeys::from_pems([edge.signer().public_key_pem()]).unwrap();
+        let mut sent = HeaderMap::new();
+        forwarded.apply_request_headers(&mut sent);
+        let verified = kn_service::assertion::Verifier::new(keys, "kn-core")
+            .verify(
+                &sent,
+                &http::Method::GET,
+                &"/acme/api/users".parse::<http::Uri>().unwrap(),
+            )
+            .unwrap();
+        assert_eq!(verified.amr, Some(kn_service::assertion::Amr::Impersonation));
+        assert!(verified.read_only && verified.actor == Some(staff));
+
+        // R46: a write on a read-only token is refused at the edge; on a read-write one it forwards
+        // with no `ro`.
+        let refused = reply(
+            edge.decide(&request("POST", "/acme/api/users", &read_only), Phase::Ready)
+                .await,
+        );
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        assert!(String::from_utf8_lossy(&refused.body).contains("IMPERSONATION_READ_ONLY"));
+        let forwarded = plan(
+            edge.decide(&request("POST", "/acme/api/users", &write), Phase::Ready)
+                .await,
+        );
+        assert!(assertion_claims(&forwarded).get("ro").is_none());
+
+        // R47: `session-only` and credential issuance refuse it by `amr != "oidc"`; no socket.
+        for (method, path) in [("GET", "/acme/api/admin/session/x"), ("POST", "/acme/api/me/tokens")] {
+            let refused = reply(edge.decide(&request(method, path, &write), Phase::Ready).await);
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+        }
+        let ws = ws_head(&[
+            ("authorization", write.as_str()),
+            ("sec-websocket-protocol", "kn.realtime.v1"),
+        ]);
+        assert_eq!(
+            reply(edge.decide(&ws, Phase::Ready).await).status,
+            StatusCode::FORBIDDEN
+        );
+
+        // R45: a malformed `act` or `mode`, an actor that is inactive or not `INTERNAL`, and a
+        // token older than the actor's status change are `401`.
+        let bad = [
+            builder.impersonation_token_with(staff, "read-only", |c| c["mode"] = json!("admin")),
+            builder.impersonation_token_with(staff, "read-only", |c| {
+                c["act"] = json!({"sub": staff.to_string(), "act": {"sub": staff.to_string()}});
+            }),
+            builder.impersonation_token_with(builder.user, "read-only", |_| {}),
+            builder.impersonation_token_with(staff, "read-only", |c| {
+                c["source"] = json!({"type": "pat", "id": Uuid::now_v7().to_string()});
+            }),
+            builder.impersonation_token_with(gone, "read-only", |_| {}),
+            builder.impersonation_token_with(service, "read-only", |_| {}),
+            builder.impersonation_token_with(Uuid::now_v7(), "read-only", |_| {}),
+        ];
+        for token in bad {
+            let bearer = format!("Bearer {token}");
+            let refused = reply(
+                edge.decide(&request("GET", "/acme/api/users", &bearer), Phase::Ready)
+                    .await,
+            );
+            assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+        }
+        // `mode` rides only with `impersonation`.
+        let stray = format!("Bearer {}", builder.token_with(|c| c["mode"] = json!("read-only")));
+        assert_eq!(
+            reply(
+                edge.decide(&request("GET", "/acme/api/users", &stray), Phase::Ready)
+                    .await
+            )
+            .status,
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     /// Kn-dev spec p8/05 C9, p8/06 R7: a route that declares `delegatedCallers` admits a delegated

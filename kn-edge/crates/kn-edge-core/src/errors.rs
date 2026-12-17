@@ -65,6 +65,9 @@ pub enum EdgeError {
     /// (`root-only`, or no entry). Not a
     /// route-check decision: never an `access.denied` event, never confirmed against core.
     OrgNodeNotEnforced,
+    /// `403 IMPERSONATION_READ_ONLY` (kn-dev spec p10/14 R46): a write on a `read-only`
+    /// impersonation token. Not a route-check decision: never an `access.denied` event.
+    ImpersonationReadOnly,
     /// `404 TENANT_NOT_FOUND` for this slug.
     TenantNotFound(String),
     /// `404 NOT_FOUND`: no route for this method and path.
@@ -141,7 +144,8 @@ impl EdgeError {
             | EdgeError::AccessDenied
             | EdgeError::PolicyDenied(_)
             | EdgeError::InvalidCors
-            | EdgeError::OrgNodeNotEnforced => StatusCode::FORBIDDEN,
+            | EdgeError::OrgNodeNotEnforced
+            | EdgeError::ImpersonationReadOnly => StatusCode::FORBIDDEN,
             EdgeError::TenantNotFound(_) | EdgeError::NotFound { .. } => StatusCode::NOT_FOUND,
             EdgeError::MethodNotAllowed { .. } => StatusCode::METHOD_NOT_ALLOWED,
             EdgeError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
@@ -174,6 +178,7 @@ impl EdgeError {
             | EdgeError::PolicyDenied(_)
             | EdgeError::InvalidCors => "FORBIDDEN",
             EdgeError::OrgNodeNotEnforced => "ORG_NODE_NOT_ENFORCED",
+            EdgeError::ImpersonationReadOnly => "IMPERSONATION_READ_ONLY",
             EdgeError::TenantNotFound(_) => "TENANT_NOT_FOUND",
             EdgeError::NotFound { .. } => "NOT_FOUND",
             EdgeError::MethodNotAllowed { .. } => "METHOD_NOT_ALLOWED",
@@ -212,6 +217,7 @@ impl EdgeError {
             EdgeError::OrgNodeNotEnforced => {
                 "This route is not available at the org node your sign-in is bound to".into()
             }
+            EdgeError::ImpersonationReadOnly => "This support session can only read".into(),
             EdgeError::TenantNotFound(slug) => format!("Tenant not found: {slug}"),
             EdgeError::NotFound { method, path } => format!("No route for {method} {path}"),
             EdgeError::MethodNotAllowed { method, .. } => format!("Method {method} is not allowed"),
@@ -543,6 +549,7 @@ mod tests {
             EdgeError::PolicyDenied("platform:1".into()),
             EdgeError::InvalidCors,
             EdgeError::OrgNodeNotEnforced,
+            EdgeError::ImpersonationReadOnly,
             EdgeError::TenantNotFound("acme".into()),
             EdgeError::NotFound {
                 method: "GET".into(),

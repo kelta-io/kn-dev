@@ -88,6 +88,11 @@ pub enum Amr {
     /// kn-identity's access token with `auth_method` `app`. A person acts, but through an app,
     /// so every rule that limits `pat` limits it too.
     App,
+    /// A staff impersonation token (kn-dev spec p10/14 R41, R45): kn-identity's access token with
+    /// `auth_method` `impersonation`, minted for a staff user acting as another user of the
+    /// tenant; the assertion names the staff user in `act` and, for a read-only token, `ro`.
+    /// Every rule that limits `pat` limits it too (`amr != Oidc`).
+    Impersonation,
 }
 
 impl Amr {
@@ -99,6 +104,7 @@ impl Amr {
             Self::Service => "service",
             Self::Delegated => "delegated",
             Self::App => "app",
+            Self::Impersonation => "impersonation",
         }
     }
 
@@ -110,6 +116,7 @@ impl Amr {
             "service" => Some(Self::Service),
             "delegated" => Some(Self::Delegated),
             "app" => Some(Self::App),
+            "impersonation" => Some(Self::Impersonation),
             _ => None,
         }
     }
@@ -131,6 +138,9 @@ pub struct Assertion {
     /// `act`: the install's service principal a delegated token acts through (kn-dev spec p5/01
     /// C14); present exactly when `amr` is `delegated`, and never `subject`.
     pub actor: Option<Uuid>,
+    /// `ro` (kn-dev spec p10/14 R45, R46): true on a read-only impersonation. Present only with
+    /// `amr` `impersonation`; core's write pipeline refuses every write of such a caller.
+    pub read_only: bool,
     /// `iat`, Unix seconds.
     pub issued_at: i64,
     /// `exp`, Unix seconds.
@@ -542,24 +552,33 @@ impl Verifier {
             (Some(sub), Some(amr)) => {
                 let sub = Uuid::try_parse(sub).map_err(|_| AssertionError::Malformed("sub is not a UUID"))?;
                 let amr = Amr::parse(amr).ok_or(AssertionError::Malformed(
-                    "amr is not oidc, pat, service, delegated or app",
+                    "amr is not oidc, pat, service, delegated, app or impersonation",
                 ))?;
                 (Some(sub), Some(amr))
             }
             _ => return Err(AssertionError::Malformed("sub and amr go together")),
         };
-        // And `act`, exactly with `amr` `delegated` (kn-dev spec p5/01 C14): a UUID, not `sub`.
+        // And `act`, exactly with `amr` `delegated` or `impersonation` (kn-dev spec p5/01 C14,
+        // p10/14 R45): a UUID, not `sub`.
         let actor = match (claims.act.as_deref(), amr) {
-            (None, Some(Amr::Delegated)) => return Err(AssertionError::Malformed("amr delegated needs act")),
+            (None, Some(Amr::Delegated | Amr::Impersonation)) => {
+                return Err(AssertionError::Malformed("amr delegated and impersonation need act"));
+            }
             (None, _) => None,
-            (Some(act), Some(Amr::Delegated)) => {
+            (Some(act), Some(Amr::Delegated | Amr::Impersonation)) => {
                 let act = Uuid::try_parse(act).map_err(|_| AssertionError::Malformed("act is not a UUID"))?;
                 if Some(act) == subject {
                     return Err(AssertionError::Malformed("act is sub"));
                 }
                 Some(act)
             }
-            (Some(_), _) => return Err(AssertionError::Malformed("act needs amr delegated")),
+            (Some(_), _) => return Err(AssertionError::Malformed("act needs amr delegated or impersonation")),
+        };
+        // And `ro`, only with `amr` `impersonation` (kn-dev spec p10/14 R45).
+        let read_only = match claims.ro {
+            None => false,
+            Some(ro) if amr == Some(Amr::Impersonation) => ro,
+            Some(_) => return Err(AssertionError::Malformed("ro needs amr impersonation")),
         };
 
         // And `nid` with `aid`, exactly with `sub` (kn-dev spec p9/02 C13): an assertion with a
@@ -682,6 +701,7 @@ impl Verifier {
             amr,
             binding,
             actor,
+            read_only,
             issued_at: iat,
             expires_at: exp,
             credential,
@@ -722,6 +742,7 @@ struct Claims {
     htm: Option<String>,
     htu: Option<String>,
     act: Option<String>,
+    ro: Option<bool>,
     nid: Option<String>,
     aid: Option<String>,
     cexp: Option<i64>,
@@ -970,6 +991,41 @@ pub mod testing {
                 "htm": method,
                 "htu": path_and_query,
             }))
+        }
+
+        /// [`TestSigner::for_request`] for an impersonation token's request (kn-dev spec p10/14
+        /// R45): `subject` the target, `amr` `impersonation`, `act` the staff user, and `ro` when
+        /// the token is read-only.
+        #[allow(clippy::too_many_arguments)]
+        pub fn for_request_impersonation(
+            &self,
+            aud: &str,
+            tenant: Uuid,
+            subject: Uuid,
+            actor: Uuid,
+            read_only: bool,
+            method: &str,
+            path_and_query: &str,
+        ) -> String {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+            let mut claims = json!({
+                "iss": ISSUER,
+                "aud": aud,
+                "iat": now,
+                "exp": now + 30,
+                "tid": tenant.to_string(),
+                "sub": subject.to_string(),
+                "amr": "impersonation",
+                "act": actor.to_string(),
+                "htm": method,
+                "htu": path_and_query,
+            });
+            if read_only {
+                claims["ro"] = json!(true);
+            }
+            self.sign_request(claims)
         }
 
         /// An acting module route's assertion by a PAT caller (kn-dev spec p5/01 C13): `amr`
@@ -1307,6 +1363,7 @@ mod tests {
                     assignment: assignment(),
                 }),
                 actor: None,
+                read_only: false,
                 issued_at: NOW,
                 expires_at: NOW + 30,
                 credential: None,
@@ -1705,6 +1762,53 @@ mod tests {
         }
         let ok = with(with(claims(), "amr", json!("delegated")), "act", act);
         assert!(verify_at(&verifier, &signer.sign_claims(&ok), NOW).is_ok());
+    }
+
+    /// Kn-dev spec p10/14 R45: `impersonation` needs `act` (a UUID, not `sub`); `ro` rides only
+    /// with it and is read back.
+    #[test]
+    fn impersonation_needs_act_and_ro() {
+        let (signer, verifier) = setup();
+        let actor = Uuid::parse_str("0192f0c4-0000-7000-8000-00000000000a").unwrap();
+        for read_only in [true, false] {
+            let token = signer.for_request_impersonation(AUD, tenant(), user(), actor, read_only, "GET", PATH);
+            let assertion = verifier
+                .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
+                .unwrap();
+            assert_eq!(assertion.amr, Some(Amr::Impersonation));
+            assert_eq!((assertion.actor, assertion.read_only), (Some(actor), read_only));
+        }
+        let imp = with(claims(), "amr", json!("impersonation"));
+        let act = json!(actor.to_string());
+        let sub = claims()["sub"].clone();
+        for refused in [
+            imp.clone(),
+            with(imp.clone(), "act", sub),
+            with(imp.clone(), "act", json!("staff")),
+            with(with(claims(), "act", act.clone()), "ro", json!(true)),
+            with(with(claims(), "amr", json!("delegated")), "ro", json!(true)),
+            with(with(imp.clone(), "act", act.clone()), "ro", json!("yes")),
+        ] {
+            let err = verify_at(&verifier, &signer.sign_claims(&refused), NOW).unwrap_err();
+            assert!(matches!(err, AssertionError::Malformed(_)), "{refused}: {err:?}");
+        }
+        let ro_without_amr = with(with(claims(), "amr", json!("pat")), "ro", json!(true));
+        assert!(verify_at(&verifier, &signer.sign_claims(&ro_without_amr), NOW).is_err());
+        assert_eq!(Amr::parse("impersonation"), Some(Amr::Impersonation));
+    }
+
+    /// Kn-dev spec p10/14 R45: a parser that predates the variant refuses the unknown `amr`
+    /// (fails closed); the parse is by exact name.
+    #[test]
+    fn an_older_parser_refuses_the_unknown_amr() {
+        assert_eq!(Amr::parse("impersonate"), None);
+        assert_eq!(Amr::parse("Impersonation"), None);
+        let (signer, verifier) = setup();
+        let bad = with(claims(), "amr", json!("impersonated"));
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&bad), NOW).unwrap_err(),
+            AssertionError::Malformed(_)
+        ));
     }
 
     #[test]
