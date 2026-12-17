@@ -45272,6 +45272,159 @@
             "ref": "core.calendar-cutoffs"
           },
           "title": "Calendar cutoffs"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Manage rules that protect records from updates and deletes.",
+          "enabled": true,
+          "icon": "lock",
+          "name": "core.seal-rules",
+          "path": "/seal-rules",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 58,
+          "target": {
+            "kind": "view",
+            "ref": "core.seal-rules"
+          },
+          "title": "Seal rules"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.seal-rules.new",
+          "path": "/seal-rules/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.seal-rules.new"
+          },
+          "title": "New seal rule"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.seal-rules.edit",
+          "path": "/seal-rules/:id",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.seal-rules.edit"
+          },
+          "title": "Seal rule"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Manage record states and their allowed transitions.",
+          "enabled": true,
+          "icon": "workflow",
+          "name": "core.lifecycles",
+          "path": "/lifecycles",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 59,
+          "target": {
+            "kind": "view",
+            "ref": "core.lifecycles"
+          },
+          "title": "Lifecycles"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.lifecycles.new",
+          "path": "/lifecycles/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.lifecycles.new"
+          },
+          "title": "New lifecycle"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.lifecycles.edit",
+          "path": "/lifecycles/:id",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.lifecycles.edit"
+          },
+          "title": "Lifecycle"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Manage the settings, config items, and records captured by snapshots.",
+          "enabled": true,
+          "icon": "database",
+          "name": "core.snapshot-specs",
+          "path": "/snapshot-specs",
+          "permissions": [
+            "MANAGE_SNAPSHOTS"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 60,
+          "target": {
+            "kind": "view",
+            "ref": "core.snapshot-specs"
+          },
+          "title": "Snapshot specs"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.snapshot-specs.new",
+          "path": "/snapshot-specs/new",
+          "permissions": [
+            "MANAGE_SNAPSHOTS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.snapshot-specs.new"
+          },
+          "title": "New snapshot spec"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.snapshot-specs.edit",
+          "path": "/snapshot-specs/:id",
+          "permissions": [
+            "MANAGE_SNAPSHOTS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.snapshot-specs.edit"
+          },
+          "title": "Snapshot spec"
         }
       ]
     },
@@ -66637,6 +66790,297 @@
           "description": "The cutoffs that stop records changing at a calendar time (kn-dev spec p10/20).",
           "displayName": "Calendar cutoffs",
           "name": "core.calendar-cutoffs",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "seal-rules",
+                  "listRoute": "core.seal-rules",
+                  "newRoute": "core.seal-rules.new",
+                  "recordRoute": "core.seal-rules.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage rules that protect records from updates and deletes.",
+          "displayName": "Seal rules",
+          "name": "core.seal-rules",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "seal-rules",
+                  "listRoute": "core.seal-rules",
+                  "mode": "new",
+                  "newRoute": "core.seal-rules.new",
+                  "recordRoute": "core.seal-rules.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage rules that protect records from updates and deletes.",
+          "displayName": "New seal rule",
+          "name": "core.seal-rules.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "seal-rules",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.seal-rules",
+                  "newRoute": "core.seal-rules.new",
+                  "recordRoute": "core.seal-rules.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage rules that protect records from updates and deletes.",
+          "displayName": "Seal rule",
+          "name": "core.seal-rules.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "lifecycles",
+                  "listRoute": "core.lifecycles",
+                  "newRoute": "core.lifecycles.new",
+                  "recordRoute": "core.lifecycles.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage record states and their allowed transitions.",
+          "displayName": "Lifecycles",
+          "name": "core.lifecycles",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "lifecycles",
+                  "listRoute": "core.lifecycles",
+                  "mode": "new",
+                  "newRoute": "core.lifecycles.new",
+                  "recordRoute": "core.lifecycles.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage record states and their allowed transitions.",
+          "displayName": "New lifecycle",
+          "name": "core.lifecycles.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "lifecycles",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.lifecycles",
+                  "newRoute": "core.lifecycles.new",
+                  "recordRoute": "core.lifecycles.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage record states and their allowed transitions.",
+          "displayName": "Lifecycle",
+          "name": "core.lifecycles.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "snapshot-specs",
+                  "listRoute": "core.snapshot-specs",
+                  "newRoute": "core.snapshot-specs.new",
+                  "recordRoute": "core.snapshot-specs.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage the settings, config items, and records captured by snapshots.",
+          "displayName": "Snapshot specs",
+          "name": "core.snapshot-specs",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "snapshot-specs",
+                  "listRoute": "core.snapshot-specs",
+                  "mode": "new",
+                  "newRoute": "core.snapshot-specs.new",
+                  "recordRoute": "core.snapshot-specs.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage the settings, config items, and records captured by snapshots.",
+          "displayName": "New snapshot spec",
+          "name": "core.snapshot-specs.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "snapshot-specs",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.snapshot-specs",
+                  "newRoute": "core.snapshot-specs.new",
+                  "recordRoute": "core.snapshot-specs.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage the settings, config items, and records captured by snapshots.",
+          "displayName": "Snapshot spec",
+          "name": "core.snapshot-specs.edit",
           "published": true,
           "systemView": true
         }

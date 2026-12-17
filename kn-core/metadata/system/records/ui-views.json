@@ -8732,6 +8732,103 @@
         ]
       },
       "systemView": true
+    },
+    {
+      "name": "core.snapshot-specs",
+      "displayName": "Snapshot specs",
+      "description": "Manage the settings, config items, and records captured by snapshots.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "snapshot-specs",
+              "listRoute": "core.snapshot-specs",
+              "newRoute": "core.snapshot-specs.new",
+              "recordRoute": "core.snapshot-specs.edit"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.snapshot-specs.new",
+      "displayName": "New snapshot spec",
+      "description": "Manage the settings, config items, and records captured by snapshots.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "snapshot-specs",
+              "listRoute": "core.snapshot-specs",
+              "newRoute": "core.snapshot-specs.new",
+              "recordRoute": "core.snapshot-specs.edit",
+              "mode": "new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.snapshot-specs.edit",
+      "displayName": "Snapshot spec",
+      "description": "Manage the settings, config items, and records captured by snapshots.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "snapshot-specs",
+              "listRoute": "core.snapshot-specs",
+              "newRoute": "core.snapshot-specs.new",
+              "recordRoute": "core.snapshot-specs.edit",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
     }
   ]
 }

@@ -2775,6 +2775,57 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.snapshot-specs",
+      "path": "/snapshot-specs",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.snapshot-specs"
+      },
+      "title": "Snapshot specs",
+      "permissions": [
+        "MANAGE_SNAPSHOTS"
+      ],
+      "enabled": true,
+      "sortOrder": 60,
+      "description": "Manage the settings, config items, and records captured by snapshots.",
+      "icon": "database",
+      "setupCategory": "dataModel"
+    },
+    {
+      "name": "core.snapshot-specs.new",
+      "path": "/snapshot-specs/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.snapshot-specs.new"
+      },
+      "title": "New snapshot spec",
+      "permissions": [
+        "MANAGE_SNAPSHOTS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.snapshot-specs.edit",
+      "path": "/snapshot-specs/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.snapshot-specs.edit"
+      },
+      "title": "Snapshot spec",
+      "permissions": [
+        "MANAGE_SNAPSHOTS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }
