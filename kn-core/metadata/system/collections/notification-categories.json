@@ -3,6 +3,7 @@
   "displayName": "Notification categories",
   "description": "What kind of message it is (kn-dev spec p10/13 R18): the unit a person opts in or out of, with the tenant's default per channel and whether it is mandatory or urgent.",
   "table": "notification_category",
+  "idPrefix": "nca",
   "fieldGrants": false,
   "moduleWrite": "user",
   "naturalKey": [

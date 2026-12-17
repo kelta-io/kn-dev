@@ -192,6 +192,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         agent: None,
         icon: None,
         deprecated: false,
+        id_prefix: None,
         fields,
     }
 }
@@ -221,6 +222,7 @@ const DISPLAY_NAME: &str = "Label shown in the UI instead of the raw name.";
 /// (spec p1/06 C2: the platform tenant API writes it) and its slug never changes (C5).
 fn tenants() -> CollectionSpec {
     CollectionSpec {
+        id_prefix: Some("tnt".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(
             true,
@@ -275,6 +277,7 @@ fn tenants() -> CollectionSpec {
 /// `users` (table `platform_user`; kind data, Q6). Kept fields: C31.
 fn users() -> CollectionSpec {
     CollectionSpec {
+        id_prefix: Some("usr".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(
             true,
@@ -384,6 +387,7 @@ fn users() -> CollectionSpec {
 /// them; Phase 2 adds the editor.
 fn profiles() -> CollectionSpec {
     CollectionSpec {
+        id_prefix: Some("prf".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(true, AgentWrite::Plan, None, Some("Profiles and permissions (security area): an agent drafts plans a person approves.")),
         // Spec p2/04 lifts Phase 1's `readOnly` (spec p1/06 C25): built-in profiles are guarded
@@ -464,10 +468,12 @@ fn profiles() -> CollectionSpec {
 /// `collections` (table `collection`).
 fn collections_collection() -> CollectionSpec {
     CollectionSpec {
+        id_prefix: Some("col".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(true, AgentWrite::Direct, None, Some("Through the config tools, as the delegated setup grant allows (spec p5/15).")),
         // Kn-dev spec p4/03 C7: a module package defines user collections as the admin.
         module_write: Some(ModuleWrite::User),
+        immutable_fields: vec!["idPrefix".into()],
         display_field: Some("name".into()),
         write_permission: names(&CUSTOMIZE),
         ..collection(
@@ -481,6 +487,16 @@ fn collections_collection() -> CollectionSpec {
                     .unique()
                     .max(100)
                     .describe("API name of the collection; it forms the path /api/<name>."),
+                // Kn-dev spec p10/09 R7-R9.
+                field("idPrefix", "STRING")
+                    .required()
+                    .unique()
+                    .max(3)
+                    .pattern("^[a-z]{3}$")
+                    .describe(
+                        "The prefix of the collection's wire ids (`<prefix>_<22 characters>`): three lowercase \
+                         letters, unique in the tenant over every collection, set at creation, never changed.",
+                    ),
                 field("displayName", "STRING").max(100).describe(DISPLAY_NAME),
                 field("description", "STRING").max(500).describe(DESCRIPTION),
                 // Kn-dev spec p8/14 R10.
@@ -609,6 +625,7 @@ fn collections_collection() -> CollectionSpec {
 /// p1/07 Q6).
 fn fields() -> CollectionSpec {
     CollectionSpec {
+        id_prefix: Some("fld".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(
             true,
@@ -811,6 +828,7 @@ fn fields() -> CollectionSpec {
 fn field_types() -> CollectionSpec {
     let storage_types: Vec<&str> = StorageType::ALL.iter().map(|t| t.as_str()).collect();
     CollectionSpec {
+        id_prefix: Some("fty".into()),
         // Kn-dev spec p8/04 R7.
         agent: agent(true, AgentWrite::Direct, None, Some("Tenant CUSTOM_ field types, through the config tools (spec p5/15).")),
         description: Some(

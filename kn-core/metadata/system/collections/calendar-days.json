@@ -3,6 +3,7 @@
   "displayName": "Calendar days",
   "description": "An exception to the work week, one per date (kn-dev spec p10/20 R6): a holiday, or an extra working day. A correction is an edit or a delete of the row.",
   "table": "calendar_day",
+  "idPrefix": "cda",
   "kind": "data",
   "moduleWrite": "user",
   "naturalKey": [

@@ -3,6 +3,7 @@
   "displayName": "Field definitions",
   "description": "One key of a field definition set: its type, rules, options, conditions and who may read and write it (kn-dev spec p10/11 R2). A MASTER_DETAIL child of its set; it follows the set's node and is sealed with it.",
   "table": "field_definition",
+  "idPrefix": "fde",
   "kind": "data",
   "fieldGrants": false,
   "immutableFields": [

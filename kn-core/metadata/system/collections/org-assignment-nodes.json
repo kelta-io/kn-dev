@@ -3,6 +3,7 @@
   "displayName": "Org assignment nodes",
   "description": "The extra nodes an assignment also reaches (kn-dev spec p10/10): each row names a live assignment and a node, and gives the assignment's binding the node's subtree, read-only (access read) or read-write (access write), until expiresAt. Data, not config. Written with MANAGE_USERS or MODIFY_ALL_DATA; a writer grants only nodes it reaches.",
   "table": "org_assignment_node",
+  "idPrefix": "oan",
   "kind": "data",
   "fieldGrants": false,
   "immutableFields": [

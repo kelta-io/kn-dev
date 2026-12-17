@@ -512,3 +512,39 @@ fn formula_metadata_has_closed_source_and_no_catalog_storage_requirement() {
     assert_eq!(computed.spec.default, Some(json!(false)));
     assert!(!types.field("storageType").unwrap().required);
 }
+
+/// Kn-dev spec p10/09 R9, R11: every system collection has a wire id prefix of three lowercase
+/// letters, no two share one, and none is a prefix `kn-protocol/ids.yaml` reserves.
+#[test]
+fn system_prefixes_are_unique_and_complete() {
+    let registry = registry();
+    let mut seen = std::collections::BTreeMap::new();
+    for collection in registry.collections() {
+        let name = collection.name();
+        let prefix = collection
+            .spec
+            .id_prefix
+            .as_deref()
+            .unwrap_or_else(|| panic!("system collection {name} has no idPrefix"));
+        assert!(
+            prefix.len() == 3 && prefix.bytes().all(|b| b.is_ascii_lowercase()),
+            "{name}: {prefix}"
+        );
+        if let Some(other) = seen.insert(prefix.to_owned(), name.to_owned()) {
+            panic!("{name} and {other} share the prefix {prefix}");
+        }
+    }
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kn-protocol/ids.yaml")).unwrap();
+    let mut register = std::collections::BTreeSet::new();
+    for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        if let Some(rest) = line.split("prefix:").nth(1) {
+            let prefix = rest.trim().trim_end_matches('}').trim().to_owned();
+            assert!(register.insert(prefix.clone()), "ids.yaml repeats {prefix}");
+            assert!(
+                !seen.contains_key(&prefix),
+                "ids.yaml prefix {prefix} is a collection's"
+            );
+        }
+    }
+    assert!(register.len() >= 10, "the register was read");
+}

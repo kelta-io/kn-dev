@@ -3,6 +3,7 @@
   "displayName": "Notification destinations",
   "description": "A user's address on a channel that is not their account mail (kn-dev spec p10/13 R14): a phone number, verified by a code before anything is sent to it. A user reads and writes only their own rows.",
   "table": "notification_destination",
+  "idPrefix": "nde",
   "kind": "data",
   "fieldGrants": false,
   "displayField": "channel",

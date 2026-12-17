@@ -29,8 +29,9 @@ use crate::store::{self, Record, Tx};
 pub const RESOURCE_TYPE: &str = "collection-definitions";
 
 /// The collection keys a tenant may set.
-pub const COLLECTION_KEYS: [&str; 13] = [
+pub const COLLECTION_KEYS: [&str; 14] = [
     "name",
+    "idPrefix",
     "displayName",
     "description",
     "active",
@@ -600,6 +601,7 @@ pub async fn define(
     let mut collection = Record::new();
     for key in [
         "name",
+        "idPrefix",
         "displayName",
         "description",
         "active",

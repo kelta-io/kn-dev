@@ -3,6 +3,7 @@
   "displayName": "Trigger types",
   "description": "What can start a flow (spec p3/02 C14), each with the schema of a flow's trigger config. Only packages write it; every API caller may read it.",
   "table": "trigger_type",
+  "idPrefix": "tty",
   "fieldGrants": false,
   "readOnly": true,
   "naturalKey": [

@@ -3,6 +3,7 @@
   "displayName": "UI messages",
   "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy; a tenant edits a packaged row, adds a locale variant, or adds keys under tenant. and label. GET /api/ui/messages serves the caller's catalog: app for everyone, setup only with setup access. A row with a messageSet belongs to that message set (kn-dev spec p9/08 R11).",
   "table": "ui_message",
+  "idPrefix": "uim",
   "fieldGrants": false,
   "moduleWrite": "user",
   "naturalKey": [

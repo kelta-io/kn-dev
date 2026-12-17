@@ -3,6 +3,7 @@
   "displayName": "Currencies",
   "description": "The currencies a MONEY value may name (kn-dev spec p10/03 R10, R11): code, ISO 4217 exponent, name, symbol and whether new values may use it. Core's package seeds ISO 4217; a tenant edits a packaged row's name, symbol and active, and adds its own three-letter code. A currency is deactivated, never deleted, and its code and exponent never change: a stored amount cannot be read without its exponent.",
   "table": "currency",
+  "idPrefix": "cur",
   "fieldGrants": false,
   "naturalKey": [
     "code"

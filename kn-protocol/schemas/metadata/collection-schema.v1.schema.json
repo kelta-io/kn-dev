@@ -16,6 +16,14 @@
   ],
   "additionalProperties": false,
   "properties": {
+    "idPrefix": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z]{3}$",
+      "description": "The prefix of the collection's wire ids (kn-dev spec p10/09 R7)."
+    },
     "name": {
       "type": "string"
     },
@@ -584,6 +592,7 @@
   "examples": [
     {
       "name": "projects",
+      "idPrefix": "prj",
       "displayName": "Projects",
       "systemCollection": false,
       "readOnly": false,

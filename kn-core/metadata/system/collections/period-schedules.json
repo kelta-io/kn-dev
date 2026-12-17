@@ -3,6 +3,7 @@
   "displayName": "Period schedules",
   "description": "How periods repeat, effective-dated (kn-dev spec p10/20 R8): a unit, a multiple, an anchor date and, for months, the days periods start on.",
   "table": "period_schedule",
+  "idPrefix": "psc",
   "kind": "data",
   "moduleWrite": "user",
   "naturalKey": [

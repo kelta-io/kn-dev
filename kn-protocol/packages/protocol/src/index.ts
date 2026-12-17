@@ -939,6 +939,8 @@ export type ComponentDescriptor = {
  * Source: `schemas/metadata/collection-schema.v1.schema.json`.
  */
 export type CollectionSchema = {
+  /** The prefix of the collection's wire ids (kn-dev spec p10/09 R7). */
+  idPrefix?: string | null;
   name: string;
   displayName: string | null;
   systemCollection: boolean;

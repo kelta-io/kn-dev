@@ -3,6 +3,7 @@
   "displayName": "Notification channels",
   "description": "The ways a person can be reached (kn-dev spec p10/13 R1): email, sms, push, in-app and chat. The platform's catalog, written by kn-notify's package only: a new transport kind is code, a tenant adds no row.",
   "table": "notification_channel",
+  "idPrefix": "nch",
   "fieldGrants": false,
   "readOnly": true,
   "moduleWrite": "host",

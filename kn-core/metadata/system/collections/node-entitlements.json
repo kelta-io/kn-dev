@@ -3,6 +3,7 @@
   "displayName": "Node entitlements",
   "description": "One org node's bought entitlements (kn-dev spec p9/11 R14): caps and features a node's plan grants, read by node quotas inside every write after the node's own overrides. Written by the one module install that holds the entitlements write grant (writableBy: modules); a root collection, read by a node only through its usage.",
   "table": "node_entitlement",
+  "idPrefix": "nen",
   "kind": "data",
   "agent": {
     "read": true,

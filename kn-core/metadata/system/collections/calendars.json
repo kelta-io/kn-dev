@@ -3,6 +3,7 @@
   "displayName": "Calendars",
   "description": "A named working calendar (kn-dev spec p10/20 R1): a time zone and an optional parent whose rules and days it inherits. Shared reference data, written at the root and read at every node. The platform ships no calendar content; a tenant or a module package loads its own.",
   "table": "calendar",
+  "idPrefix": "cal",
   "kind": "data",
   "moduleWrite": "user",
   "naturalKey": [

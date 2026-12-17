@@ -276,7 +276,21 @@ fn history_error(collection: &Collection, raw: &str, version: Option<i64>, error
 
 /// A record id from the path: a malformed id names no record (R5).
 fn record_id(collection: &Collection, raw: &str) -> Result<Uuid, EngineError> {
-    Uuid::try_parse(raw).map_err(|_| not_found(collection, raw))
+    // Kn-dev spec p10/09 R21, R26, R30: the codec runs before any lookup.
+    collection
+        .prefixes
+        .stored_or_bare(collection.name(), raw)
+        .map_err(|problem| bad_id(collection, raw, &problem))
+}
+
+/// A path id that is no wire id of `collection` (kn-dev spec p10/09 R21).
+pub(crate) fn bad_id(collection: &Collection, raw: &str, problem: &core_model::IdProblem) -> EngineError {
+    EngineError::RecordIdInvalid {
+        collection: collection.name().to_owned(),
+        id: raw.to_owned(),
+        reason: problem.reason(),
+        expected: problem.expected().map(|prefix| prefix.to_string()),
+    }
 }
 
 fn not_found(collection: &Collection, id: &str) -> EngineError {
@@ -657,6 +671,9 @@ impl Engine {
         if let Some(data) = self.pipeline.host_data(tx.tenant()).await {
             collection.host_data = data.slot();
         }
+        // Kn-dev spec p10/09 R10, R14, R15: every collection's wire id prefix, as the tenant's
+        // registry holds them; the collection's own is the one just read.
+        collection.prefixes = Arc::new(self.prefixes_of(tx.tenant(), registry, &user));
         Ok(Resolved {
             collection,
             definition: Some(Definition {
@@ -664,6 +681,26 @@ impl Engine {
                 version: user.version,
             }),
         })
+    }
+
+    /// The wire id prefixes of the system collections and `tenant`'s user collections, with `own`.
+    fn prefixes_of(
+        &self,
+        tenant: kn_db::TenantId,
+        registry: &core_model::SystemCollectionRegistry,
+        own: &UserCollection,
+    ) -> core_model::Prefixes {
+        let mut table = (**registry.prefixes()).clone();
+        let snapshot = self.users.snapshot();
+        for user in snapshot.of(tenant).filter(|user| user.active) {
+            if let Some(prefix) = user.id_prefix.as_deref() {
+                table.insert(&user.name, prefix);
+            }
+        }
+        if let Some(prefix) = own.id_prefix.as_deref() {
+            table.insert(&own.name, prefix);
+        }
+        table
     }
 
     /// The to-many relationships of user collection `name` of `tenant`: each active reference
@@ -980,7 +1017,14 @@ impl Engine {
         let mut select = match get::lookup(&view, raw) {
             Lookup::Id(id) => sql::by_id(&source, &view, id),
             Lookup::DisplayField(field, value) => sql::by_field(&source, &view, &field, &value),
-            Lookup::Nothing => return Err(not_found(collection, raw)),
+            // Kn-dev spec p10/09 R21: nothing to look the segment up by is a malformed id.
+            Lookup::Nothing => {
+                return Err(match collection.prefixes.stored(collection.name(), raw) {
+                    Err(problem @ core_model::IdProblem::Wire { .. }) => bad_id(collection, raw, &problem),
+                    _ => not_found(collection, raw),
+                });
+            }
+            Lookup::BadId(problem) => return Err(bad_id(collection, raw, &problem)),
         };
         sql::narrow(&mut select, scope);
         let found = rows(tx, collection, &select)

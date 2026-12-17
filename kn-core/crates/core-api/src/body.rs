@@ -268,6 +268,16 @@ pub fn sent(bytes: &[u8], target: Target<'_>, collection: &Collection) -> Result
                         },
                         _ => return Err(linkage()),
                     };
+                    // Kn-dev spec p10/09 R22: the id carries the prefix of the type's collection.
+                    let id = match (&kind, &id) {
+                        (Value::String(kind), Value::String(raw)) => Value::String(linkage_id(
+                            &collection.prefixes,
+                            kind,
+                            raw,
+                            &format!("/data/relationships/{name}/data/id"),
+                        )?),
+                        _ => id,
+                    };
                     attributes.insert(sibling.to_owned(), kind);
                     attributes.insert(name.clone(), id);
                     sent.insert(name);
@@ -291,7 +301,12 @@ pub fn sent(bytes: &[u8], target: Target<'_>, collection: &Collection) -> Result
                     Some(Value::Null) => Value::Null,
                     Some(Value::Object(identifier)) => match (identifier.get("type"), identifier.get("id")) {
                         (Some(Value::String(kind)), Some(Value::String(id))) if kind == expected => {
-                            Value::String(id.clone())
+                            Value::String(linkage_id(
+                                &collection.prefixes,
+                                expected,
+                                id,
+                                &format!("/data/relationships/{name}/data/id"),
+                            )?)
                         }
                         _ => return Err(linkage()),
                     },
@@ -311,6 +326,29 @@ pub fn sent(bytes: &[u8], target: Target<'_>, collection: &Collection) -> Result
 
 /// The version a `_revert` body names (spec p1/03 → History contract; spec p2/40 A14):
 /// `{"data": {"type": "metadata-reverts", "attributes": {"version": n}}}`, `n` from 1.
+/// A linkage id of `collection` (kn-dev spec p10/09 R22) as the stored UUID text: `400 INVALID_ID`
+/// at `pointer` when it is no wire id of that collection. A collection with no prefix in the table
+/// (a package fixture that sets none) keeps the text as sent.
+fn linkage_id(prefixes: &core_model::Prefixes, collection: &str, id: &str, pointer: &str) -> Result<String, ApiError> {
+    match prefixes.stored_or_bare(collection, id) {
+        Ok(uuid) => Ok(uuid.to_string()),
+        Err(core_model::IdProblem::NoPrefix) => Ok(id.to_owned()),
+        Err(problem) => Err(invalid_id(pointer, &problem)),
+    }
+}
+
+/// The `400 INVALID_ID` of kn-dev spec p10/09 R22, R29.
+pub(crate) fn invalid_id(pointer: &str, problem: &core_model::IdProblem) -> ApiError {
+    let mut meta = Map::new();
+    meta.insert("reason".into(), Value::from(problem.reason()));
+    if let Some(expected) = problem.expected() {
+        meta.insert("expectedPrefix".into(), Value::from(expected.to_string()));
+    }
+    ApiError::new(StatusCode::BAD_REQUEST, "INVALID_ID", "Invalid id")
+        .with_source(Source::Pointer(pointer.to_owned()))
+        .with_meta(meta)
+}
+
 pub fn revert_version(bytes: &[u8]) -> Result<i64, ApiError> {
     let data = resource_object(bytes, Target::Create("metadata-reverts"))?;
     data.get("attributes")

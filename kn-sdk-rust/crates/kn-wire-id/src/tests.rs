@@ -24,7 +24,9 @@ fn round_trips_ten_thousand_random_uuids() {
     }
     let mut state: u128 = 0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c834;
     for _ in 0..10_000 {
-        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         let id = Uuid::from_u128(state);
         assert_eq!(decode_as(usr, &encode(usr, id)), Ok(id));
     }

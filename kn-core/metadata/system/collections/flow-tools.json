@@ -3,6 +3,7 @@
   "displayName": "Flow tools",
   "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes; and the rows core derives from each operation of an apis item (kind api-operation, kn-dev spec p6/10 C3), which no one else writes.",
   "table": "flow_tool",
+  "idPrefix": "fto",
   "moduleWrite": "host",
   "naturalKey": [
     "key"

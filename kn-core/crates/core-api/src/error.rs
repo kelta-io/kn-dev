@@ -491,6 +491,12 @@ impl From<QueryError> for ApiError {
         if let Some(code) = error.code {
             object = object.with_meta("code", Value::String(code.to_owned()));
         }
+        if let Some((reason, expected)) = error.id {
+            object = object.with_meta("reason", Value::String(reason.to_owned()));
+            if let Some(expected) = expected {
+                object = object.with_meta("expectedPrefix", Value::String(expected));
+            }
+        }
         Self::of(object)
     }
 }
@@ -604,6 +610,25 @@ impl From<EngineError> for ApiError {
                 "NOT_FOUND.record",
                 &[("id", &id), ("collection", &collection)],
             ),
+            // Kn-dev spec p10/09 R21, R29: an unknown record's answer, with the reason.
+            EngineError::RecordIdInvalid {
+                collection,
+                id,
+                reason,
+                expected,
+            } => {
+                let mut meta = Map::new();
+                meta.insert("reason".into(), Value::from(reason));
+                if let Some(expected) = expected {
+                    meta.insert("expectedPrefix".into(), Value::from(expected));
+                }
+                Self::worded(
+                    StatusCode::NOT_FOUND,
+                    "NOT_FOUND.record",
+                    &[("id", &id), ("collection", &collection)],
+                )
+                .with_meta(meta)
+            }
             EngineError::VersionNotFound {
                 collection,
                 id,

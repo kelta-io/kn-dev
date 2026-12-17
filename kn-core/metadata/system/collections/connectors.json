@@ -3,6 +3,7 @@
   "displayName": "Connectors",
   "description": "The outside systems this tenant's processes call and hear back from (kn-dev spec p10/16 R1): api-backed (an apis item) or module-backed (a provider module's connector port), with per-tenant enablement (default off), limits, retry, a record policy and an inbound route for signed vendor messages. Holds no secret: credentials are named by the apis item, the module's consent and the inbound secret credential.",
   "table": "connector",
+  "idPrefix": "con",
   "fieldGrants": false,
   "naturalKey": [
     "name"

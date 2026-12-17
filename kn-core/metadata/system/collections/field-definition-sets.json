@@ -3,6 +3,7 @@
   "displayName": "Field definition sets",
   "description": "A versioned set of field definitions for one DEFINED_VALUES field, chosen by a selector (a country, a category) and an effective period (kn-dev spec p10/11). A draft is editable with its items; publishing assigns the next version and seals the set and its items, except its end date and its retirement. Data, not config: written with CUSTOMIZE_APPLICATION, travels as seed records.",
   "table": "field_definition_set",
+  "idPrefix": "fds",
   "kind": "data",
   "fieldGrants": false,
   "immutableFields": [

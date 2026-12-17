@@ -35,6 +35,7 @@ jiff.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
 kn-jsonapi.workspace = true
+kn-wire-id.workspace = true
 kn-outbox.workspace = true
 kn-routes.workspace = true
 kn-service.workspace = true

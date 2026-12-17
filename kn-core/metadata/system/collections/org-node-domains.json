@@ -3,6 +3,7 @@
   "displayName": "Org node domains",
   "description": "A tenant's custom hosts, each bound to a node of its org tree (kn-dev spec p9/10 C1). PENDING until a DNS check finds its proof, ACTIVE while it holds its host in the platform table custom_host (the only source of routing), LAPSED once it lost the proof or the host (R12, R14). Another tenant's row for the same host never conflicts at add (C2). Data, not config. Read with MANAGE_DOMAINS or VIEW_SETUP, written with MANAGE_DOMAINS; only a root binding reaches it.",
   "table": "org_node_domain",
+  "idPrefix": "ogn",
   "naturalKey": [
     "host"
   ],

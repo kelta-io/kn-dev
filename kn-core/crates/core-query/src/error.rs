@@ -18,6 +18,9 @@ pub struct QueryError {
     pub forbidden: bool,
     /// `meta.code`: the refusal a client can act on (kn-dev spec p10/03 R25 `moneyCurrencyOpen`).
     pub code: Option<&'static str>,
+    /// `meta.reason` and `meta.expectedPrefix`: an id value that is no wire id of the position
+    /// (kn-dev spec p10/09 R23, R29).
+    pub id: Option<(&'static str, Option<String>)>,
 }
 
 impl QueryError {
@@ -29,7 +32,15 @@ impl QueryError {
             field: None,
             forbidden: false,
             code: None,
+            id: None,
         }
+    }
+
+    /// The same error with the reason an id value was refused and the prefix it should carry.
+    #[must_use]
+    pub fn bad_id(mut self, reason: &'static str, expected: Option<String>) -> Self {
+        self.id = Some((reason, expected));
+        self
     }
 
     /// The same error with a `meta.code`.
@@ -78,6 +89,20 @@ pub enum EngineError {
         collection: String,
         /// The id as sent.
         id: String,
+    },
+    /// `404 NOT_FOUND` for a path id that is no wire id of the collection (kn-dev spec p10/09 R21):
+    /// the status of an unknown record, so it never says whether one exists, with `meta.reason`
+    /// and `meta.expectedPrefix`.
+    #[error("Record '{id}' not found in collection '{collection}'")]
+    RecordIdInvalid {
+        /// The collection.
+        collection: String,
+        /// The id as sent.
+        id: String,
+        /// `malformed`, `wrongIdPrefix` or `bareUuid`.
+        reason: &'static str,
+        /// The prefix the collection's ids carry.
+        expected: Option<String>,
     },
     /// `404 NOT_FOUND` `Version '<n>' of record '<id>' not found in collection '<name>'` (spec
     /// p1/03 → History contract).

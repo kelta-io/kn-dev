@@ -3,6 +3,7 @@
   "displayName": "Seal rules",
   "description": "Rules that refuse an update or a delete of a user collection's record while the stored record satisfies a condition (kn-dev spec p2/47). The condition is judged on the stored record, so the write that makes it true is not refused. Rules belong to their collection's definition and go with it.",
   "table": "seal_rule",
+  "idPrefix": "sru",
   "naturalKey": [
     "collectionId",
     "name"

@@ -3,6 +3,7 @@
   "displayName": "Org node tombstones",
   "description": "What is left of each purged node (kn-dev spec p9/12 R53): its id, kept so no node reuses it, its parent, type, externalKey and depth, the offboarding and when it was purged; never its name. Written by the purge only. Read with MANAGE_ORG_TREE or VIEW_SETUP at the root only.",
   "table": "org_node_tombstone",
+  "idPrefix": "oes",
   "readOnly": true,
   "kind": "log",
   "fieldGrants": false,

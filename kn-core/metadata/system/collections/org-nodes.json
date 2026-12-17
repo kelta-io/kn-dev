@@ -3,6 +3,7 @@
   "displayName": "Org nodes",
   "description": "A tenant's org tree (kn-dev spec p9/01): the root, created with the tenant and whose id is the tenant's id, and below it the typed nodes a provider builds (its resellers, customers and their departments). Data, not config: in no tree, export, plan or bundle. Every write holds the tenant's tree lock and keeps the closure exact; read with MANAGE_ORG_TREE or VIEW_SETUP, written with MANAGE_ORG_TREE.",
   "table": "org_node",
+  "idPrefix": "org",
   "kind": "data",
   "fieldGrants": false,
   "analyticsExposable": true,

@@ -129,7 +129,7 @@ fn required_excludes_defaults_and_system_maintained() {
     let collections = schema_of("collections");
     assert_eq!(
         collections["required"],
-        json!(["name"]),
+        json!(["name", "idPrefix"]),
         "currentVersion has a default and is system-maintained"
     );
     let fields = schema_of("fields");

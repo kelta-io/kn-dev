@@ -3,6 +3,7 @@
   "displayName": "Notifications",
   "description": "The in-app inbox (kn-dev spec p10/13 R31): one row per message a user is told in the app. Only kn-notify creates a row; a user lists their own, and sets readAt and archivedAt.",
   "table": "notification",
+  "idPrefix": "not",
   "kind": "log",
   "fieldGrants": false,
   "displayField": "title",

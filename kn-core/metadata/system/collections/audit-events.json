@@ -3,6 +3,7 @@
   "displayName": "Audit events",
   "description": "The tenant's security audit log (spec p2/11). Inserted by the audit writer, never updated.",
   "table": "audit_event",
+  "idPrefix": "aev",
   "readOnly": true,
   "kind": "log",
   "readPermission": [

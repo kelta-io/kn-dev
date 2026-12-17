@@ -1105,6 +1105,12 @@ pub struct CollectionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 50))]
     pub icon: Option<String>,
+    /// The collection's wire id prefix (kn-dev spec p10/09 R7-R9): three lowercase letters, unique in
+    /// the tenant over every collection, set at creation and immutable. A system collection's is fixed
+    /// in its package; a user collection's comes from its `collections` row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[a-z]{3}$"))]
+    pub id_prefix: Option<String>,
     /// The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant OpenAPI document marks
     /// its operations `deprecated` and the definition serves the flag; nothing else changes.
     #[serde(default, skip_serializing_if = "is_false")]

@@ -8,7 +8,7 @@ use core_model::{Collection, Package, PlatformResource, SystemCollectionRegistry
 
 /// `widgets`: one field per rule the validator knows.
 pub(crate) const WIDGETS: &str = r#"{
-  "name": "widgets", "displayName": "Widgets", "table": "widget",
+  "name": "widgets", "displayName": "Widgets", "table": "widget", "idPrefix": "wdg",
   "fields": [
     {"name": "name", "type": "STRING", "required": true},
     {"name": "size", "type": "INTEGER", "validation": {"minValue": 0, "maxValue": 10}},

@@ -3,6 +3,7 @@
   "displayName": "User entitlements",
   "description": "One member's resolved entitlements, or the tenant's default (the row with no user): features on or off, caps and lists of allowed options (kn-dev spec p4/13 C1). Written by the one module install that holds the write grant (writableBy modules); read by member quotas inside every write.",
   "table": "user_entitlement",
+  "idPrefix": "uen",
   "kind": "data",
   "owner": {
     "field": "user",

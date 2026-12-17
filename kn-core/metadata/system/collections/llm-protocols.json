@@ -3,6 +3,7 @@
   "displayName": "LLM protocols",
   "description": "The wire shapes the LLM step speaks (kn-dev spec p10/12 R3): read-only to tenants, seeded by core's package; each entry joins an adapter in core-llm.",
   "table": "llm_protocol",
+  "idPrefix": "llp",
   "readOnly": true,
   "moduleWrite": "host",
   "naturalKey": [

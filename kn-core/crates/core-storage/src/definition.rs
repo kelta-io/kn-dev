@@ -224,6 +224,8 @@ pub struct UserCollection {
     pub flow_access: FlowAccess,
     /// `icon` (kn-dev spec p8/14 R10): a name of the icon set, or none.
     pub icon: Option<String>,
+    /// `idPrefix` (kn-dev spec p10/09 R7): the collection's wire id prefix.
+    pub id_prefix: Option<String>,
     /// `treeScope` and `treeReads` (kn-dev spec p9/03 R13, R14).
     pub tree: Tree,
 }
@@ -397,6 +399,7 @@ impl UserCollection {
             agent: None,
             icon: self.icon.clone(),
             deprecated: false,
+            id_prefix: self.id_prefix.clone(),
             fields,
         })
     }
@@ -425,7 +428,7 @@ macro_rules! collection_select {
     ($where:literal) => {
         concat!(
             "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-             unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), \
+             unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed, 'idPrefix', id_prefix)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), \
              coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ",
             $where
         )
@@ -436,16 +439,16 @@ const COLLECTIONS: &str = collection_select!("ORDER BY name");
 const SELECTED_COLLECTIONS: &str = collection_select!("AND id = ANY($2) ORDER BY name");
 
 const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
+     unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed, 'idPrefix', id_prefix)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
 
 /// [`COLLECTION`] by name, `FOR SHARE`: a write that rebuilds a stale definition holds it, so no
 /// definition change can commit under the write (spec p1/08 C21).
 const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
+     display_field_id, unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed, 'idPrefix', id_prefix)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
 
 /// [`COLLECTION`] by name, read in the caller's transaction (its snapshot, for a read).
 const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
+     display_field_id, unique_constraints::text, jsonb_build_object('rangeKeys', range_keys, 'ledger', ledger, 'erasureDeleteAllowed', erasure_delete_allowed, 'idPrefix', id_prefix)::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write'), icon, tree_scope, tree_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
 
 /// The active rollups of the tenant reading collection `$2`, in parent and field order (p2/27).
 const ROLLUPS_READING: &str = "SELECT c.name, f.name, f.rollup::text FROM field f \
@@ -937,6 +940,12 @@ fn stored_erasure_delete_allowed(text: Option<&str>) -> bool {
         .unwrap_or(true)
 }
 
+/// The `idPrefix` of the combined column (kn-dev spec p10/09 R7).
+fn stored_id_prefix(text: Option<&str>) -> Option<String> {
+    let value: Value = serde_json::from_str(text?).ok()?;
+    value.get("idPrefix")?.as_str().map(str::to_owned)
+}
+
 /// The `ledger` of the combined column (`{"rangeKeys": …, "ledger": …}`).
 fn stored_ledger(text: Option<&str>) -> Option<core_model::Ledger> {
     let value: Value = serde_json::from_str(text?).ok()?;
@@ -1023,6 +1032,7 @@ fn collection(
         display_name,
         display_field,
         unique_constraints: unique_constraints(constraints)?,
+        id_prefix: stored_id_prefix(range_keys.as_deref()),
         ledger: stored_ledger(range_keys.as_deref()),
         erasure_delete_allowed: stored_erasure_delete_allowed(range_keys.as_deref()),
         range_keys: stored_range_keys(range_keys)?,

@@ -32,6 +32,8 @@ pub fn resource_with(
         Some(other) => other.to_string(),
         None => String::new(),
     };
+    // Kn-dev spec p10/09 R14: the wire id, with the prefix of the resource's collection.
+    let id = collection.prefixes.wire(collection.name(), &id);
     let mut resource = Resource::new(collection.name(), id.clone()).self_link(links.resource(collection.name(), &id));
     for field in collection
         .fields
@@ -48,8 +50,12 @@ pub fn resource_with(
             Some(target) => {
                 let data = match &value {
                     Value::Null => None,
-                    Value::String(id) => Some(Identifier::new(&target, id.clone())),
-                    other => Some(Identifier::new(&target, other.to_string())),
+                    // R15: the prefix of the relationship's target collection.
+                    Value::String(id) => Some(Identifier::new(&target, collection.prefixes.wire(&target, id))),
+                    other => Some(Identifier::new(
+                        &target,
+                        collection.prefixes.wire(&target, &other.to_string()),
+                    )),
                 };
                 resource = resource.relationship(field.name(), Relationship::to_one(data));
             }
@@ -105,11 +111,14 @@ mod tests {
         }));
         let resource = resource(widgets, &stored, &links()).unwrap();
         assert_eq!(resource["type"], json!("widgets"));
-        assert_eq!(
-            resource["links"]["self"],
-            json!("/acme/api/widgets/0190a0b0-0000-7000-8000-000000000002")
+        // Kn-dev spec p10/09 R14: the wire id, in the id and the link.
+        let wire = kn_wire_id::encode(
+            kn_wire_id::Prefix::parse("wdg").unwrap(),
+            uuid::Uuid::parse_str("0190a0b0-0000-7000-8000-000000000002").unwrap(),
         );
-        assert_eq!(resource["id"], stored["id"]);
+        assert!(wire.starts_with("wdg_"));
+        assert_eq!(resource["links"]["self"], json!(format!("/acme/api/widgets/{wire}")));
+        assert_eq!(resource["id"], json!(wire));
         let attributes = resource["attributes"].as_object().unwrap();
         let names: Vec<&str> = attributes.keys().map(String::as_str).collect();
         let expected: Vec<&str> = widgets
@@ -128,9 +137,14 @@ mod tests {
         assert!(attributes.get("owner").is_none(), "a reference is no attribute");
         assert!(attributes.get("createdBy").is_none());
         assert_eq!(resource["relationships"]["createdBy"]["data"], Value::Null);
+        // R15: the prefix of the relationship's target collection.
+        assert_eq!(resource["relationships"]["owner"]["data"]["type"], json!("users"));
+        let owner_id = resource["relationships"]["owner"]["data"]["id"].as_str().unwrap();
         assert_eq!(
-            resource["relationships"]["owner"]["data"],
-            json!({"type": "users", "id": owner})
+            kn_wire_id::decode_as(kn_wire_id::Prefix::parse("usr").unwrap(), owner_id)
+                .unwrap()
+                .to_string(),
+            owner
         );
         assert_eq!(resource["relationships"]["elsewhere"]["data"], Value::Null);
     }

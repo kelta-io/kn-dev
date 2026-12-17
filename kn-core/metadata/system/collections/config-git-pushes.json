@@ -3,6 +3,7 @@
   "displayName": "Saves to git",
   "description": "One save of the tenant's configuration to git (spec p3/15 C3-C8): written by POST /api/config-git-pushes and its queue job, never edited. The row also keeps, unexposed, the connection copied at the request. Only the newest config.git.pushes.keep rows of a tenant are kept. Not config: in no tree, export or bundle.",
   "table": "config_git_push",
+  "idPrefix": "cgp",
   "fieldGrants": false,
   "readOnly": true,
   "kind": "log",

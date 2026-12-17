@@ -3,6 +3,7 @@
   "displayName": "LLM prompts",
   "description": "A prompt as immutable numbered versions (kn-dev spec p10/12 R4, R5): system text, a user template over declared variables, and the output schema the answer is validated against. A published version never changes.",
   "table": "llm_prompt",
+  "idPrefix": "lpr",
   "moduleWrite": "user",
   "naturalKey": [
     "name",

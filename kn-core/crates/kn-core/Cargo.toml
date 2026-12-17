@@ -75,6 +75,7 @@ kn-db.workspace = true
 kn-egress.workspace = true
 kn-jobs.workspace = true
 kn-jsonapi.workspace = true
+kn-wire-id.workspace = true
 kn-routes.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true

@@ -3,6 +3,7 @@
   "displayName": "Job types",
   "description": "What a scheduled job can run (spec p3/01 C2): key, parameter and output schemas, timeout, retry, scopes and the principal it runs as. Only packages write it: core's, a system module's, and an installed module's job types (kn-dev spec p4/04 C15).",
   "table": "job_type",
+  "idPrefix": "jty",
   "readOnly": true,
   "moduleWrite": "host",
   "naturalKey": [

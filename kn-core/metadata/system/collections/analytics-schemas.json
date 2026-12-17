@@ -3,6 +3,7 @@
   "displayName": "Analytics schemas",
   "description": "A named, versioned declaration of the views a replication tool may read (kn-dev spec p10/17 R1): per view one collection, named typed classified columns, an optional row filter and a redaction per column. Saving one publishes a Postgres schema of views for the granted read-only logins; a version's contract is frozen (R28).",
   "table": "analytics_schema",
+  "idPrefix": "asc",
   "moduleWrite": "user",
   "naturalKey": [
     "name",

@@ -3,6 +3,7 @@
   "displayName": "Flow run steps",
   "description": "One attempt of one state of a flow run (spec p3/03 R5, C5), by the flow's step-logging level. The engine writes them; the API only reads them, with MANAGE_WORKFLOWS.",
   "table": "flow_run_step",
+  "idPrefix": "frs",
   "kind": "log",
   "readPermission": [
     "MANAGE_WORKFLOWS"

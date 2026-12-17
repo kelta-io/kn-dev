@@ -320,6 +320,14 @@
             "null"
           ]
         },
+        "idPrefix": {
+          "description": "The collection's wire id prefix (kn-dev spec p10/09 R7-R9): three lowercase letters, unique in\nthe tenant over every collection, set at creation and immutable. A system collection's is fixed\nin its package; a user collection's comes from its `collections` row.",
+          "pattern": "^[a-z]{3}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "immutableFields": {
           "description": "Collection-level immutable fields (R7).",
           "items": {
@@ -1702,6 +1710,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "com",
       "immutableFields": [
         "key"
       ],
@@ -22222,6 +22231,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "aev",
       "kind": "log",
       "name": "audit-events",
       "readOnly": true,
@@ -22375,6 +22385,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "cap",
       "kind": "log",
       "name": "config-applies",
       "readOnly": true,
@@ -22542,6 +22553,7 @@
           }
         }
       ],
+      "idPrefix": "ety",
       "immutableFields": [
         "name"
       ],
@@ -40346,6 +40358,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "gpi",
       "immutableFields": [
         "name"
       ],
@@ -40502,6 +40515,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "sva",
       "immutableFields": [
         "scope",
         "profileId",
@@ -41094,6 +41108,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "per",
       "immutableFields": [
         "name"
       ],
@@ -41726,6 +41741,7 @@
         }
       ],
       "grants": true,
+      "idPrefix": "psp",
       "immutableFields": [
         "profileId",
         "permissionName"
@@ -42036,6 +42052,7 @@
         }
       ],
       "grants": true,
+      "idPrefix": "pop",
       "immutableFields": [
         "profileId",
         "collectionId"
@@ -42101,6 +42118,7 @@
         }
       ],
       "grants": true,
+      "idPrefix": "pfp",
       "immutableFields": [
         "profileId",
         "fieldId"
@@ -42224,6 +42242,7 @@
           }
         }
       ],
+      "idPrefix": "aso",
       "immutableFields": [
         "name"
       ],
@@ -42373,6 +42392,7 @@
           "type": "INTEGER"
         }
       ],
+      "idPrefix": "usc",
       "immutableFields": [
         "name"
       ],
@@ -42565,6 +42585,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "uro",
       "moduleWrite": "user",
       "name": "ui-routes",
       "readPermission": [
@@ -45366,6 +45387,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "uvi",
       "immutableFields": [
         "name"
       ],
@@ -45472,6 +45494,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "ume",
       "immutableFields": [
         "name"
       ],
@@ -45754,6 +45777,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "lvi",
       "immutableFields": [
         "collectionId"
       ],
@@ -45849,6 +45873,7 @@
           "type": "STRING"
         }
       ],
+      "idPrefix": "uth",
       "immutableFields": [
         "name"
       ],
@@ -45913,6 +45938,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "uhi",
       "immutableFields": [
         "name"
       ],
@@ -46022,6 +46048,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "ors",
       "immutableFields": [
         "name"
       ],
@@ -46136,6 +46163,7 @@
           "type": "ENTITLEMENTS"
         }
       ],
+      "idPrefix": "org",
       "kind": "data",
       "name": "org-nodes",
       "readPermission": [
@@ -46209,6 +46237,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "oas",
       "immutableFields": [
         "user",
         "orgNode"
@@ -46301,6 +46330,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "oan",
       "immutableFields": [
         "assignment",
         "node"
@@ -46463,6 +46493,7 @@
           "type": "STRING"
         }
       ],
+      "idPrefix": "ogn",
       "immutableFields": [
         "host"
       ],
@@ -46562,6 +46593,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "ont",
       "immutableFields": [
         "name"
       ],
@@ -46729,6 +46761,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "ono",
       "kind": "log",
       "name": "org-node-offboardings",
       "readOnly": true,
@@ -46803,6 +46836,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "oes",
       "kind": "log",
       "name": "org-node-tombstones",
       "readOnly": true,
@@ -46861,6 +46895,7 @@
           "type": "STRING"
         }
       ],
+      "idPrefix": "ond",
       "kind": "log",
       "name": "org-node-domain-checks",
       "readOnly": true,
@@ -46984,6 +47019,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "ons",
       "immutableFields": [
         "domain"
       ],
@@ -47048,6 +47084,7 @@
           "type": "STRING"
         }
       ],
+      "idPrefix": "one",
       "kind": "log",
       "name": "org-node-email-domain-checks",
       "readOnly": true,
@@ -47116,6 +47153,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "uim",
       "immutableFields": [
         "key",
         "locale",
@@ -58044,6 +58082,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "usa",
       "immutableFields": [
         "name"
       ],
@@ -66664,6 +66703,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "cur",
       "immutableFields": [
         "code",
         "exponent"
@@ -67700,6 +67740,7 @@
           "type": "DATE"
         }
       ],
+      "idPrefix": "fra",
       "kind": "data",
       "name": "fx-rates",
       "naturalKey": [
@@ -67829,6 +67870,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "dta",
       "immutableFields": [
         "name"
       ],
@@ -67937,6 +67979,7 @@
           "widget": "formula.boolean"
         }
       ],
+      "idPrefix": "rre",
       "immutableFields": [
         "name"
       ],
@@ -68059,6 +68102,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "fds",
       "immutableFields": [
         "field",
         "selector",
@@ -68253,6 +68297,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "fde",
       "immutableFields": [
         "set",
         "key"
@@ -68386,6 +68431,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "lif",
       "immutableFields": [
         "name",
         "collection",
@@ -68551,6 +68597,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "rtr",
       "kind": "log",
       "name": "record-transitions",
       "readOnly": true,
@@ -68665,6 +68712,7 @@
           }
         }
       ],
+      "idPrefix": "rpo",
       "immutableFields": [
         "collectionId"
       ],
@@ -68728,6 +68776,7 @@
           }
         }
       ],
+      "idPrefix": "eru",
       "immutableFields": [
         "collectionId",
         "referenceField"
@@ -68784,6 +68833,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "ere",
       "immutableFields": [
         "key"
       ],
@@ -68943,6 +68993,7 @@
           }
         }
       ],
+      "idPrefix": "lho",
       "kind": "data",
       "name": "legal-holds",
       "readPermission": [
@@ -69116,6 +69167,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "err",
       "immutableFields": [
         "subjectCollection",
         "subjectId",
@@ -69200,6 +69252,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "eri",
       "kind": "log",
       "name": "erasure-request-items",
       "readOnly": true,
@@ -69285,6 +69338,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "eto",
       "kind": "log",
       "name": "erasure-tombstones",
       "readOnly": true,
@@ -69410,6 +69464,7 @@
           }
         }
       ],
+      "idPrefix": "sru",
       "immutableFields": [
         "collectionId"
       ],
@@ -69526,6 +69581,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "asc",
       "immutableFields": [
         "name",
         "version"
@@ -69630,6 +69686,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "cal",
       "immutableFields": [
         "key"
       ],
@@ -69697,6 +69754,7 @@
           }
         }
       ],
+      "idPrefix": "car",
       "immutableFields": [
         "calendar"
       ],
@@ -69780,6 +69838,7 @@
           }
         }
       ],
+      "idPrefix": "cda",
       "immutableFields": [
         "calendar"
       ],
@@ -69878,6 +69937,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "psc",
       "immutableFields": [
         "calendar",
         "key"
@@ -70016,6 +70076,7 @@
           }
         }
       ],
+      "idPrefix": "cut",
       "immutableFields": [
         "calendar",
         "key"
@@ -70120,6 +70181,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "ssp",
       "immutableFields": [
         "name"
       ],
@@ -70387,6 +70449,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "cru",
       "kind": "log",
       "name": "calculation-runs",
       "readOnly": true,
@@ -70478,6 +70541,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "dvr",
       "kind": "log",
       "name": "defined-value-revalidation-results",
       "readOnly": true,
@@ -70602,6 +70666,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "lmo",
       "immutableFields": [
         "name"
       ],
@@ -70726,6 +70791,7 @@
           }
         }
       ],
+      "idPrefix": "lpr",
       "immutableFields": [
         "name",
         "version"
@@ -71001,6 +71067,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "lca",
       "kind": "log",
       "name": "llm-calls",
       "readOnly": true,
@@ -71100,6 +71167,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "lre",
       "immutableFields": [
         "requestHash"
       ],
@@ -71195,6 +71263,7 @@
           }
         }
       ],
+      "idPrefix": "llp",
       "immutableFields": [
         "key"
       ],
@@ -71451,6 +71520,7 @@
           }
         }
       ],
+      "idPrefix": "cki",
       "immutableFields": [
         "key"
       ],
@@ -71591,6 +71661,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "dsn",
       "kind": "log",
       "name": "data-snapshots",
       "readOnly": true,
@@ -71697,6 +71768,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "vru",
       "immutableFields": [
         "collectionId"
       ],
@@ -71826,6 +71898,7 @@
           }
         }
       ],
+      "idPrefix": "jty",
       "immutableFields": [
         "key"
       ],
@@ -73713,6 +73786,7 @@
           }
         }
       ],
+      "idPrefix": "sjo",
       "moduleWrite": "user",
       "name": "scheduled-jobs",
       "naturalKey": [
@@ -74222,6 +74296,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "jru",
       "kind": "log",
       "name": "job-runs",
       "readPermission": [
@@ -74314,6 +74389,7 @@
           }
         }
       ],
+      "idPrefix": "tty",
       "immutableFields": [
         "key"
       ],
@@ -74875,6 +74951,7 @@
           }
         }
       ],
+      "idPrefix": "fto",
       "immutableFields": [
         "key",
         "kind"
@@ -75036,6 +75113,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "flw",
       "immutableFields": [
         "name"
       ],
@@ -77953,6 +78031,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "frn",
       "immutableFields": [
         "flow",
         "input",
@@ -78110,6 +78189,7 @@
           "type": "INTEGER"
         }
       ],
+      "idPrefix": "frs",
       "kind": "log",
       "name": "flow-run-steps",
       "readPermission": [
@@ -78212,6 +78292,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "fsi",
       "immutableFields": [
         "run",
         "name",
@@ -78313,6 +78394,7 @@
           }
         }
       ],
+      "idPrefix": "cty",
       "immutableFields": [
         "key"
       ],
@@ -78824,6 +78906,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "ced",
       "immutableFields": [
         "name",
         "credentialType"
@@ -78918,6 +79001,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "cte",
       "kind": "log",
       "name": "credential-tests",
       "readOnly": true,
@@ -79144,6 +79228,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "cgp",
       "kind": "log",
       "name": "config-git-pushes",
       "readOnly": true,
@@ -79301,6 +79386,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "san",
       "immutableFields": [
         "name",
         "copyConfig"
@@ -79450,6 +79536,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "app",
       "immutableFields": [
         "name",
         "collection"
@@ -79607,6 +79694,7 @@
         }
       ],
       "flowAccess": "write",
+      "idPrefix": "apr",
       "immutableFields": [
         "collection",
         "record",
@@ -79739,6 +79827,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "aas",
       "kind": "log",
       "name": "approval-assignments",
       "table": "approval_assignment",
@@ -79833,6 +79922,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "mta",
       "kind": "log",
       "name": "module-tasks",
       "readOnly": true,
@@ -79918,6 +80008,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "uen",
       "kind": "data",
       "name": "user-entitlements",
       "naturalKey": [
@@ -80016,6 +80107,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "mqu",
       "immutableFields": [
         "name"
       ],
@@ -80126,6 +80218,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "nqu",
       "immutableFields": [
         "name",
         "meter"
@@ -80220,6 +80313,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "nen",
       "kind": "data",
       "name": "node-entitlements",
       "naturalKey": [
@@ -80396,6 +80490,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "tma",
       "kind": "log",
       "name": "tenant-module-applies",
       "readOnly": true,
@@ -80598,6 +80693,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "tmo",
       "kind": "log",
       "name": "tenant-modules",
       "readOnly": true,
@@ -80670,6 +80766,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "tmd",
       "kind": "log",
       "name": "tenant-module-dead-letters",
       "readOnly": true,
@@ -80788,6 +80885,7 @@
           }
         }
       ],
+      "idPrefix": "mte",
       "moduleWrite": "user",
       "name": "message-templates",
       "naturalKey": [
@@ -80917,6 +81015,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "ame",
       "immutableFields": [
         "name",
         "kind",
@@ -81018,6 +81117,7 @@
           }
         }
       ],
+      "idPrefix": "esu",
       "kind": "data",
       "name": "email-suppressions",
       "nativeWrite": {
@@ -81268,6 +81368,7 @@
           }
         }
       ],
+      "idPrefix": "coa",
       "immutableFields": [
         "clientType"
       ],
@@ -81529,6 +81630,7 @@
           "type": "LOOKUP"
         }
       ],
+      "idPrefix": "opr",
       "immutableFields": [
         "name",
         "orgNodeId"
@@ -81591,6 +81693,7 @@
           }
         }
       ],
+      "idPrefix": "eho",
       "name": "egress-hosts",
       "naturalKey": [
         "host"
@@ -81688,6 +81791,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "api",
       "immutableFields": [
         "name"
       ],
@@ -81850,6 +81954,7 @@
           }
         }
       ],
+      "idPrefix": "con",
       "immutableFields": [
         "name",
         "kind"
@@ -82044,6 +82149,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "cre",
       "kind": "log",
       "name": "connector-requests",
       "readOnly": true,
@@ -82141,6 +82247,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "coe",
       "kind": "log",
       "name": "connector-events",
       "readOnly": true,
@@ -82213,6 +82320,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "nch",
       "immutableFields": [
         "key"
       ],
@@ -82355,6 +82463,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "cpr",
       "immutableFields": [
         "name",
         "channel",
@@ -82436,6 +82545,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "nca",
       "immutableFields": [
         "key"
       ],
@@ -82513,6 +82623,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "nde",
       "immutableFields": [
         "user"
       ],
@@ -82593,6 +82704,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "npr",
       "immutableFields": [
         "user"
       ],
@@ -82717,6 +82829,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "not",
       "immutableFields": [
         "recipient"
       ],
@@ -82943,6 +83056,7 @@
           "type": "DATETIME"
         }
       ],
+      "idPrefix": "bjo",
       "immutableFields": [
         "operation",
         "collection",
@@ -83055,6 +83169,7 @@
           }
         }
       ],
+      "idPrefix": "bjr",
       "kind": "log",
       "name": "bulk-job-results",
       "owner": {
@@ -83209,6 +83324,7 @@
           "type": "JSON"
         }
       ],
+      "idPrefix": "dte",
       "immutableFields": [
         "key"
       ],
@@ -83276,6 +83392,7 @@
           }
         }
       ],
+      "idPrefix": "das",
       "immutableFields": [
         "key"
       ],
@@ -83424,6 +83541,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "idPrefix": "met",
       "immutableFields": [
         "name"
       ],

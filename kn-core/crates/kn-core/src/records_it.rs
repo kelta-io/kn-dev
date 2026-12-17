@@ -94,6 +94,20 @@ fn platform_setting(key: &str, value: &str) -> String {
     )
 }
 
+/// A wire id prefix for a collection a test defines (kn-dev spec p10/09 R7: required on create):
+/// `x` and two letters taken from the name's hash, so test collections never meet a system prefix
+/// (none begins with `x`).
+pub(crate) fn test_prefix(name: &str) -> String {
+    let hash = name.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ u32::from(b));
+    let letter = |n: u32| char::from(b'a' + (n % 26) as u8);
+    format!("x{}{}", letter(hash), letter(hash / 26))
+}
+
+/// The stored UUID of a wire id a response served (tests write SQL by it).
+pub(crate) fn bare(wire: &str) -> Uuid {
+    kn_wire_id::decode(wire).unwrap().1
+}
+
 fn record(value: Value) -> Record {
     match value {
         Value::Object(map) => map.into_iter().collect(),
@@ -610,7 +624,8 @@ impl Harness {
     async fn define(&self, name: &str, display_field: Option<&str>, fields: Value, echo: bool) -> Uuid {
         let actor = self.actor();
         let request = Request::testing(&actor, None, None);
-        let mut attributes = json!({"name": name, "displayName": name, "fields": fields});
+        let mut attributes =
+            json!({"name": name, "idPrefix": test_prefix(name), "displayName": name, "fields": fields});
         if let Some(field) = display_field {
             attributes["displayField"] = json!(field);
         }
@@ -683,7 +698,25 @@ impl Harness {
         body: Option<&str>,
         headers: &[(&str, &str)],
     ) -> reqwest::Response {
-        let body = body.map(|b| identified(&method, rest, b));
+        self.send_with(true, method, rest, body, headers).await
+    }
+
+    /// [`Self::send`]; `wired` false leaves every id as the test wrote it.
+    async fn send_with(
+        &self,
+        wired: bool,
+        method: Method,
+        rest: &str,
+        body: Option<&str>,
+        headers: &[(&str, &str)],
+    ) -> reqwest::Response {
+        // Kn-dev spec p10/09 R44: a test names a record by the UUID it holds; the routes take the
+        // wire id, so a bare UUID in the path or a linkage is written as one here.
+        let rest = &if wired { self.wired_path(rest) } else { rest.to_owned() };
+        let body = body.map(|b| {
+            let b = identified(&method, rest, b);
+            if wired { self.wired_body(&b) } else { b }
+        });
         let mut request = self
             .http
             .request(method, format!("http://{}{}", self.server.addr, self.path(rest)));
@@ -696,6 +729,68 @@ impl Harness {
         request.send().await.unwrap()
     }
 
+    /// The wire id of `uuid` as a record of `collection` (a system collection's prefix, else the test
+    /// prefix [`test_prefix`]).
+    fn wire(&self, collection: &str, uuid: &str) -> String {
+        let Ok(parsed) = Uuid::parse_str(uuid) else {
+            return uuid.to_owned();
+        };
+        let prefix = self
+            .pipeline
+            .registry()
+            .prefixes()
+            .prefix_of(collection)
+            .map_or_else(|| test_prefix(collection), |p| p.to_string());
+        kn_wire_id::encode(kn_wire_id::Prefix::parse(&prefix).unwrap(), parsed)
+    }
+
+    /// `rest` with each bare-UUID path segment written as the wire id of the path's collection.
+    fn wired_path(&self, rest: &str) -> String {
+        let (path, query) = rest.split_once('?').map_or((rest, None), |(p, q)| (p, Some(q)));
+        let mut segments = path.split('/');
+        let collection = segments.next().unwrap_or_default().to_owned();
+        let mut out = vec![collection.clone()];
+        out.extend(segments.map(|s| self.wire(&collection, s)));
+        let path = out.join("/");
+        match query {
+            Some(query) => format!("{path}?{query}"),
+            None => path,
+        }
+    }
+
+    /// A body whose resource id and linkage ids are bare UUIDs, written as wire ids.
+    fn wired_body(&self, body: &str) -> String {
+        let Ok(mut document) = serde_json::from_str::<Value>(body) else {
+            return body.to_owned();
+        };
+        let identifier = |this: &Self, value: &mut Value| {
+            if let Value::Object(object) = value
+                && let (Some(Value::String(kind)), Some(Value::String(id))) = (object.get("type"), object.get("id"))
+            {
+                let wired = this.wire(kind, id);
+                object.insert("id".into(), Value::String(wired));
+            }
+        };
+        if let Some(Value::Object(data)) = document.get_mut("data") {
+            identifier(self, &mut Value::Object(data.clone()));
+            if let (Some(Value::String(kind)), Some(Value::String(id))) =
+                (data.get("type").cloned(), data.get("id").cloned())
+            {
+                data.insert("id".into(), Value::String(self.wire(&kind, &id)));
+            }
+            if let Some(Value::Object(relationships)) = data.get_mut("relationships") {
+                for relationship in relationships.values_mut() {
+                    match relationship.get_mut("data") {
+                        Some(Value::Array(items)) => items.iter_mut().for_each(|item| identifier(self, item)),
+                        Some(item) => identifier(self, item),
+                        None => {}
+                    }
+                }
+            }
+        }
+        document.to_string()
+    }
+
     /// A request with a JSON:API body (when given): status and document.
     async fn call(&self, method: Method, rest: &str, body: Option<Value>) -> (StatusCode, Value) {
         let text = body.map(|b| b.to_string());
@@ -705,6 +800,17 @@ impl Harness {
             &[]
         };
         read(self.send(method, rest, text.as_deref(), headers).await).await
+    }
+
+    /// [`Self::call`] with the ids exactly as written: a bare UUID stays bare.
+    async fn call_raw(&self, method: Method, rest: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let text = body.map(|b| b.to_string());
+        let headers: &[(&str, &str)] = if text.is_some() {
+            &[("content-type", JSON_API)]
+        } else {
+            &[]
+        };
+        read(self.send_with(false, method, rest, text.as_deref(), headers).await).await
     }
 
     async fn create(&self, collection: &str, attributes: Value) -> Value {
@@ -1868,7 +1974,7 @@ async fn define_keyed(h: &Harness, name: &str, fields: Value, keys: Value) {
     let actor = h.actor();
     let request = Request::testing(&actor, None, None);
     let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
-        "name": name, "displayName": name, "fields": fields, "uniqueConstraints": keys
+        "name": name, "idPrefix": test_prefix(name), "displayName": name, "fields": fields, "uniqueConstraints": keys
     }}});
     let mut tx =
         h.db.begin_tenant(&h.scope, kn_db::NodeBinding::root("test"))
@@ -1989,6 +2095,7 @@ mod lookups;
 mod rollups;
 mod rules;
 mod seal;
+mod wire_ids;
 
 mod search;
 

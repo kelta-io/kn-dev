@@ -3,6 +3,7 @@
   "displayName": "Exchange rates",
   "description": "A rate of one currency in another, from a named source, valid for a period (kn-dev spec p10/03 R13). `rate` reads: one unit of `base` is `rate` units of `quote`. No two rates of a pair and source cover a day twice (a range key). A module with MANAGE_FX_RATES fills it; every member reads it.",
   "table": "fx_rate",
+  "idPrefix": "fra",
   "kind": "data",
   "fieldGrants": false,
   "treeScope": "root-write",

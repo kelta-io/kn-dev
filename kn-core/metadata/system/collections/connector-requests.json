@@ -3,6 +3,7 @@
   "displayName": "Connector requests",
   "description": "One call of a connector operation and everything that happened to it (kn-dev spec p10/16 R10): status, idempotency key, external reference, the allowlisted exchange. Written by core only; no secret, header, token or raw body is a field.",
   "table": "connector_request",
+  "idPrefix": "cre",
   "fieldGrants": false,
   "readOnly": true,
   "kind": "log",

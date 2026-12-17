@@ -3,6 +3,7 @@
   "displayName": "OIDC providers",
   "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. provisioning creates and updates users at sign-in (spec p5/07). A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
   "table": "oidc_provider",
+  "idPrefix": "opr",
   "fieldGrants": false,
   "naturalKey": [
     "name"

@@ -3,6 +3,7 @@
   "displayName": "Reach relations",
   "description": "A relation between users and the subjects they look after, kept in a collection of the tenant's own (kn-dev spec p10/10): a reporting line, a coordinator list. An approval process step names one in an approver entry (`reach` and `subject`), and the step's approvers are the users the relation relates to the record's subject when the step starts. A relation never grants reach by itself; the platform does not know what a relation means.",
   "table": "reach_relation",
+  "idPrefix": "rre",
   "naturalKey": [
     "name"
   ],

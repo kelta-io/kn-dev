@@ -3,6 +3,7 @@
   "displayName": "Calculation runs",
   "description": "One run of a calculation kind over a set of subjects (kn-dev spec p10/06 R6): versioned per (kind, key), computed in chunks, closed to become final. Written by POST /api/calculation-runs, the engine and PATCH status (cancel, close); never by the generic write.",
   "table": "calculation_run",
+  "idPrefix": "cru",
   "kind": "log",
   "readOnly": true,
   "readPermission": [

@@ -3,6 +3,7 @@
   "displayName": "Event types",
   "description": "Every event the platform publishes, with its stream, producers and, for audit entries, severity, lane and details schema (spec p2/11). Only packages write it.",
   "table": "event_type",
+  "idPrefix": "ety",
   "readOnly": true,
   "moduleWrite": "host",
   "naturalKey": [

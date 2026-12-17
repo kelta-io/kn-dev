@@ -3,6 +3,7 @@
   "displayName": "Channel providers",
   "description": "What carries one channel for this tenant (kn-dev spec p10/13 R2): a built-in transport or a connector operation (spec p10/16), in priority order, with a unit cost and an own pace. Holds no secret: credentials are the connector's or the platform's (R53).",
   "table": "channel_provider",
+  "idPrefix": "cpr",
   "fieldGrants": false,
   "moduleWrite": "user",
   "naturalKey": [

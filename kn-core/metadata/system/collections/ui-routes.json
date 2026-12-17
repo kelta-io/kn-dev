@@ -3,6 +3,7 @@
   "displayName": "UI routes",
   "description": "The shell's routes (spec p1/11 → ui-routes, p2/33): each row is a path under the workspace, the chrome around it and what it renders. The core package seeds them and a tenant edits them; a member reads its own through the manifest.",
   "table": "ui_route",
+  "idPrefix": "uro",
   "fieldGrants": false,
   "moduleWrite": "user",
   "displayField": "name",

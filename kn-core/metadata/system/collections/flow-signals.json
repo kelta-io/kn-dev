@@ -3,6 +3,7 @@
   "displayName": "Flow signals",
   "description": "A signal sent to a root flow run (spec p3/08 C8, C13): POST names the run, the signal's name, an optional key and payload. It ends the wait in the run tree that started waiting first for that name and key (DELIVERED), else waits for one (PENDING); when the run ends first it is DISCARDED. Never updated or deleted by a client; readable and sent with MANAGE_WORKFLOWS only.",
   "table": "flow_signal",
+  "idPrefix": "fsi",
   "kind": "log",
   "immutableFields": [
     "run",

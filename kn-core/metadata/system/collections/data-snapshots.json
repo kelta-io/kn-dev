@@ -3,6 +3,7 @@
   "displayName": "Data snapshots",
   "description": "An immutable capture of settings, config items and records, with a digest (kn-dev spec p10/07 R8). Written only by POST /api/data-snapshots and the flow tool snapshot.capture; items live in data_snapshot_item and are read through /items.",
   "table": "data_snapshot",
+  "idPrefix": "dsn",
   "kind": "log",
   "readOnly": true,
   "agent": {

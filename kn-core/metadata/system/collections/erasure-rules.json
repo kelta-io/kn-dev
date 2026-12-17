@@ -3,6 +3,7 @@
   "displayName": "Erasure rules",
   "description": "Which referencing records an erasure of a subject pulls in or keeps out (kn-dev spec p10/08 R24). A security-grade config change.",
   "table": "erasure_rule",
+  "idPrefix": "eru",
   "moduleWrite": "user",
   "naturalKey": [
     "collectionId",

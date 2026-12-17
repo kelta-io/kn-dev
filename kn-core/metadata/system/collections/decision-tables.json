@@ -3,6 +3,7 @@
   "displayName": "Decision tables",
   "description": "Rows of conditions to outputs with a hit policy, evaluated by formulas (`DECIDE`), flows (`decision.evaluate`) and the dry run (kn-dev spec p10/05). A table is a pure function of its inputs and its definition: no clock, no read, no randomness. Its embedded tests run on every save, on a config plan and on a git apply, so a table cannot be stored with a failing test.",
   "table": "decision_table",
+  "idPrefix": "dta",
   "naturalKey": [
     "name"
   ],

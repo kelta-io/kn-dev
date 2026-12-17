@@ -934,6 +934,8 @@ fn build(
         "systemCollection": system,
         "readOnly": read_only,
         "icon": icon,
+        // Kn-dev spec p10/09 R7.
+        "idPrefix": collection.get("idPrefix").cloned().unwrap_or(Value::Null),
         // Kn-dev spec p10/15 R28: a flag, `false` when unset.
         "deprecated": collection.get("deprecated").and_then(Value::as_bool).unwrap_or(false),
         "displayField": display_field,

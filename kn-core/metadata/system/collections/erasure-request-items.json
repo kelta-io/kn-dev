@@ -3,6 +3,7 @@
   "displayName": "Erasure request items",
   "description": "One record of a request's erasure set and its outcome (kn-dev spec p10/08 R25): ids, never a value. Read at a root binding.",
   "table": "erasure_request_item",
+  "idPrefix": "eri",
   "kind": "log",
   "readOnly": true,
   "fieldGrants": false,

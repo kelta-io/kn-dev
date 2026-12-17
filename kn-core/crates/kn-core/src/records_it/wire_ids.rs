@@ -1,0 +1,151 @@
+//! Wire ids over the real record routes (kn-dev spec p10/09). Storage keeps UUIDs; every id a
+//! client reads is `<prefix>_<22 characters>` and every id it sends must carry its collection's.
+
+use super::*;
+
+/// The wire id of `uuid` under `prefix`.
+fn wire(prefix: &str, uuid: &str) -> String {
+    kn_wire_id::encode(
+        kn_wire_id::Prefix::parse(prefix).unwrap(),
+        Uuid::parse_str(uuid).unwrap(),
+    )
+}
+
+async fn shop(h: &Harness) {
+    h.define(
+        "customers",
+        Some("name"),
+        json!([{"name": "name", "type": "STRING"}]),
+        true,
+    )
+    .await;
+    h.define(
+        "invoices",
+        None,
+        json!([
+            {"name": "number", "type": "STRING"},
+            {"name": "customer", "type": "LOOKUP", "reference": {"collection": "customers"}},
+        ]),
+        true,
+    )
+    .await;
+}
+
+/// R14, R15, R17: a record, its relationships and its links serve wire ids; R21: its path takes only
+/// the wire id of its own collection.
+#[sqlx::test(migrations = false)]
+async fn a_record_its_relationships_and_links_serve_wire_ids(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    shop(&h).await;
+    let customer = h.create("customers", json!({"name": "Ann"})).await;
+    let customer_id = id(&customer);
+    assert!(
+        customer_id.starts_with(&format!("{}_", test_prefix("customers"))),
+        "{customer_id}"
+    );
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "invoices",
+            Some(json!({"data": {"type": "invoices",
+                "attributes": {"number": "A-1"},
+                "relationships": {"customer": {"data": {"type": "customers", "id": customer_id}}}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let invoice_id = id(&body["data"]);
+    assert!(
+        invoice_id.starts_with(&format!("{}_", test_prefix("invoices"))),
+        "{invoice_id}"
+    );
+    assert_eq!(
+        body["data"]["relationships"]["customer"]["data"]["id"],
+        json!(customer_id),
+        "{body}"
+    );
+    assert_eq!(
+        body["data"]["relationships"]["createdBy"]["data"]["id"]
+            .as_str()
+            .map(|s| &s[..4]),
+        Some("usr_"),
+        "{body}"
+    );
+    assert!(
+        body["data"]["links"]["self"].as_str().unwrap().ends_with(&invoice_id),
+        "{body}"
+    );
+
+    let (status, read) = h.call(Method::GET, &format!("invoices/{invoice_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+
+    // R21, R26: a bare UUID, another collection's id and a malformed one are the unknown record's 404.
+    let bare = kn_wire_id::decode(&invoice_id).unwrap().1.to_string();
+    for (sent, reason) in [
+        (bare.as_str(), "bareUuid"),
+        (customer_id.as_str(), "wrongIdPrefix"),
+        ("xxx_short", "malformed"),
+    ] {
+        let (status, body) = h.call_raw(Method::GET, &format!("invoices/{sent}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{sent}: {body}");
+        assert_eq!(body["errors"][0]["meta"]["reason"], json!(reason), "{sent}: {body}");
+        assert_eq!(
+            body["errors"][0]["meta"]["expectedPrefix"],
+            json!(test_prefix("invoices")),
+            "{sent}: {body}"
+        );
+    }
+}
+
+/// R22, R23: a body linkage and a filter value decode against the target's prefix.
+#[sqlx::test(migrations = false)]
+async fn body_and_query_ids_are_checked_against_their_prefix(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    shop(&h).await;
+    let customer = h.create("customers", json!({"name": "Ann"})).await;
+    let customer_id = id(&customer);
+    let bare = kn_wire_id::decode(&customer_id).unwrap().1.to_string();
+    for (sent, reason) in [
+        (bare.as_str(), "bareUuid"),
+        ("usr_00000000000000000000zz", "wrongIdPrefix"),
+    ] {
+        let (status, body) = h
+            .call_raw(
+                Method::POST,
+                "invoices",
+                Some(json!({"data": {"type": "invoices", "attributes": {"number": "B"},
+                    "relationships": {"customer": {"data": {"type": "customers", "id": sent}}}}})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{sent}: {body}");
+        assert_eq!(code(&body), "INVALID_ID", "{body}");
+        assert_eq!(
+            body["errors"][0]["source"]["pointer"], "/data/relationships/customer/data/id",
+            "{body}"
+        );
+        assert_eq!(body["errors"][0]["meta"]["reason"], json!(reason), "{body}");
+    }
+    let invoice = h
+        .create_document(
+            "invoices",
+            json!({"data": {"type": "invoices", "attributes": {"number": "C"},
+                "relationships": {"customer": {"data": {"type": "customers", "id": customer_id}}}}}),
+        )
+        .await;
+    let (status, list) = h
+        .call(
+            Method::GET,
+            &format!("invoices?filter[customer][eq]={customer_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["data"].as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list["data"][0]["id"], invoice["id"], "{list}");
+    let (status, refused) = h
+        .call_raw(Method::GET, &format!("invoices?filter[customer][eq]={bare}"), None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(code(&refused), "INVALID_QUERY", "{refused}");
+    assert_eq!(refused["errors"][0]["meta"]["reason"], "bareUuid", "{refused}");
+    let _ = wire;
+}

@@ -3,6 +3,7 @@
   "displayName": "Connector events",
   "description": "One inbound delivery from a vendor (kn-dev spec p10/16 R22): verified, matched to a request by its external reference, or kept as an orphan. A redelivery of one event id changes nothing.",
   "table": "connector_event",
+  "idPrefix": "coe",
   "fieldGrants": false,
   "readOnly": true,
   "kind": "log",

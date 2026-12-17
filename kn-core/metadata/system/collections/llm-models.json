@@ -3,6 +3,7 @@
   "displayName": "LLM models",
   "description": "A named model endpoint the LLM step may call (kn-dev spec p10/12 R1): protocol, base URL on an approved host, the provider's model id, the bound credential, defaults, limits and price. A model is a place tenant data can go, so writing one needs MANAGE_LLM_MODELS and a PAT needs session consent (R2).",
   "table": "llm_model",
+  "idPrefix": "lmo",
   "moduleWrite": "user",
   "naturalKey": [
     "name"

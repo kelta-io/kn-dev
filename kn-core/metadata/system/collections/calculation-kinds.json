@@ -3,6 +3,7 @@
   "displayName": "Calculation kinds",
   "description": "What a calculation run can compute (kn-dev spec p10/06 R1): key, engine, subject collection, params schema, inputs, pins, outputs and permission. Only packages write it: core's and an installed module's (a catalog, as job-types).",
   "table": "calculation_kind",
+  "idPrefix": "cki",
   "readOnly": true,
   "moduleWrite": "host",
   "naturalKey": [

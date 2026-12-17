@@ -3,6 +3,7 @@
   "displayName": "Cutoff rules",
   "description": "When a period's cutoff is, effective-dated (kn-dev spec p10/20 R9): a number of working days from a period boundary, at a local time of the calendar's zone.",
   "table": "cutoff_rule",
+  "idPrefix": "cut",
   "kind": "data",
   "moduleWrite": "user",
   "naturalKey": [

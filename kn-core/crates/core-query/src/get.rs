@@ -15,12 +15,20 @@ pub enum Lookup {
     DisplayField(QueryField, Typed),
     /// Nothing can match: `404` (R5, R6).
     Nothing,
+    /// The id is shaped like an id and is not this collection's (kn-dev spec p10/09 R21, R25): `404`
+    /// with the reason.
+    BadId(core_model::IdProblem),
 }
 
 /// The lookup of `raw` in `collection`.
 pub fn lookup(collection: &Collection, raw: &str) -> Lookup {
-    if let Ok(id) = Uuid::try_parse(raw) {
-        return Lookup::Id(id);
+    // Kn-dev spec p10/09 R21, R25, R26: a wire-shaped segment or a bare UUID is an id and never a
+    // display value; the display lookup is for the rest.
+    if kn_wire_id::is_wire_shaped(raw) || Uuid::try_parse(raw).is_ok() {
+        return match collection.prefixes.stored_or_bare(collection.name(), raw) {
+            Ok(id) => Lookup::Id(id),
+            Err(problem) => Lookup::BadId(problem),
+        };
     }
     let Some(name) = collection.spec.display_field.as_deref() else {
         return Lookup::Nothing;

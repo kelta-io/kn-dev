@@ -509,6 +509,65 @@ fn filter_key(key: &str) -> Option<(&str, Option<&str>)> {
     Some((field, Some(op)))
 }
 
+/// What an id-typed filter value must look like (kn-dev spec p10/09 R16, R23).
+enum IdRule {
+    /// A plain `UUID` field (R16), or a collection with no prefix in the table: a bare UUID.
+    Bare,
+    /// The wire id of this prefix: `id`, and a reference to a collection of known prefix.
+    Wire(kn_wire_id::Prefix),
+    /// A polymorphic reference: a wire id of any collection's prefix.
+    Any,
+}
+
+impl IdRule {
+    fn of(collection: &Collection, field: &QueryField) -> Self {
+        if field.name == "id" {
+            return collection
+                .prefixes
+                .prefix_of(collection.name())
+                .map_or(Self::Bare, Self::Wire);
+        }
+        match collection.field(&field.name) {
+            Some(real) if field.storage == StorageType::Reference => match real.target() {
+                Some(target) => collection.prefixes.prefix_of(target).map_or(Self::Bare, Self::Wire),
+                None => Self::Any,
+            },
+            _ => Self::Bare,
+        }
+    }
+
+    /// The value as the stored id: `Ok(None)` when it is no id of a bare field, an error naming
+    /// the reason and the expected prefix for a wire one.
+    fn read(&self, field: &QueryField, parameter: &str, raw: &str) -> Result<Option<Typed>, QueryError> {
+        match self {
+            Self::Bare => Ok(typed(field, raw)),
+            Self::Wire(expected) => kn_wire_id::decode_as(*expected, raw.trim())
+                .map(|id| Some(Typed::Uuid(id)))
+                .map_err(|error| {
+                    QueryError::new(
+                        parameter,
+                        format!(
+                            "filter value for field '{}' must be an id of the form {expected}_…",
+                            field.name
+                        ),
+                    )
+                    .at(&field.name)
+                    .bad_id(error.reason(), Some(expected.to_string()))
+                }),
+            Self::Any => kn_wire_id::decode(raw.trim())
+                .map(|(_, id)| Some(Typed::Uuid(id)))
+                .map_err(|error| {
+                    QueryError::new(
+                        parameter,
+                        format!("filter value for field '{}' must be an id", field.name),
+                    )
+                    .at(&field.name)
+                    .bad_id(error.reason(), None)
+                }),
+        }
+    }
+}
+
 const MALFORMED: &str = "malformed filter parameter; expected filter[field][op]=value | filter[field]=value";
 
 /// A filter value read as `field`'s type with today's coercion (spec p1/03 R12), after trimming
@@ -626,6 +685,7 @@ fn condition(
         .at(&field.name));
     }
     let is_id = matches!(field.storage, StorageType::Uuid | StorageType::Reference);
+    let rule = IdRule::of(collection, &field);
     // Every operator but `in` keeps the last value of a repeated parameter (R15).
     let last = group.values.last().copied().unwrap_or_default();
     if field.config.many && op != Operator::IsNull {
@@ -668,12 +728,12 @@ fn condition(
             }
             let mut values = Vec::with_capacity(raw.len());
             for value in raw {
-                match typed(&field, value) {
-                    Some(v) => values.push(v),
-                    // A value that is no id matches no row (finding 5).
-                    None if is_id => {}
-                    None => return Err(wrong_value(parameter, &field)),
+                if let Some(v) = rule.read(&field, parameter, value)? {
+                    values.push(v);
+                } else if !is_id {
+                    return Err(wrong_value(parameter, &field));
                 }
+                // A bare-UUID field's value that is no id matches no row (finding 5).
             }
             if values.is_empty() {
                 Ok(Condition::Nothing)
@@ -681,7 +741,7 @@ fn condition(
                 Ok(Condition::In { field, values })
             }
         }
-        _ => match typed(&field, last) {
+        _ => match rule.read(&field, parameter, last)? {
             Some(value) => Ok(Condition::Compare { field, op, value }),
             None if is_id && op == Operator::Eq => Ok(Condition::Nothing),
             // `neq` with a value that is no id: every row that has a value (finding 5).
@@ -878,8 +938,17 @@ fn walk(group: &Group<'_>, collection: &Collection, field: QueryField) -> Result
         .at(&field.name));
     }
     let last = group.values.last().copied().unwrap_or_default();
-    let Ok(start) = Uuid::try_parse(last.trim()) else {
-        return Ok(Condition::Nothing);
+    // Kn-dev spec p10/09 R23: the start is a wire id of the field's own collection.
+    let start = match collection.prefixes.stored_or_bare(collection.name(), last.trim()) {
+        Ok(start) => start,
+        Err(core_model::IdProblem::NoPrefix) => return Ok(Condition::Nothing),
+        Err(problem) => {
+            return Err(
+                QueryError::new(group.parameter, "filter value must be an id of the field's collection")
+                    .at(&field.name)
+                    .bad_id(problem.reason(), problem.expected().map(|p| p.to_string())),
+            );
+        }
     };
     let direction = if op == Operator::AncestorsOf {
         Direction::Ancestors

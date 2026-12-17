@@ -3,6 +3,7 @@
   "displayName": "Org node offboardings",
   "description": "Offboardings of a suspended node and its subtree (kn-dev spec p9/12 R22-R52): frozen from the start, exported, then purged once the requester confirms the export's digest, or cancelled before the purge starts. Started, confirmed and cancelled only through `/api/org-node-offboardings`; the generic routes read them. Read with OFFBOARD_ORG_NODES or VIEW_SETUP at the root only. A row is kept after its offboarding ends; it never holds a digest, a part or a file name.",
   "table": "org_node_offboarding",
+  "idPrefix": "ono",
   "readOnly": true,
   "kind": "log",
   "fieldGrants": false,

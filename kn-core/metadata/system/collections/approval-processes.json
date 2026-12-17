@@ -3,6 +3,7 @@
   "displayName": "Approval processes",
   "description": "How a user collection's records are approved (kn-dev spec p3/11 C1, C2, C9): which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer (C12). Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).",
   "table": "approval_process",
+  "idPrefix": "app",
   "naturalKey": [
     "name"
   ],

@@ -17,6 +17,8 @@ pub mod canonical;
 pub mod components;
 pub mod kernel;
 pub mod ledger;
+pub mod prefixes;
+pub use prefixes::{IdProblem, Prefixes};
 pub mod module_bindings;
 pub mod package;
 pub mod platform;

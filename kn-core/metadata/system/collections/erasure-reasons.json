@@ -3,6 +3,7 @@
   "displayName": "Erasure reasons",
   "description": "Why a subject's data is erased (kn-dev spec p10/08 R21): the catalog an erasure request's reasonKey names. Core seeds four; a tenant adds its own and deactivates, never deletes, one.",
   "table": "erasure_reason",
+  "idPrefix": "ere",
   "moduleWrite": "user",
   "naturalKey": [
     "key"

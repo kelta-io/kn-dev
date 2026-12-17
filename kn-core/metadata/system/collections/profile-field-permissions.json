@@ -4,6 +4,7 @@
   "description": "One field's visibility for a profile (spec p2/04 → Grants): VISIBLE (read and write), READ_ONLY or HIDDEN. At most one row per profile and field.",
   "grants": true,
   "table": "profile_field_permission",
+  "idPrefix": "pfp",
   "fieldGrants": false,
   "naturalKey": [
     "profileId",

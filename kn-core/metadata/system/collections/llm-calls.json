@@ -3,6 +3,7 @@
   "displayName": "LLM calls",
   "description": "One row per model call (kn-dev spec p10/12 R17): tokens, cost, latency, status, prompt version and model. Written only by the LLM step as PlatformWriter::LLM_CALLS; read with MANAGE_WORKFLOWS (its content may hold what field security hides elsewhere).",
   "table": "llm_call",
+  "idPrefix": "lca",
   "kind": "log",
   "readOnly": true,
   "readPermission": [

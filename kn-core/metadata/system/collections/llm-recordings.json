@@ -3,6 +3,7 @@
   "displayName": "LLM recordings",
   "description": "A stored model answer keyed by request hash, replayed in tests without any call (kn-dev spec p10/12 R30, R31). Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the retention and field-security posture of llm-calls.",
   "table": "llm_recording",
+  "idPrefix": "lre",
   "moduleWrite": "user",
   "naturalKey": [
     "requestHash"

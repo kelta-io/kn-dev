@@ -3,6 +3,7 @@
   "displayName": "Connected apps",
   "description": "OAuth 2.0 clients a tenant registers (kn-dev spec p5/08): machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
   "table": "connected_app",
+  "idPrefix": "coa",
   "fieldGrants": false,
   "naturalKey": [
     "name"

@@ -142,18 +142,16 @@ pub fn diff(
 /// Adds to `resource` the to-many linkage an include found for it (spec p2/03 → Include
 /// contract, step 6): `relationships.<name>.data` for each relationship the resource still has
 /// (a fieldset may have left it out).
-pub fn link_to_many(resource: &mut Value, linkage: &core_query::include::Linkage) {
+pub fn link_to_many(resource: &mut Value, linkage: &core_query::include::Linkage, prefixes: &core_model::Prefixes) {
+    // The linkage is keyed by stored ids; the resource carries its wire id (kn-dev spec p10/09 R14).
+    let id = resource.get("id").and_then(Value::as_str).unwrap_or_default();
     let key = (
         resource
             .get("type")
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned(),
-        resource
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned(),
+        kn_wire_id::decode(id).map_or_else(|_| id.to_owned(), |(_, uuid)| uuid.to_string()),
     );
     let Some(found) = linkage.get(&key) else {
         return;
@@ -165,7 +163,7 @@ pub fn link_to_many(resource: &mut Value, linkage: &core_query::include::Linkage
         if let Some(Value::Object(relationship)) = relationships.get_mut(name) {
             let data: Vec<Value> = children
                 .iter()
-                .map(|(kind, id)| json!({ "type": kind, "id": id }))
+                .map(|(kind, id)| json!({ "type": kind, "id": prefixes.wire(kind, id) }))
                 .collect();
             relationship.insert("data".into(), Value::Array(data));
         }

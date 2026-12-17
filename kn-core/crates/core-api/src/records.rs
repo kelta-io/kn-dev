@@ -1921,7 +1921,9 @@ async fn within<G: Gate>(
                     Some(read_scope)
                 } else {
                     // Spec p2/21 R6: the same read gives the ciphertext the scope admits.
-                    match state.engine.get_sealed(tx, collection, id, &read_scope).await {
+                    // The written record's own id is stored form; the engine takes the wire id.
+                    let wire = collection.prefixes.wire(collection.name(), id);
+                    match state.engine.get_sealed(tx, collection, &wire, &read_scope).await {
                         Ok((_, found)) => {
                             sealed = found;
                             Some(read_scope)
@@ -3353,7 +3355,7 @@ impl Includes {
                 .unwrap_or_default();
             projection.ensure_row(&sealed).await;
             let mut value = projection.resource_sealed(record, &sealed, fields.as_ref(), target_scope, links)?;
-            jsonapi::link_to_many(&mut value, &found.to_many);
+            jsonapi::link_to_many(&mut value, &found.to_many, &collection.prefixes);
             // A sparse fieldset of the type names fields only: no computed attribute (C5).
             if !self.fieldsets.contains_key(target.name())
                 && let Some(extension) = call.state.extension(target.name())
@@ -3380,10 +3382,10 @@ impl Includes {
         match document.get_mut("data") {
             Some(Value::Array(resources)) => {
                 for value in resources {
-                    jsonapi::link_to_many(value, &found.to_many);
+                    jsonapi::link_to_many(value, &found.to_many, &collection.prefixes);
                 }
             }
-            Some(value) => jsonapi::link_to_many(value, &found.to_many),
+            Some(value) => jsonapi::link_to_many(value, &found.to_many, &collection.prefixes),
             None => {}
         }
         if let Value::Object(map) = document {

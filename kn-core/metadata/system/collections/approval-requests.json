@@ -3,6 +3,7 @@
   "displayName": "Approval requests",
   "description": "One submission of one record (kn-dev spec p3/11 C3, C4, C8): submitted by POST naming the record, recalled or cancelled by PATCH status; the approvals engine writes the rest. Read by its submitter, its approvers, approvals admins and its record's readers (C13). It pins a copy of its process, which is not served.",
   "table": "approval_request",
+  "idPrefix": "apr",
   "kind": "log",
   "fieldGrants": false,
   "flowAccess": "write",

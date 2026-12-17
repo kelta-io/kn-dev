@@ -15,6 +15,7 @@ use kn_config::Live;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::Prefixes;
 use crate::kernel::{self, FIELD_TYPES};
 use crate::package::{Package, RecordFile};
 use crate::platform::PlatformResource;
@@ -382,6 +383,10 @@ pub struct Collection {
     /// tenant's lookup tables and decision tables as the registry held them when it resolved the
     /// collection. Opaque here; `core-metadata` fills and reads it.
     pub host_data: HostSlot,
+    /// The wire id prefixes of the collections this one was resolved beside (kn-dev spec p10/09
+    /// R10, R14, R15): every system collection's, and a tenant's own once the query engine attaches
+    /// them. A reference's target prefix and a path or body id's check read it.
+    pub prefixes: std::sync::Arc<crate::Prefixes>,
 }
 
 /// An opaque, shared payload a [`Collection`] carries for a crate above `core-model` (kn-dev spec
@@ -862,6 +867,8 @@ pub struct SystemCollectionRegistry {
     /// The setup-grade permission names of the aggregate package (core's and the distribution
     /// modules'), sorted: [`Self::setup_grade`].
     setup_grade: Vec<String>,
+    /// Every system collection's wire id prefix (kn-dev spec p10/09 R10).
+    prefixes: std::sync::Arc<Prefixes>,
     backtrack_limit: Live<usize>,
 }
 
@@ -1054,6 +1061,7 @@ impl SystemCollectionRegistry {
                 agent: None,
                 icon: None,
                 deprecated: false,
+                id_prefix: None,
                 fields: resource.fields.clone(),
             };
             let collection = resolve(
@@ -1072,6 +1080,16 @@ impl SystemCollectionRegistry {
         let derived: Vec<Vec<ToMany>> = collections.iter().map(|c| to_many_of(c.name(), &collections)).collect();
         for (collection, to_many) in collections.iter_mut().zip(derived) {
             collection.to_many = to_many;
+        }
+
+        // Kn-dev spec p10/09 R10: the system collections' prefixes, carried by each.
+        let prefixes = std::sync::Arc::new(Prefixes::of(
+            collections
+                .iter()
+                .filter_map(|c| Some((c.name(), c.spec.id_prefix.as_deref()?))),
+        ));
+        for collection in &mut collections {
+            collection.prefixes = prefixes.clone();
         }
 
         let index: BTreeMap<String, usize> = collections
@@ -1133,6 +1151,7 @@ impl SystemCollectionRegistry {
                 content_packages: vec![package.clone()],
                 setup_grade: setup_grade_permissions(&package).into_iter().collect(),
                 package,
+                prefixes,
                 backtrack_limit,
             })
         } else {
@@ -1169,10 +1188,23 @@ impl SystemCollectionRegistry {
             &mut problems,
         );
         if problems.is_empty() {
+            let mut collection = collection;
+            // A user collection's own prefix joins the system ones until the engine attaches the
+            // tenant's whole table.
+            let mut table = (*self.prefixes).clone();
+            if let Some(prefix) = spec.id_prefix.as_deref() {
+                table.insert(&spec.name, prefix);
+            }
+            collection.prefixes = std::sync::Arc::new(table);
             Ok(collection)
         } else {
             Err(problems)
         }
+    }
+
+    /// The system collections' wire id prefixes (kn-dev spec p10/09 R10).
+    pub fn prefixes(&self) -> &std::sync::Arc<Prefixes> {
+        &self.prefixes
     }
 
     /// The collection named `name`.
@@ -1719,6 +1751,7 @@ fn resolve(
         extensions: Vec::new(),
         definition_stamp: None,
         host_data: HostSlot::default(),
+        prefixes: std::sync::Arc::default(),
         identity: None,
     };
     // Check 6.

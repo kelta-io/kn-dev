@@ -28,10 +28,16 @@
     "collection": {
       "type": "object",
       "required": [
-        "name"
+        "name",
+        "idPrefix"
       ],
       "additionalProperties": false,
       "properties": {
+        "idPrefix": {
+          "type": "string",
+          "pattern": "^[a-z]{3}$",
+          "description": "Required, immutable (kn-dev spec p10/09 R7, R8): the prefix of the collection's wire ids (`<prefix>_<22 characters>`, `schemas/wire-id.v1.schema.json`). Unique in the tenant over every collection, system collections and the prefixes `ids.yaml` reserves included (`409 UNIQUE_VIOLATION` on `/data/attributes/idPrefix`)."
+        },
         "name": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]*$",
@@ -349,6 +355,7 @@
         "type": "collection-definitions",
         "attributes": {
           "name": "projects",
+          "idPrefix": "prj",
           "displayName": "Projects",
           "description": "Every project",
           "active": true,
