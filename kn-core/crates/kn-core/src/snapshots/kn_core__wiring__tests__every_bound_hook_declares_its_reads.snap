@@ -303,6 +303,8 @@ fields on write referenceTarget: collections.treeReads
 fields on write referenceTarget: collections.treeScope
 fields on write referenceTarget: fields.referenceTarget
 fields on write relationshipType: fields.relationshipType
+fields on write required: collections.rangeKeys
+fields on write required: fields.required
 fields on write rollup: collections.name
 fields on write rollup: fields.collectionId
 fields on write rollup: fields.name

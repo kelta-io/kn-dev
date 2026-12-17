@@ -328,7 +328,7 @@ pub async fn range_conflicts(
         kn_db::RangeKind::Date => ("<", "<="),
         kn_db::RangeKind::DateTime => ("<=", "<"),
     };
-    let sql = format!(
+    let mut query = QueryBuilder::new(format!(
         "SELECT coalesce(bool_or(inverted), false), coalesce(bool_or(overlapping), false)
          FROM (
             SELECT {to} {inverted} {from} AS inverted,
@@ -336,13 +336,13 @@ pub async fn range_conflicts(
                        (bool_or({to} IS NULL) OVER prior OR {from} {overlaps} max({to}) OVER prior
                         OR ({from} IS NULL AND count(*) OVER prior > 0)) AS overlapping
             FROM {table} AS t
-            WHERE t.tenant_id = $1
-            WINDOW prior AS (PARTITION BY {partition} ORDER BY {from} NULLS FIRST, t.id
-                             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+            WHERE t.tenant_id = "
+    ));
+    query.push_bind(tx.tenant().as_uuid());
+    query.push(format!(
+        " WINDOW prior AS (PARTITION BY {partition} ORDER BY {from} NULLS FIRST, t.id
+                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
          ) AS checked"
-    );
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
-        .bind(tx.tenant().as_uuid())
-        .fetch_one(tx.conn())
-        .await?)
+    ));
+    Ok(query.build_query_as().fetch_one(tx.conn()).await?)
 }
