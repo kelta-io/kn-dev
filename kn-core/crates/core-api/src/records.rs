@@ -2372,9 +2372,11 @@ async fn perform<G: Gate>(
                 && let Some(trail) = trail_target(params)
             {
                 let readable = match &trail {
-                    Trail::Record { collection: target, id } => record_extension::Reader::readable(&lookups, tx, target, &[*id])
-                        .await?
-                        .contains(id),
+                    Trail::Record { collection: target, id } => {
+                        record_extension::Reader::readable(&lookups, tx, target, &[*id])
+                            .await?
+                            .contains(id)
+                    }
                     Trail::Unreadable => false,
                 };
                 if !readable {

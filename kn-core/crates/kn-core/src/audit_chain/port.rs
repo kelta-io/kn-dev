@@ -70,8 +70,16 @@ impl AuditPort {
         self.queue.outbox()
     }
 
-    async fn record(&self, tenant: &Tenant, requester: &Requester, input: Map<String, Value>) -> Result<Value, PortError> {
-        if let Some(name) = input.keys().find(|k| !["eventType", "target", "details"].contains(&k.as_str())) {
+    async fn record(
+        &self,
+        tenant: &Tenant,
+        requester: &Requester,
+        input: Map<String, Value>,
+    ) -> Result<Value, PortError> {
+        if let Some(name) = input
+            .keys()
+            .find(|k| !["eventType", "target", "details"].contains(&k.as_str()))
+        {
             return Err(invalid(format!("a recording has no member {name}"), name));
         }
         let event_type = input
@@ -129,9 +137,8 @@ impl AuditPort {
             .build()
             .map_err(|e| invalid(e.to_string(), "details"))?;
         let (id, at_time) = (event.id(), now.to_string());
-        let receipt = kn_audit::enqueue(&self.queue, &mut tx, event)
-            .await
-            .map_err(|e| match core_metadata::audit::refused(e) {
+        let receipt = kn_audit::enqueue(&self.queue, &mut tx, event).await.map_err(|e| {
+            match core_metadata::audit::refused(e) {
                 core_metadata::WriteError::Limited { retry_after_secs, .. } => PortError::Core(
                     ApiError::new(
                         StatusCode::TOO_MANY_REQUESTS,
@@ -149,12 +156,18 @@ impl AuditPort {
                     .with_retry_after(retry_after_secs),
                 ),
                 other => internal(other),
-            })?;
+            }
+        })?;
         self.outbox().commit(tx, vec![receipt]).await.map_err(internal)?;
         Ok(json!({"id": id, "occurredAt": at_time, "eventType": event_type}))
     }
 
-    async fn define(&self, tenant: &Tenant, requester: &Requester, input: Map<String, Value>) -> Result<Value, PortError> {
+    async fn define(
+        &self,
+        tenant: &Tenant,
+        requester: &Requester,
+        input: Map<String, Value>,
+    ) -> Result<Value, PortError> {
         if let Some(name) = input
             .keys()
             .find(|k| !["eventType", "detailsSchema", "severity", "description"].contains(&k.as_str()))
@@ -167,7 +180,10 @@ impl AuditPort {
             .filter(|name| is_custom_name(name))
             .ok_or_else(|| invalid("eventType is custom.<segment>", "eventType"))?
             .to_owned();
-        let schema = input.get("detailsSchema").cloned().unwrap_or_else(|| json!({"type": "object"}));
+        let schema = input
+            .get("detailsSchema")
+            .cloned()
+            .unwrap_or_else(|| json!({"type": "object"}));
         if schema.to_string().len() > MAX_SCHEMA_BYTES {
             return Err(invalid("detailsSchema is at most 16 KiB", "detailsSchema"));
         }
@@ -179,7 +195,10 @@ impl AuditPort {
             Some(s @ ("info" | "warning")) => s,
             Some(_) => return Err(invalid("severity is info or warning", "severity")),
         };
-        let description = input.get("description").and_then(Value::as_str).map(|d| d.chars().take(500).collect::<String>());
+        let description = input
+            .get("description")
+            .and_then(Value::as_str)
+            .map(|d| d.chars().take(500).collect::<String>());
         let module = requester.module_id();
         let tenant_id = tenant.id.as_uuid();
         let mut tx = self
@@ -287,8 +306,8 @@ impl CorePort for AuditPort {
             if request.port != PORT || version != 1 {
                 return Err(PortError::UnknownOperation);
             }
-            let input: Value = serde_json::from_slice(request.input.expose())
-                .map_err(|_| invalid("input is a JSON object", ""))?;
+            let input: Value =
+                serde_json::from_slice(request.input.expose()).map_err(|_| invalid("input is a JSON object", ""))?;
             let Value::Object(input) = input else {
                 return Err(invalid("input is a JSON object", ""));
             };

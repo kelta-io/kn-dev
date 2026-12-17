@@ -224,7 +224,13 @@ async fn a_records_trail_needs_read_of_the_record(pool: PgPoolOptions, connect: 
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = h
-        .call(Method::GET, &trail(&id, "no-such-collection"), &h.b, Some(h.b.admin), None)
+        .call(
+            Method::GET,
+            &trail(&id, "no-such-collection"),
+            &h.b,
+            Some(h.b.admin),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }

@@ -427,7 +427,10 @@ async fn a_module_records_only_its_own_audit_types(pool: PgPoolOptions, connect:
         idempotency_key: None,
         timeout_ms: None,
     };
-    let (billing, other) = (install("kn-billing", Uuid::now_v7()), install("kn-other", Uuid::now_v7()));
+    let (billing, other) = (
+        install("kn-billing", Uuid::now_v7()),
+        install("kn-other", Uuid::now_v7()),
+    );
     let schema = serde_json::json!({
         "type": "object", "required": ["amount"], "additionalProperties": false,
         "properties": {"amount": {"type": "integer", "minimum": 0}}
@@ -437,13 +440,21 @@ async fn a_module_records_only_its_own_audit_types(pool: PgPoolOptions, connect:
             &tenant,
             &billing,
             1,
-            &request("define", serde_json::json!({"eventType": "custom.billing.paid", "detailsSchema": schema})),
+            &request(
+                "define",
+                serde_json::json!({"eventType": "custom.billing.paid", "detailsSchema": schema}),
+            ),
         )
         .await;
     assert!(matches!(defined, Ok(Answer::Output(_))));
     // Another module cannot take the name, record it, or define over it.
     let taken = port
-        .call(&tenant, &other, 1, &request("define", serde_json::json!({"eventType": "custom.billing.paid"})))
+        .call(
+            &tenant,
+            &other,
+            1,
+            &request("define", serde_json::json!({"eventType": "custom.billing.paid"})),
+        )
         .await;
     assert!(matches!(&taken, Err(PortError::Core(e)) if e.status() == axum::http::StatusCode::CONFLICT));
     let foreign = port
@@ -451,7 +462,10 @@ async fn a_module_records_only_its_own_audit_types(pool: PgPoolOptions, connect:
             &tenant,
             &other,
             1,
-            &request("record", serde_json::json!({"eventType": "custom.billing.paid", "details": {"amount": 1}})),
+            &request(
+                "record",
+                serde_json::json!({"eventType": "custom.billing.paid", "details": {"amount": 1}}),
+            ),
         )
         .await;
     assert!(matches!(&foreign, Err(PortError::Core(e)) if e.status() == axum::http::StatusCode::BAD_REQUEST));
@@ -461,7 +475,10 @@ async fn a_module_records_only_its_own_audit_types(pool: PgPoolOptions, connect:
             &tenant,
             &billing,
             1,
-            &request("record", serde_json::json!({"eventType": "custom.billing.paid", "details": {"amount": 12}})),
+            &request(
+                "record",
+                serde_json::json!({"eventType": "custom.billing.paid", "details": {"amount": 12}}),
+            ),
         )
         .await;
     assert!(matches!(ok, Ok(Answer::Output(_))));
