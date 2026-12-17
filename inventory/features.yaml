@@ -9339,12 +9339,15 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/13"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/13-notification-channels.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/notify-channels.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/notify-providers.spec.ts"
+    - "kn-dev:kn-notify/crates/kn-notify/src/notifications/tests.rs"
+  notes: "built 2026-12-16 (slice p10/13, kn-notify 3.0.0): see the spec's status line for what remains (acceptance runs against the stand-in stack)."
 
 - id: notify.preferences
   name: "Notification channels (preferences)"
@@ -9353,12 +9356,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/13"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/13-notification-channels.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/notify-preferences.spec.ts"
+    - "kn-dev:kn-notify/crates/kn-notify/src/notifications/plan.rs"
+  notes: "built 2026-12-16 (slice p10/13, kn-notify 3.0.0): see the spec's status line for what remains (acceptance runs against the stand-in stack)."
 
 - id: notify.deliveries
   name: "Notification channels (deliveries)"
@@ -9367,12 +9372,14 @@
   decisionSource: reviewed
   why: "Kelta Next only (2026-12-15): slice p10/13"
   target: { repo: kn-core, phase: 10 }
-  status: planned
+  status: partial
   owns: []
   docs:
     - "kn-dev:specs/p10/13-notification-channels.md"
-  tests: []
-  notes: ""
+  tests:
+    - "kn-dev:acceptance/api/tests/notify-channels.spec.ts"
+    - "kn-dev:kn-notify/crates/kn-notify/src/notifications/deliveries.rs"
+  notes: "built 2026-12-16 (slice p10/13, kn-notify 3.0.0): see the spec's status line for what remains (acceptance runs against the stand-in stack)."
 
 - id: identity.upstream-broker
   name: "Federated sign-in through one upstream OIDC broker (upstream-broker)"

@@ -549,3 +549,27 @@ attempts, the pending state in `notify.destination_verification` (R16). A connec
 core's `POST /internal/notify/connector-calls` (internal token, caller fixed as `kn-notify`; spec p10/16 R30 (c)
 amendment), and FCM's credential is read with the capability `notify.fcm`. Still to build: fan-out and preferences,
 the deliveries API, receipts, retention, the FCM client.
+
+## Notification channels (spec p10/13, security path)
+
+- **One send, many channels.** `notifications::send` (`POST /api/notify/notifications`, the action
+  `kn-notify.notify`, the port op `notify` v4) runs in one root-bound `TenantTx` labelled
+  `kn-notify:notifications`: idempotency replay (`notify.notification_send`), the source's hourly cap (R51),
+  render of every channel's part, then one decision per channel in a fixed order (channel disabled,
+  no template part, email suppression, preference, no provider, no destination, frequency cap, usage cap) and the
+  writes: email and push through their own queues, in-app straight to `public.notification` (collapse key = one
+  conditional write), sms and chat as `notify.channel_message` rows with a payload and a `kn.notify.channel.queued`
+  outbox event. Every decision is a row (`SKIPPED` with a reason), none is a silent drop.
+- **Pure rules** are in `notifications/plan.rs` (preference order R20, quiet hours with DST, sms units, masks) and are
+  unit tested; storage is `notifications/store.rs` (usage windows under the row lock, `two_pods_share_one_window`).
+- **The channel worker** (`channels/worker.rs`, consumer `kn-notify-channels`) claims a row (`channels/store.rs`: lease,
+  fence, attempts), picks a provider (breaker, pace), renders the provider's `mapping` and calls
+  `POST /internal/notify/connector-calls` through `core_client::connector_call` (idempotency key = delivery id).
+  A recipient's refusal is terminal; a provider failure retries on the next provider. A terminal row clears its payload.
+- **Receipts** (`notifications/receipts.rs`) move `SENT` to `DELIVERED` or `BOUNCED` once, from the port
+  `kn-notify.deliveries` `report`. **Retention**: `inbox.retention` and `deliveries.retention` jobs
+  (`notifications/retention.rs`), dry-run until armed.
+- **FCM** (`push/fcm.rs`): service-account JWT grant, in-memory token cache, HTTP v1 send; the credential test is
+  `POST /modules/kn-notify/credential-tests/fcm-service-account` (`credential_test::fcm`).
+- **Tests**: `notifications::{tests, plan::tests, deliveries::tests, api::tests, receipts::tests}`,
+  `channels::worker::tests`, `push::fcm::tests`, `credential_test::fcm::tests` (DB ones need `scripts/test-db.sh up`).

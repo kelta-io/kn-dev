@@ -1,6 +1,6 @@
 # P10.13 — Notification channels: SMS, in-app inbox, push (Apple and Android) and chat beside email
 
-> **Status:** 🟡 In build (2026-12-16): contracts, the 3.0.0 package, `notify.fcm`, the internal connector route, provider choice, pace, rendering and destination verification are built; fan-out, preferences and quiet hours, the deliveries API, receipts, retention, the FCM client and acceptance runs remain. **Security slice.** It changes kn-notify, which `.github/security-paths.yaml`
+> **Status:** 🟡 Built in kn-notify, not yet verified end to end (2026-12-16): contracts, the 3.0.0 package, `notify.fcm`, the internal connector route, provider choice, pace, rendering, destinations, the send pipeline (fan-out, preferences, quiet hours, caps, cost, idempotency), the deliveries and channel-usage API, the inbox write with collapse and `inbox-reads`, receipts and the `report` op, the channel worker, the FCM client and its credential test, and the retention jobs are built and DB-tested. **Remains:** the FCM and connector compose stand-ins and the acceptance runs (the five specs are written, typechecked by eye only, not run); the `kelta.record.changed` event of a direct inbox write (R33); the `connector-request.updated` receipts consumer (route (a) of R46: the event carries no correlation, so only the `report` op and `receipts::apply` are wired); applying FCM `Retry-After` to the push backoff (R41). **Security slice.** It changes kn-notify, which `.github/security-paths.yaml`
 > lists whole (spec p5/13), adds a vault credential type and a vault read capability (kn-core
 > `core-vault`, a listed path), and writes a recipient's own data (a per-user inbox, phone numbers).
 > Craig reviews the spec; the reviewer bot reads it.
@@ -218,6 +218,12 @@ action to call (R27). Inbound email and threads (spec p6/05) and Web Push are no
 | D5 | R16 | A pending verification lives in `notify.destination_verification` (kn-notify's own table: hash of the code, expiry, attempts, the destination), not in a core collection. The code variable of `notify.destination_code` is **not** declared secret (R10 forbids secret variables in channel parts, and the code must be in the text); kn-notify never logs it, stores only its hash, and the delivery row clears the rendered text at its terminal status (R45). |
 | D6 | R1 | `notification-channels` and `channel-providers` seeds sit in kn-notify's package (`records/notification-channels.json`, `channel-providers.json`, `notification-categories.json`); the three collections are core's. |
 | D7 | R39 | `native.android.app-ids` is kn-edge's setting (the package that already defines `native.apple.app-ids`); kn-notify only reads it. |
+| D8 | R49 | Usage and caps are counted in the **same transaction** as the send (the row lock of `channel_usage` serialises pods), not in a separate short transaction, and at enqueue time rather than per accepted attempt: a send that fails after the count still counts. |
+| D9 | R35, R42 | A push whose template has no valid route part opens `kn-notify.inbox`. |
+| D10 | R16 | The verification code goes out through the normal send with an internal `to` override (never parsed from a request), because an unverified destination is never otherwise sent to. |
+| D11 | R46 | The consumer of `connector-request.updated` is not built: the event has no correlation, so the receipt would need a lookup of the connector request. Receipts arrive through the port `kn-notify.deliveries` `report` (a module holding the vendor's webhook) and `receipts::apply`; both are monotonic and idempotent. |
+| D12 | R33 | The inbox is written directly to `public.notification`; the `kelta.record.changed` realtime event is not emitted for it yet. |
+| D13 | R41 | The FCM client parses `Retry-After`; the worker uses the existing push backoff and does not apply it yet. |
 
 ## 4. Not ported
 

@@ -58,7 +58,7 @@ async function deviceIds(request: APIRequestContext, client: Client): Promise<st
 
 test.describe('P8.02 push devices', forSlice('p8/02'), () => {
   test('refuses a platform outside the catalog', async ({ request }) => {
-    const reply = await register(request, admin, newToken(), { platform: 'android' });
+    const reply = await register(request, admin, newToken(), { platform: 'windows' });
     expect(reply.status, JSON.stringify(reply.body)).toBe(400);
     expect(errorsOf(reply)).toEqual(
       expect.arrayContaining([expect.objectContaining({ code: 'enum', source: { pointer: '/data/attributes/platform' } })]),
@@ -149,5 +149,18 @@ test.describe('P8.02 push devices', forSlice('p8/02'), () => {
       expect(deleted.status).toBe(204);
       expect(await deviceIds(request, admin)).not.toContain(id);
     });
+  });
+
+  // P10.13 R39: an android device registers with its application id; its environment is production.
+  test('an android device needs the production environment', async ({ request }) => {
+    const reply = await register(request, admin, 'f'.repeat(163), {
+      platform: 'android',
+      environment: 'sandbox',
+      appId: 'io.example.kn.acceptance',
+    });
+    expect(reply.status, JSON.stringify(reply.body)).toBe(400);
+    expect(errorsOf(reply)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ source: { pointer: '/data/attributes/environment' } })]),
+    );
   });
 });
