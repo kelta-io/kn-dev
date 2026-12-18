@@ -68,14 +68,18 @@ interface ControlProps {
 function Control({ aria, control, onChange, dispatch }: ControlProps): ReactNode {
   const { field, renderer, disabled } = control;
   if (control.definedLoading === true) {
-    return <div id={aria.id}><Skeleton className="h-10 w-full" /></div>;
+    return (
+      <div id={aria.id}>
+        <Skeleton className="h-10 w-full" />
+      </div>
+    );
   }
   if (control.definedValues !== undefined) {
     return (
       <div id={aria.id}>
         <DefinedValuesControl
           model={control.definedValues}
-          dispatch={(_name, payload) => dispatch('definedChange', { field, ...payload as object })}
+          dispatch={(_name, payload) => dispatch('definedChange', { field, ...(payload as object) })}
         />
       </div>
     );

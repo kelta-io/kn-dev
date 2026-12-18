@@ -16,7 +16,10 @@ export function DefinedValuesNode(node: ViewComponentProps<RenderModelDefinedVal
   return node.model === undefined ? null : <DefinedValuesControl model={node.model} dispatch={node.dispatch} />;
 }
 
-export function DefinedValuesControl({ model, dispatch }: {
+export function DefinedValuesControl({
+  model,
+  dispatch,
+}: {
   readonly model: RenderModelDefinedValues;
   readonly dispatch: ViewComponentProps<RenderModelDefinedValues>['dispatch'];
 }): ReactNode {
@@ -55,16 +58,20 @@ function DefinedValuesReady({
           {group.label === null ? null : <legend className="font-medium text-sm">{group.label}</legend>}
           {model.readOnly ? (
             <dl className="flex min-w-0 flex-col gap-2">
-              {group.items.map((item) => <ItemValue key={item.key} item={item} />)}
+              {group.items.map((item) => (
+                <ItemValue key={item.key} item={item} />
+              ))}
             </dl>
-          ) : group.items.map((item) => (
-            <ItemControl
-              key={item.key}
-              item={item}
-              disabled={model.disabled}
-              onChange={(value) => dispatch('change', { key: item.key, value })}
-            />
-          ))}
+          ) : (
+            group.items.map((item) => (
+              <ItemControl
+                key={item.key}
+                item={item}
+                disabled={model.disabled}
+                onChange={(value) => dispatch('change', { key: item.key, value })}
+              />
+            ))
+          )}
         </fieldset>
       ))}
     </div>

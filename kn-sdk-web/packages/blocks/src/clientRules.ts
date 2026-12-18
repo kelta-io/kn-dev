@@ -64,7 +64,8 @@ export interface RuleCheck {
 }
 
 // The browser has neither the stored before image (p2/47 R20) nor the tenant calendar (p10/20 R26).
-const SERVER_RULE_CALL = /\b(?:PRIORVALUE|ISCHANGED|ISWORKINGDAY|ADDWORKINGDAYS|ROLLDATE|WORKINGDAYSBETWEEN|CUTOFFREACHED)\s*\(/i;
+const SERVER_RULE_CALL =
+  /\b(?:PRIORVALUE|ISCHANGED|ISWORKINGDAY|ADDWORKINGDAYS|ROLLDATE|WORKINGDAYSBETWEEN|CUTOFFREACHED)\s*\(/i;
 const STRING_LITERAL = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g;
 
 /** The rules of `check.schema` that fail for `check.values`, `ERROR` and `WARNING` alike. */

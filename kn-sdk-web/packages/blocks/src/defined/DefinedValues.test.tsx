@@ -102,17 +102,22 @@ describe('kn.defined-values through the core (kn-dev spec p10/11 R36)', () => {
             default: { taxId: 'DE1', category: 'reduced' },
           },
         },
-        nodes: [component('form', 'kn.defined-values', {
-          state: 'details',
-          label: 'Details',
-          readOnly: true,
-          definition: {
-            data: DEFINITION.data,
-            included: [item('taxId', 'STRING'), item('category', 'PICKLIST', {
-              options: [{ value: 'reduced', label: 'Reduced rate' }],
-            })],
-          },
-        })],
+        nodes: [
+          component('form', 'kn.defined-values', {
+            state: 'details',
+            label: 'Details',
+            readOnly: true,
+            definition: {
+              data: DEFINITION.data,
+              included: [
+                item('taxId', 'STRING'),
+                item('category', 'PICKLIST', {
+                  options: [{ value: 'reduced', label: 'Reduced rate' }],
+                }),
+              ],
+            },
+          }),
+        ],
       },
     });
     expect(screen.getByText('Tax id')).toBeVisible();

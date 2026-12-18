@@ -71,10 +71,10 @@ describe('failedClientRules', () => {
     const compile = vi.fn().mockReturnValue({ dispose: vi.fn() });
     const evaluate = vi.fn().mockReturnValue(true);
     const calls = [
-      "isworkingday (due)",
-      "ADDWORKINGDAYS(due, 1) = due",
+      'isworkingday (due)',
+      'ADDWORKINGDAYS(due, 1) = due',
       "ROLLDATE(due, 'following') = due",
-      "WORKINGDAYSBETWEEN(due, due) > 1",
+      'WORKINGDAYSBETWEEN(due, due) > 1',
       "NOT(CUTOFFREACHED('entry', due))",
     ];
     const literal = "title = 'ISWORKINGDAY(due)'";
