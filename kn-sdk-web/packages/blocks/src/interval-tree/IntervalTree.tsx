@@ -88,7 +88,7 @@ export function IntervalTreeNode({
               const label = [row.group, row.label, row.detail, hours, row.flag].filter(Boolean).join(', ');
               const content = (
                 <>
-                  <span className="min-w-0 py-2.5 pr-3">
+                  <span aria-hidden className="min-w-0 py-2.5 pr-3">
                     <span className="block break-words font-semibold">{row.detail ?? row.label}</span>
                     {row.detail === undefined ? null : <span className="block text-muted-fg text-xs">{row.label}</span>}
                     <span className="block text-muted-fg text-xs sm:hidden">{hours}</span>
