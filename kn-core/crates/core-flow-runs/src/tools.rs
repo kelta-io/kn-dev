@@ -63,6 +63,15 @@ pub trait Tool: Send + Sync {
     /// One call: the result, or an error whose name the tool's catalog entry lists (C6). The
     /// engine drops the future at the task's timeout.
     fn call<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Value, FlowError>>;
+
+    /// A call that can defer to the next budget window without using a retry (p10/12 R24).
+    fn call_with_deferrals<'a>(
+        &'a self,
+        call: ToolCall<'a>,
+        _deferrals: u32,
+    ) -> BoxFuture<'a, Result<ApiAnswer, FlowError>> {
+        Box::pin(async move { self.call(call).await.map(ApiAnswer::Output) })
+    }
 }
 
 /// The engine of one `flow-tools` key whose work joins its step's transaction.
@@ -207,7 +216,7 @@ pub struct ApiEntry {
     pub deferrals: u32,
 }
 
-/// How an API call ended without an error.
+/// An inline call's output or its next eligible budget window.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ApiAnswer {
     /// The answer, as the task's result `{status, headers, body}`.

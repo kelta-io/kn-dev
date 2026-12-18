@@ -6,9 +6,8 @@
 //! committed `STARTED` before the provider is asked ([`calls::Calls::started`]) and settled
 //! after. The credential is opened only through `flows.llm` (R12). It reads no record (R11).
 //!
-//! Not built here (spec §9): the review gate (R27, R28), a re-queued deferral that spends no
-//! attempt (R24: an exhausted window raises `Llm.BudgetExceeded` with `retryAfter`), a per-node
-//! model and the audit events beyond the row's own record event.
+//! An exhausted call window defers the step without spending an attempt (R24). The review gate
+//! (R27, R28) and the per-node model remain open.
 
 pub mod calls;
 pub mod retention;
@@ -16,7 +15,7 @@ pub mod retention;
 use std::sync::Arc;
 use std::time::Duration;
 
-use core_flow_runs::tools::{Tool, ToolCall};
+use core_flow_runs::tools::{ApiAnswer, Tool, ToolCall};
 use core_flows::errors::{self, FlowError};
 use core_llm::{cost, errors as names, output, protocols, request as hashing, template};
 use futures::FutureExt as _;
@@ -222,7 +221,7 @@ impl Complete {
         Ok(Some(Duration::from_secs_f64((WINDOW_SECONDS - elapsed).max(1.0))))
     }
 
-    async fn run(&self, call: ToolCall<'_>) -> Result<Value, FlowError> {
+    async fn run(&self, call: ToolCall<'_>, deferrals: u32) -> Result<ApiAnswer, FlowError> {
         let platform = self.settings.platform();
         let view = self
             .settings
@@ -291,7 +290,10 @@ impl Complete {
             .map_err(internal)?
         {
             tx.commit().await.map_err(internal)?;
-            return Err(error("Llm.BudgetExceeded", "window").retry_after(after));
+            if u64::from(deferrals) >= view.u64_or("llm.max-deferrals", 10) {
+                return Err(error("Llm.BudgetExceeded", "rate"));
+            }
+            return Ok(ApiAnswer::Deferred(after));
         }
         tx.commit().await.map_err(internal)?;
 
@@ -492,7 +494,7 @@ impl Complete {
                         .settle(call.tenant, binding, &who, row, facts(settled))
                         .await
                         .map_err(internal)?;
-                    return Ok(json!({
+                    return Ok(ApiAnswer::Output(json!({
                         "output": value,
                         "call": row,
                         "promptVersion": prompt.version,
@@ -500,7 +502,7 @@ impl Complete {
                         "usage": {"inputTokens": input_tokens, "outputTokens": output_tokens, "estimated": estimated},
                         "cost": {"amount": amount, "currency": currency},
                         "replayed": replayed,
-                    }));
+                    })));
                 }
                 Err(invalid) => {
                     settled["status"] = json!("FAILED");
@@ -670,7 +672,21 @@ impl Complete {
 
 impl Tool for Complete {
     fn call<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Value, FlowError>> {
-        self.run(call).boxed()
+        async move {
+            match self.run(call, 0).await? {
+                ApiAnswer::Output(value) => Ok(value),
+                ApiAnswer::Deferred(after) => Err(error("Llm.BudgetExceeded", "rate").retry_after(after)),
+            }
+        }
+        .boxed()
+    }
+
+    fn call_with_deferrals<'a>(
+        &'a self,
+        call: ToolCall<'a>,
+        deferrals: u32,
+    ) -> BoxFuture<'a, Result<ApiAnswer, FlowError>> {
+        self.run(call, deferrals).boxed()
     }
 }
 
@@ -695,6 +711,17 @@ impl Tool for Slot {
     fn call<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Value, FlowError>> {
         match self.0.get() {
             Some(tool) => tool.call(call),
+            None => async { Err(FlowError::new(errors::TASK_FAILED, "the LLM step is not wired")) }.boxed(),
+        }
+    }
+
+    fn call_with_deferrals<'a>(
+        &'a self,
+        call: ToolCall<'a>,
+        deferrals: u32,
+    ) -> BoxFuture<'a, Result<ApiAnswer, FlowError>> {
+        match self.0.get() {
+            Some(tool) => tool.call_with_deferrals(call, deferrals),
             None => async { Err(FlowError::new(errors::TASK_FAILED, "the LLM step is not wired")) }.boxed(),
         }
     }

@@ -93,6 +93,51 @@ fn error_name(run: &Value) -> &str {
 pub(crate) mod bodies {
     use super::*;
 
+    /// R24: the tenant's exhausted window parks the call, and the deferral cap stops a repeat.
+    pub(crate) async fn the_call_budget_defers_without_an_attempt(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(
+            pool,
+            connect,
+            &[("llm.max-calls-per-minute", "1"), ("llm.max-deferrals", "1")],
+        )
+        .await;
+        publish(&f, "p", json!({})).await;
+        f.api.answer("/v1/chat/completions", answer(r#"{"a":"hello"}"#, 1, 1));
+        let flow = flow(&f, "budget", params()).await;
+        let first = f.ended(&f.launch(&flow, json!({})).await).await;
+        assert_eq!(first["status"], "SUCCEEDED", "{first}");
+
+        let run = f.launch(&flow, json!({})).await;
+        f.deferred(&run).await;
+        assert_eq!(f.job_attempts(&run).await, [0]);
+        assert_eq!(f.api.seen().len(), 1);
+        assert_eq!(rows(&f).await.len(), 1);
+        f.admin_sql("UPDATE llm_call_budget SET window_started_at = now() - interval '61 seconds'")
+            .await;
+        f.due_now(&run).await;
+        let ended = f.ended(&run).await;
+        assert_eq!(ended["status"], "SUCCEEDED", "{ended}");
+        assert_eq!(f.api.seen().len(), 2);
+        let steps = f.steps(&run).await;
+        let attempts: Vec<_> = steps["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|step| step["attributes"]["attempt"].as_i64())
+            .collect();
+        assert!(
+            !attempts.is_empty() && attempts.iter().all(|attempt| *attempt == 1),
+            "{steps}"
+        );
+
+        let capped = f.launch(&flow, json!({})).await;
+        f.deferred(&capped).await;
+        f.due_now(&capped).await;
+        let ended = f.ended(&capped).await;
+        assert_eq!(error_name(&ended), "Llm.BudgetExceeded", "{ended}");
+        assert_eq!(f.api.seen().len(), 2);
+    }
+
     pub(crate) async fn a_call_answers_and_is_recorded(pool: PgPoolOptions, connect: PgConnectOptions) {
         let f = fixture(pool, connect, &[]).await;
         publish(&f, "p", json!({})).await;
@@ -291,6 +336,7 @@ macro_rules! cases {
 
 cases!(
     a_call_answers_and_is_recorded,
+    the_call_budget_defers_without_an_attempt,
     a_tenant_without_the_switch_is_refused,
     an_unapproved_host_is_blocked,
     an_invalid_answer_fails_after_the_repair_attempts,

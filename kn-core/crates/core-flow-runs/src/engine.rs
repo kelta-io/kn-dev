@@ -1415,16 +1415,24 @@ impl Inner {
             )
         };
         let module = matches!(call.tool, Called::Module(..));
-        // Kn-dev spec p6/10 C13: an API call the tenant's budget deferred, and when it runs again.
+        // Kn-dev specs p6/10 C13 and p10/12 R24: a call deferred by the tenant's budget.
         let mut deferred: Option<Duration> = None;
         // Kn-dev spec p10/16 R26: the request the step waits for, and its wait's timeout.
         let mut awaiting: Option<(String, Option<u64>)> = None;
         // `Ok(None)` is a module's `202`: the step waits for its task.
         let result: Result<Option<Value>, FlowError> = match call.tool {
-            Called::Tool(tool) => tokio::time::timeout_at(until, tool.call(tool_call))
-                .await
-                .unwrap_or_else(|_| Err(timed_out()))
-                .map(Some),
+            Called::Tool(tool) => {
+                let previous = u32::try_from(run.deferrals).unwrap_or(0);
+                match tokio::time::timeout_at(until, tool.call_with_deferrals(tool_call, previous)).await {
+                    Err(_) => Err(timed_out()),
+                    Ok(Err(error)) => Err(error),
+                    Ok(Ok(ApiAnswer::Output(output))) => Ok(Some(output)),
+                    Ok(Ok(ApiAnswer::Deferred(after))) => {
+                        deferred = Some(after);
+                        Ok(None)
+                    }
+                }
+            }
             Called::Module(host, entry) => tokio::time::timeout_at(until, host.call(&entry, tool_call))
                 .await
                 .unwrap_or_else(|_| Err(timed_out()))

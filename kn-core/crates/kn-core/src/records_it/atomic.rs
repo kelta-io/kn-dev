@@ -361,7 +361,8 @@ async fn deadlock_is_503_without_a_partial_write(pool: PgPoolOptions, connect: P
         .await
         .unwrap();
     let schema = h.scope.data_schema().quoted();
-    let lock_statement = || sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT id FROM {schema}.gadgets WHERE name = "));
+    let lock_statement =
+        || sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT id FROM {schema}.gadgets WHERE name = "));
     lock_statement()
         .push_bind("b")
         .push(" FOR UPDATE")
@@ -421,11 +422,12 @@ async fn deadlock_is_503_without_a_partial_write(pool: PgPoolOptions, connect: P
     );
     assert_eq!(events(&h).await.len(), before);
     assert_eq!(key_rows(&h).await, 0);
-    let rows: i64 = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT count(*) FROM {schema}.gadgets WHERE size = 2"))
-        .build_query_scalar()
-        .fetch_one(&mut admin)
-        .await
-        .unwrap();
+    let rows: i64 =
+        sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT count(*) FROM {schema}.gadgets WHERE size = 2"))
+            .build_query_scalar()
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
     assert_eq!(rows, 0, "neither update committed");
     h.stop().await;
 }
