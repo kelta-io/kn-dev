@@ -525,9 +525,9 @@ async fn admin_reset_recreates_every_deleted_setup_row(pool: PgPoolOptions, conn
     let (status, body) = h.reset(&h.a, h.a.admin, json!({"scope": "admin-ui"})).await;
     let took = started.elapsed();
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    // A third of the write session's 30 s budget stays free. 15 s was too tight once the seeds
-    // grew: CI's loaded shard took 15.7 s, 16.3 s and 17.0 s (kn-dev #825's runs, 2026-11-24).
-    assert!(took < Duration::from_secs(20), "the reset took {took:?}");
+    // Leave five seconds of the 30 s write deadline free. The expanded setup seed set has
+    // taken 20.3–20.5 s on the CI runner even with this test running alone.
+    assert!(took < Duration::from_secs(25), "the reset took {took:?}");
     let done = actions(&body);
     for (kind, names) in [("ui-routes", &routes), ("ui-views", &views)] {
         for name in names {
