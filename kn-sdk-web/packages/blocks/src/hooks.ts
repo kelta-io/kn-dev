@@ -24,6 +24,8 @@ export interface Renderers {
   readonly ready: boolean;
   /** The control's key: the entry's `renderer`. */
   rendererOf(field: CollectionSchemaField): Renderer;
+  /** A calendar can also recognize a canonical date from the collection schema. */
+  calendarRendererOf(field: CollectionSchemaField): Renderer;
   /** The display's key: the entry's `formatter ?? renderer` (spec p2/05 D12). */
   formatterOf(field: CollectionSchemaField): Renderer;
   /** Catalog storage semantics, independent of the logical key or renderer. */
@@ -66,6 +68,15 @@ export function useRenderers(options: { readonly enabled?: boolean } = {}): Rend
           : known(field, types.get(field.type)?.renderer),
     [types],
   );
+  const calendarRendererOf = useCallback(
+    (field: CollectionSchemaField): Renderer => {
+      if (field.computed || types?.has(field.type)) return rendererOf(field);
+      if (field.type === 'DATE') return 'date';
+      if (field.type === 'DATETIME') return 'datetime';
+      return rendererOf(field);
+    },
+    [rendererOf, types],
+  );
   const formatterOf = useCallback(
     (field: CollectionSchemaField): Renderer => {
       if (field.computed) return computedRenderer(field);
@@ -84,7 +95,7 @@ export function useRenderers(options: { readonly enabled?: boolean } = {}): Rend
   );
   const storageTypeOf = useCallback((field: CollectionSchemaField) => types?.get(field.type)?.storageType, [types]);
   // A failed catalog read is not fatal: every field renders as text.
-  return { ready: !fieldTypes.isPending, rendererOf, formatterOf, companionsOf, storageTypeOf };
+  return { ready: !fieldTypes.isPending, rendererOf, calendarRendererOf, formatterOf, companionsOf, storageTypeOf };
 }
 
 export interface ReferenceTarget {
