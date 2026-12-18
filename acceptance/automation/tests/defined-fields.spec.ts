@@ -372,10 +372,11 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     const invalid = await revalidate(api, scratch, true, { missing: 'DE' });
     expectError(invalid, 400, 'INVALID_BODY');
     const dry = await revalidationResult(api, await revalidate(api, scratch, true));
-    expect((dry.body as { meta: { pass: number; fail: number } }).meta).toMatchObject({ pass: 1, fail: 1 });
+    const failure = { record: bad.id, fromSet: v1, toSet: v2 };
+    expect(dry.body.meta).toMatchObject({ pass: 1, fail: 1, failures: [failure] });
     expect((await show_one(api, admin, scratch, ok.id)).set).toBe(v1);
     const real = await revalidationResult(api, await revalidate(api, scratch, false));
-    expect(JSON.stringify((real.body as { meta: unknown }).meta)).toContain(bad.id);
+    expect(real.body.meta).toMatchObject({ pass: 1, fail: 1, failures: [failure] });
     expect((await show_one(api, admin, scratch, ok.id)).set).toBe(v2);
     expect((await show_one(api, admin, scratch, bad.id)).set).toBe(v1);
     // The real run stored the failure; the dry run stored none; the API only reads the log.
@@ -384,9 +385,24 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     const rows = (log.body as { data: Array<{ attributes: Record<string, unknown> }> }).data
       .filter((row) => row.attributes.run === run);
     expect(rows.map((r) => r.attributes.record)).toEqual([bad.id]);
-    expect(rows[0]?.attributes.fromSet).toBe(v1);
+    expect(rows[0]?.attributes).toMatchObject(failure);
     const written = await create(api, admin, '/api/defined-value-revalidation-results', 'defined-value-revalidation-results', { run: 'x' });
     expect(written.status, show(written)).toBe(403);
+  });
+
+  test('R39 a failure without an applicable set has no candidate', async ({ request: api }) => {
+    const { scratch, fieldId } = await fieldWith(api, { fallback: 'none' });
+    const old = await published(api, fieldId, { country: 'DE' }, [{ key: 'a', itemType: 'STRING' }], { effectiveFrom: '2020-01-01' });
+    const saved = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { a: 'kept' } } }));
+    const retired = await update(api, admin, `${SETS}/${old}`, 'field-definition-sets', old, { status: 'retired' });
+    expect(retired.status, show(retired)).toBe(200);
+    const result = await revalidationResult(api, await revalidate(api, scratch, false));
+    const failure = { record: saved.id, fromSet: old, toSet: null };
+    expect(result.body.meta).toMatchObject({ pass: 0, fail: 1, failures: [failure] });
+    const log = await call(api, admin, 'GET', `/api/defined-value-revalidation-results?filter[run][eq]=${resourceOf(result).id}`);
+    expect(log.status, show(log)).toBe(200);
+    expect(log.body.data).toMatchObject([{ attributes: failure }]);
+    expect(await show_one(api, admin, scratch, saved.id)).toEqual({ set: old, values: { a: 'kept' } });
   });
 
   test('R39 a queued job re-pins an encrypted field and preserves its values', async ({ request: api }) => {

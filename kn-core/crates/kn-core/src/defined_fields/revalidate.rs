@@ -292,7 +292,7 @@ async fn store_failure(
     ask: &Ask,
     record: Uuid,
     node: Option<Uuid>,
-    from_set: Option<&str>,
+    sets: (Option<&str>, Option<Uuid>),
     error: &ApiError,
 ) -> Result<(), ApiError> {
     let Some(node) = node else {
@@ -300,8 +300,8 @@ async fn store_failure(
     };
     sqlx::query(
         "INSERT INTO defined_value_revalidation_result \
-         (id, tenant_id, org_node_id, run, record_collection, record_id, field, from_set_id, errors) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+         (id, tenant_id, org_node_id, run, record_collection, record_id, field, from_set_id, to_set_id, errors) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(Uuid::now_v7())
     .bind(tx.tenant().as_uuid())
@@ -310,7 +310,8 @@ async fn store_failure(
     .bind(&ask.collection)
     .bind(record.to_string())
     .bind(&ask.field)
-    .bind(from_set)
+    .bind(sets.0)
+    .bind(sets.1.map(|id| id.to_string()))
     .bind(Value::Array(error.errors()))
     .execute(tx.conn())
     .await
@@ -485,8 +486,9 @@ async fn page(
         let pinned = pinned.map(str::to_owned);
         let mut body = core_metadata::store::Record::new();
         body.insert(field.name().to_owned(), json!({"values": values}));
+        let observation = core_metadata::defined_write::Revalidation::new(collection.name(), field.name(), id);
         let request = Request::caller(&actor, &admissions, Some(&request_id), None)
-            .revalidating()
+            .revalidating(&observation)
             .within(&session);
         let savepoint = tx.savepoint().await.map_err(|e| ApiError::internal(&e))?;
         match engine
@@ -534,15 +536,26 @@ async fn page(
                     return Err(ApiError::busy("a revalidation candidate changed; retry the page"));
                 }
                 fail += 1;
+                let candidate = observation.candidate();
                 if !ask.dry_run {
                     // R39: a real run stores each failure (a dry run writes nothing), after
                     // the savepoint rolled back, in the call's transaction at the record's node.
-                    store_failure(tx, &wire_run(run_id), ask, id, node, pinned.as_deref(), &api).await?;
+                    store_failure(
+                        tx,
+                        &wire_run(run_id),
+                        ask,
+                        id,
+                        node,
+                        (pinned.as_deref(), candidate),
+                        &api,
+                    )
+                    .await?;
                 }
                 if failures.len() < FAILURES {
                     failures.push(json!({
                             "record": record_id(id),
                             "fromSet": pinned.as_ref().map(|id| collection.prefixes.wire(core_metadata::defined_sets::SETS, id)),
+                            "toSet": candidate.map(|id| collection.prefixes.wire(core_metadata::defined_sets::SETS, &id.to_string())),
                             "status": api.status().as_u16(),
                             "code": api.code(),
                             "errors": api.errors(),

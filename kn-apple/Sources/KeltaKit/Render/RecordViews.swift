@@ -22,7 +22,9 @@ struct DisplayValue: View {
 
     var body: some View {
         let parts = DisplayParts(value)
-        if let tone = parts.tone, Self.badged(value, parts) {
+        if let defined = value?["definedValues"], defined.object != nil {
+            DefinedDetailValues(model: defined)
+        } else if let tone = parts.tone, Self.badged(value, parts) {
             toned(tone, parts)
         } else if let icon = parts.icon, value?["error"]?.string == nil {
             HStack(alignment: .center, spacing: 6) {
@@ -339,6 +341,26 @@ struct InlineField: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inline-field-\(name)")
+    }
+}
+
+/// The labels and formatted values come from the pinned definition set in the shared core.
+private struct DefinedDetailValues: View {
+    let model: JSONValue
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array((model["groups"]?.array ?? []).enumerated()), id: \.offset) { _, group in
+                if let label = group["label"]?.string { Text(label).font(.headline) }
+                ForEach(Array((group["items"]?.array ?? []).enumerated()), id: \.offset) { _, item in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item["label"]?.string ?? "").font(.caption).foregroundStyle(.secondary)
+                        Text(item["displayText"]?.string ?? "")
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
     }
 }
 

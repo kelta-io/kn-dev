@@ -3,6 +3,7 @@ import type { CollectionSchema, CollectionSchemaField, JsonApiResource } from '@
 import { ErrorMessage, useT } from '@kn/ui';
 import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
 import { type RouteNames, type RouteParams, useBlocks } from './context.tsx';
+import { DefinedValuesControl } from './defined/DefinedValues.tsx';
 import type { ReferenceLabels } from './hooks.ts';
 import { DisplayValue } from './list/DisplayValue.tsx';
 import type { FieldEditor } from './RecordForm.tsx';
@@ -203,6 +204,9 @@ export function ModelValue({
   readonly testId?: string | undefined;
   readonly className?: string | undefined;
 }): ReactNode {
+  if (value.definedValues !== undefined) {
+    return <DefinedValuesControl model={value.definedValues} dispatch={() => {}} />;
+  }
   if (value.richText !== undefined && value.error === undefined && value.unavailable === undefined) {
     return (
       <RichTextView

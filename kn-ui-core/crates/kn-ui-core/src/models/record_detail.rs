@@ -9,6 +9,8 @@
 //! Kept per node: `phase`, `record` (the document), `etag`, `recordStatus`, `recordError`,
 //! `plain`, `refs`, `editing`, `conflict`, `deleting`, `tab`.
 
+use std::collections::BTreeSet;
+
 use serde_json::{Map, Value};
 
 use crate::controller::{Catalog, Controller, Env, Resolved, encode_component};
@@ -25,10 +27,11 @@ use crate::models::record_list::{
     deleting_model, error_of, link, read_reference_targets, route_name,
 };
 use crate::models::record_write::{self, SaveError};
-use crate::models::{record_form, record_page};
+use crate::models::{defined_values, record_form, record_page};
 
 pub(crate) const KEY: &str = "kn.record-detail";
 const RECORD_STEP: &str = "record";
+const DEFINED_SET_STEP: &str = "defined-set:";
 const SAVE_STEP: &str = "save";
 const DELETE_STEP: &str = "delete";
 const MAX_INCLUDE: usize = 10;
@@ -149,6 +152,7 @@ pub(crate) fn start(
         "editing",
         "conflict",
         "deleting",
+        "definedSets",
     ] {
         controller.set_local(io, node, name, Value::Null);
     }
@@ -304,6 +308,47 @@ pub(crate) fn references_of(controller: &Controller, node: &str) -> References {
     crate::models::record_list::references_in(controller, node, document)
 }
 
+fn read_defined_sets(controller: &mut Controller, io: &mut Io, node: &str, fields: &[Value]) {
+    let Some(record) = record_ref(controller, node) else {
+        return;
+    };
+    let pinned: BTreeSet<String> = fields
+        .iter()
+        .filter(|field| str_of(field, "type") == Some("DEFINED_VALUES"))
+        .filter_map(|field| str_of(field_value(record, name_of(field))?, "set").map(str::to_owned))
+        .collect();
+    let mut cached = controller
+        .local(node, "definedSets")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    cached.retain(|id, document| {
+        let step = format!("{DEFINED_SET_STEP}{id}");
+        if !pinned.contains(id) {
+            controller.block_cancel(io, node, &step);
+            return false;
+        }
+        !document.is_null() || controller.block_busy(node, &step)
+    });
+    for id in pinned {
+        if cached.contains_key(&id) {
+            continue;
+        }
+        let step = format!("{DEFINED_SET_STEP}{id}");
+        let path = format!("/api/field-definition-sets/{}", encode_component(&id));
+        let query = vec![("include".to_owned(), "items".to_owned())];
+        if controller.block_http(
+            io,
+            node,
+            &step,
+            Request::get(path, query, REQUEST_TIMEOUT_MS),
+        ) {
+            cached.insert(id, Value::Null);
+        }
+    }
+    controller.set_local(io, node, "definedSets", Value::Object(cached));
+}
+
 pub(crate) fn answered(
     controller: &mut Controller,
     io: &mut Io,
@@ -350,9 +395,26 @@ pub(crate) fn answered(
                 return;
             };
             let fields: Vec<Value> = readable_fields(&schema, env).into_iter().cloned().collect();
+            read_defined_sets(controller, io, node, &fields);
             let page = page_of(controller, node);
             read_reference_targets(controller, io, node, &fields, &page);
             record_page::start_default_related(controller, io, env, node, &schema);
+        }
+        _ if step.starts_with(DEFINED_SET_STEP) => {
+            let id = &step[DEFINED_SET_STEP.len()..];
+            let mut cached = controller
+                .local(node, "definedSets")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            if let Some(entry) = cached.get_mut(id) {
+                *entry = reply
+                    .ok_body()
+                    .filter(|document| str_of(&document["data"], "id") == Some(id))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                controller.set_local(io, node, "definedSets", Value::Object(cached));
+            }
         }
         SAVE_STEP => save_answered(controller, io, env, node, &props, reply),
         DELETE_STEP => delete_answered(controller, io, env, node, &props, reply),
@@ -434,6 +496,42 @@ fn page_fields(schema: &Value, env: &Env<'_>) -> Vec<Value> {
 
 // ---- one field, shared with `kn.record-field` ----
 
+/// The read-only display of a dynamic field, shared by fields and header highlights.
+pub(crate) fn defined_display(
+    controller: &Controller,
+    env: &Env<'_>,
+    detail: &str,
+    field: &Value,
+    record: &Value,
+) -> Option<Value> {
+    if str_of(field, "type") != Some("DEFINED_VALUES") {
+        return None;
+    }
+    // Use only the record's authorized values and the definitions of its exact pin.
+    if let Some(stored) = field_value(record, name_of(field))
+        && let (Some(pin), Some(values)) = (str_of(stored, "set"), stored["values"].as_object())
+        && let Some(document) = controller
+            .local(detail, "definedSets")
+            .and_then(|sets| sets.get(pin))
+        && !document.is_null()
+    {
+        let model = defined_values::render(env, Some(document), values, "", (false, true, true));
+        if model["groups"]
+            .as_array()
+            .is_some_and(|groups| !groups.is_empty())
+        {
+            return Some(object([
+                ("text", Value::from("")),
+                ("definedValues", model),
+            ]));
+        }
+    }
+    Some(object([
+        ("text", Value::from(message(env, "blocks.value.empty", &[]))),
+        ("empty", Value::Bool(true)),
+    ]))
+}
+
 /// One field's value and inline edit as the page's record and the caller allow (spec p2/34 R6,
 /// R7). `shown` may carry a view's label or `required`; `editable` false only narrows.
 pub(crate) fn field_model(
@@ -458,17 +556,19 @@ pub(crate) fn field_model(
     let inline = editable
         && can_edit(env, schema, collection, record)
         && is_editable(shown, schema, env, true);
-    let value = field_display(
-        env,
-        controller.area,
-        shown,
-        record,
-        &types,
-        &references,
-        true,
-        !inline || linked_reference(env, controller, shown, record, &references),
-        Some(schema),
-    );
+    let value = defined_display(controller, env, detail, shown, record).unwrap_or_else(|| {
+        field_display(
+            env,
+            controller.area,
+            shown,
+            record,
+            &types,
+            &references,
+            true,
+            !inline || linked_reference(env, controller, shown, record, &references),
+            Some(schema),
+        )
+    });
     let mut out = object([
         ("field", Value::from(name)),
         ("label", Value::from(field_label(shown))),

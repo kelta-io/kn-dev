@@ -321,8 +321,9 @@ only, declared filter keys):
   writes. A preview rolls back the page's writes and still records the job's counts. Real runs record a
   failed row after rolling back that row's savepoint and keep the previous definition pin. Publishing
   with `onPublish` enqueues the job in the publish transaction, including writes through seed installs.
-  The job runs at the submitting assignment; the log rows retain their record's node. The failure log
-  still leaves `toSet` empty because a validation refusal does not return the candidate set id.
+  The job runs at the submitting assignment and the log rows retain their record's node. The write
+  pipeline captures the candidate it judged. The job includes it as `toSet` in the failure summary
+  and the failure log. When no set applies, `toSet` is null.
 - **R34 (index on an existing field).** Adding a `filterKeys` entry to an existing field creates its expression
   index by reconcile: `core_storage::reconcile::tests::a_filter_key_added_to_an_existing_field_creates_its_index`.
 - **R35 (`select[<key>]`).** The family is tested in kn-jsonapi
@@ -340,7 +341,8 @@ only, declared filter keys):
   `defined_values::tests::{render_tree_per_type_group_order, conditions_hide_drop_and_require,
   rules_are_checked_per_type}`, `DefinedValues.test.tsx`. The generic form reads the pinned set when editing
   unchanged selectors and resolves the current set when a selector changes. It sends the dynamic values
-  without the pin. The generic record detail's display is a separate surface.
+  without the pin. Generic record details read the exact pin and render its authorized items and
+  formatted values in the pinned definition's groups and order.
 - **R8 (`kelta config seed pull`, built 2026-12-16).** `kelta config seed pull <collection> [--filter n=v]
   [--out dir]` (kn-cli, read-only, never overwrites) writes the published and retired rows of
   `field-definition-sets` and their items as `seed/<collection>/k~<key>.json` (`{key, attributes, relationships}`).

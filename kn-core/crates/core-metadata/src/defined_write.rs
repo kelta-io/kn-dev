@@ -243,6 +243,36 @@ async fn previous_value(
     keys.open(&slot, &envelope).map(Some).map_err(unavailable)
 }
 
+/// The candidate selected by the pipeline for one record and field during revalidation.
+#[derive(Debug)]
+pub struct Revalidation<'a> {
+    collection: &'a str,
+    field: &'a str,
+    record: Uuid,
+    candidate: std::sync::OnceLock<Uuid>,
+}
+
+impl<'a> Revalidation<'a> {
+    /// Observe one attempt, including the selection made before a validation refusal.
+    pub fn new(collection: &'a str, field: &'a str, record: Uuid) -> Self {
+        Self {
+            collection,
+            field,
+            record,
+            candidate: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// The resolved candidate, if the write reached resolution and a set applied.
+    pub fn candidate(&self) -> Option<Uuid> {
+        self.candidate.get().copied()
+    }
+
+    fn matches(&self, collection: &str, field: &str, record: Option<Uuid>) -> bool {
+        self.collection == collection && self.field == field && Some(self.record) == record
+    }
+}
+
 /// The stage: resolves, pins and judges every `DEFINED_VALUES` field `body` writes (and, on a
 /// change of selector input, every one that depends on it). `before` is the stored record of an
 /// update. Replaces each field's value in `body` with the stored form.
@@ -280,7 +310,10 @@ pub(crate) async fn stage(
                 )));
             }
         };
-        let changed = request.is_revalidating()
+        let revalidation = request
+            .revalidation()
+            .filter(|target| target.matches(collection.name(), &name, encrypted.record));
+        let changed = revalidation.is_some()
             || match before {
                 None => true,
                 Some(b) => inputs_changed(&config, b, body),
@@ -395,6 +428,9 @@ pub(crate) async fn stage(
             continue;
         }
         let Some(set_id) = uuid_of(&set) else { continue };
+        if let Some(revalidation) = revalidation {
+            let _ = revalidation.candidate.set(set_id);
+        }
         let items = load_items(tx, set_id).await?;
         // R26: a key the caller may not write refuses the whole write; a key they cannot read
         // is kept as stored.

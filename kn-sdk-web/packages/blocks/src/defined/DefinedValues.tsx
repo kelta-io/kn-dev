@@ -106,7 +106,7 @@ function ItemValue({ item }: { readonly item: Item }): ReactNode {
   return (
     <div data-testid="kn-defined-values-item" data-key={item.key}>
       <dt className="text-muted-fg text-sm">{item.label}</dt>
-      <dd>{shown}</dd>
+      <dd>{item.displayText ?? shown}</dd>
     </div>
   );
 }

@@ -352,17 +352,20 @@ pub(crate) fn header_model(
                     ("label", Value::from(field_label(field))),
                     (
                         "value",
-                        field_display(
-                            env,
-                            controller.area,
-                            field,
-                            record,
-                            &types,
-                            &references,
-                            false,
-                            true,
-                            Some(&schema),
-                        ),
+                        record_detail::defined_display(controller, env, &detail, field, record)
+                            .unwrap_or_else(|| {
+                                field_display(
+                                    env,
+                                    controller.area,
+                                    field,
+                                    record,
+                                    &types,
+                                    &references,
+                                    false,
+                                    true,
+                                    Some(&schema),
+                                )
+                            }),
                     ),
                 ])
             })

@@ -2042,6 +2042,8 @@ export type RenderModelDefinedValues = ({
       required: boolean;
       help: string | null;
       value: unknown;
+      /** The localized value and pinned option labels in read-only mode. */
+      displayText?: string;
       /** The active options of a picklist item. */
       options: {
         value: string;
@@ -8924,6 +8926,8 @@ export type RenderModelRecordListDisplay = {
   tone?: "success" | "info" | "warning" | "danger" | "neutral";
   unavailable?: string;
   richText?: Record<string, unknown>;
+  /** A record detail's read-only dynamic values, using the record's pinned definition set. */
+  definedValues?: RenderModelDefinedValues;
   error?: string;
   empty?: true;
   multiline?: true;

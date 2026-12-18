@@ -130,6 +130,7 @@ pub(crate) struct Item {
     pub(crate) pattern: Option<String>,
     /// The active options `(value, label)` of a picklist type.
     pub(crate) options: Vec<(String, String)>,
+    option_labels: BTreeMap<String, String>,
     pub(crate) visible_when: Option<Condition>,
     pub(crate) required_when: Option<Condition>,
 }
@@ -138,6 +139,21 @@ impl Item {
     fn of(attributes: &Value) -> Option<Self> {
         let text = |name: &str| str_of(attributes, name).map(str::to_owned);
         let key = text("key")?;
+        let options = attributes
+            .get("options")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|option| {
+                let value = str_of(option, "value")?.to_owned();
+                let label = str_of(option, "label").map_or_else(|| value.clone(), str::to_owned);
+                Some((
+                    value,
+                    label,
+                    option.get("active") != Some(&Value::Bool(false)),
+                ))
+            })
+            .collect::<Vec<_>>();
         Some(Self {
             label: text("label").unwrap_or_else(|| key.clone()),
             type_key: text("itemType").unwrap_or_else(|| "STRING".to_owned()),
@@ -150,17 +166,13 @@ impl Item {
             min_value: attributes.get("minValue").and_then(Value::as_f64),
             max_value: attributes.get("maxValue").and_then(Value::as_f64),
             pattern: text("pattern").filter(|p| !p.is_empty()),
-            options: attributes
-                .get("options")
-                .and_then(Value::as_array)
+            option_labels: options
+                .iter()
+                .map(|(value, label, _)| (value.clone(), label.clone()))
+                .collect(),
+            options: options
                 .into_iter()
-                .flatten()
-                .filter(|o| o.get("active") != Some(&Value::Bool(false)))
-                .filter_map(|o| {
-                    let value = str_of(o, "value")?.to_owned();
-                    let label = str_of(o, "label").map_or_else(|| value.clone(), str::to_owned);
-                    Some((value, label))
-                })
+                .filter_map(|(value, label, active)| active.then_some((value, label)))
                 .collect(),
             visible_when: attributes.get("visibleWhen").and_then(Condition::parse),
             required_when: attributes.get("requiredWhen").and_then(Condition::parse),
@@ -197,9 +209,10 @@ impl Item {
 pub(crate) fn items_of(definition: &Value) -> Option<Vec<Item>> {
     definition.get("data")?.as_object()?;
     let mut items: Vec<Item> = definition
-        .get("included")?
-        .as_array()?
-        .iter()
+        .get("included")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
         .filter(|resource| str_of(resource, "type") == Some("field-definitions"))
         .filter_map(|resource| Item::of(resource.get("attributes")?))
         .collect();
@@ -369,6 +382,45 @@ pub(crate) fn model(controller: &Controller, props: &Map<String, Value>, env: &E
     )
 }
 
+/// Format a stored item using the renderer's locale and the pinned options.
+fn display_text(env: &Env<'_>, item: &Item, value: &Value) -> String {
+    if value.is_null() || value == "" || value.as_array().is_some_and(Vec::is_empty) {
+        return message(env, "blocks.value.empty", &[]);
+    }
+    let label = |value: &Value| {
+        let key = crate::fields::as_text(Some(value));
+        item.option_labels.get(&key).cloned().unwrap_or(key)
+    };
+    let format = |kind| {
+        crate::format::format_value(
+            value,
+            Some(&object([("kind", Value::from(kind))])),
+            env.time_zone,
+            env.locale,
+        )
+    };
+    match item.control() {
+        "select" => label(value),
+        "multiselect" => value.as_array().map_or_else(
+            || label(value),
+            |values| values.iter().map(label).collect::<Vec<_>>().join(", "),
+        ),
+        "toggle" => message(
+            env,
+            if *value == Value::Bool(true) {
+                "blocks.value.yes"
+            } else {
+                "blocks.value.no"
+            },
+            &[],
+        ),
+        "date" => format("date"),
+        "datetime" => format("datetime"),
+        "integer" | "number" => format("number"),
+        _ => crate::fields::as_text(Some(value)),
+    }
+}
+
 /// The shared render model for a view or record-form field.
 pub(crate) fn render(
     env: &Env<'_>,
@@ -405,7 +457,8 @@ pub(crate) fn render(
     let mut groups: Vec<(Option<String>, Vec<Value>)> = Vec::new();
     for item in items.iter().filter(|item| item.visible(values)) {
         let value = values.get(&item.key).cloned().unwrap_or(Value::Null);
-        let shown = object([
+        let formatted = read_only.then(|| display_text(env, item, &value));
+        let mut shown = object([
             ("key", Value::from(item.key.as_str())),
             ("label", Value::from(item.label.as_str())),
             ("control", Value::from(item.control())),
@@ -434,6 +487,9 @@ pub(crate) fn render(
                 }),
             ),
         ]);
+        if let Some(text) = formatted {
+            shown["displayText"] = Value::from(text);
+        }
         match groups.last_mut() {
             Some((group, entries)) if *group == item.group => entries.push(shown),
             _ => groups.push((item.group.clone(), vec![shown])),

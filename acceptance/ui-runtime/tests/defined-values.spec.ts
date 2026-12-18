@@ -1,7 +1,7 @@
 /** P10.11 R36: a published view renders editable and read-only defined values. */
-import { api, createView, definition, dropView, expect, path, resource, signIn, test, type Json } from '../support/runtime';
+import { api, createView, definition, dropView, expect, path, required, resource, signIn, test, type Json } from '../support/runtime';
 import { forSlice } from '../support/slices';
-import { createCollection, dropCollection } from '../support/config';
+import { createCollection, createRecord, createRow, dropCollection } from '../support/config';
 
 test('a published view shows formatted values and follows item visibility', forSlice('p10/11'), async ({ page, request }) => {
   const set = {
@@ -113,6 +113,59 @@ test('a generic record form follows the country and reopens the pinned values', 
     await expect(page.getByLabel('German tax ID')).toHaveCount(0);
   } finally {
     for (const id of views) await dropView(request, id);
+    await dropCollection(request, owner, true);
+  }
+});
+
+
+test('the generic record detail formats values using the pinned definition set', forSlice('p10/11'), async ({ page, request }) => {
+  const owner = await createCollection(request, [
+    { name: 'country', type: 'STRING' },
+    { name: 'details', type: 'DEFINED_VALUES', fieldTypeConfig: { select: { country: 'country' } } },
+  ], { canRead: true, canCreate: true, canEdit: true, canDelete: true });
+  const publish = async (label: string, effectiveFrom: string) => {
+    const set = await createRow(request, '/api/field-definition-sets', 'field-definition-sets',
+      { effectiveFrom, selector: { country: 'DE' } }, {
+        field: { data: { type: 'fields', id: owner.fields?.details } },
+      });
+    const definitions = [
+      { key: 'tier', label: 'Tax category', itemType: 'PICKLIST', order: 1, options: [{ value: 'reduced', label }] },
+      { key: 'active', label: 'Registered', itemType: 'BOOLEAN', order: 2 },
+      { key: 'rate', label: 'Rate', itemType: 'INTEGER', order: 3 },
+      { key: 'supplement', label: 'Supplement', itemType: 'STRING', order: 4, visibleWhen: { key: 'active', op: 'eq', value: false } },
+    ];
+    for (const attributes of definitions) {
+      await createRow(request, '/api/field-definitions', 'field-definitions', { group: 'Tax details', ...attributes }, {
+        set: { data: { type: 'field-definition-sets', id: set } },
+      });
+    }
+    const result = await api(request, 'POST', `/api/field-definition-sets/${set}/_publish`, {});
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    return set;
+  };
+  try {
+    const old = await publish('Reduced rate at filing', '2020-01-01');
+    const id = await createRecord(request, owner.name, {
+      country: 'DE', details: { values: { tier: 'reduced', active: true, rate: 42 } },
+    });
+    const retired = await api(request, 'PATCH', `/api/field-definition-sets/${old}`, {
+      data: { type: 'field-definition-sets', id: old, attributes: { status: 'retired', effectiveTo: '2021-12-31' } },
+    });
+    expect(retired.status, JSON.stringify(retired.body)).toBe(200);
+    await publish('Current reduced rate', '2022-01-01');
+
+    await signIn(page);
+    await page.goto(`/${required('UI_TENANT_SLUG')}/app/o/${owner.name}/${id}`);
+    const defined = page.getByTestId('inline-field-details').getByTestId('kn-defined-values');
+    await expect(defined).toHaveAttribute('data-set', old);
+    await expect(page.getByTestId('record-header-highlights').getByText('Reduced rate at filing', { exact: true })).toBeVisible();
+    const group = defined.getByTestId('kn-defined-values-group');
+    await expect(group.getByText('Tax details', { exact: true })).toBeVisible();
+    await expect(group.locator('dt')).toHaveText(['Tax category', 'Registered', 'Rate']);
+    await expect(group.locator('dd')).toHaveText(['Reduced rate at filing', 'Yes', '42']);
+    await expect(defined.getByText('Current reduced rate', { exact: true })).toHaveCount(0);
+    await expect(defined.getByTestId('kn-defined-values-control')).toHaveCount(0);
+  } finally {
     await dropCollection(request, owner, true);
   }
 });

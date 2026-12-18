@@ -117,9 +117,8 @@ pub struct Request<'a> {
     bulk: Option<Uuid>,
     /// A calculation run's result row (kn-dev spec p10/06 R10, R22): set only by [`Request::calculation`].
     calculation: Option<Uuid>,
-    /// Whether the defined-values stage re-resolves and re-pins every field it judges (kn-dev spec
-    /// p10/11 R39): set only by [`Request::revalidating`].
-    revalidating: bool,
+    /// The record and field re-resolved by this revalidation write (kn-dev spec p10/11 R39).
+    revalidation: Option<&'a crate::defined_write::Revalidation<'a>>,
     /// The transition this write fires (kn-dev spec p10/01 R11): the one writer of a bound field.
     /// Set only by [`Request::transitioning`].
     transition: Option<Transitioning<'a>>,
@@ -201,7 +200,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
-            revalidating: false,
+            revalidation: None,
             transition: None,
         }
     }
@@ -238,7 +237,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
-            revalidating: false,
+            revalidation: None,
             transition: None,
         }
     }
@@ -294,7 +293,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: Some(job),
             calculation: None,
-            revalidating: false,
+            revalidation: None,
             transition: None,
         }
     }
@@ -314,17 +313,15 @@ impl<'a> Request<'a> {
         request
     }
 
-    /// This write re-resolves the set of every `DEFINED_VALUES` field it carries and re-pins it
-    /// (kn-dev spec p10/11 R39): the re-validation run's write. The values are still judged by the
-    /// stage, as the caller; a failure writes nothing.
-    pub fn revalidating(mut self) -> Self {
-        self.revalidating = true;
+    /// Re-resolve the requested defined-values field and capture its candidate for the job.
+    pub fn revalidating(mut self, target: &'a crate::defined_write::Revalidation<'a>) -> Self {
+        self.revalidation = Some(target);
         self
     }
 
-    /// Whether [`Request::revalidating`] was called.
-    pub fn is_revalidating(&self) -> bool {
-        self.revalidating
+    /// The target observed by the defined-values stage.
+    pub(crate) fn revalidation(&self) -> Option<&'a crate::defined_write::Revalidation<'a>> {
+        self.revalidation
     }
 
     /// The calculation run whose result row writes (kn-dev spec p10/06 R10).
@@ -372,7 +369,7 @@ impl<'a> Request<'a> {
             }),
             bulk: None,
             calculation: None,
-            revalidating: false,
+            revalidation: None,
             transition: None,
         }
     }
@@ -445,7 +442,7 @@ impl<'a> Request<'a> {
     /// A record version's `change_source`: `WORKFLOW` for a record tool's write, else the actor's
     /// (spec p2/30 C6).
     pub(crate) fn data_change_source(&self) -> history::ChangeSource {
-        if self.revalidating && self.workflow.is_none() {
+        if self.revalidation.is_some() && self.workflow.is_none() {
             return history::ChangeSource::Revalidation;
         }
         match (self.workflow, self.approval, self.bulk, self.calculation) {
@@ -486,7 +483,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
-            revalidating: false,
+            revalidation: None,
             transition: None,
         }
     }
@@ -513,7 +510,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
-            revalidating: false,
+            revalidation: None,
             transition: None,
         }
     }
@@ -626,7 +623,7 @@ impl<'a> Request<'a> {
             approval: None,
             bulk: None,
             calculation: None,
-            revalidating: false,
+            revalidation: None,
             transition: None,
         }
     }

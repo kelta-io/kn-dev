@@ -132,7 +132,10 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string, pattern: '^dvj_[0-9A-Za-z]{22}$', x-kn-id-prefix: dvj } }
       responses:
         '200':
-          description: Status and accumulated counts (`meta.pass`, `meta.unchanged`, `meta.fail`) and sample failures.
+          description: |
+            Status and accumulated counts (`meta.pass`, `meta.unchanged`, `meta.fail`).
+            Each sample failure includes `fromSet` and the attempted `toSet` as definition-set IDs.
+            `toSet` is null when the write did not resolve a candidate.
           headers:
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
