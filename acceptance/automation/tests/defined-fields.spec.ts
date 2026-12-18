@@ -391,6 +391,36 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     });
   }
 
+  test('R21 a rule compares the whole defined object with only the caller’s readable keys', async ({ request: api }) => {
+    test.skip(member === null, 'needs MEMBER_TOKEN');
+    const asMember = member as Client;
+    const { scratch, fieldId } = await fieldWith(api, {});
+    await published(api, fieldId, {}, [
+      { key: 'open', itemType: 'STRING' },
+      { key: 'blind', itemType: 'STRING', readPermission: 'MODIFY_ALL_DATA' },
+    ]);
+    const made = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { open: 'one' } } }));
+    const policy = await create(api, admin, '/api/validation-rules', 'validation-rules', {
+      name: 'details-fixed', errorConditionFormula: 'ISCHANGED(details)', errorMessage: 'Visible details cannot change',
+    }, { collectionId: { data: { type: 'collections', id: scratch.id } } });
+    expect(policy.status, show(policy)).toBe(201);
+    const ownerCall: Parameters<typeof grantOwnedRecordAccess>[0] = (method, path, body) => call(api, admin, method, path, body);
+    const memberCall: Parameters<typeof grantOwnedRecordAccess>[0] = (method, path, body) => call(api, asMember, method, path, body);
+    const settle: Parameters<typeof grantOwnedRecordAccess>[1] = async (what, check) => {
+      await expect.poll(check, { message: what, timeout: 60_000 }).toBe(true);
+    };
+    const grant = await grantOwnedRecordAccess(ownerCall, settle, true, scratch, { canRead: true, canEdit: true }, memberCall);
+    try {
+      const path = `/api/${scratch.name}/${made.id}`;
+      const hidden = await update(api, asMember, path, scratch.name, made.id, { details: { values: { open: 'one', blind: 'added' } } });
+      expect(hidden.status, show(hidden)).toBe(200);
+      expect((await show_one(api, admin, scratch, made.id)).values).toEqual({ open: 'one', blind: 'added' });
+      expectError(await update(api, asMember, path, scratch.name, made.id, { details: { values: { open: 'two' } } }), 422, 'VALIDATION_RULE_FAILED');
+    } finally {
+      if (grant) await releaseOwnedRecordAccess(ownerCall, settle, grant);
+    }
+  });
+
   async function show_one(api: Api, client: Client, scratch: Scratch, id: string) {
     const got = await call(api, client, 'GET', `/api/${scratch.name}/${id}`);
     return resourceOf(got).attributes.details as { set: string; values: Record<string, unknown> };

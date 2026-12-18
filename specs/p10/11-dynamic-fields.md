@@ -199,7 +199,7 @@ For Craig. Each has my recommendation.
 | R17, R18 | `defined-fields.spec.ts › each value is validated as its type; one entry per failing key with its pointer`; `core_metadata::validate::tests::defined_item_uses_the_column_validator` | black-box; unit |
 | R19 | `defined-fields.spec.ts › requiredWhen and visibleWhen; a hidden key is refused`; `kn_ui_core::defined::tests::conditions_match_the_server_vectors` (shared vectors) | black-box; unit |
 | R20 | `defined-fields.spec.ts › defaults apply on create only` | black-box |
-| R21 | The formula language exposes opaque JSON; see the implementation outcome below. Direct acceptance coverage for the whole-object rule is pending. | — |
+| R21 | `defined-fields.spec.ts › R21 a rule compares the whole defined object with only the caller’s readable keys` | `acceptance/automation` |
 | R22 | `acceptance/automation › bulk-jobs.spec.ts › a bulk row validates defined values`; `flows.spec.ts › the record tool pins` | black-box |
 | R23 | `defined-fields.spec.ts › field grants gate the whole value` | black-box (member token) |
 | R24, R25, R26 | `defined-fields.spec.ts › a key's read and write permissions omit and refuse`; `› an update by a caller who cannot see a key keeps it`; `core_authz::defined::tests::merge_back_unreadable_keys` | black-box (member token); unit |

@@ -363,6 +363,25 @@ impl RuleHook for Stage {
                 .filter(|(_, rule)| rule.evaluate_on.runs_on(create))
                 .collect();
             let requested: BTreeSet<String> = running.iter().map(|(root, _)| root.clone()).collect();
+            // p10/11 R21: rules use the opaque object, projected for the writer on both sides.
+            let visible_after;
+            let visible_before;
+            let (after, before) =
+                if context.actor.is_api_caller() && crate::defined_write::fields(collection).next().is_some() {
+                    let mut after_row = after.clone();
+                    let mut before_row = before.cloned();
+                    project_defined_values(
+                        context,
+                        tx,
+                        std::iter::once(&mut after_row).chain(before_row.iter_mut()),
+                    )
+                    .await?;
+                    visible_after = after_row;
+                    visible_before = before_row;
+                    (&visible_after, visible_before.as_ref())
+                } else {
+                    (after, before)
+                };
             // Kn-dev spec p2/47 R16, R18: the stored values a rule reads with `PRIORVALUE` and
             // `ISCHANGED`; null on a create.
             let with_priors;
@@ -400,6 +419,58 @@ impl RuleHook for Stage {
         }
         .boxed()
     }
+}
+
+struct DefinedValueReader<'a>(Option<&'a crate::WriteAdmission>);
+
+impl crate::defined::Holds for DefinedValueReader<'_> {
+    fn holds(&self, permission: &str) -> bool {
+        self.0.is_some_and(|admission| admission.holds(permission))
+    }
+}
+
+async fn project_defined_values<'a>(
+    context: HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    rows: impl Iterator<Item = &'a mut Record>,
+) -> Result<(), WriteError> {
+    let collection = context.collection;
+    let admission = context
+        .admissions
+        .and_then(|admissions| admissions.entry(collection.name()));
+    let reader = DefinedValueReader(admission.as_deref());
+    let mut items = HashMap::new();
+    for row in rows {
+        for field in crate::defined_write::fields(collection) {
+            if reader.0.is_none_or(|admission| admission.hides(field.name())) {
+                row.remove(field.name());
+                continue;
+            }
+            let Some(value) = row.get_mut(field.name()) else {
+                continue;
+            };
+            let Some((Some(pin), values)) = crate::defined::split(value) else {
+                continue;
+            };
+            let Ok(id) = Uuid::try_parse(pin) else {
+                *value = Value::Null;
+                continue;
+            };
+            let definitions = match items.entry(id) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(crate::defined_write::load_items(tx, id).await?)
+                }
+            };
+            let visible = if definitions.is_empty() {
+                Map::new()
+            } else {
+                crate::defined::readable(definitions, values, &reader)
+            };
+            *value = crate::defined::join(Some(pin), visible);
+        }
+    }
+    Ok(())
 }
 
 /// The save hooks of `validation-rules`.
