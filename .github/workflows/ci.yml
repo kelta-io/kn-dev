@@ -11,6 +11,11 @@ on:
     branches: [main]
   merge_group:
   workflow_dispatch:
+    inputs:
+      postgres_benchmark:
+        description: Run the PostgreSQL 15 and 19 performance comparison
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -536,7 +541,7 @@ jobs:
           key: ${{ matrix.key }}
 
   postgres-19:
-    name: PostgreSQL 19 compatibility and performance
+    name: PostgreSQL 19 compatibility
     needs: [changes, rust-build]
     if: contains(format('{0} ', needs.changes.outputs.rust_test_packages), '-p kn-core ')
     runs-on: kelta-large
@@ -567,18 +572,21 @@ jobs:
         with:
           name: nextest-archive
           path: ${{ runner.temp }}
-      - name: Prepare benchmark
+      - name: Pull the NATS test image
         timeout-minutes: 5
-        run: |
-          set -euo pipefail
-          docker pull "$NATS_IMAGE"
-          mkdir -p "$RUNNER_TEMP/postgres-benchmark"
+        run: docker pull "$NATS_IMAGE"
+      - name: Prepare benchmark
+        if: inputs.postgres_benchmark
+        timeout-minutes: 5
+        run: mkdir -p "$RUNNER_TEMP/postgres-benchmark"
       - id: baseline
+        if: inputs.postgres_benchmark
         uses: ./.github/actions/test-services
         timeout-minutes: 5
         with:
           postgres: "true"
       - name: Benchmark PostgreSQL 15
+        if: inputs.postgres_benchmark
         # The shared runner can take several minutes for the full, paced import workload.
         timeout-minutes: 15
         run: |
@@ -587,7 +595,7 @@ jobs:
             --extract-to . --extract-overwrite --run-ignored only \
             -E 'package(kn-core) & test(=authz_it::bulk_jobs::benchmark::postgres_benchmark)'
       - uses: ./.github/actions/test-services-stop
-        if: always()
+        if: always() && steps.baseline.outputs.postgres-id != ''
         timeout-minutes: 2
         with:
           postgres-id: ${{ steps.baseline.outputs.postgres-id }}
@@ -599,6 +607,7 @@ jobs:
         with:
           postgres: "true"
       - name: Benchmark PostgreSQL 19
+        if: inputs.postgres_benchmark
         timeout-minutes: 15
         run: |
           export KN_POSTGRES_BENCHMARK_REPORT="$RUNNER_TEMP/postgres-benchmark/19.json"
@@ -606,6 +615,7 @@ jobs:
             --extract-to . --extract-overwrite --run-ignored only \
             -E 'package(kn-core) & test(=authz_it::bulk_jobs::benchmark::postgres_benchmark)'
       - name: Summarize database comparison
+        if: inputs.postgres_benchmark
         timeout-minutes: 1
         run: |
           set -o pipefail
@@ -623,7 +633,7 @@ jobs:
         with:
           postgres-id: ${{ steps.candidate.outputs.postgres-id }}
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && inputs.postgres_benchmark
         timeout-minutes: 5
         with:
           name: postgres-benchmark
