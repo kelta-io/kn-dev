@@ -156,20 +156,24 @@ impl PlanHandler {
     /// Ends the run `FAILED` with `code` and completes the job.
     async fn fail(&self, job: &Job, run: Uuid, code: &str) -> Result<Outcome, BoxError> {
         let mut tx = self.state.records.db().begin_tenant(&job.tenant, job.binding()).await?;
-        let mut pending = Vec::new();
         if let Some(row) = store::lock_run(&mut tx, run).await?
             && matches!(row.status.as_str(), "QUEUED" | "PLANNING")
         {
-            store::end_run(&mut tx, run, "FAILED", code).await?;
-            super::audit::engine_stage(&self.state, &mut tx, &row, "FAILED").await?;
-            pending.push(
-                super::audit::failed(&self.state, &mut tx, &row, code)
-                    .await
-                    .map_err(|e| e.code().to_owned())?,
-            );
+            return self.fail_locked(job, tx, &row, code).await;
         }
         job.complete(&mut tx).await?;
-        self.state.emitter.outbox().commit(tx, pending).await?;
+        tx.commit().await?;
+        Ok(Outcome::Done)
+    }
+
+    async fn fail_locked(&self, job: &Job, mut tx: TenantTx<'_>, run: &Run, code: &str) -> Result<Outcome, BoxError> {
+        store::end_run(&mut tx, run.id, "FAILED", code).await?;
+        super::audit::engine_stage(&self.state, &mut tx, run, "FAILED").await?;
+        let receipt = super::audit::failed(&self.state, &mut tx, run, code)
+            .await
+            .map_err(|e| e.code().to_owned())?;
+        job.complete(&mut tx).await?;
+        self.state.emitter.outbox().commit(tx, vec![receipt]).await?;
         Ok(Outcome::Done)
     }
 
@@ -196,29 +200,30 @@ impl PlanHandler {
                 tx.commit().await?;
                 return Ok(Outcome::Done);
             }
-            if run.status == "QUEUED"
-                && u64::try_from(store::active_runs(&mut tx, run.id).await?).unwrap_or(u64::MAX)
-                    >= limits.max_active_runs
-            {
-                // R26: a run past `calc.queue-timeout-minutes` fails `QUEUE_TIMEOUT`.
-                if store::queued_longer_than(&mut tx, run.id, limits.queue_timeout_seconds).await? {
-                    drop(tx);
-                    return self.fail(job, run_id, codes::QUEUE_TIMEOUT).await;
+            if run.status == "QUEUED" {
+                let seconds_left = store::queue_seconds_left(&mut tx, run.id, limits.queue_timeout_seconds).await?;
+                if seconds_left <= 0 {
+                    return self.fail_locked(job, tx, &run, codes::QUEUE_TIMEOUT).await;
                 }
-                // R26: a run past `calc.max-active-runs` stays QUEUED; its plan job comes back.
-                self.state
-                    .queue
-                    .enqueue(
-                        &mut tx,
-                        job.context(),
-                        NewJob::new(PLAN_KIND, json!({"run": run.id}))
-                            .after(std::time::Duration::from_secs(30))
-                            .with_policy(limits.plan_policy()),
-                    )
-                    .await?;
-                job.complete(&mut tx).await?;
-                tx.commit().await?;
-                return Ok(Outcome::Done);
+                if u64::try_from(store::active_runs(&mut tx, run.id).await?).unwrap_or(u64::MAX)
+                    >= limits.max_active_runs
+                {
+                    // Leave a single plan job queued and wake no later than the queue deadline.
+                    let delay = u64::try_from(seconds_left).unwrap_or(30).min(30);
+                    self.state
+                        .queue
+                        .enqueue(
+                            &mut tx,
+                            job.context(),
+                            NewJob::new(PLAN_KIND, json!({"run": run.id}))
+                                .after(std::time::Duration::from_secs(delay))
+                                .with_policy(limits.plan_policy()),
+                        )
+                        .await?;
+                    job.complete(&mut tx).await?;
+                    tx.commit().await?;
+                    return Ok(Outcome::Done);
+                }
             }
             let kind = store::kind(&mut tx, &run.kind).await?;
             if kind.is_some() {

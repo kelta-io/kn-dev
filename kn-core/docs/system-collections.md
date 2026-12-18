@@ -2764,7 +2764,7 @@ Immutable: `name`.
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the setup pages and the designer show. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the API is for. |
 | `baseUrl` | `STRING` | `base_url` | required, ≤ 2000 chars, pattern `^https://[^/@?#]+(/[^?#]*)?$` | An absolute https URL without userinfo, query or fragment, stored in WHATWG form without a default port or trailing slashes. Its host and port must be an approved host (egressHostNotApproved); an approved host an API names cannot be deleted. |
-| `credential` | `STRING` | `credential` | ≤ 100 chars | The name of the tenant credential of type api-key, basic-auth or bearer-token every call carries; its baseUrl must equal this item's (credentialBindingMismatch). A credential an API names cannot be deleted. Empty: calls carry none. |
+| `credential` | `STRING` | `credential` | ≤ 100 chars | The tenant credential the API carries. The credential's baseUrl (apiBaseUrl for an OAuth 2.0 connector credential) must equal the API's baseUrl. A credential an API names cannot be deleted. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A call's timeout when neither the task nor the operation sets one; at most apis.call.max-timeout-seconds. |
 | `operations` | `JSON` | `operations` | required | The operations, 1 to apis.max-operations with unique keys: method, path template, parameter and body schemas, the response's kept headers and schema, the accepted statuses, idempotency, timeout and retry. |
 

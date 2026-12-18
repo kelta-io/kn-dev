@@ -335,6 +335,137 @@ async fn patch_status(h: &Harness, id: &str, status: &str) -> (StatusCode, Value
     .await
 }
 
+struct WaitingEngine {
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+impl Engine for WaitingEngine {
+    fn digest(&self) -> String {
+        Doubling.digest()
+    }
+
+    fn calculate<'a>(&'a self, input: &'a str, limit: Duration) -> Pin<Box<dyn Future<Output = Verdict> + Send + 'a>> {
+        Box::pin(async move {
+            self.entered.notify_one();
+            self.release.notified().await;
+            Doubling.calculate(input, limit).await
+        })
+    }
+}
+
+struct WaitingEngines(Arc<WaitingEngine>);
+
+impl Engines for WaitingEngines {
+    fn engine<'a>(
+        &'a self,
+        _: kn_db::TenantId,
+        _: &'a Value,
+        _: Option<&'a Value>,
+    ) -> Pin<Box<dyn Future<Output = Option<Arc<dyn Engine>>> + Send + 'a>> {
+        Box::pin(async { Some(self.0.clone() as Arc<dyn Engine>) })
+    }
+}
+
+/// R18, R21 and R26: cancel while the calculator is outside its transaction, after a second
+/// plan has hit the active cap. The expired queued run still fails when it wakes with capacity.
+#[sqlx::test(migrations = false)]
+async fn cancellation_discards_in_flight_results_and_an_expired_plan_stays_expired(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let engine = Arc::new(WaitingEngine {
+        entered: Default::default(),
+        release: Default::default(),
+    });
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(WaitingEngines(engine.clone())));
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[
+            ("calc.max-active-runs", "1"),
+            ("calc.queue-timeout-minutes", "1"),
+            ("calc.subject-timeout-ms", "25000"),
+        ],
+    )
+    .await;
+    setup(&h, 1).await;
+
+    let (status, first) = create_run(&h, "in-flight", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let first = resource_id(&first);
+    tokio::time::timeout(Duration::from_secs(15), engine.entered.notified())
+        .await
+        .unwrap();
+    assert_eq!(run_row(&h, &first).await["status"], "CALCULATING");
+
+    let (status, second) = create_run(&h, "queued", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    let second = resource_id(&second);
+    let mut db = h.tdb.admin().await;
+    let queued = crate::testing::parse_any(&second).expect("calculation run wire id");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let delayed: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM job_queue WHERE tenant_id = $1 AND kind = 'core.calculation.plan' \
+                 AND payload->>'run' = $2 AND run_at > now() AND lease IS NULL AND attempts = 0)",
+            )
+            .bind(h.b.uuid())
+            .bind(queued.to_string())
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+            if delayed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(run_row(&h, &second).await["status"], "QUEUED");
+
+    for _ in 0..2 {
+        let (status, body) = patch_status(&h, &first, "CANCELLED").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(attributes(&body)["status"], "CANCELLED");
+    }
+    engine.release.notify_one();
+    sqlx::query(
+        "UPDATE calculation_run SET queued_at = now() - interval '61 seconds' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(h.b.uuid())
+    .bind(queued)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE job_queue SET run_at = now() WHERE tenant_id = $1 AND kind = 'core.calculation.plan' AND payload->>'run' = $2")
+        .bind(h.b.uuid()).bind(queued.to_string()).execute(&mut db).await.unwrap();
+    let expired = settled(&h, &second, "FAILED").await;
+    assert_eq!(expired["errorCode"], "QUEUE_TIMEOUT", "{expired}");
+
+    let chunk = crate::testing::parse_any(&first)
+        .expect("calculation run wire id")
+        .to_string();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let pending: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM job_queue WHERE tenant_id = $1 AND kind = 'core.calculation.chunk' AND payload->>'run' = $2)",
+            ).bind(h.b.uuid()).bind(&chunk).fetch_one(&mut db).await.unwrap();
+            if !pending { break; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.unwrap();
+    let (status, subjects) = h
+        .get(&api_path(&h.b, &format!("{RUNS}/{first}/subjects")), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{subjects}");
+    assert_eq!(subjects["data"][0]["attributes"]["status"], "PENDING", "{subjects}");
+    let (status, scores) = h.get(&api_path(&h.b, "scores"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{scores}");
+    assert_eq!(scores["data"], json!([]), "{scores}");
+}
+
 /// R15: a new version replaces a run still `CALCULATED`: the old one is cancelled as superseded.
 #[sqlx::test(migrations = false)]
 async fn a_new_version_supersedes_a_calculated_run(pool: PgPoolOptions, connect: PgConnectOptions) {
