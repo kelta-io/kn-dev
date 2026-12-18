@@ -986,6 +986,8 @@ lifecycles on AnyUpdate: lifecycles.field
 lifecycles on AnyUpdate: lifecycles.name
 lifecycles on AnyUpdate: lifecycles.transitions
 lifecycles on AnyUpdate: permissions.name
+lifecycles on Delete: lifecycles.active
+lifecycles on Delete: lifecycles.collection
 lifecycles on Delete: lifecycles.name
 retention-policies on write collectionId: collections.name
 retention-policies on write collectionId: retention-policies.collectionId

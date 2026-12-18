@@ -2107,6 +2107,11 @@ impl Pipeline {
             None,
             &mut body,
             session.now(),
+            crate::defined_write::EncryptedWrite {
+                values: &mut protected,
+                keys: self.field_keys.as_deref(),
+                record: None,
+            },
         )
         .await
         .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
@@ -2410,6 +2415,11 @@ impl Pipeline {
             Some(&before),
             &mut body,
             session.now(),
+            crate::defined_write::EncryptedWrite {
+                values: &mut protected,
+                keys: self.field_keys.as_deref(),
+                record: Some(id),
+            },
         )
         .await
         .map_err(|e| self.redacted(request, collection, Write::Update, e))?;

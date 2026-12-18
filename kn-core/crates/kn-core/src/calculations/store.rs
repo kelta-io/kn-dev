@@ -35,6 +35,7 @@ pub(crate) struct Run {
     pub(crate) subjects: Value,
     pub(crate) failure_policy: Value,
     pub(crate) status: String,
+    pub(crate) review_stage: Option<String>,
     pub(crate) snapshot_id: Option<Uuid>,
     pub(crate) engine: Option<Value>,
     pub(crate) subjects_total: i32,
@@ -54,11 +55,31 @@ pub(crate) struct Run {
     pub(crate) verifies_id: Option<Uuid>,
 }
 
+impl Run {
+    pub(crate) fn stage(&self) -> &str {
+        if self.status == "CALCULATED" {
+            self.review_stage.as_deref().unwrap_or(&self.status)
+        } else {
+            &self.status
+        }
+    }
+}
+
+pub(crate) async fn set_review_stage(tx: &mut TenantTx<'_>, run: Uuid, stage: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE calculation_run SET review_stage = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(run)
+        .bind(stage)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
 /// The columns of a run row; a macro so a statement is one literal.
 macro_rules! run_columns {
     () => {
         "id, org_node_id, kind, key, version, mode, to_char(as_of, 'YYYY-MM-DD') AS as_of, params, subjects, \
-         failure_policy, status, snapshot_id, engine, subjects_total, subjects_skipped, subjects_succeeded, \
+         failure_policy, status, review_stage, snapshot_id, engine, subjects_total, subjects_skipped, subjects_succeeded, \
          subjects_failed, subjects_matched, subjects_differ, subjects_missing, chunks_total, chunks_done, \
          result_records, error_code, reason, owner_id, supersedes_id, verifies_id"
     };
@@ -77,6 +98,7 @@ fn run(row: &sqlx::postgres::PgRow) -> Result<Run, sqlx::Error> {
         subjects: row.try_get("subjects")?,
         failure_policy: row.try_get("failure_policy")?,
         status: row.try_get("status")?,
+        review_stage: row.try_get("review_stage")?,
         snapshot_id: row.try_get("snapshot_id")?,
         engine: row.try_get("engine")?,
         subjects_total: row.try_get("subjects_total")?,
@@ -563,7 +585,7 @@ pub(crate) async fn list_runs(
         run_columns!(),
         ", (EXTRACT(EPOCH FROM queued_at) * 1000000)::bigint AS queued_micros FROM calculation_run \
          WHERE tenant_id = $1 AND ($2::text IS NULL OR kind = $2) AND ($3::text IS NULL OR key = $3) \
-         AND ($4::text IS NULL OR status = $4) AND ($5::text IS NULL OR mode = $5) \
+         AND ($4::text IS NULL OR (CASE WHEN status = 'CALCULATED' THEN COALESCE(review_stage, status) ELSE status END) = $4) AND ($5::text IS NULL OR mode = $5) \
          AND ($6::bigint IS NULL OR (queued_at, id) < (to_timestamp($6::double precision / 1000000), $7)) \
          ORDER BY queued_at DESC, id DESC LIMIT $8"
     ))

@@ -73,6 +73,7 @@ with it. On a machine that is not x86-64 Linux, set `WASI_SDK` to wasi-sdk 34.0 
 
 ```
 kn:extension/types@1.0.0         kn:extension/log@1.0.0              kn:extension/records@1.0.0
+kn:extension/write-context@1.0.0
 wasi:cli/environment@0.2.12      wasi:cli/exit@0.2.12                wasi:cli/stdin@0.2.12
 wasi:cli/stdout@0.2.12           wasi:cli/stderr@0.2.12              wasi:cli/terminal-input@0.2.12
 wasi:cli/terminal-output@0.2.12  wasi:cli/terminal-stdin@0.2.12      wasi:cli/terminal-stdout@0.2.12

@@ -70,6 +70,26 @@ pub trait StepTool: Send + Sync {
     /// What the call needs before the step's transaction opens. It holds no transaction, so the
     /// engine drops the future at the task's timeout.
     fn prepare<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Box<dyn Prepared + 'a>, FlowError>>;
+
+    /// The resource a successful call is waiting for. Its id is persisted with the step.
+    fn wait_for(&self, _output: &Value) -> Option<Uuid> {
+        None
+    }
+
+    /// Check a parked call in the original run's tenant and node. A pending answer schedules
+    /// another job, with no worker held between checks.
+    fn settled<'a, 'db>(
+        &'a self,
+        _tx: &'a mut TenantTx<'db>,
+        _target: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Result<Value, FlowError>>, sqlx::Error>> {
+        Box::pin(async {
+            Ok(Some(Err(FlowError::new(
+                crate::errors::TASK_FAILED,
+                "This tool cannot resume a wait",
+            ))))
+        })
+    }
 }
 
 /// A [`StepTool`]'s call, prepared.

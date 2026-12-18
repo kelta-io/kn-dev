@@ -263,14 +263,19 @@ impl ReadScope {
     /// `record` (field name to stored value) without the defined keys the caller may not read
     /// (kn-dev spec p10/11 R25, R32): the object keeps its `set`.
     pub fn omit_denied(&self, record: &mut serde_json::Map<String, serde_json::Value>) {
-        for (field, keys) in &self.denied {
-            if let Some(values) = record
-                .get_mut(field)
-                .and_then(|v| v.get_mut("values"))
-                .and_then(serde_json::Value::as_object_mut)
-            {
-                values.retain(|key, _| !keys.contains(key));
+        for field in self.denied.keys() {
+            if let Some(value) = record.get_mut(field) {
+                self.omit_denied_value(field, value);
             }
+        }
+    }
+
+    /// Remove the unreadable keys of a single defined value, leaving its pin.
+    pub fn omit_denied_value(&self, field: &str, value: &mut serde_json::Value) {
+        if let Some(keys) = self.denied_keys(field)
+            && let Some(values) = value.get_mut("values").and_then(serde_json::Value::as_object_mut)
+        {
+            values.retain(|key, _| !keys.contains(key));
         }
     }
 

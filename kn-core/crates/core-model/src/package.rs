@@ -515,6 +515,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/lifecycles.json"),
     ),
     (
+        "records/lifecycles.json",
+        include_str!("../../../metadata/system/records/lifecycles.json"),
+    ),
+    (
         "collections/record-transitions.json",
         include_str!("../../../metadata/system/collections/record-transitions.json"),
     ),

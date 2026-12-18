@@ -1,0 +1,118 @@
+{
+  "collection": "lifecycles",
+  "records": [
+    {
+      "name": "calculation-stages",
+      "displayName": "Calculation stages",
+      "description": "Engine stages and the close transition of a calculation run.",
+      "active": true,
+      "collection": "calculation-runs",
+      "field": "status",
+      "initialState": "QUEUED",
+      "states": [
+        {
+          "name": "QUEUED",
+          "final": false
+        },
+        {
+          "name": "PLANNING",
+          "final": false
+        },
+        {
+          "name": "CALCULATING",
+          "final": false
+        },
+        {
+          "name": "CALCULATED",
+          "final": false
+        },
+        {
+          "name": "CLOSED",
+          "final": true
+        },
+        {
+          "name": "FAILED",
+          "final": true
+        },
+        {
+          "name": "CANCELLED",
+          "final": true
+        }
+      ],
+      "transitions": [
+        {
+          "name": "plan",
+          "displayName": "Plan",
+          "from": [
+            "QUEUED"
+          ],
+          "to": "PLANNING"
+        },
+        {
+          "name": "calculate",
+          "displayName": "Calculate",
+          "from": [
+            "PLANNING"
+          ],
+          "to": "CALCULATING"
+        },
+        {
+          "name": "complete",
+          "displayName": "Complete",
+          "from": [
+            "CALCULATING"
+          ],
+          "to": "CALCULATED"
+        },
+        {
+          "name": "close",
+          "displayName": "Close",
+          "from": [
+            "CALCULATED"
+          ],
+          "to": "CLOSED"
+        },
+        {
+          "name": "fail-queued",
+          "displayName": "Fail queued",
+          "from": [
+            "QUEUED"
+          ],
+          "to": "FAILED"
+        },
+        {
+          "name": "fail-planning",
+          "displayName": "Fail planning",
+          "from": [
+            "PLANNING"
+          ],
+          "to": "FAILED"
+        },
+        {
+          "name": "fail-calculating",
+          "displayName": "Fail calculating",
+          "from": [
+            "CALCULATING"
+          ],
+          "to": "FAILED"
+        },
+        {
+          "name": "cancel-queued",
+          "displayName": "Cancel queued",
+          "from": [
+            "QUEUED"
+          ],
+          "to": "CANCELLED"
+        },
+        {
+          "name": "cancel-calculating",
+          "displayName": "Cancel calculating",
+          "from": [
+            "CALCULATING"
+          ],
+          "to": "CANCELLED"
+        }
+      ]
+    }
+  ]
+}

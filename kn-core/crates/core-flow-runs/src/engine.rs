@@ -82,6 +82,8 @@ enum Wake {
     Signal(Uuid, Uuid),
     /// The module completed the task the wait is for (kn-dev spec p4/04 C12).
     Task(Uuid),
+    /// A step tool is checking whether its persisted target has settled.
+    StepWait(Uuid),
     /// The run passed its deadline.
     Deadline,
 }
@@ -104,6 +106,8 @@ fn parse(payload: &Value) -> Option<(Uuid, Wake)> {
             Wake::Resume(wait)
         } else if payload.get("task").and_then(Value::as_bool) == Some(true) {
             Wake::Task(wait)
+        } else if payload.get("stepWait").and_then(Value::as_bool) == Some(true) {
+            Wake::StepWait(wait)
         } else if let Some(signal) = uuid_at(payload, "signal") {
             Wake::Signal(wait, signal)
         } else {
@@ -490,6 +494,7 @@ impl Inner {
             }
             // Kn-dev spec p4/04 C12, C13: the module completed the task, or its deadline came. A
             // completion wins over the deadline, as a delivered signal does.
+            Wake::StepWait(wait) if awaits(&run, wait) => self.check_step_wait(&mut tx, run, limits).await?,
             Wake::Task(wait) if awaits(&run, wait) => self.task_ended(&mut tx, run, limits, false).await?,
             Wake::WaitTimeout(wait)
                 if awaits(&run, wait) && module_tasks::awaited_task(run.awaiting.as_ref()).is_some() =>
@@ -511,7 +516,8 @@ impl Inner {
             | Wake::WaitTimeout(_)
             | Wake::Resume(_)
             | Wake::Signal(..)
-            | Wake::Task(_) => {}
+            | Wake::Task(_)
+            | Wake::StepWait(_) => {}
         }
         self.done(job, tx).await
     }
@@ -1263,6 +1269,11 @@ impl Inner {
                 return self.done(job, tx).await;
             }
         };
+        if let Some(target) = call.tool.wait_for(&answer.output) {
+            tx.release_savepoint(savepoint).await?;
+            self.park_step_wait(&mut tx, &ctx, target).await?;
+            return self.done_with(job, tx, answer.pending).await;
+        }
         let action = interpret::complete(&ctx.state, &ctx.raw, answer.output, &ctx.limits.state);
         let pending = if matches!(action, Action::Error(_) | Action::Fail(_)) {
             // C7: a result the step cannot keep (`States.ResultTooLarge`) takes its write along.
@@ -1274,6 +1285,70 @@ impl Inner {
         };
         self.act(&mut tx, &ctx, action).await?;
         self.done_with(job, tx, pending).await
+    }
+
+    async fn park_step_wait(&self, tx: &mut TenantTx<'_>, ctx: &Ctx, target: Uuid) -> Result<(), JobError> {
+        let wait = Uuid::now_v7();
+        let awaiting = json!({"id": wait, "kind": "step-tool", "sequence": ctx.sequence, "target": target});
+        let waiting = json!({"state": ctx.name, "step": ctx.step_id});
+        store::park(
+            tx,
+            ctx.run.id,
+            Parked {
+                current: &ctx.name,
+                state: &ctx.raw,
+                attempt: ctx.run.attempt,
+                awaiting: &awaiting,
+                waiting: &waiting,
+                step_id: ctx.step_id,
+            },
+        )
+        .await?;
+        self.log(tx, ctx, Logged::open("WAITING")).await?;
+        self.enqueue_step_wait(tx, &ctx.run, wait).await
+    }
+
+    async fn enqueue_step_wait(&self, tx: &mut TenantTx<'_>, run: &Run, wait: Uuid) -> Result<(), JobError> {
+        let job = step_job(
+            json!({"runId": run.id, "wait": wait, "stepWait": true}),
+            Duration::from_secs(1),
+            Duration::from_secs(60),
+        );
+        enqueue_for(&self.queue, tx, run, job).await?;
+        Ok(())
+    }
+
+    async fn check_step_wait(&self, tx: &mut TenantTx<'_>, run: Run, limits: RunLimits) -> Result<(), JobError> {
+        let Some(awaiting) = run.awaiting.as_ref().filter(|value| value["kind"] == "step-tool") else {
+            return Ok(());
+        };
+        let Some((wait, target)) = uuid_at(awaiting, "id").zip(uuid_at(awaiting, "target")) else {
+            return Ok(());
+        };
+        let sequence = awaited_sequence(&run);
+        let Some(ctx) = self.ctx(tx, run, sequence, limits).await? else {
+            return Ok(());
+        };
+        let tool = ctx
+            .state
+            .get("tool")
+            .and_then(Value::as_str)
+            .and_then(|key| self.tools.get_step(key));
+        let settled = match tool {
+            Some(tool) => tool.settled(tx, target).await?,
+            None => Some(Err(FlowError::new(
+                errors::TASK_FAILED,
+                "The waiting tool is unavailable",
+            ))),
+        };
+        match settled {
+            None => self.enqueue_step_wait(tx, &ctx.run, wait).await,
+            Some(Err(error)) => self.route(tx, &ctx, error).await,
+            Some(Ok(output)) => {
+                let action = interpret::complete(&ctx.state, &ctx.raw, output, &ctx.limits.state);
+                self.act(tx, &ctx, action).await
+            }
+        }
     }
 
     /// Ends a step tool's step whose call failed with `error`, or was never made: nothing it

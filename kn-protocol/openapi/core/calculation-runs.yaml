@@ -322,7 +322,7 @@ components:
               type: object
               additionalProperties: false
               properties:
-                status: { enum: [CANCELLED, CLOSED] }
+                status: { type: string, minLength: 1, maxLength: 50, description: "CANCELLED, CLOSED, or a configured review stage." }
                 reason: { type: string }
     retry:
       type: object

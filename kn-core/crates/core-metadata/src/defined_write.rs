@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use core_protection::{FieldKeys, Owner, Plain};
 use kn_settings::Settings;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -16,6 +17,7 @@ use uuid::Uuid;
 use crate::defined::{self, Candidate, FieldConfig, Item};
 use crate::error::{FieldError, WriteError};
 use crate::pipeline::Request;
+use crate::protection::{self, Protected};
 use crate::store::{Record, Tx};
 use crate::{Actor, defined_sets};
 use core_model::{Collection, Field};
@@ -207,11 +209,45 @@ fn uuid_of(value: &str) -> Option<Uuid> {
     Uuid::parse_str(value).ok()
 }
 
+/// The encrypted portion of the write, kept outside the record seen by hooks.
+pub(crate) struct EncryptedWrite<'a> {
+    pub(crate) values: &'a mut Protected,
+    pub(crate) keys: Option<&'a FieldKeys>,
+    pub(crate) record: Option<Uuid>,
+}
+
+async fn previous_value(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    field: &Field,
+    id: Uuid,
+    keys: Option<&FieldKeys>,
+) -> Result<Option<Plain>, WriteError> {
+    let Some(envelope) = crate::store::envelope(tx, collection, id, field).await? else {
+        return Ok(None);
+    };
+    let keys = keys.ok_or_else(|| WriteError::Internal("a protected write needs the field keys".into()))?;
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("a protected write needs a tenant".into()))?;
+    let slot = protection::slot(tenant.as_uuid(), collection, id, field)
+        .ok_or_else(|| WriteError::Internal("a protected defined value needs a slot".into()))?;
+    let unavailable = |_| WriteError::Unavailable {
+        code: "KEY_UNAVAILABLE",
+        detail: "The previous encrypted definition values could not be opened; nothing was written".to_owned(),
+        retry_after_secs: 5,
+    };
+    keys.ensure_envelope(Owner::Tenant(tenant.as_uuid()), &envelope)
+        .await
+        .map_err(unavailable)?;
+    keys.open(&slot, &envelope).map(Some).map_err(unavailable)
+}
+
 /// The stage: resolves, pins and judges every `DEFINED_VALUES` field `body` writes (and, on a
 /// change of selector input, every one that depends on it). `before` is the stored record of an
 /// update. Replaces each field's value in `body` with the stored form.
 #[allow(clippy::too_many_arguments)]
-pub async fn stage(
+pub(crate) async fn stage(
     registry: &core_model::SystemCollectionRegistry,
     settings: Option<&Settings>,
     tx: &mut Tx<'_, '_>,
@@ -220,6 +256,7 @@ pub async fn stage(
     before: Option<&Record>,
     body: &mut Record,
     now: jiff::Timestamp,
+    encrypted: EncryptedWrite<'_>,
 ) -> Result<(), WriteError> {
     let defined: Vec<&Field> = fields(collection).collect();
     if defined.is_empty() {
@@ -243,14 +280,31 @@ pub async fn stage(
                 )));
             }
         };
-        let stored_value = before.and_then(|b| b.get(&name)).filter(|v| !v.is_null());
         let changed = request.is_revalidating()
             || match before {
                 None => true,
                 Some(b) => inputs_changed(&config, b, body),
             };
+        let (previous, supplied) = if field.spec.encrypted {
+            let supplied = encrypted.values.value(&name);
+            let previous = match encrypted.record {
+                Some(id) if changed || supplied.is_some_and(|value| !value.is_null()) => {
+                    previous_value(tx, collection, field, id, encrypted.keys).await?
+                }
+                _ => None,
+            };
+            (previous, supplied)
+        } else {
+            (None, body.get(&name))
+        };
+        let stored_value = if field.spec.encrypted {
+            previous.as_ref().map(core_protection::Plain::expose)
+        } else {
+            before.and_then(|record| record.get(&name))
+        }
+        .filter(|value| !value.is_null());
         // The value this write is judged on: the submitted one, else (a changed input) the stored.
-        let submitted = match body.get(&name) {
+        let submitted = match supplied {
             Some(v) => Some(v.clone()),
             None if changed && before.is_some() => stored_value.cloned(),
             None => None,
@@ -307,9 +361,16 @@ pub async fn stage(
             )
             .await?
         };
+        let mut write = |value| {
+            if field.spec.encrypted {
+                encrypted.values.replace(name.clone(), value);
+            } else {
+                body.insert(name.clone(), value);
+            }
+        };
         let Some(set) = set else {
             if values.is_empty() && !field.required {
-                body.insert(name, Value::Null);
+                write(Value::Null);
             } else {
                 errors.push(FieldError::new(
                     &at(""),
@@ -369,7 +430,7 @@ pub async fn stage(
             before.is_none(),
         );
         if judged.errors.is_empty() {
-            body.insert(name, defined::join(Some(&set), judged.values));
+            write(defined::join(Some(&set), judged.values));
         } else {
             errors.extend(judged.errors);
         }

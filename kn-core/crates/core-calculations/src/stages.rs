@@ -54,6 +54,36 @@ pub fn problems(stages: &[&str], transitions: &[(&str, &str)]) -> Vec<String> {
     found
 }
 
+/// Validate the configured calculation lifecycle, including the review path between calculated and closed.
+#[must_use]
+pub fn review_problems(stages: &[&str], transitions: &[(&str, &str)]) -> Vec<String> {
+    let mut found = problems(stages, transitions);
+    for (from, to) in TRANSITIONS.into_iter().filter(|pair| *pair != ("CALCULATED", "CLOSED")) {
+        if !transitions.contains(&(from, to)) {
+            found.push(format!("the engine transition {from} to {to} is missing"));
+        }
+    }
+    for (from, to) in transitions {
+        let review = (*from == "CALCULATED" || !engine_owned(from)) && (*to == "CLOSED" || !engine_owned(to));
+        if !review && !TRANSITIONS.contains(&(*from, *to)) {
+            found.push(format!(
+                "a tenant transition cannot replace the engine transition {from} to {to}"
+            ));
+        }
+    }
+    if !reaches(stages, transitions, "CALCULATED", "CLOSED") {
+        found.push("CLOSED must be reachable from CALCULATED".to_owned());
+    }
+    for stage in stages.iter().copied().filter(|stage| !engine_owned(stage)) {
+        if !reaches(stages, transitions, "CALCULATED", stage) || !reaches(stages, transitions, stage, "CLOSED") {
+            found.push(format!(
+                "the review stage {stage} must be between CALCULATED and CLOSED"
+            ));
+        }
+    }
+    found
+}
+
 /// Whether a tenant's stages and transitions leave the engine's path intact: the engine's
 /// transitions are present, or each is replaced by a path through the tenant's own stages
 /// between `CALCULATED` and `CLOSED`.

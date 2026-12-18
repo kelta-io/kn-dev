@@ -158,7 +158,7 @@ fn resource(state: &Calculations, slug: &str, run: &Run, current: bool) -> Value
             "params": run.params,
             "subjects": run.subjects,
             "failurePolicy": run.failure_policy,
-            "status": run.status,
+            "status": run.stage(),
             "engine": run.engine,
             "subjectsTotal": run.subjects_total,
             "subjectsSkipped": run.subjects_skipped,
@@ -460,14 +460,89 @@ pub(crate) async fn get(
     })
 }
 
+/// Run review uses lifecycle permissions and guards without giving the generic record writer
+/// access to engine-owned status transitions.
+async fn admit_review_stage(
+    state: &Calculations,
+    tx: &mut TenantTx<'_>,
+    caller: &RecordCaller,
+    run: &Run,
+    to: &str,
+    reason: Option<&str>,
+) -> Result<(), ApiError> {
+    use core_metadata::lifecycles::{TRANSITION_NOT_ALLOWED, host_guard, lock_calculation_stages};
+    lock_calculation_stages(tx).await.map_err(ApiError::from)?;
+    let entries = core_storage::definition::stored_lifecycles(tx, CALCULATION_RUNS)
+        .await
+        .map_err(|error| ApiError::internal(&error))?;
+    let Some(lifecycle) = entries.first() else {
+        return if to == "CLOSED" && run.stage() == "CALCULATED" {
+            Ok(())
+        } else {
+            Err(invalid("status", "enum", "no calculation review stage applies"))
+        };
+    };
+    let transition = lifecycle
+        .transitions
+        .iter()
+        .find(|entry| entry.to == to && entry.from.iter().any(|from| from == run.stage()))
+        .ok_or_else(|| {
+            error(
+                StatusCode::CONFLICT,
+                TRANSITION_NOT_ALLOWED,
+                "The requested stage does not follow the run's current stage",
+                &[],
+            )
+        })?;
+    if transition.approval_only
+        || transition
+            .permission
+            .as_deref()
+            .is_some_and(|p| !state.records.gate().holds(caller, p))
+    {
+        return Err(ApiError::forbidden("transition", CALCULATION_RUNS));
+    }
+    match (transition.reason, reason) {
+        (core_model::Need::Required, None) => return Err(invalid("reason", "required", "a reason is required")),
+        (core_model::Need::None, Some(_)) if to != "CLOSED" => {
+            return Err(invalid("reason", "unknownAttribute", "this transition takes no reason"));
+        }
+        _ => {}
+    }
+    let resolved = state
+        .records
+        .engine()
+        .resolve(tx, CALCULATION_RUNS, core_query::Fresh::Registry)
+        .await?;
+    let mut resource = resource(state, "", run, false);
+    let before = resource["attributes"].take().as_object().cloned().unwrap_or_default();
+    let mut after = before.clone();
+    after.insert("status".to_owned(), json!(to));
+    if let Some(reason) = reason {
+        after.insert("reason".to_owned(), json!(reason));
+    }
+    host_guard(
+        state.records.settings(),
+        tx.tenant(),
+        &resolved.collection,
+        lifecycle,
+        transition,
+        &before,
+        &after,
+    )
+    .await
+    .map_err(ApiError::from)
+}
+
 /// R21, R25: closes `run` (locked, in `tx`): `CALCULATED` with nothing pending and the failure
 /// policy met, else `409`. The run route and the flow tool `calculation.close` share it.
 pub(crate) async fn close_in(
     state: &Calculations,
     tx: &mut TenantTx<'_>,
-    actor: &core_metadata::Actor,
+    attribution: (&RecordCaller, &core_metadata::Actor),
     correlation: &str,
     run: &Run,
+    reason: Option<&str>,
 ) -> Result<kn_outbox::PendingReceipt, ApiError> {
     if run.status == "CLOSED" {
         return Err(error(
@@ -490,7 +565,9 @@ pub(crate) async fn close_in(
             &[("pending", json!(pending)), ("failed", json!(run.subjects_failed))],
         ));
     }
-    store::finish_run(tx, run.id, "CLOSED", None)
+    let (caller, actor) = attribution;
+    admit_review_stage(state, tx, caller, run, "CLOSED", reason).await?;
+    store::finish_run(tx, run.id, "CLOSED", reason)
         .await
         .map_err(|e| ApiError::internal(&e))?;
     super::audit::record(
@@ -579,7 +656,7 @@ pub(crate) async fn subjects(
     })
 }
 
-/// `PATCH /{slug}/api/calculation-runs/{id}`: `status` `CANCELLED` or `CLOSED` only (R13, R21, R25).
+/// Move a calculation to a review stage, cancel it, or close it (R8, R13, R21, R25).
 pub(crate) async fn patch(
     State(state): State<Calculations>,
     request_id: RequestId,
@@ -612,8 +689,8 @@ pub(crate) async fn patch(
             }
         }
         let want = match attributes.get("status").and_then(Value::as_str) {
-            Some(s @ ("CANCELLED" | "CLOSED")) => s.to_owned(),
-            Some(_) | None => return Err(invalid("status", "enum", "status is CANCELLED or CLOSED")),
+            Some(status) if !status.is_empty() && status.len() <= 50 => status.to_owned(),
+            _ => return Err(invalid("status", "enum", "status names a calculation stage")),
         };
         let reason = attributes.get("reason").and_then(Value::as_str).map(str::to_owned);
         let seen = visible(&state, &mut opened, &id).await?;
@@ -667,8 +744,31 @@ pub(crate) async fn patch(
                     )
                 }
             }
+        } else if want == "CLOSED" {
+            Some(
+                close_in(
+                    &state,
+                    &mut opened.tx,
+                    (&opened.caller, &actor),
+                    request_id.as_str(),
+                    &run,
+                    reason.as_deref(),
+                )
+                .await?,
+            )
         } else {
-            Some(close_in(&state, &mut opened.tx, &actor, request_id.as_str(), &run).await?)
+            if core_calculations::stages::engine_owned(&want) || run.status != "CALCULATED" || run.mode != "CALCULATE" {
+                return Err(invalid(
+                    "status",
+                    "enum",
+                    "the requested calculation stage is engine-owned or unavailable",
+                ));
+            }
+            admit_review_stage(&state, &mut opened.tx, &opened.caller, &run, &want, reason.as_deref()).await?;
+            store::set_review_stage(&mut opened.tx, run.id, &want)
+                .await
+                .map_err(|error| ApiError::internal(&error))?;
+            None
         };
         let after = store::get_run(&mut opened.tx, run.id)
             .await

@@ -551,6 +551,25 @@ pub async fn find(
     row.map(|r| to_record(collection, &r)).transpose()
 }
 
+/// The ciphertext of one encrypted field on the record already locked by its writer.
+pub(crate) async fn envelope(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    id: Uuid,
+    field: &Field,
+) -> Result<Option<Vec<u8>>, WriteError> {
+    let mut query = QueryBuilder::new(format!(
+        "SELECT t.{} FROM {} AS t",
+        quote(&field.column),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut query, tx, collection)?;
+    query.push(" AND t.\"id\" = ");
+    query.push_bind(id);
+    let envelope: Option<Option<Vec<u8>>> = on_conn!(tx, |conn| query.build_query_scalar().fetch_optional(conn).await)?;
+    Ok(envelope.flatten())
+}
+
 /// Whether each of `fields` (encrypted fields of `collection`) holds a value on record `id`, by
 /// name: only whether the column is `NULL`, which the database knows without the key, so no
 /// ciphertext leaves it (kn-dev spec p8/13 R12). A missing record reads as none filled.

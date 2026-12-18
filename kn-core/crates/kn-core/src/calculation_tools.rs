@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use core_api::ApiError;
+use core_api::{ApiError, Gate as _};
 use core_authz::records::Identity;
 use core_flow_runs::errors::{self, FlowError};
 use core_flow_runs::{Prepared, StepAnswer, StepTool, ToolCall};
@@ -73,6 +73,43 @@ struct Ready {
 }
 
 impl StepTool for CalcTool {
+    fn wait_for(&self, output: &Value) -> Option<Uuid> {
+        if self.close {
+            return None;
+        }
+        output
+            .get("run")
+            .and_then(Value::as_str)
+            .and_then(core_api::body::stored_uuid)
+    }
+
+    fn settled<'a, 'db>(
+        &'a self,
+        tx: &'a mut TenantTx<'db>,
+        target: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Result<Value, FlowError>>, sqlx::Error>> {
+        Box::pin(async move {
+            let Some(run) = store::get_run(tx, target).await? else {
+                return Ok(Some(Err(FlowError::new(
+                    NOT_FOUND,
+                    "The calculation run is unavailable",
+                ))));
+            };
+            Ok(match run.status.as_str() {
+                "CALCULATED" | "CLOSED" => Some(Ok(output(&self.state, &run))),
+                "FAILED" => Some(Err(FlowError::new(
+                    "Calculation.Failed",
+                    run.error_code.unwrap_or_else(|| "CALCULATION_FAILED".to_owned()),
+                ))),
+                "CANCELLED" => Some(Err(FlowError::new(
+                    "Calculation.Cancelled",
+                    run.reason.unwrap_or_else(|| "The calculation was cancelled".to_owned()),
+                ))),
+                _ => None,
+            })
+        })
+    }
+
     fn prepare<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Box<dyn Prepared + 'a>, FlowError>> {
         async move {
             let unavailable =
@@ -106,6 +143,15 @@ impl StepTool for CalcTool {
         }
         .boxed()
     }
+}
+
+fn output(state: &Calculations, run: &store::Run) -> Value {
+    json!({
+        "run": state.records.wire_id(crate::calculations::CALCULATION_RUNS, run.id),
+        "version": run.version, "status": run.status,
+        "subjectsTotal": run.subjects_total, "subjectsSucceeded": run.subjects_succeeded,
+        "subjectsFailed": run.subjects_failed,
+    })
 }
 
 impl Ready {
@@ -177,11 +223,7 @@ impl Ready {
         .await
         .map_err(|e| refusal(&e))?;
         Ok(StepAnswer {
-            output: json!({
-                "run": run.id.to_string(), "version": run.version, "status": run.status,
-                "subjectsTotal": run.subjects_total, "subjectsSucceeded": run.subjects_succeeded,
-                "subjectsFailed": run.subjects_failed,
-            }),
+            output: output(&self.state, &run),
             pending: vec![receipt],
         })
     }
@@ -207,9 +249,23 @@ impl Ready {
             .map_err(internal)?
             .ok_or_else(|| FlowError::new(NOT_FOUND, "no such calculation run"))?;
         let actor = self.actor(tx);
-        let receipt = routes::close_in(&self.state, tx, &actor, &self.correlation.to_string(), &run)
+        let caller = self
+            .state
+            .records
+            .gate()
+            .caller(&self.identity, tx)
             .await
             .map_err(|e| refusal(&e))?;
+        let receipt = routes::close_in(
+            &self.state,
+            tx,
+            (&caller, &actor),
+            &self.correlation.to_string(),
+            &run,
+            None,
+        )
+        .await
+        .map_err(|e| refusal(&e))?;
         Ok(StepAnswer {
             output: json!({"run": run.id.to_string(), "status": "CLOSED"}),
             pending: vec![receipt],

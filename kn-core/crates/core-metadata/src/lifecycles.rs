@@ -814,6 +814,38 @@ impl Stage {
     }
 }
 
+/// Serialize calculation lifecycle edits with run transitions.
+pub async fn lock_calculation_stages(tx: &mut kn_db::TenantTx<'_>) -> Result<(), WriteError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || '/calculation-stages', 0))")
+        .bind(tx.tenant().as_uuid().to_string())
+        .execute(tx.conn())
+        .await
+        .map_err(kn_db::DbError::from)?;
+    Ok(())
+}
+
+/// Enforce a lifecycle guard for a host-owned record whose writer has built its before and after images.
+pub async fn host_guard(
+    settings: &Settings,
+    tenant: TenantId,
+    collection: &Collection,
+    lifecycle: &Lifecycle,
+    transition: &Transition,
+    before: &Record,
+    after: &Record,
+) -> Result<(), WriteError> {
+    if transition.guard.is_none() {
+        return Ok(());
+    }
+    let mut collection = collection.clone();
+    collection.lifecycles = vec![lifecycle.clone()];
+    let key = (lifecycle.name.clone(), transition.name.clone());
+    let evaluated = Stage::new(settings.clone())
+        .evaluate(&collection, Some(tenant), before, after, Some((&key.0, &key.1)))
+        .await?;
+    judge(&lifecycle.name, transition, evaluated.get(&key))
+}
+
 impl LifecycleHook for Stage {
     fn check<'a>(
         &'a self,
@@ -906,7 +938,8 @@ pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
         .validator("global-picklists", OPTIONS_NAME, options)
         .validator(LIFECYCLES, NAME, rules.clone())
         .effect(LIFECYCLES, NAME, rules.clone())
-        .delete_effect(LIFECYCLES, NAME, rules)
+        .delete_effect(LIFECYCLES, NAME, rules.clone())
+        .delete_guard(LIFECYCLES, NAME, rules)
         .effect(LIFECYCLES, AUDIT_NAME, audit.clone())
         .delete_guard(LIFECYCLES, AUDIT_NAME, audit)
         .lifecycle_every(NAME, Arc::new(Stage::new(settings.clone())))
@@ -1007,22 +1040,41 @@ impl ValidatorHook for Rules {
                 return Ok(Vec::new());
             }
             let name = text(after, "collection").unwrap_or_default().to_owned();
-            if context.registry.get(&name).is_some() {
+            let calculation = name == "calculation-runs";
+            if before.and_then(|record| text(record, "collection")) == Some("calculation-runs") && !calculation {
+                return Ok(vec![at("collection", "lifecycleEngineStage", "The calculation lifecycle cannot be moved")]);
+            }
+            if calculation {
+                lock_calculation_stages(tenant_tx(tx)?).await?;
+            }
+            if !calculation && context.registry.get(&name).is_some() {
                 return Ok(vec![at(
                     "collection",
                     SYSTEM_COLLECTION,
                     "Lifecycles apply to user collections only",
                 )]);
             }
-            let Some(mut user) = definition::load_by_name(tenant_tx(tx)?, &name, false).await? else {
-                return Ok(vec![at(
-                    "collection",
-                    "reference",
-                    format!("Collection '{name}' does not exist"),
-                )]);
+            let host = match tx.tenant() {
+                Some(tenant) => context.pipeline.host_data(tenant).await,
+                None => None,
             };
-            let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
-            user.field_types = catalog.entries().cloned().collect();
+            let (resolved, formulas, lifecycles) = if calculation {
+                let collection = context.registry.get(&name)
+                    .ok_or_else(|| WriteError::Internal("calculation runs are not registered".to_owned()))?;
+                let formulas = CollectionFormulas::compile(collection, stored_limits())
+                    .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
+                let lifecycles = definition::stored_lifecycles(tenant_tx(tx)?, &name).await?;
+                (Some(collection.clone()), formulas, lifecycles)
+            } else {
+                let Some(mut user) = definition::load_by_name(tenant_tx(tx)?, &name, false).await? else {
+                    return Ok(vec![at("collection", "reference", format!("Collection '{name}' does not exist"))]);
+                };
+                let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
+                user.field_types = catalog.entries().cloned().collect();
+                let formulas = CollectionFormulas::compile_user_with(&user, context.registry, stored_limits(), host.as_ref())
+                    .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
+                (user.resolve(context.registry).ok(), formulas, user.lifecycles)
+            };
             let view = self
                 .settings
                 .tenant(
@@ -1040,8 +1092,7 @@ impl ValidatorHook for Rules {
             let active = after.get("active").and_then(Value::as_bool).unwrap_or(true);
             if active {
                 let own = text(after, "name");
-                let others: Vec<&Lifecycle> = user
-                    .lifecycles
+                let others: Vec<&Lifecycle> = lifecycles
                     .iter()
                     .filter(|l| Some(l.name.as_str()) != own)
                     .collect();
@@ -1062,19 +1113,12 @@ impl ValidatorHook for Rules {
                     ));
                 }
             }
-            let host = match tx.tenant() {
-                Some(tenant) => context.pipeline.host_data(tenant).await,
-                None => None,
-            };
-            let formulas =
-                CollectionFormulas::compile_user_with(&user, context.registry, stored_limits(), host.as_ref())
-                    .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
-            let resolved = user.resolve(context.registry).ok();
             let options_limits = FormulaOptions::resolve(&self.settings, tx.tenant()).await?.limits;
             let mut errors = Vec::new();
             // R2.
-            let picklist = resolved.as_ref().and_then(|c| c.field(&field_name));
+            let picklist = (!calculation).then(|| resolved.as_ref().and_then(|c| c.field(&field_name))).flatten();
             match picklist {
+                None if calculation && field_name == "status" => {}
                 Some(field)
                     if field.entry.key == "PICKLIST"
                         && !field.spec.system_maintained
@@ -1171,6 +1215,13 @@ impl ValidatorHook for Rules {
                     }
                     for (i, t) in transitions.iter().enumerate() {
                         let pointer = |member: &str| format!("transitions/{i}/{member}");
+                        if calculation && (
+                            t.get("approvalOnly").and_then(Value::as_bool) == Some(true)
+                            || t.get("effectiveDate").and_then(Value::as_str).is_some_and(|need| need != "NONE" && need != "none")
+                        ) {
+                            errors.push(at(&pointer("name"), "lifecycleEngineStage",
+                                "Calculation review transitions accept guards, permissions and reasons"));
+                        }
                         let tname = t.get("name").and_then(Value::as_str).unwrap_or_default();
                         if !seen_names.insert(tname.to_owned()) {
                             return Err(conflict(
@@ -1312,6 +1363,28 @@ impl ValidatorHook for Rules {
                 }
             }
             // R9.
+            if calculation {
+                let names: Vec<&str> = state_names.iter().map(String::as_str).collect();
+                let pairs: Vec<(&str, &str)> = edges.iter()
+                    .flat_map(|(from, to)| from.iter().map(|source| (source.as_str(), to.as_str())))
+                    .collect();
+                errors.extend(core_calculations::stages::review_problems(&names, &pairs).into_iter()
+                    .map(|detail| at("states", "lifecycleEngineStage", detail)));
+                if initial != "QUEUED" || create != ["QUEUED"] {
+                    errors.push(at("initialState", "lifecycleEngineStage", "Calculation runs start in QUEUED"));
+                }
+                let held: Vec<String> = sqlx::query_scalar(
+                    "SELECT DISTINCT review_stage FROM calculation_run WHERE tenant_id = $1 AND status = 'CALCULATED' AND review_stage IS NOT NULL",
+                )
+                .bind(tx.tenant().ok_or_else(|| WriteError::Internal("a lifecycle needs a tenant".to_owned()))?.as_uuid())
+                .fetch_all(tenant_tx(tx)?.conn()).await.map_err(kn_db::DbError::from)?;
+                if state_names.iter().any(|stage| stage.len() > 50) {
+                    errors.push(at("states", "lifecycleEngineStage", "Calculation stage names must fit in 50 characters"));
+                }
+                if held.iter().any(|stage| !active || !state_names.contains(stage)) {
+                    return Err(conflict("IN_USE", "A calculation run is in a review stage".to_owned(), Map::new()));
+                }
+            }
             if errors.is_empty() {
                 let lost = unreachable(&state_names, &initial, &create, &edges);
                 if !lost.is_empty() {
@@ -1563,6 +1636,35 @@ impl EffectHook for Rules {
             Ok(Vec::new())
         }
         .boxed()
+    }
+}
+
+impl DeleteGuard for Rules {
+    fn check<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+        _confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        async move {
+            if text(record, "collection") != Some("calculation-runs") || record.get("active") != Some(&Value::Bool(true)) {
+                return Ok(());
+            }
+            let tx = tenant_tx(tx)?;
+            lock_calculation_stages(tx).await?;
+            let held: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM calculation_run WHERE tenant_id = $1 AND status = 'CALCULATED' AND review_stage IS NOT NULL)",
+            ).bind(tx.tenant().as_uuid()).fetch_one(tx.conn()).await.map_err(kn_db::DbError::from)?;
+            if held {
+                return Err(conflict("IN_USE", "A calculation run is in a review stage".to_owned(), Map::new()));
+            }
+            Ok(())
+        }.boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        StoredRead::each(&Trigger::Delete, LIFECYCLES, &["collection", "active"])
     }
 }
 

@@ -5,13 +5,13 @@ The platform's JavaScript engine: a WebAssembly component of the world
 
 | | |
 |---|---|
-| Source | `kelta-io/kn-sdk-rust`, `crates/kn-js-engine` |
-| Tag | `v0.34.0` |
-| File | the release asset `kn-js-engine.wasm` of that tag, byte for byte |
-| `sha256` | `779d4b46730c26f764555ab21f1eac83e3aced67103033716177cb94ee20e24f` |
+| Source | `kelta-io/kn-dev`, `kn-sdk-rust/crates/kn-js-engine` |
+| Revision | `workspace` |
+| File | built with `kn-sdk-rust/scripts/build-wasm-guests.sh engine` from this workspace |
+| `sha256` | `03dd310f68081c9e5ec25a7b9f8d78c19f50b5187e1731ffbfcda88bf7355a77` |
 
-`kn-js-engine.wasm.sha256` is the release's own digest file. `src/engine.ts` (`ENGINE`) pins the same
-tag and digest and refuses to load a file with another; `test/engine.test.ts` holds the three
+`kn-js-engine.wasm.sha256` holds the build digest. `src/engine.ts` (`ENGINE`) pins the same
+revision and digest and refuses to load a file with another; `test/engine.test.ts` holds the three
 together. The build is reproducible: kn-sdk-rust's `crates/kn-js-engine/BUILD.md` pins its inputs.
 
 ## A new engine

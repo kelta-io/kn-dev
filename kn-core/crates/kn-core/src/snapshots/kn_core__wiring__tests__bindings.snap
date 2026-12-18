@@ -238,6 +238,7 @@ lifecycles validator reference-guard
 lifecycles effect lifecycles
 lifecycles effect lifecycle-audit
 lifecycles delete-guard reference-guard
+lifecycles delete-guard lifecycles
 lifecycles delete-guard lifecycle-audit
 lifecycles delete-effect lifecycles
 list-views validator list-view-rules

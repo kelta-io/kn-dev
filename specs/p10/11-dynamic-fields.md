@@ -312,6 +312,10 @@ only, declared filter keys):
   `kn_db::DdlOp::CreateExpressionIndex` (names `ex_<table>_<column>_<hash>`), planned with the field and found
   by reconcile; adding a `filterKeys` entry to an existing field relies on reconcile to create the index.
   Cursor pages stay `createdAt`/`id` only, so a sort on a key takes number pages.
+- **R37 (encrypted pins).** The defined-values write stage resolves and validates the pin before
+  sealing a protected field. Updates open the previous encrypted value inside that stage to
+  preserve the pin and unreadable keys. Response projection applies the key permissions after
+  opening the field. The hook and formula paths receive only their admitted inputs.
 - **R39 / R40 (re-validation, simplified).** `POST /{slug}/api/defined-value-revalidations`
   (`kn-core::defined_fields::revalidate`) is one bounded synchronous run, not a queued job: attributes
   `collection`, `field`, `dryRun` (default `true`), `after`; up to `defined-fields.revalidate.batch`

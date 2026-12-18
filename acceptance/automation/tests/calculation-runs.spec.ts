@@ -9,6 +9,7 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { admin, call, expectError, member, need, resourceOf, resourcesOf, RUN_WAIT_MS, show, tenantB, uniqueName, until } from '../support/api';
+import { createFlow, deleteFlow, finishedRun, launched, outputOf } from '../support/flows';
 import { forSlice } from '../support/slices';
 
 const RUNS = '/api/calculation-runs';
@@ -156,6 +157,101 @@ test.describe('P10.06 calculation runs', forSlice('p10/06'), () => {
     for (const path of [`${RUNS}/${id}`, `${RUNS}/${id}/subjects`]) {
       const response = await call(request, outsider, 'GET', path);
       expect(response.status, show(response)).toBe(404);
+    }
+  });
+
+  test('a configured review stage holds close and engine stages cannot be removed', async ({ request }) => {
+    const input = fixture();
+    const states = ['QUEUED', 'PLANNING', 'CALCULATING', 'CALCULATED', 'REVIEW', 'CLOSED', 'FAILED', 'CANCELLED']
+      .map((name) => ({ name, final: ['CLOSED', 'FAILED', 'CANCELLED'].includes(name) }));
+    const transitions = [
+      ['plan', 'QUEUED', 'PLANNING'], ['compute', 'PLANNING', 'CALCULATING'],
+      ['calculated', 'CALCULATING', 'CALCULATED'], ['review', 'CALCULATED', 'REVIEW'],
+      ['close', 'REVIEW', 'CLOSED'], ['fail-queued', 'QUEUED', 'FAILED'],
+      ['fail-planning', 'PLANNING', 'FAILED'], ['fail-calculating', 'CALCULATING', 'FAILED'],
+      ['cancel-queued', 'QUEUED', 'CANCELLED'], ['cancel-calculating', 'CALCULATING', 'CANCELLED'],
+    ].map(([name, source, to]) => ({
+      name, from: [source], to,
+      ...(name === 'review' ? { reason: 'required', guard: 'subjectsSucceeded > 0', guardMessage: 'A result is required' } : {}),
+    }));
+    const listed = await call(request, admin, 'GET', '/api/lifecycles?filter[name][eq]=calculation-stages');
+    expect(listed.status, show(listed)).toBe(200);
+    const [definition] = resourcesOf(listed);
+    expect(definition).toBeDefined();
+    const definitionId = definition.id;
+    const baseline = { states: definition.attributes.states, transitions: definition.attributes.transitions };
+    const configure = (attributes: Record<string, unknown>) => call(request, admin, 'PATCH', `/api/lifecycles/${definitionId}`, {
+      data: { type: 'lifecycles', id: definitionId, attributes },
+    });
+    expectError(await configure({ states: states.filter(({ name }) => name !== 'PLANNING') }), 400, 'lifecycleEngineStage');
+    const configured = await configure({ states, transitions });
+    expect(configured.status, show(configured)).toBe(200);
+    try {
+      const created = await run(request, input);
+      expect(created.status, show(created)).toBe(201);
+      const row = await calculated(request, resourceOf(created).id);
+      const move = (status: string, reason?: string) => call(request, admin, 'PATCH', `${RUNS}/${row.id}`, {
+        data: { type: 'calculation-runs', id: row.id, attributes: { status, reason } },
+      });
+      expectError(await move('CLOSED'), 409, 'TRANSITION_NOT_ALLOWED');
+      expectError(await move('REVIEW'), 400, 'required', '/data/attributes/reason');
+      const review = await move('REVIEW', 'Review the calculated result');
+      expect(review.status, show(review)).toBe(200);
+      expect(resourceOf(review).attributes.status).toBe('REVIEW');
+      expectError(await configure({ active: false }), 409, 'IN_USE');
+      const closed = await move('CLOSED');
+      expect(closed.status, show(closed)).toBe(200);
+      expect(resourceOf(closed).attributes.status).toBe('CLOSED');
+    } finally {
+      const restored = await configure(baseline);
+      expect(restored.status, show(restored)).toBe(200);
+    }
+  });
+
+  test('calculation.run returns the completed calculation from one durable flow step', async ({ request }) => {
+    const input = fixture();
+    const flow = await createFlow(request, admin, {
+      definition: {
+        startAt: 'Calculate',
+        states: { Calculate: { type: 'task', tool: 'calculation.run', parameters: input, resultPath: '$.result', end: true } },
+      },
+    });
+    try {
+      const finished = await finishedRun(request, admin, await launched(request, admin, flow.id, {}));
+      expect(finished.attributes.status, JSON.stringify(finished.attributes)).toBe('SUCCEEDED');
+      const result = outputOf(finished).result;
+      expect(result).toMatchObject({ run: expect.stringMatching(/^cru_/), status: 'CALCULATED', subjectsSucceeded: 1 });
+      const found = await call(request, admin, 'GET', `${RUNS}?filter[kind]=${input.kind}&filter[key]=${input.key}`);
+      expect(found.status, show(found)).toBe(200);
+      expect(resourcesOf(found)).toHaveLength(1);
+    } finally {
+      await deleteFlow(request, admin, flow.id);
+    }
+  });
+
+  test('a refused calculation raises Calculation.Failed and can be caught by the flow', async ({ request }) => {
+    const subject = process.env.CALC_ACCEPTANCE_REFUSED_SUBJECT;
+    test.skip(!subject, 'needs a fixture subject for which the calculator refuses');
+    const input = { ...fixture(), subjects: { ids: [subject] } };
+    const flow = await createFlow(request, admin, {
+      definition: {
+        startAt: 'Calculate',
+        states: {
+          Calculate: {
+            type: 'task', tool: 'calculation.run', parameters: input,
+            catch: [{ errorEquals: ['Calculation.Failed'], resultPath: '$.failure', next: 'Caught' }],
+            end: true,
+          },
+          Caught: { type: 'succeed' },
+        },
+      },
+    });
+    try {
+      const finished = await finishedRun(request, admin, await launched(request, admin, flow.id, {}));
+      expect(finished.attributes.status, JSON.stringify(finished.attributes)).toBe('SUCCEEDED');
+      expect(outputOf(finished).failure).toMatchObject({ name: 'Calculation.Failed', cause: 'SUBJECT_FAILED' });
+    } finally {
+      await deleteFlow(request, admin, flow.id);
     }
   });
 

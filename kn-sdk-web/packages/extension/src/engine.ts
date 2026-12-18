@@ -7,10 +7,10 @@ import { readFileSync } from 'node:fs';
 
 /** The pinned engine: `engine/SOURCE.md` names the same release and digest. */
 export const ENGINE = {
-  source: 'kelta-io/kn-sdk-rust',
-  tag: 'v0.34.0',
+  source: 'kelta-io/kn-dev',
+  tag: 'workspace',
   world: 'kn:extension/js-engine@1.0.0',
-  sha256: '779d4b46730c26f764555ab21f1eac83e3aced67103033716177cb94ee20e24f',
+  sha256: '03dd310f68081c9e5ec25a7b9f8d78c19f50b5187e1731ffbfcda88bf7355a77',
 } as const;
 
 const ENGINE_FILE = new URL('../engine/kn-js-engine.wasm', import.meta.url);
@@ -60,6 +60,7 @@ export type WitReadError =
 
 /** The engine's imports the SDK supplies: `kn:extension/log` and `kn:extension/records`. */
 export interface EngineHost {
+  dryRun(): boolean;
   log(level: 'debug' | 'info' | 'warn' | 'error', message: string): void;
   /** A JSON text, or `undefined` for none. Throws a {@link WitReadError}. */
   get(collection: string, id: string): string | undefined;
@@ -166,6 +167,7 @@ async function load(): Promise<Engine> {
         ...imports,
         'kn:extension/log': { write: host.log },
         'kn:extension/records': { get: host.get, find: host.find },
+        'kn:extension/write-context': { dryRun: host.dryRun },
       });
       return root.javascript;
     },

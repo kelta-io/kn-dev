@@ -1479,6 +1479,7 @@ name = "core-metadata"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "core-calculations",
  "core-catalogs",
  "core-config-tree",
  "core-connectors",

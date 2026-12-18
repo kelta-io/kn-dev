@@ -243,7 +243,7 @@ What the build changed against this text (2026-12-15), each a decision of the im
 - **Q4 (the hook's `dryRun` flag).** WASM components can import
   `kn:extension/write-context@1.0.0` and call `dry-run()`. The Rust guest SDK exposes it as
   `Write::is_dry_run()`. Existing compiled components continue to use the same write record and
-  exports. JavaScript guest hooks still run on dry requests and have no flag.
+  exports. JavaScript guest hooks receive the same flag as `write.dryRun`.
 - **`kn-sdk-web`** has the pure request builder and error mapper (`@kn/sdk` `atomic.ts`); the HTTP client
   does not send the extension media type yet (no consumer).
 - **Not run here:** `acceptance/api/tests/atomic-operations.spec.ts` and

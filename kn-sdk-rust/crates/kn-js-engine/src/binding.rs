@@ -111,6 +111,7 @@ fn argument<'js>(ctx: &Ctx<'js>, write: Write) -> rquickjs::Result<Object<'js>> 
     object.set("capability", write.capability)?;
     object.set("tenantId", write.tenant_id)?;
     object.set("collection", write.collection)?;
+    object.set("dryRun", crate::bindings::kn::extension::write_context::dry_run())?;
     object.set(
         "operation",
         match write.operation {

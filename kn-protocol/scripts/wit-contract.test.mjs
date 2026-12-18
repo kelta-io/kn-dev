@@ -22,9 +22,9 @@ test('the package parses, and the world `write` imports log, records and write c
   assert.deepEqual(lines(wit, 'export'), ['kn:extension/hooks@1.0.0', 'kn:extension/validators@1.0.0'])
 })
 
-test('the world `js-engine` imports log and records and exports only `javascript`', async () => {
+test('the world `js-engine` imports log, records and write context and exports only `javascript`', async () => {
   const wit = await worldOf('js-engine')
-  assert.deepEqual(lines(wit, 'import'), ['kn:extension/log@1.0.0', 'kn:extension/records@1.0.0', 'kn:extension/types@1.0.0'])
+  assert.deepEqual(lines(wit, 'import'), ['kn:extension/log@1.0.0', 'kn:extension/records@1.0.0', 'kn:extension/types@1.0.0', 'kn:extension/write-context@1.0.0'])
   assert.deepEqual(lines(wit, 'export'), ['kn:extension/javascript@1.0.0'])
 })
 

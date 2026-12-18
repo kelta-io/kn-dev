@@ -256,10 +256,18 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
 
   test('R37 an encrypted defined field cannot be filtered or sorted', async ({ request: api }) => {
     const { scratch, fieldId } = await fieldWith(api, {}, { encrypted: true });
-    await published(api, fieldId, {}, [{ key: 'personal', itemType: 'STRING' }]);
+    const pinned = await published(api, fieldId, {}, [{ key: 'personal', itemType: 'STRING', required: true }]);
+    expectError(await record(api, scratch, { country: 'DE', details: { values: {} } }), 400, 'nullable', '/data/attributes/details/values/personal');
     const made = await record(api, scratch, { country: 'DE', details: { values: { personal: 'private' } } });
     expect(made.status, show(made)).toBe(201);
-    expect(resourceOf(made).attributes.details).toMatchObject({ values: { personal: 'private' } });
+    expect(resourceOf(made).attributes.details).toEqual({ set: pinned, values: { personal: 'private' } });
+    const id = resourceOf(made).id;
+    const path = `/api/${scratch.name}/${id}`;
+    const changed = await update(api, admin, path, scratch.name, id, { details: { values: { personal: 'updated' } } });
+    expect(changed.status, show(changed)).toBe(200);
+    const read = await call(api, admin, 'GET', path);
+    expect(read.status, show(read)).toBe(200);
+    expect(resourceOf(read).attributes.details).toEqual({ set: pinned, values: { personal: 'updated' } });
     for (const query of ['filter[details.personal][eq]=private', 'sort=details.personal']) {
       const refused = await call(api, admin, 'GET', `/api/${scratch.name}?${query}`);
       expect([400, 403], show(refused)).toContain(refused.status);
@@ -285,41 +293,42 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     expect(JSON.stringify(gated.body)).not.toContain(made.id);
   });
 
-  test('R24 a key read and write permissions omit and refuse; an update by a caller who cannot see a key keeps it', async ({ request: api }) => {
-    test.skip(member === null, 'needs MEMBER_TOKEN');
-    const { scratch, fieldId } = await definedField(api);
-    scratches.push(scratch);
-    await published(api, fieldId, {}, [
-      { key: 'open', itemType: 'STRING' },
-      { key: 'gated', itemType: 'STRING', readPermission: 'MODIFY_ALL_DATA', writePermission: 'MODIFY_ALL_DATA' },
-    ]);
-    const made = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { open: 'o', gated: 'g' } } }));
-    const asAdmin = await show_one(api, admin, scratch, made.id);
-    expect(asAdmin.values).toEqual({ open: 'o', gated: 'g' });
-    const ownerCall: Parameters<typeof grantOwnedRecordAccess>[0] =
-      (method, path, body) => call(api, admin, method, path, body);
-    const memberCall: Parameters<typeof grantOwnedRecordAccess>[0] =
-      (method, path, body) => call(api, member as Client, method, path, body);
-    const settle: Parameters<typeof grantOwnedRecordAccess>[1] = async (what, check) => {
-      await expect.poll(check, { message: what, timeout: 60_000 }).toBe(true);
-    };
-    const grant = await grantOwnedRecordAccess(
-      ownerCall, settle, true, scratch, { canRead: true, canEdit: true }, memberCall,
-    );
-    try {
-      const path = `/api/${scratch.name}/${made.id}`;
-      const asMember = await call(api, member as Client, 'GET', path);
-      expect(asMember.status, show(asMember)).toBe(200);
-      expect(resourceOf(asMember).attributes.details).toEqual({ set: asAdmin.set, values: { open: 'o' } });
-      const refused = await update(api, member as Client, path, scratch.name, made.id, { details: { values: { open: 'p', gated: 'x' } } });
-      expect([400, 403], show(refused)).toContain(refused.status);
-      const kept = await update(api, member as Client, path, scratch.name, made.id, { details: { values: { open: 'p' } } });
-      expect(kept.status, show(kept)).toBe(200);
-      expect((await show_one(api, admin, scratch, made.id)).values).toEqual({ open: 'p', gated: 'g' });
-    } finally {
-      if (grant) await releaseOwnedRecordAccess(ownerCall, settle, grant);
-    }
-  });
+  for (const encrypted of [false, true]) {
+    test(`R24 a member's write preserves hidden keys on a ${encrypted ? 'protected' : 'plain'} field`, async ({ request: api }) => {
+      test.skip(member === null, 'needs MEMBER_TOKEN');
+      const { scratch, fieldId } = await fieldWith(api, {}, encrypted ? { encrypted: true } : {});
+      await published(api, fieldId, {}, [
+        { key: 'open', itemType: 'STRING' },
+        { key: 'gated', itemType: 'STRING', readPermission: 'MODIFY_ALL_DATA', writePermission: 'MODIFY_ALL_DATA' },
+      ]);
+      const made = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { open: 'o', gated: 'g' } } }));
+      const asAdmin = await show_one(api, admin, scratch, made.id);
+      expect(asAdmin.values).toEqual({ open: 'o', gated: 'g' });
+      const ownerCall: Parameters<typeof grantOwnedRecordAccess>[0] =
+        (method, path, body) => call(api, admin, method, path, body);
+      const memberCall: Parameters<typeof grantOwnedRecordAccess>[0] =
+        (method, path, body) => call(api, member as Client, method, path, body);
+      const settle: Parameters<typeof grantOwnedRecordAccess>[1] = async (what, check) => {
+        await expect.poll(check, { message: what, timeout: 60_000 }).toBe(true);
+      };
+      const grant = await grantOwnedRecordAccess(
+        ownerCall, settle, true, scratch, { canRead: true, canEdit: true }, memberCall,
+      );
+      try {
+        const path = `/api/${scratch.name}/${made.id}`;
+        const asMember = await call(api, member as Client, 'GET', path);
+        expect(asMember.status, show(asMember)).toBe(200);
+        expect(resourceOf(asMember).attributes.details).toEqual({ set: asAdmin.set, values: { open: 'o' } });
+        const refused = await update(api, member as Client, path, scratch.name, made.id, { details: { values: { open: 'p', gated: 'x' } } });
+        expect([400, 403], show(refused)).toContain(refused.status);
+        const kept = await update(api, member as Client, path, scratch.name, made.id, { details: { values: { open: 'p' } } });
+        expect(kept.status, show(kept)).toBe(200);
+        expect((await show_one(api, admin, scratch, made.id)).values).toEqual({ open: 'p', gated: 'g' });
+      } finally {
+        if (grant) await releaseOwnedRecordAccess(ownerCall, settle, grant);
+      }
+    });
+  }
 
   async function show_one(api: Api, client: Client, scratch: Scratch, id: string) {
     const got = await call(api, client, 'GET', `/api/${scratch.name}/${id}`);
