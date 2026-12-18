@@ -1,6 +1,6 @@
 # P10.12 — The LLM step: `llm.complete`, versioned models and prompts, validated output, cost records, budgets, review and replay
 
-> **Status:** 🟡 Partly built (2026-12-17): everything but the review gate (R27-R28), the re-queued budget deferral (R24), the agent parity and OpenAPI documents (R34), the org-tree views (R36) and the stand-in host (R38) is built and DB-tested (§9). Originally ⚪ Draft (2026-12-15). Security slice: it opens a new outbound path that carries tenant data
+> **Status:** 🟡 Partly built (2026-12-18): the review gate (R27-R28), agent parity and OpenAPI documents (R34), org-tree views (R36) and the stand-in host (R38) remain open (§9). Originally ⚪ Draft (2026-12-15). Security slice: it opens a new outbound path that carries tenant data
 > to a third party (`kn-egress` and a vault read capability, `core-vault/`), adds a platform writer
 > (`core-metadata/src/actor.rs`) and a flow tool in `core-flow-runs`. Craig reviews the spec; the
 > reviewer bot reviews it too. It also **reopens a product decision**: kn-ai was dropped on 2026-11-17 (ROADMAP,
