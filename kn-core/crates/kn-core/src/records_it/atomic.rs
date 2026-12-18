@@ -317,9 +317,10 @@ async fn deadline_drops_the_transaction(pool: PgPoolOptions, connect: PgConnectO
     let mut admin = h.tdb.admin().await;
     let mut lock = admin.begin().await.unwrap();
     let schema = h.scope.data_schema().quoted();
-    let statement = sqlx::AssertSqlSafe(format!("SELECT id FROM {schema}.gadgets WHERE name = $1 FOR UPDATE"));
-    sqlx::query(statement)
-        .bind("blocked")
+    sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT id FROM {schema}.gadgets WHERE name = "))
+        .push_bind("blocked")
+        .push(" FOR UPDATE")
+        .build()
         .fetch_one(&mut *lock)
         .await
         .unwrap();
@@ -360,9 +361,11 @@ async fn deadlock_is_503_without_a_partial_write(pool: PgPoolOptions, connect: P
         .await
         .unwrap();
     let schema = h.scope.data_schema().quoted();
-    let statement = format!("SELECT id FROM {schema}.gadgets WHERE name = $1 FOR UPDATE");
-    sqlx::query(sqlx::AssertSqlSafe(statement.clone()))
-        .bind("b")
+    let lock_statement = || sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT id FROM {schema}.gadgets WHERE name = "));
+    lock_statement()
+        .push_bind("b")
+        .push(" FOR UPDATE")
+        .build()
         .fetch_one(&mut *lock)
         .await
         .unwrap();
@@ -399,8 +402,10 @@ async fn deadlock_is_503_without_a_partial_write(pool: PgPoolOptions, connect: P
         .await
         .expect("the atomic request is waiting for row b");
         // The API connection detects the cycle before this fixture connection's 10 s timer.
-        sqlx::query(sqlx::AssertSqlSafe(statement))
-            .bind("a")
+        lock_statement()
+            .push_bind("a")
+            .push(" FOR UPDATE")
+            .build()
             .fetch_one(&mut *lock)
             .await
             .unwrap();
@@ -416,12 +421,11 @@ async fn deadlock_is_503_without_a_partial_write(pool: PgPoolOptions, connect: P
     );
     assert_eq!(events(&h).await.len(), before);
     assert_eq!(key_rows(&h).await, 0);
-    let rows = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
-        "SELECT count(*) FROM {schema}.gadgets WHERE size = 2"
-    )))
-    .fetch_one(&mut admin)
-    .await
-    .unwrap();
+    let rows: i64 = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT count(*) FROM {schema}.gadgets WHERE size = 2"))
+        .build_query_scalar()
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
     assert_eq!(rows, 0, "neither update committed");
     h.stop().await;
 }
