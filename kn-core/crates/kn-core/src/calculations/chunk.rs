@@ -53,6 +53,7 @@ struct Output<'a> {
     subject_field: &'a str,
     line_field: Option<&'a str>,
     trace_field: Option<&'a str>,
+    events: bool,
 }
 
 fn outputs(kind: &Kind) -> Vec<Output<'_>> {
@@ -69,6 +70,7 @@ fn outputs(kind: &Kind) -> Vec<Output<'_>> {
                 subject_field: o.get("subjectField")?.as_str()?,
                 line_field: o.get("lineField").and_then(Value::as_str),
                 trace_field: o.get("traceField").and_then(Value::as_str),
+                events: store::output_events(o),
             })
         })
         .collect()
@@ -544,6 +546,8 @@ impl ChunkHandler {
             .prefixes
             .wire(subject_collection, &subject.to_string());
         let mut receipts = Vec::new();
+        let mut touched = Vec::with_capacity(rows.len());
+        let session = core_metadata::extensions::WriteSession::new();
         let mut lines = vec![0u64; declared.len()];
         for (index, row) in rows {
             let output = &declared[*index];
@@ -571,12 +575,22 @@ impl ChunkHandler {
                 collection: output.collection,
                 operation: ToolOperation::Create(Bytes::from(document.to_string())),
                 run: run.id,
+                events: output.events,
+                subject_session: Some(&session),
             };
             let answer =
                 core_api::records::calculation_call(&self.state.records, &acting.identity, &acting.ready, tx, &call)
                     .await?;
             receipts.extend(answer.pending);
+            let mut row = answer
+                .touched
+                .ok_or_else(|| ApiError::internal(&"missing calculation output row"))?;
+            row.operation = touched.len();
+            touched.push(row);
         }
+        core_api::records::run_group_checks(records, tx, &touched)
+            .await
+            .map_err(|refusal| ApiError::from(*refusal.error))?;
         Ok(receipts)
     }
 }

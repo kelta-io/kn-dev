@@ -224,6 +224,27 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
     expect(codesOf(failed as Resource)).toEqual(['RANGE_OVERLAP', 'RANGE_OVERLAP']);
   });
 
+  test('a sealed row fails alone on bulk update', { tag: '@p2-47' }, async ({ request }) => {
+    test.skip(!sliceBuilt('p2/47'), 'needs seal rules');
+    const target = await scratchCollection(request, admin, FIELDS);
+    scratch = target;
+    await postRecord(request, admin, target, { code: 'sealed', title: 'sealed', amount: 1 });
+    await postRecord(request, admin, target, { code: 'open', title: 'open', amount: 1 });
+    const rule = await create(request, admin, '/api/seal-rules', 'seal-rules', {
+      name: 'keep', condition: "code = 'sealed'", errorMessage: 'Sealed',
+    }, { collectionId: { data: { type: 'collections', id: target.id } } });
+    expect(rule.status, show(rule)).toBe(201);
+    const job = await runJob(request, admin, {
+      operation: 'update', collection: target.name, matchField: 'code',
+      file: csvFile('code,amount\nsealed,2\nopen,2\n'),
+    });
+    expect(job.attributes).toMatchObject({ status: 'COMPLETED', rowsSucceeded: 1, rowsFailed: 1 });
+    const [failed] = await resultsOf(request, admin, job.id, 'FAILED');
+    expect(codesOf(failed!)).toContain('RECORD_SEALED');
+    expect((await records(request, admin, target)).map(({ attributes }) => [attributes.code, attributes.amount]))
+      .toEqual([['open', 2], ['sealed', 1]]);
+  });
+
   // ------------------------------------------------------------------------------------------
   // Matching, cells and delimiters
   // ------------------------------------------------------------------------------------------

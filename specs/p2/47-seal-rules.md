@@ -130,11 +130,11 @@ For Craig. Each has my recommendation.
 | R5, R6 | `seal-rules.spec.ts › the write that makes the condition true passes, the next write is refused` | black-box |
 | R7, R8 | `seal-rules.spec.ts › allowed fields pass, others and delete are refused with the conflict` | black-box |
 | R9, R10 | `seal-rules.spec.ts › an override passes and is audited; a caller without it is refused` | black-box |
-| R11 | `seal-rules.spec.ts › a flow, an approval, a bulk job and a cascade are refused`; `records_it::seal::platform_infrastructure_is_exempt` (and `…::a_sealed_record_refuses_update_and_delete`) | black-box; kn-core DB test |
-| R12 | `seal-rules.spec.ts › a system-maintained flag is writable by a flow alone` | black-box |
-| R13 | `core_metadata::pipeline::tests::seal_check_order` | kn-core unit |
+| R11 | `record-tools.spec.ts › a seal blocks the flow until it reopens the record through a system-maintained flag`; `approvals.spec.ts › a seal rolls back the approval decision and its field updates`; `bulk-jobs.spec.ts › a sealed row fails alone on bulk update`; `seal-rules.spec.ts › a sealed child rolls back the parent cascade` | `acceptance/automation`, `acceptance/api` |
+| R12 | `record-tools.spec.ts › a seal blocks the flow until it reopens the record through a system-maintained flag` | `acceptance/automation` |
+| R13 | `seal-rules.spec.ts › a seal is judged before the stale-write check`; `records_it::seal::a_seal_write_makes_a_stale_pod_retry` | `acceptance/api`; kn-core DB test |
 | R14 | `core_metadata::seal::tests::unreadable_field_is_judged_stored`, `…::evaluation_error_fails_closed` | kn-core unit |
-| R15 | `seal-rules.spec.ts › relaxing a rule is a destructive plan step`; `acceptance/config › seal-rules plan` | black-box |
+| R15 | `seal-rules.spec.ts › changing a rule is audited as a seal-rule change`; `seal-rules.spec.ts › relaxing a seal rule is a destructive plan step` | `acceptance/api`, `acceptance/config` |
 | R16, R17 | `validation-rules.spec.ts › PRIORVALUE and ISCHANGED`; `core_formula::tests::prior_value_only_in_rules` | black-box; kn-core unit |
 | R18, R19 | `core_metadata::rules::tests::rule_sees_the_before_image`, `…::platform_actor_skips_prior_value_rules` | kn-core unit |
 | R20 | `clientRules.test.ts › a prior-value rule is skipped` | kn-sdk-web unit |

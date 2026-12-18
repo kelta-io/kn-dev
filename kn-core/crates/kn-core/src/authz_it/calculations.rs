@@ -187,6 +187,71 @@ pub(crate) async fn create_run(h: &Harness, key: &str, extra: Value) -> (StatusC
     .await
 }
 
+/// R34: an output can suppress record events while committing its result rows.
+#[sqlx::test(migrations = false)]
+async fn calculation_output_can_suppress_record_events(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 1).await;
+    let mut admin = h.tdb.admin().await;
+    let set_events = "UPDATE calculation_kind SET outputs = jsonb_set(outputs, '{0,events}', $2) \
+                      WHERE tenant_id = $1 AND key = 'doubling'";
+    sqlx::query(set_events)
+        .bind(h.b.uuid())
+        .bind(json!(false))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+
+    let (status, body) = create_run(&h, "quiet", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let row = settled(&h, &resource_id(&body), "CALCULATED").await;
+    assert_eq!(row["resultRecords"], 1);
+    let (status, scores) = h.get(&api_path(&h.b, "scores"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{scores}");
+    assert_eq!(scores["data"][0]["attributes"]["points"], 2);
+
+    let subject = format!("kelta.record.changed.{}.scores", h.b.uuid());
+    let queued: bool = sqlx::query_scalar("SELECT EXISTS (SELECT FROM outbox WHERE tenant_id = $1 AND kind = $2)")
+        .bind(h.b.uuid())
+        .bind(&subject)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert!(!queued, "the calculation enqueued an event with events disabled");
+    let stream = h
+        .nats
+        .jetstream()
+        .get_stream(kn_nats::streams::KELTA_RECORDS.name)
+        .await
+        .unwrap();
+    let absent = stream.get_last_raw_message_by_subject(&subject).await.unwrap_err();
+    assert_eq!(
+        absent.kind(),
+        async_nats::jetstream::stream::LastRawMessageErrorKind::NoMessageFound
+    );
+
+    sqlx::query(set_events)
+        .bind(h.b.uuid())
+        .bind(json!(true))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (status, body) = create_run(&h, "with-events", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    settled(&h, &resource_id(&body), "CALCULATED").await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if stream.get_last_raw_message_by_subject(&subject).await.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("an output with events enabled is published");
+}
+
 async fn patch_status(h: &Harness, id: &str, status: &str) -> (StatusCode, Value) {
     h.call(
         Method::PATCH,

@@ -99,7 +99,7 @@ For Craig. Each has my recommendation.
 | R10 | `range-keys.spec.ts › existing overlaps refuse the key and change nothing` | black-box |
 | R11, R12 | `core_storage::reconcile::tests::range_keys_are_created_rebuilt_and_orphans_reported`; `collections::it::p2_48::range_keys_reconcile` | kn-core unit; DB test |
 | R13 | `acceptance/automation › bulk-jobs.spec.ts › an overlapping row fails alone` | black-box |
-| R15 | `acceptance/config › a range key travels in the tree and a bundle`; `core_config::plan::tests::range_key_ddl_lines` | black-box; unit |
+| R15 | `range-keys.spec.ts › a range key travels in the tree and a plan lists its DDL`; `range-keys.spec.ts › a range key survives bundle export and install and rejects an overlap` | `acceptance/config` |
 | C1 | `kn_db::ddl::tests::range_key_names_and_golden_sql` | kn-sdk-rust unit |
 
 Every rule and change above has a test before the slice is built.

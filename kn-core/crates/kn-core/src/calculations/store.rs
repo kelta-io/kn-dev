@@ -21,6 +21,11 @@ pub(crate) struct Kind {
     pub(crate) permission: String,
 }
 
+/// R34: result records publish events unless the output explicitly opts out.
+pub(crate) fn output_events(output: &Value) -> bool {
+    output.get("events").and_then(Value::as_bool).unwrap_or(true)
+}
+
 /// A `calculation_run` row.
 #[derive(Debug, Clone)]
 pub(crate) struct Run {

@@ -126,6 +126,8 @@ impl Reader<'_> {
             collection,
             operation: ToolOperation::List(params),
             run: self.run,
+            events: true,
+            subject_session: None,
         };
         let answer = core_api::records::calculation_call(
             &self.state.records,

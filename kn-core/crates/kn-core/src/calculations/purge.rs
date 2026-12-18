@@ -101,6 +101,8 @@ impl PurgeHandler {
                             collection,
                             operation: ToolOperation::Delete(id.to_owned()),
                             run: run.id,
+                            events: store::output_events(output),
+                            subject_session: None,
                         };
                         match core_api::records::calculation_call(
                             records,

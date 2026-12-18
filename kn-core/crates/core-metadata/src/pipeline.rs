@@ -116,7 +116,7 @@ pub struct Request<'a> {
     /// A bulk record job's row (kn-dev spec p6/09 C19): set only by [`Request::bulk`].
     bulk: Option<Uuid>,
     /// A calculation run's result row (kn-dev spec p10/06 R10, R22): set only by [`Request::calculation`].
-    calculation: Option<Uuid>,
+    calculation: Option<Calculation>,
     /// The record and field re-resolved by this revalidation write (kn-dev spec p10/11 R39).
     revalidation: Option<&'a crate::defined_write::Revalidation<'a>>,
     /// The transition this write fires (kn-dev spec p10/01 R11): the one writer of a bound field.
@@ -166,6 +166,12 @@ struct Workflow<'a> {
     collection: &'a str,
     /// The attribute names the task writes literally, where its flow's save check saw them.
     literal: &'a std::collections::BTreeSet<String>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Calculation {
+    run: Uuid,
+    emit_record_event: bool,
 }
 
 impl<'a> Request<'a> {
@@ -307,9 +313,10 @@ impl<'a> Request<'a> {
         admissions: &'a Admissions,
         correlation_id: Option<&'a str>,
         run: Uuid,
+        emit_record_event: bool,
     ) -> Self {
         let mut request = Self::caller(actor, admissions, correlation_id, None);
-        request.calculation = Some(run);
+        request.calculation = Some(Calculation { run, emit_record_event });
         request
     }
 
@@ -326,7 +333,7 @@ impl<'a> Request<'a> {
 
     /// The calculation run whose result row writes (kn-dev spec p10/06 R10).
     pub fn calculation_run(&self) -> Option<Uuid> {
-        self.calculation
+        self.calculation.map(|calculation| calculation.run)
     }
 
     /// The bulk record job whose row writes (kn-dev spec p6/09 C19).
@@ -2991,7 +2998,12 @@ impl Pipeline {
             .map_err(|e| WriteError::Internal(e.to_string()))?;
             pending.extend(revision);
         }
-        pending.push(self.emit_record(tx, &context, collection, id, change, request).await?);
+        if request
+            .calculation
+            .is_none_or(|calculation| calculation.emit_record_event)
+        {
+            pending.push(self.emit_record(tx, &context, collection, id, change, request).await?);
+        }
         Ok((version, pending))
     }
 
