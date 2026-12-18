@@ -507,12 +507,26 @@ fn effective(
     }
 }
 
+/// A node-bound user can read their collection schema even when the field-type catalog is
+/// unavailable. The schema still identifies canonical date types for the calendar.
+fn calendar_renderer(field: &Value, types: &crate::fields::FieldTypes) -> &'static str {
+    match str_of(field, "type").filter(|key| !types.contains_key(*key)) {
+        Some("DATE") => "date",
+        Some("DATETIME") => "datetime",
+        _ => renderer_of(field, types),
+    }
+}
+
 fn candidates(readable: &[Value], mode: &str, types: &crate::fields::FieldTypes) -> Vec<Value> {
     readable
         .iter()
         .filter(|field| {
-            needs(mode).contains(&renderer_of(field, types))
-                && field.get("computed") != Some(&Value::Bool(true))
+            let renderer = if mode == "calendar" {
+                calendar_renderer(field, types)
+            } else {
+                renderer_of(field, types)
+            };
+            needs(mode).contains(&renderer) && field.get("computed") != Some(&Value::Bool(true))
         })
         .cloned()
         .collect()
@@ -1164,7 +1178,7 @@ fn read_month(
     let (Some(start), Some(end)) = (days.first(), days.last()) else {
         return;
     };
-    let zoned = renderer_of(field, types) == "datetime";
+    let zoned = calendar_renderer(field, types) == "datetime";
     let range = if zoned {
         let Some(zone) = crate::daterange::time_zone(env.time_zone) else {
             return;
@@ -3332,7 +3346,7 @@ fn calendar_model(
     let Some(field) = &eff.mode_field else {
         return object([("kind", Value::from("calendar"))]);
     };
-    let zoned = renderer_of(field, types) == "datetime";
+    let zoned = calendar_renderer(field, types) == "datetime";
     let (year, month) = month_of(controller, env, node);
     let days = month_grid(year, month, env.week_start);
     let status = controller
@@ -3507,6 +3521,25 @@ mod tests {
             etag_of("2026-01-01T00:00:00Z"),
             "\"MjAyNi0wMS0wMVQwMDowMDowMFo\""
         );
+    }
+
+    #[test]
+    fn calendar_accepts_native_dates_without_a_field_types_catalog() {
+        let business_date = serde_json::json!({"name": "businessDate", "type": "DATE"});
+        let start_time = serde_json::json!({"name": "startsAt", "type": "DATETIME"});
+        let fields = vec![
+            business_date.clone(),
+            start_time.clone(),
+            serde_json::json!({"name": "label", "type": "STRING"}),
+            serde_json::json!({"name": "calculated", "type": "DATE", "computed": true}),
+        ];
+        let types = crate::fields::FieldTypes::new();
+
+        assert_eq!(
+            candidates(&fields, "calendar", &types),
+            vec![business_date, start_time.clone()]
+        );
+        assert_eq!(calendar_renderer(&start_time, &types), "datetime");
     }
 
     #[test]

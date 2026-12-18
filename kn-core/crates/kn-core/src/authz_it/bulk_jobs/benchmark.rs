@@ -12,6 +12,7 @@ const QUERY_SAMPLES: usize = 60;
 
 async fn export(h: &Harness, id: &str) -> usize {
     let path = api_path(&h.b, &format!("{JOBS}/{id}/results"));
+    let path = crate::testing::wire_path(h.registry.prefixes(), &path);
     let assertion = h.running.assertion(h.b.uuid(), Some(h.b.admin), "GET", &path);
     let response = h
         .http
