@@ -1,7 +1,6 @@
 /** P10.17 R43: the seeded analytics and platform grant setup views. */
-import { expect, test } from '@playwright/test';
 import { forSlice } from '../../support/slices';
-import { tenantPath } from '../../support/ui';
+import { expect, tenantPath, test } from '../../support/ui';
 
 test('R43 the analytics tabs and platform grants page render through the seeded routes', forSlice('p10/17'), async ({ page }) => {
   const columns = page.waitForResponse((reply) => new URL(reply.url()).pathname.endsWith('/api/analytics-columns'));
