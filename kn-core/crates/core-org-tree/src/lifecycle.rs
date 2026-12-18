@@ -77,7 +77,7 @@ pub const FROZEN: [&str; 9] = [
 
 /// The tables with an `org_node_id` column the trigger does not guard, each with its reason
 /// (R27). `freeze_trigger_covers_node_tables` fails on a table in neither list.
-pub const UNFROZEN: [(&str, &str); 34] = [
+pub const UNFROZEN: [(&str, &str); 36] = [
     (
         "flow_run",
         "work: none starts in a suspended subtree (06 R2), and work there may still end (06 R4, R17)",
@@ -94,6 +94,14 @@ pub const UNFROZEN: [(&str, &str); 34] = [
     ("approval_assignment", "work: an approver's assignment of a request"),
     ("job_queue", "work: queued jobs end at their hop (06 R3)"),
     ("job_queue_dead", "work: dead jobs are the queue's"),
+    (
+        "defined_value_revalidation_job",
+        "work: a revalidation may end during a freeze (p10/11)",
+    ),
+    (
+        "defined_value_revalidation_page_record",
+        "work: internal receipts follow their queued page (p10/11)",
+    ),
     ("outbox", "events: a committed write's events must still go out"),
     ("outbox_dead", "events: the dead letters of the outbox"),
     (
@@ -193,7 +201,7 @@ pub mod phase {
 
 /// R46: each kn-core table with an `org_node_id` column whose rows at S the purge deletes, with
 /// the phase that deletes them. R51's last probe reads every one.
-pub const PURGED: [(&str, &str); 30] = [
+pub const PURGED: [(&str, &str); 31] = [
     ("job_queue", phase::WORK),
     ("job_queue_dead", phase::WORK),
     ("outbox_dead", phase::WORK),
@@ -216,6 +224,7 @@ pub const PURGED: [(&str, &str); 30] = [
     ("data_snapshot_item", phase::OTHER),
     ("data_snapshot", phase::OTHER),
     ("defined_value_revalidation_result", phase::OTHER),
+    ("defined_value_revalidation_job", phase::OTHER),
     ("field_definition", phase::OTHER),
     ("field_definition_set", phase::OTHER),
     ("llm_call", phase::OTHER),
@@ -252,7 +261,11 @@ pub const BLOCKING: [(&str, &str); 5] = [
 ];
 
 /// R46, R52: the tables with an `org_node_id` column the purge keeps, each with its reason.
-pub const KEPT: [(&str, &str); 7] = [
+pub const KEPT: [(&str, &str); 8] = [
+    (
+        "defined_value_revalidation_page_record",
+        "internal receipts end with their queue entry; a page still running outside S needs them to resume or finish",
+    ),
     (
         "org_node_offboarding",
         "the offboarding itself, kept forever with its counts (R29, R53)",
@@ -285,7 +298,7 @@ pub const KEPT: [(&str, &str); 7] = [
 
 /// R46: the tables with a typed record-id column (`record_id` beside a collection column), and
 /// what the purge does with a row naming a record of S: the phase that deletes it, or why it stays.
-pub const RECORD_IDS: [(&str, &str); 15] = [
+pub const RECORD_IDS: [(&str, &str); 16] = [
     (
         "data_record_version",
         "deleted: R43 for a purged record, R44 for one deleted before",
@@ -323,6 +336,10 @@ pub const RECORD_IDS: [(&str, &str); 15] = [
     (
         "defined_value_revalidation_result",
         "deleted at S (R42): the row sits at the node of the record it names",
+    ),
+    (
+        "defined_value_revalidation_page_record",
+        "internal receipts end with their queue entry, including in the work phase (R41)",
     ),
     (
         "record_transition",

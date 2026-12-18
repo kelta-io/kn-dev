@@ -37,6 +37,10 @@ filter = 'package(kn-core) & (test(=settings::it::cold_load_p99) | test(=setting
 threads-required = "num-test-threads"
 
 [[profile.default.overrides]]
+filter = 'package(kn-core) & test(=authz_it::recovery::admin_reset_recreates_every_deleted_setup_row)'
+threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
 filter = 'package(kn-core) & not test(concurrency::it::)'
 test-group = 'docker-fixtures'
 

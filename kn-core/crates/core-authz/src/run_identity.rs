@@ -21,6 +21,8 @@ fn only_the_record_tools_build_it() {
             "kn-core/src/bulk_jobs/batch.rs",
             // Kn-dev spec p10/06: a calculation run acts as the run's requester.
             "kn-core/src/calculations/acting.rs",
+            // Kn-dev spec p10/11 R39: a queued revalidation acts as its requester at each record's node.
+            "kn-core/src/defined_fields/revalidate.rs",
             "kn-core/src/org_lifecycle/tools.rs",
             "kn-core/src/record_tools.rs",
             // Kn-dev spec p10/02 R25: `record.transaction` is a record tool and acts as the run's

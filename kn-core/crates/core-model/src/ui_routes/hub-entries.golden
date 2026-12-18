@@ -18,6 +18,7 @@ core.email-suppressions administration
 core.erasure administration
 core.flow-runs automation
 core.flows automation
+core.lifecycles dataModel
 core.llm-models automation
 core.login-history administration
 core.module-registry extensions
@@ -35,11 +36,13 @@ core.resources dataModel
 core.routes userInterface
 core.sandboxes environments
 core.scheduled-jobs automation
+core.seal-rules dataModel
 core.search-settings dataModel
 core.security-audit administration
 core.settings administration
 core.setup-audit administration
 core.slot-assignments userInterface
+core.snapshot-specs dataModel
 core.tenants administration
 core.themes userInterface
 core.users administration

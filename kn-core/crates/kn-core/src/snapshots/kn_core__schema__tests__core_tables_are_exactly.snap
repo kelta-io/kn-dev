@@ -76,6 +76,8 @@ data_record_version
 data_snapshot
 data_snapshot_item
 decision_table
+defined_value_revalidation_job
+defined_value_revalidation_page_record
 defined_value_revalidation_result
 document
 document_asset

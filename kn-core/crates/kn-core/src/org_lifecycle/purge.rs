@@ -441,7 +441,7 @@ impl Purge {
         size: i64,
     ) -> Result<Vec<PendingReceipt>, BoxError> {
         // Children before parents where a foreign key would cascade anyway.
-        const TABLES: [&str; 23] = [
+        const TABLES: [&str; 24] = [
             // Calculation runs, snapshots and the p10 logs (R46): leaves first, a run before the
             // snapshot it read.
             "calculation_subject_input",
@@ -467,6 +467,7 @@ impl Purge {
             "org_node_invitation",
             "setting_value",
             "document",
+            "defined_value_revalidation_job",
         ];
         let index = cursor["table"].as_u64().unwrap_or(0) as usize;
         let tenant = tx.tenant().as_uuid();
