@@ -9206,6 +9206,27 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
+          "clockZone": {
+            "description": "Use local clock labels in this IANA zone. Use \"view\" for the view’s time zone.",
+            "maxLength": 64,
+            "title": "Clock time zone",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 9
+          },
+          "detail": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Secondary row label",
+            "type": "array",
+            "x-kn-order": 11
+          },
           "duration": {
             "default": [
               "duration"
@@ -9222,6 +9243,52 @@
             "title": "Duration",
             "type": "array",
             "x-kn-order": 4
+          },
+          "end": {
+            "description": "An end instant. When set, it replaces duration.",
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "End",
+            "type": "array",
+            "x-kn-order": 8
+          },
+          "flag": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Boolean row flag",
+            "type": "array",
+            "x-kn-order": 13
+          },
+          "flagLabel": {
+            "maxLength": 200,
+            "title": "Flag label",
+            "type": "string",
+            "x-kn-order": 14
+          },
+          "group": {
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Work area or group label",
+            "type": "array",
+            "x-kn-order": 10
           },
           "id": {
             "default": [
@@ -9254,6 +9321,12 @@
             "title": "Label",
             "type": "array",
             "x-kn-order": 5
+          },
+          "missingDetail": {
+            "maxLength": 200,
+            "title": "Missing secondary label",
+            "type": "string",
+            "x-kn-order": 12
           },
           "parent": {
             "default": [
@@ -9355,7 +9428,7 @@
         ],
         "root": "interval-tree"
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {

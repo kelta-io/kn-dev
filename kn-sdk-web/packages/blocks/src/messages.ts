@@ -458,6 +458,7 @@ export const blocksMessages: Messages = {
   'blocks.dataTable.moreFailed': 'More rows could not be loaded. Try again.',
   'blocks.intervalTree.empty': 'Nothing to show',
   'blocks.intervalTree.failed': 'These rows could not be loaded',
+  'blocks.intervalTree.shift': 'Shift',
   'blocks.propertyList.empty': 'No values',
   'blocks.htmlDocument.frameTitle': 'Document',
   'blocks.htmlDocument.remoteImages': {
