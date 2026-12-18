@@ -123,6 +123,7 @@ pub async fn resolve_set(
     selector: Option<&BTreeMap<String, String>>,
     as_of: &str,
     node: Option<Uuid>,
+    inherit: bool,
 ) -> Result<Option<String>, WriteError> {
     let Some(tenant) = tx.tenant().map(|t| t.as_uuid()) else {
         return Ok(None);
@@ -133,8 +134,22 @@ pub async fn resolve_set(
     if let Some(selector) = selector {
         hashes.push(defined_sets::selector_hash(&to_map(selector)));
     }
-    let query = sqlx::query_as::<_, (Uuid, Value, String, Option<String>, i32, Option<i16>, bool)>(
-        "SELECT s.id, s.selector, s.effective_from::text, s.effective_to::text, s.version, \
+    let rows = match tx {
+        Tx::Tenant(tx) if inherit => {
+            sqlx::query_as::<_, (Uuid, Value, String, Option<String>, i32, Option<i16>, bool)>(
+                "SELECT * FROM kn_defined_value_candidates($1, $2, $3, $4)",
+            )
+            .bind(tenant)
+            .bind(field_id)
+            .bind(hashes)
+            .bind(node)
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|e| WriteError::Internal(format!("defined values: {e}")))?
+        }
+        _ => {
+            let query = sqlx::query_as::<_, (Uuid, Value, String, Option<String>, i32, Option<i16>, bool)>(
+                "SELECT s.id, s.selector, s.effective_from::text, s.effective_to::text, s.version, \
                 (SELECT min(c.depth) FROM org_node_closure c WHERE c.tenant_id = s.tenant_id \
                    AND c.ancestor_id = s.org_node_id AND c.descendant_id = $4), \
                 EXISTS (SELECT 1 FROM org_node n WHERE n.tenant_id = s.tenant_id \
@@ -142,12 +157,14 @@ pub async fn resolve_set(
          FROM field_definition_set s \
          WHERE s.tenant_id = $1 AND s.field_id = $2 AND s.status = 'published' \
            AND s.selector_hash = ANY($3)",
-    )
-    .bind(tenant)
-    .bind(field_id)
-    .bind(hashes)
-    .bind(node);
-    let rows = run!(tx, query, fetch_all);
+            )
+            .bind(tenant)
+            .bind(field_id)
+            .bind(hashes)
+            .bind(node);
+            run!(tx, query, fetch_all)
+        }
+    };
     let mut roots = BTreeSet::new();
     let candidates: Vec<Candidate> = rows
         .into_iter()
@@ -192,13 +209,23 @@ pub async fn load_items(tx: &mut Tx<'_, '_>, set: Uuid) -> Result<Vec<Item>, Wri
     let Some(tenant) = tx.tenant().map(|t| t.as_uuid()) else {
         return Ok(Vec::new());
     };
-    let query = sqlx::query_scalar::<_, Value>(
-        "SELECT to_jsonb(d) FROM field_definition d WHERE d.tenant_id = $1 AND d.set_id = $2 \
+    let rows: Vec<Value> = match tx {
+        Tx::Tenant(tx) => sqlx::query_scalar("SELECT * FROM kn_defined_value_pinned_items($1, $2)")
+            .bind(tenant)
+            .bind(set)
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|e| WriteError::Internal(format!("defined values: {e}")))?,
+        _ => {
+            let query = sqlx::query_scalar::<_, Value>(
+                "SELECT to_jsonb(d) FROM field_definition d WHERE d.tenant_id = $1 AND d.set_id = $2 \
          ORDER BY d.item_order NULLS LAST, d.key",
-    )
-    .bind(tenant)
-    .bind(set);
-    let rows: Vec<Value> = run!(tx, query, fetch_all);
+            )
+            .bind(tenant)
+            .bind(set);
+            run!(tx, query, fetch_all)
+        }
+    };
     rows.iter()
         .map(|row| Item::from_record(&defined_sets::item_attributes(row)))
         .collect::<Result<Vec<_>, _>>()
@@ -391,6 +418,7 @@ pub(crate) async fn stage(
                 selector.as_ref(),
                 &as_of(&config, &merged, now),
                 node,
+                true,
             )
             .await?
         };

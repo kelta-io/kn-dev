@@ -214,7 +214,7 @@ For Craig. Each has my recommendation.
 | R35 | `defined-fields.spec.ts › the resolution route answers the set an author sees`; `› none resolves is 404` | black-box |
 | R36 | `kn_ui_core::defined::tests::render_tree_per_type_group_order`; `acceptance/ui › defined-values.spec.ts › the form follows the country` | unit; browser |
 | R37 | `defined-fields.spec.ts › an encrypted defined field is not filterable`; `› an item cannot be encrypted` | black-box |
-| R39 | `defined-fields.spec.ts › a dry run counts; a real run re-pins passes and logs failures`; `core_jobs::revalidate::tests::batches_and_resumes` | black-box; unit |
+| R39 | `defined-fields.spec.ts › a dry run counts; a real run re-pins passes and reports failures`; `org-tree/tests/defined-revalidation.spec.ts` (root and descendant records, suspended subtree) | black-box |
 | R40 | `defined-fields.spec.ts › revalidate onPublish runs after publish` | black-box |
 | R41 | `defined-fields.spec.ts › a defined field cannot be deleted while used` | black-box |
 | C8 | `errors.yaml` entries; settings seed test | protocol job; unit |
@@ -277,8 +277,9 @@ only, declared filter keys):
   checks, for every writer (it is the pipeline's). The set is the exact `(field, selector-hash)`, then the
   tenant default; the nearest node under `nodeInheritance: nearest`, else only the root's sets; `asOf` is the
   field named by the config, else the write's date in UTC (the tenant zone of p2/16 C5 is not read here).
-  The candidates are read in the writer's own `TenantTx`: `treeReads: down` already lets a record at a node
-  read the sets of its ancestors, so no root-labelled read was needed. A client `set` that is not the resolved
+  The writer’s `TenantTx` resolves candidates through a tenant-scoped lookup of published sets
+  at the record’s ancestors. The pipeline reads rules for the resolved or stored pin in the same
+  transaction. A client `set` that differs from the resolved
   one is `400 definedSetMismatch` at `/<f>/set`. A write that changes no selector input keeps the pin; one that
   changes an input judges the stored `values` when the body has none.
 - **R26 refusal.** A key the caller may not write is `403 FORBIDDEN` with `meta.pointer` at the key (the
@@ -316,14 +317,14 @@ only, declared filter keys):
   sealing a protected field. Updates open the previous encrypted value inside that stage to
   preserve the pin and unreadable keys. Response projection applies the key permissions after
   opening the field. The hook and formula paths receive only their admitted inputs.
-- **R39 / R40.** Revalidation returns `202` with a progress URL. A job processes one bounded page,
-  rechecks the actor's current grants, commits the stored counts and advances the cursor with the page's
-  writes. A preview rolls back the page's writes and still records the job's counts. Real runs record a
-  failed row after rolling back that row's savepoint and keep the previous definition pin. Publishing
-  with `onPublish` enqueues the job in the publish transaction, including writes through seed installs.
-  The job runs at the submitting assignment and the log rows retain their record's node. The write
-  pipeline captures the candidate it judged. The job includes it as `toSet` in the failure summary
-  and the failure log. When no set applies, `toSet` is null.
+- **R39 / R40.** Revalidation returns `202` with a progress URL. The job queues one bounded page
+  at a time. Each record uses a fresh `TenantTx` at its own node, keeps the initiating assignment,
+  and rechecks the actor’s grants. A receipt commits with each record’s outcome so a retry can
+  resume the page. The coordinator folds the receipts into the stored counts and advances the
+  cursor. A preview rolls back each record’s writes and records only the job’s counts. In a real
+  run, a failed record keeps its previous pin and gets a log row at its node. The pipeline’s
+  candidate becomes `toSet` in the failure summary and log, with null when no set applies.
+  Publishing with `onPublish` enqueues the job in the publish transaction, including seed installs.
 - **R34 (index on an existing field).** Adding a `filterKeys` entry to an existing field creates its expression
   index by reconcile: `core_storage::reconcile::tests::a_filter_key_added_to_an_existing_field_creates_its_index`.
 - **R35 (`select[<key>]`).** The family is tested in kn-jsonapi

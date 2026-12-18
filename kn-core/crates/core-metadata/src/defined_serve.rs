@@ -53,7 +53,7 @@ pub async fn resolve(
         Some(node) => Some(node),
         None => root_node(tx).await?,
     };
-    let set = resolve_set(tx, field_id, config, selector, as_of, node).await?;
+    let set = resolve_set(tx, field_id, config, selector, as_of, node, false).await?;
     Ok(set.and_then(|s| Uuid::parse_str(&s).ok()))
 }
 
