@@ -1,6 +1,6 @@
 # P10.11 — Schema-driven dynamic fields: fields defined as data, validated and rendered from a definition
 
-> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules, the type and `behavior`, migration 0330, the two collections with the seal and publish (R1-R7), the write stage and per-key gates (R11-R26), reads omitting unreadable keys (R25, R32), the `_publish` and `_defined-fields` routes (R6, R35), the six audit events (R29), search text (R33), filter and sort on declared keys with the kn-db expression-index op (R34), pin dependants and the field delete guard (R16, R41), the `defined-fields.*` settings, the re-validation run with its stored failures (`defined-value-revalidation-results`, migration 0390, the `REVALIDATION` history source) and `onPublish` (R39, R40, simplified: see Implementation outcomes), the `kn.defined-values` control in its state mode (R36: kn-ui-core, `@kn/blocks`, the view app) and `kelta config seed pull` (R8, the export half). Not built: the control's form-field mode, the seed install of published sets (R38) and the queued job form of the re-validation. Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
+> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules, the type and `behavior`, migration 0330, the two collections with the seal and publish (R1-R7), the write stage and per-key gates (R11-R26), reads omitting unreadable keys (R25, R32), the `_publish` and `_defined-fields` routes (R6, R35), the six audit events (R29), search text (R33), filter and sort on declared keys with the kn-db expression-index op (R34), pin dependants and the field delete guard (R16, R41), the `defined-fields.*` settings, the re-validation run with its stored failures (`defined-value-revalidation-results`, migration 0390, the `REVALIDATION` history source) and `onPublish` (R39, R40), the `kn.defined-values` control in view state and generic record forms (R36), and the definition-set seed export and install (R8, R38). Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
 > record values and a validator in the write pipeline (`kn-core/crates/core-authz/`,
 > `core-query/src/{grammar,engine}.rs`, `core-metadata/src/store.rs`) and a DDL operation in
 > `kn-sdk-rust/crates/kn-db/src/ddl.rs` (`.github/security-paths.yaml`). Craig reviews the spec;
@@ -199,7 +199,7 @@ For Craig. Each has my recommendation.
 | R17, R18 | `defined-fields.spec.ts › each value is validated as its type; one entry per failing key with its pointer`; `core_metadata::validate::tests::defined_item_uses_the_column_validator` | black-box; unit |
 | R19 | `defined-fields.spec.ts › requiredWhen and visibleWhen; a hidden key is refused`; `kn_ui_core::defined::tests::conditions_match_the_server_vectors` (shared vectors) | black-box; unit |
 | R20 | `defined-fields.spec.ts › defaults apply on create only` | black-box |
-| R21 | `core_formula::tests::json_member_access_on_defined_values` (to confirm) | unit |
+| R21 | `defined-fields.spec.ts › R21 a rule compares the whole defined object with only the caller’s readable keys` | `acceptance/automation` |
 | R22 | `acceptance/automation › bulk-jobs.spec.ts › a bulk row validates defined values`; `flows.spec.ts › the record tool pins` | black-box |
 | R23 | `defined-fields.spec.ts › field grants gate the whole value` | black-box (member token) |
 | R24, R25, R26 | `defined-fields.spec.ts › a key's read and write permissions omit and refuse`; `› an update by a caller who cannot see a key keeps it`; `core_authz::defined::tests::merge_back_unreadable_keys` | black-box (member token); unit |
@@ -208,13 +208,13 @@ For Craig. Each has my recommendation.
 | R29 | `core_authz::audit::tests::definition_writes_emit_security_events` | unit |
 | R30 | `defined-fields.spec.ts › another tenant's set is never resolved`; `scans::root_bindings` lists the resolution read | black-box; scan |
 | R31 | `defined-fields.spec.ts › a record locked by an approval refuses a values change` | black-box |
-| R32 | `record-history.spec.ts › defined values: snapshot, per-key diff, revert to a retired set` | black-box |
+| R32 | `defined-fields.spec.ts › R32 history keeps the pin, lists changed keys and reverts to a retired set`; `RecordHistory.test.tsx › expands dynamic values and marks changed and removed keys (p10/11 R32)` | `acceptance/automation`; SDK web UI test |
 | R33 | `search.spec.ts › a searchable defined key is found; an unreadable one is not` | black-box |
 | R34 | `defined-fields.spec.ts › filter and sort on a declared key; an undeclared key is 400`; `kn_db::ddl::tests::expression_index_names_and_golden_sql` | black-box; kn-sdk-rust unit |
 | R35 | `defined-fields.spec.ts › the resolution route answers the set an author sees`; `› none resolves is 404` | black-box |
 | R36 | `kn_ui_core::defined::tests::render_tree_per_type_group_order`; `acceptance/ui › defined-values.spec.ts › the form follows the country` | unit; browser |
 | R37 | `defined-fields.spec.ts › an encrypted defined field is not filterable`; `› an item cannot be encrypted` | black-box |
-| R39 | `defined-fields.spec.ts › a dry run counts; a real run re-pins passes and logs failures`; `core_jobs::revalidate::tests::batches_and_resumes` | black-box; unit |
+| R39 | `defined-fields.spec.ts › a dry run counts; a real run re-pins passes and reports failures`; `org-tree/tests/defined-revalidation.spec.ts` (root and descendant records, suspended subtree) | black-box |
 | R40 | `defined-fields.spec.ts › revalidate onPublish runs after publish` | black-box |
 | R41 | `defined-fields.spec.ts › a defined field cannot be deleted while used` | black-box |
 | C8 | `errors.yaml` entries; settings seed test | protocol job; unit |
@@ -277,8 +277,9 @@ only, declared filter keys):
   checks, for every writer (it is the pipeline's). The set is the exact `(field, selector-hash)`, then the
   tenant default; the nearest node under `nodeInheritance: nearest`, else only the root's sets; `asOf` is the
   field named by the config, else the write's date in UTC (the tenant zone of p2/16 C5 is not read here).
-  The candidates are read in the writer's own `TenantTx`: `treeReads: down` already lets a record at a node
-  read the sets of its ancestors, so no root-labelled read was needed. A client `set` that is not the resolved
+  The writer’s `TenantTx` resolves candidates through a tenant-scoped lookup of published sets
+  at the record’s ancestors. The pipeline reads rules for the resolved or stored pin in the same
+  transaction. A client `set` that differs from the resolved
   one is `400 definedSetMismatch` at `/<f>/set`. A write that changes no selector input keeps the pin; one that
   changes an input judges the stored `values` when the body has none.
 - **R26 refusal.** A key the caller may not write is `403 FORBIDDEN` with `meta.pointer` at the key (the
@@ -312,26 +313,18 @@ only, declared filter keys):
   `kn_db::DdlOp::CreateExpressionIndex` (names `ex_<table>_<column>_<hash>`), planned with the field and found
   by reconcile; adding a `filterKeys` entry to an existing field relies on reconcile to create the index.
   Cursor pages stay `createdAt`/`id` only, so a sort on a key takes number pages.
-- **R39 / R40 (re-validation, simplified).** `POST /{slug}/api/defined-value-revalidations`
-  (`kn-core::defined_fields::revalidate`) is one bounded synchronous run, not a queued job: attributes
-  `collection`, `field`, `dryRun` (default `true`), `after`; up to `defined-fields.revalidate.batch`
-  records in id order, each in a savepoint of the call's transaction as the caller, with
-  `Request::revalidating()` making the write stage re-resolve and re-pin. A record already on its resolved
-  set is rolled back (`meta.unchanged`); a pass is kept; a failure is rolled back and listed in
-  `meta.failures` (50 at most); `meta.next` is the cursor. A dry run rolls everything back. Not built: the
-  `defined-value-revalidation-results` log collection (failures are returned, not stored), the job-queue
-  resource and resume, the `revalidation` history source, and the per-record node transaction (the run uses the
-  caller's bound node). `onPublish` runs one real bounded run after the publish route's write has committed
-  (`revalidate::after_publish`), not from the outbox event; a failure there is logged.
-- **R39 (stored failures, built 2026-12-16).** A real run writes one row of `defined-value-revalidation-results`
-  (migration 0390: `run` is the request id, `recordCollection`, `record`, `field`, `fromSet`, `errors` in the
-  write's error shape; `toSet` is not filled, the stage's refusal names no set) per failed record, after the
-  record's savepoint rolled back, in the call's transaction at the record's own node (`org_node_id` read with the
-  id). A dry run stores nothing. The collection is a read-only log (`readOnly`, `403 READ_ONLY_COLLECTION`),
-  node-scoped like its records. A re-pin is `ChangeSource::Revalidation` (`REVALIDATION` in `changeSource`, the
-  caller's bindings and rules still run), set by `Request::revalidating`. Still not built: the job-queue resource
-  and its resume, and the per-record `TenantTx` at each record's node (the run uses the caller's bound node).
-- **R40.** `onPublish` is tested end to end (`records_it::defined_fields::on_publish_revalidates_the_records`).
+- **R37 (encrypted pins).** The defined-values write stage resolves and validates the pin before
+  sealing a protected field. Updates open the previous encrypted value inside that stage to
+  preserve the pin and unreadable keys. Response projection applies the key permissions after
+  opening the field. The hook and formula paths receive only their admitted inputs.
+- **R39 / R40.** Revalidation returns `202` with a progress URL. The job queues one bounded page
+  at a time. Each record uses a fresh `TenantTx` at its own node, keeps the initiating assignment,
+  and rechecks the actor’s grants. A receipt commits with each record’s outcome so a retry can
+  resume the page. The coordinator folds the receipts into the stored counts and advances the
+  cursor. A preview rolls back each record’s writes and records only the job’s counts. In a real
+  run, a failed record keeps its previous pin and gets a log row at its node. The pipeline’s
+  candidate becomes `toSet` in the failure summary and log, with null when no set applies.
+  Publishing with `onPublish` enqueues the job in the publish transaction, including seed installs.
 - **R34 (index on an existing field).** Adding a `filterKeys` entry to an existing field creates its expression
   index by reconcile: `core_storage::reconcile::tests::a_filter_key_added_to_an_existing_field_creates_its_index`.
 - **R35 (`select[<key>]`).** The family is tested in kn-jsonapi
@@ -347,18 +340,18 @@ only, declared filter keys):
   is not a dependency of the wasm core (p2/46 R48 keeps the rules in one core, which for this control means one
   copy in kn-ui-core, tested against the same cases as the server's). Tests:
   `defined_values::tests::{render_tree_per_type_group_order, conditions_hide_drop_and_require,
-  rules_are_checked_per_type}`, `DefinedValues.test.tsx`. Not built: the form-field mode (a `field` prop inside
-  `kn.record-form`, which asks the resolution route by the record's selector fields and re-asks on a change) and
-  the read-only display of a record page; both need a read the form owns.
+  rules_are_checked_per_type}`, `DefinedValues.test.tsx`. The generic form reads the pinned set when editing
+  unchanged selectors and resolves the current set when a selector changes. It sends the dynamic values
+  without the pin. Generic record details read the exact pin and render its authorized items and
+  formatted values in the pinned definition's groups and order.
 - **R8 (`kelta config seed pull`, built 2026-12-16).** `kelta config seed pull <collection> [--filter n=v]
   [--out dir]` (kn-cli, read-only, never overwrites) writes the published and retired rows of
-  `field-definition-sets` and their items as `seed/<collection>/<key>.json` (`{key, attributes, relationships}`).
+  `field-definition-sets` and their items as `seed/<collection>/k~<key>.json` (`{key, attributes, relationships}`).
   A seed key is `[a-z0-9][a-z0-9_-]*` (p2/36 R13), so the spec's `<field>/<selector-hash>/<version>` is
   `<collection>-<field>-<selector-hash>-v<version>` with an upper-case letter written `_x` and `_` written `__`;
   an item's key is `<set key>-<item key>`. The set's `field` relationship names the `fields` row as
   `<collection>.<field>`. Test: `kn-cli/src/commands/config/seed.test.ts`.
-- **R38 (not built).** Installing such a seed needs the seed path to create a set as a draft, its items, then
-  publish it (the set's own hook refuses a set created as `published`, R6), and a seed key for a `fields` row.
-  Open: the bundle's seed record has no way to say "publish after the items"; the recommendation is a seed
-  attribute `meta.after: {status: published}` for a collection that declares a publish step, which needs p2/36's
-  agreement. Until then a pulled seed documents the definitions but does not install them.
+- **R38.** Bundle planning resolves a set's field by its config natural key. During the seed
+  transaction the installer creates draft sets and their items, then publishes through the record
+  pipeline. A refusal rolls back the seed transaction. Reapplying a bundle keeps previously
+  recorded seed rows.

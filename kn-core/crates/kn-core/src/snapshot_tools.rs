@@ -124,9 +124,9 @@ fn body(value: &Value) -> Result<Body, FlowError> {
             let id = s
                 .get("id")
                 .and_then(Value::as_str)
-                .and_then(core_api::body::stored_uuid);
+                .filter(|id| core_api::body::stored_uuid(id).is_some());
             match (collection, id) {
-                (Some(c), Some(id)) => Some((c.to_owned(), id)),
+                (Some(c), Some(id)) => Some((c.to_owned(), id.to_owned())),
                 _ => return Err(invalid("subject as {collection, id}")),
             }
         }

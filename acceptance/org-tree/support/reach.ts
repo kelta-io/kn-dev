@@ -13,6 +13,7 @@
  *   `sharedCol` treeScope tenant
  */
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
+import { withCollectionPrefix } from '../../support/wire';
 
 import {
   admin,
@@ -21,7 +22,7 @@ import {
   createNode,
   createShapeTypes,
   isRecord,
-  ownTenantId,
+  ownRootNodeId,
   resourceOf,
   resourcesOf,
   RUN,
@@ -80,7 +81,7 @@ export interface World {
 export async function buildTree(request: APIRequestContext, tag: string): Promise<Tree> {
   const shape = shapeTypes(tag);
   await createShapeTypes(request, admin, shape);
-  const root = await ownTenantId(request, admin);
+  const root = await ownRootNodeId(request, admin);
   const a = await createNode(request, admin, `A ${tag} ${RUN}`, shape.reseller, root);
   const a1 = await createNode(request, admin, `A1 ${tag} ${RUN}`, shape.customer, a);
   const a2 = await createNode(request, admin, `A2 ${tag} ${RUN}`, shape.customer, a);
@@ -100,9 +101,12 @@ async function eventually(what: string, check: () => Promise<boolean>): Promise<
 /** Creates a user collection with `name` (STRING) and `ref` (LOOKUP to itself). */
 export async function createCollection(request: APIRequestContext, tag: string, attributes: Record<string, unknown>): Promise<Collection> {
   const name = `acc_p903_${tag}_${RUN}`.replace(/-/g, '_');
-  const created = await call(request, admin, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, ...attributes } },
+  const create = (idPrefix: string) => call(request, admin, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix, ...attributes } },
   });
+  const created = typeof attributes.idPrefix === 'string'
+    ? await create(attributes.idPrefix)
+    : await withCollectionPrefix(name, create);
   expect(created.status, `create collection ${name}: ${JSON.stringify(created.body)}`).toBe(201);
   const id = resourceOf(created).id;
   const field = (attrs: Record<string, unknown>, relationships: Record<string, unknown> = {}) =>

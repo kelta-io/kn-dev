@@ -1,6 +1,6 @@
 # P10.16 — Vendor connectors: calling outside systems, and hearing back from them
 
-> **Status:** ✅ Built (2026-12-16, fifth pass); the acceptance cases are written and not yet run on a stack: see "Build status" below. Draft of 2026-12-15 otherwise. **Security slice.** It adds vault credential types and a verify-only
+> **Status:** ✅ Built. All 28 outbound, configuration and signed inbound cases passed on the Linux vendor overlay on 2026-12-18. **Security slice.** It adds vault credential types and a verify-only
 > vault capability (kn-core `core-vault`), a public unauthenticated inbound route (kn-core internal
 > routes and the receiver), and a new caller of outbound destinations chosen by a tenant
 > (`kn-sdk-rust` `kn-egress`): all paths in `.github/security-paths.yaml` (kn-core's vault, internal
@@ -241,11 +241,17 @@ the `connector-rules` validation hook (R1-R3, R13, R15, R17, R35 on save); the i
 
 **Built since (2026-12-16, fifth session):** R38's UI half: the record action `core.connectors.test` (kn-shell's setup bundle, `core/connectorTest.tsx`, offered to `MANAGE_CONNECTORS` holders) on the seeded `core.connectors.edit` view through `kn.config-editor`'s `actions` prop: one confirm posts one `connector-tests`, and the dialog shows the credential, operation and inbound parts as closed words, never a vendor answer or a server detail; copy is `core.connectorTest.*` in the setup messages and kn-core's `ui-messages`. R26: a user's cancel of a flow run (a `PATCH` of `status: CANCELLED`, a path the engine's own finish does not see) cancels the run's and its subflows' awaited `PENDING` requests through the effect hook `connector-run-cancel` on `flow-runs`, with both request events. DB tests: `authz_it::connector_audit::{a_run_as_without_call_connectors_is_forbidden, enable_disable_and_mode_changes_are_audited, the_webhook_secret_set_is_audited_without_the_key, refused_deliveries_are_coalesced_per_window}` (R29, R40, through the real write path and the audit relay), `authz_it::connectors::cancelling_a_pending_request_moves_only_pending_rows` (R26), and the engine's `records_it::flow_runs::connector_wait::{an_awaiting_task_parks_and_resumes_with_the_result, a_cancelled_run_cancels_the_requests_it_awaited}` (R26, with a test connector runtime over the real engine and queue).
 
-**Not built, and not verified:** (1) The acceptance cases (`connectors.spec.ts`, `connectors-inbound.spec.ts`, `connector-modules.spec.ts`) have not run on a stack: the all-in-one `kn` image plus the `connectors` overlay and its vendor stand-in is a half-hour build, and no session has run it; CI's acceptance job is their first run. (2) There is no browser case (`acceptance/ui`) for the self-test dialog; its vitest cases (`core/connectorTest.test.tsx`) post against a mocked API. (3) The flow tool's `Connector.Forbidden` is tested on `run_as_may_call` (the permission check) and not through a full `Connectors` runtime with a flow run; the call path after the check is the call function the other doors test.
+**Vendor overlay verification (2026-12-18).** All 28 cases in `connectors.spec.ts` and
+`connectors-inbound.spec.ts` passed on the rebuilt all-in-one Linux image with PostgreSQL, NATS
+and the HTTPS vendor stand-in. The fixture used a separate flow launcher with `CALL_CONNECTORS`,
+a standard member and a second tenant. It verified OAuth token reuse, request and response
+redaction, timeout to `UNKNOWN`, vendor `Retry-After` pausing, local doubles, signed callbacks and
+audit events. API-backed operation resolution carries the connector's timeout and double data.
+The module-backed suite and a browser test of the self-test dialog remain separate verification work.
 
 **Open questions resolved in code:** Q1-Q8 as recommended. Additions the spec lacked: a request may move
 `SENDING -> QUEUED` (an async retry requeue) and `QUEUED -> FAILED/CANCELLED`; an api-backed connector keeps the
-per-operation extras (`reference`, `record`, `awaitsCallback`, `poll`, `errorCodePath`, `safeToTest`, `testInput`)
+per-operation extras (`reference`, `record`, `awaitsCallback`, `poll`, `errorCodePath`, `safeToTest`, `testInput`, `timeoutSeconds`, `double`)
 in an `operationSettings` member keyed by operation, because `apis` items cannot carry them (R3); a replay of a
 terminal request answers its allowlisted `response`, since no raw body is stored (R11, R17); the tenant's call
 budget (R32) lives in `connector_call_budget`.
@@ -257,7 +263,7 @@ budget (R32) lives in `connector_call_budget`.
 | R1, R3 | `connectors.spec.ts › an api-backed connector names an apis item and shows its operations`; `› a module-backed connector lists operations as data` | `acceptance/automation` (black-box) |
 | R2 | `connectors.spec.ts › a connector from a bundle lands disabled`; `› enabling an incomplete connector is 400 connectorIncomplete naming what is missing`; `› a disabled connector fails Connector.Disabled and records it` | black-box |
 | R4, R30 | `connector-modules.spec.ts › a module provides the connector port and core records the call`; `› a provider that is down is Connector.Unavailable` | `acceptance/modules` |
-| R5, R9 | `credentials.spec.ts › oauth2-client-credentials binds tokenUrl and apiBaseUrl`; `› its test passes with a good secret and answers REJECTED for invalid_client`; `core_vault::oauth2::tests::{token_type_must_be_bearer, response_cap}` | black-box; kn-core |
+| R5, R9 | `connectors.spec.ts › an API can use an OAuth credential bound to its own base URL (R5)` and `credentials.spec.ts › oauth2-client-credentials binds tokenUrl and apiBaseUrl`; `› its test passes with a good secret and answers REJECTED for invalid_client`; `core_vault::oauth2::tests::{token_type_must_be_bearer, response_cap}` | black-box; kn-core |
 | R6 | `connectors.spec.ts › two calls in a minute mint one token`; `kn_core::authz_it::connectors::two_pods_refresh_once_under_the_lock`; `::the_token_reaches_no_log_span_event_or_record` (canary); `::a_rotated_secret_drops_the_stored_token` | black-box; kn-core integration |
 | R7 | `connectors.spec.ts › a path-placed key is filled into the template and redacted from the answer`; `core_vault::api_key::tests::path_placeholder_is_required` | black-box; unit |
 | R8 | `credentials.spec.ts` (unchanged cases) | black-box |

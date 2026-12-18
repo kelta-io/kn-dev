@@ -63,6 +63,44 @@ pub trait Tool: Send + Sync {
     /// One call: the result, or an error whose name the tool's catalog entry lists (C6). The
     /// engine drops the future at the task's timeout.
     fn call<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Value, FlowError>>;
+
+    /// A call that can defer to the next budget window without using a retry (p10/12 R24).
+    fn call_with_deferrals<'a>(
+        &'a self,
+        call: ToolCall<'a>,
+        _deferrals: u32,
+    ) -> BoxFuture<'a, Result<ToolAnswer, FlowError>> {
+        Box::pin(async move { self.call(call).await.map(ToolAnswer::Output) })
+    }
+
+    /// Reads a durable wait target under the original run's tenant and node.
+    fn settled<'a, 'db>(
+        &'a self,
+        _tx: &'a mut TenantTx<'db>,
+        _target: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Result<Value, FlowError>>, sqlx::Error>> {
+        Box::pin(async {
+            Ok(Some(Err(FlowError::new(
+                crate::errors::TASK_FAILED,
+                "This tool cannot resume a wait",
+            ))))
+        })
+    }
+}
+
+/// An inline core tool's result, budget deferral or durable wait.
+pub enum ToolAnswer {
+    /// The result to return to the flow.
+    Output(Value),
+    /// Delay to the next budget window without spending an attempt.
+    Deferred(std::time::Duration),
+    /// Poll a stored target without holding a worker between checks.
+    Waiting {
+        /// The target the tool already committed.
+        target: Uuid,
+        /// The review deadline, bounded by the flow run's own deadline.
+        deadline: jiff::Timestamp,
+    },
 }
 
 /// The engine of one `flow-tools` key whose work joins its step's transaction.
@@ -70,6 +108,26 @@ pub trait StepTool: Send + Sync {
     /// What the call needs before the step's transaction opens. It holds no transaction, so the
     /// engine drops the future at the task's timeout.
     fn prepare<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Box<dyn Prepared + 'a>, FlowError>>;
+
+    /// The resource a successful call is waiting for. Its id is persisted with the step.
+    fn wait_for(&self, _output: &Value) -> Option<Uuid> {
+        None
+    }
+
+    /// Check a parked call in the original run's tenant and node. A pending answer schedules
+    /// another job, with no worker held between checks.
+    fn settled<'a, 'db>(
+        &'a self,
+        _tx: &'a mut TenantTx<'db>,
+        _target: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Result<Value, FlowError>>, sqlx::Error>> {
+        Box::pin(async {
+            Ok(Some(Err(FlowError::new(
+                crate::errors::TASK_FAILED,
+                "This tool cannot resume a wait",
+            ))))
+        })
+    }
 }
 
 /// A [`StepTool`]'s call, prepared.
@@ -187,7 +245,7 @@ pub struct ApiEntry {
     pub deferrals: u32,
 }
 
-/// How an API call ended without an error.
+/// An inline call's output or its next eligible budget window.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ApiAnswer {
     /// The answer, as the task's result `{status, headers, body}`.

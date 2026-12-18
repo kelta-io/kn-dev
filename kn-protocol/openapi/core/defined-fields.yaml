@@ -3,7 +3,7 @@ info:
   title: Kelta Next defined fields
   version: 1.0.0
   description: |
-    The two routes of schema-driven dynamic fields (kn-dev spec p10/11): publishing a definition set
+    Routes for schema-driven dynamic fields (kn-dev spec p10/11): publishing a definition set
     (R6) and resolving the set a `DEFINED_VALUES` field serves (R35). The sets and their items are
     system collections served by the generic record routes; a record's value is `{set, values}`.
 servers:
@@ -90,27 +90,27 @@ paths:
   /api/defined-value-revalidations:
     post:
       operationId: createDefinedValueRevalidation
-      x-kn-no-location: A run is not stored; its answer is the counts, and its id has no GET or list.
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p10/11 R39: it rewrites many records' pins, so a person starts it."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
       summary: 'Move the records of a defined-values field to the set R11 resolves now (R39, R40).'
       description: |
-        Attributes: `collection`, `field` (names), `dryRun` (default `true`) and `after` (a record id, the
-        cursor of the previous answer's `meta.next`). One bounded run of up to
-        `defined-fields.revalidate.batch` records in id order, as the caller, each in its own savepoint:
-        a record already on its resolved set is left alone, a pass is re-pinned through the pipeline, a
-        failure is rolled back and listed in `meta.failures`. With `dryRun` nothing is written. Needs
-        `CUSTOMIZE_APPLICATION`.
+        Queues a run for the named `collection` and `field`. Optional `selector` narrows the
+        records and `dryRun` defaults to true. A durable job processes each bounded page as the
+        requesting user, rechecking access. Dry runs roll back record writes and report counts.
+        Requires `CUSTOMIZE_APPLICATION` and permission to edit the field.
       requestBody:
         required: true
         content:
           application/vnd.api+json:
             schema: { type: object }
       responses:
-        '201':
-          description: The counts (`meta.pass`, `meta.unchanged`, `meta.fail`), the failures and the next cursor.
+        '202':
+          description: Queued. The Location names the run's progress resource.
           headers:
+            Location:
+              description: URL of the revalidation progress resource.
+              schema: { type: string, format: uri-reference }
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
@@ -120,6 +120,30 @@ paths:
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/defined-value-revalidations/{id}:
+    get:
+      operationId: getDefinedValueRevalidation
+      x-kn-agent: {expose: never, reason: refused, detail: "The requesting user reads revalidation results."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: Read a revalidation run and its counts.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: '^dvj_[0-9A-Za-z]{22}$', x-kn-id-prefix: dvj } }
+      responses:
+        '200':
+          description: |
+            Status and accumulated counts (`meta.pass`, `meta.unchanged`, `meta.fail`).
+            Each sample failure includes `fromSet` and the attempted `toSet` as definition-set IDs.
+            `toSet` is null when the write did not resolve a candidate.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/resource' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
 components:
   securitySchemes:

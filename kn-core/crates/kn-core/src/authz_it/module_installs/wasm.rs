@@ -759,6 +759,47 @@ async fn past_max_calls_is_call_limit(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(first_error(&body)["meta"]["capability"], "check");
 }
 
+/// p10/02 R11: two writes that fit separately exhaust one shared budget in an atomic request.
+#[sqlx::test(migrations = false)]
+async fn module_call_budget_is_per_request(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[("wasm.write.max-calls", "1")]).await;
+    scratch(&f.h, "things").await;
+    let mut module = Module::stub("stub-atomic", "things");
+    module.capabilities.truncate(1);
+    f.install_wasm(&module).await;
+    f.created("things", json!({"name": "outside"})).await;
+
+    let path = api_path(&f.h.b, "operations");
+    let assertion = f.h.running.assertion(f.h.b.uuid(), Some(f.h.b.admin), "POST", &path);
+    let response =
+        f.h.http
+            .post(f.h.running.url(&path))
+            .header(kn_service::assertion::HEADER, assertion)
+            .header(
+                "content-type",
+                "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"",
+            )
+            .body(
+                json!({"atomic:operations": [
+                    {"op": "add", "data": {"type": "things", "attributes": {"name": "first"}}},
+                    {"op": "add", "data": {"type": "things", "attributes": {"name": "second"}}}
+                ]})
+                .to_string(),
+            )
+            .send()
+            .await
+            .unwrap();
+    let (status, body) = read(response).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(failed(&body), ("MODULE_FAILED", "call-limit"));
+    assert_eq!(first_error(&body)["source"]["pointer"], "/atomic:operations/1");
+    let (status, rows) = f.h.get(&api_path(&f.h.b, "things"), &f.h.b, f.h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{rows}");
+    let rows = rows["data"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "no writes from the group should commit");
+    assert_eq!(rows[0]["attributes"]["name"], "outside");
+}
+
 /// R10, C12, D7: a disabled module's hook does not run, an enabled one runs again, and an
 /// uninstall removes the bindings; each change moves the bound collection's definition version.
 #[sqlx::test(migrations = false)]

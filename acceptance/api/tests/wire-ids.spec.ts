@@ -8,6 +8,7 @@
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { wire } from '../../support/wire';
+import { forSlice } from '../support/slices';
 import {
   call,
   createRecord,
@@ -178,4 +179,24 @@ test.describe('P10.09 wire ids', () => {
     expect(UUID_FIELD_OK.test('01900000-0000-7000-8000-000000000000')).toBe(true); // internal
     expect(seed).toBeDefined();
   });
+});
+
+
+test('/api/me serves followable wire IDs', forSlice('p10/09'), async ({ request }) => {
+  const me = await call(request, tenantA, 'GET', '/api/me?include=permissions');
+  expect(me.status).toBe(200);
+  const principal = resourceOf(me);
+  expect(principal.id).toMatch(/^usr_[0-9A-Za-z]{22}$/);
+  const profile = relationshipData(principal, 'profile') as { id: string };
+  const node = relationshipData(principal, 'orgNode') as { id: string };
+  const assignment = relationshipData(principal, 'orgAssignment') as { id: string };
+  expect(node.id).toMatch(/^org_[0-9A-Za-z]{22}$/);
+  expect(assignment.id).toMatch(WIRE_ID);
+  expect(profile.id).toMatch(WIRE_ID);
+  const profileRow = await call(request, tenantA, 'GET', `/api/profiles/${profile.id}`);
+  expect(profileRow.status).toBe(200);
+  expect(resourceOf(profileRow).id).toBe(profile.id);
+  expect(me.body.included).toContainEqual(expect.objectContaining({
+    type: 'principal-permissions', id: principal.id,
+  }));
 });

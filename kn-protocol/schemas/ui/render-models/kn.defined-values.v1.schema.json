@@ -38,6 +38,7 @@
                     "required": { "type": "boolean", "description": "`required`, or `requiredWhen` holding now." },
                     "help": { "type": ["string", "null"] },
                     "value": {},
+                    "displayText": { "type": "string", "description": "The localized value and pinned option labels in read-only mode." },
                     "options": {
                       "type": "array",
                       "items": {

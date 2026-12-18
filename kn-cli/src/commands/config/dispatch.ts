@@ -227,7 +227,7 @@ export function seedPullOptions(command: Command): Command {
   return command
     .argument('<collection>', 'the collection to export: field-definition-sets')
     .option('--filter <name=value>', 'only rows whose attribute has the value (repeats)', collect)
-    .option('--out <dir>', 'the directory that gets seed/<collection>/<key>.json (default .)', '.');
+    .option('--out <dir>', 'the directory that gets seed/<collection>/k~<key>.json (default .)', '.');
 }
 
 async function seedCommand(ctx: Context, rest: readonly string[]): Promise<Result> {

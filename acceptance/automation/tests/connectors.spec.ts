@@ -16,6 +16,7 @@ import { admin, call, create, expectError, member, resourceOf, resourcesOf, show
 import {
   VENDOR_BASE,
   awaitRequest,
+  connectorCaller,
   connectorTool,
   createConnector,
   createVendor,
@@ -25,6 +26,7 @@ import {
   hasVendor,
   requestsOf,
   resultOf,
+  retireConnectorCaller,
   runTool,
   vendorReset,
   vendorState,
@@ -34,7 +36,8 @@ import { toolRow } from '../support/apis';
 import { forSlice } from '../support/slices';
 
 const module = (name: string, extra: Record<string, unknown> = {}) => ({
-  name,
+  name: name.replace(/_/g, '-'),
+  displayName: 'Acceptance connector',
   kind: 'module',
   module: 'conformance-stub',
   port: 'conformance-stub.connector',
@@ -64,7 +67,8 @@ test.describe('P10.16 connectors', forSlice('p10/16'), () => {
     );
     // An api-backed connector over a missing API cannot be saved enabled.
     const enabled = await create(request, admin, '/api/connectors', 'connectors', {
-      name: uniqueName('c'),
+      name: uniqueName('c').replace(/_/g, '-'),
+      displayName: 'Incomplete connector',
       kind: 'api',
       api: 'no-such-api',
       enabled: true,
@@ -73,16 +77,19 @@ test.describe('P10.16 connectors', forSlice('p10/16'), () => {
     if (made.status === 201) await call(request, admin, 'DELETE', `/api/connectors/${resourceOf(made).id}`);
   });
 
-  test('a record that pointers a classified member is refused on save (R17)', async ({ request }) => {
+  test('a pointer to a secret-classified member is refused on save (R17)', async ({ request }) => {
     const refused = await create(
       request,
       admin,
       '/api/connectors',
       'connectors',
-      module(uniqueName('c'), { operations: [{ key: 'echo', record: { request: ['/not/a/pointer'] } }] }),
+      module(uniqueName('c'), { operations: [{
+        key: 'echo',
+        inputSchema: { type: 'object', properties: { credential: { type: 'string', 'x-kn-classification': 'secret' } } },
+        record: { request: ['/credential'] },
+      }] }),
     );
-    expect(refused.status, show(refused)).toBeGreaterThanOrEqual(400);
-    expect(refused.status, show(refused)).toBeLessThan(500);
+    expectError(refused, 400, 'recordClassified');
   });
 
   test('a timeout above the maximum is refused on save (R13)', async ({ request }) => {
@@ -108,18 +115,39 @@ test.describe('P10.16 connectors', forSlice('p10/16'), () => {
     const refused = await create(request, admin, '/api/connector-requests', 'connector-requests', { connector: 'x' });
     expect([403, 405], show(refused)).toContain(refused.status);
   });
+
+  test('an API can use an OAuth credential bound to its own base URL (R5)', async ({ request }) => {
+    const vendor = await createVendor(request, admin);
+    try {
+      expect(vendor.api.attributes.credential).toBe(vendor.credential.attributes.name);
+      expectError(await create(request, admin, '/api/apis', 'apis', {
+        name: uniqueName('wrong-api').replace(/_/g, '-'), displayName: 'Different base URL',
+        baseUrl: `${vendor.api.attributes.baseUrl}/other`, credential: vendor.credential.attributes.name,
+        operations: vendor.api.attributes.operations,
+      }), 400, 'credentialBindingMismatch');
+    } finally {
+      await dropVendor(request, admin, vendor);
+    }
+  });
 });
 
 test.describe('P10.16 connectors against the vendor stand-in', forSlice('p10/16'), () => {
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: 'default' });
   test.skip(!hasVendor, 'VENDOR_STAND_IN_ADMIN is not set (compose/overlays/connectors.yaml)');
 
   let vendor: Vendor | null = null;
+  let caller: Awaited<ReturnType<typeof connectorCaller>>;
   const made: string[] = [];
 
   const need = (): Vendor => {
     expect(vendor, 'the vendor is set up').not.toBeNull();
     return vendor as Vendor;
+  };
+  const doubles = {
+    accept: { double: { examples: [], default: { status: 200, body: { reference: 'dbl-1', status: 'accepted' } } }, record: { response: ['/status'] } },
+    echo: { double: { examples: [], default: { status: 200, body: {} } } },
+    status: { double: { examples: [], default: { status: 200, body: { reference: 'dbl-1', status: 'accepted' } } } },
+    limited: { double: { examples: [], default: { status: 429, body: {} } } },
   };
   const connector = async (request: import('@playwright/test').APIRequestContext, attributes: Record<string, unknown> = {}) => {
     const row = await createConnector(request, admin, need(), { enabled: true, ...attributes });
@@ -130,6 +158,7 @@ test.describe('P10.16 connectors against the vendor stand-in', forSlice('p10/16'
   test.beforeAll(async ({ playwright }) => {
     const context = await playwright.request.newContext();
     vendor = await createVendor(context, admin);
+    caller = await connectorCaller(context, admin);
     await vendorReset(context);
     await context.dispose();
   });
@@ -138,6 +167,7 @@ test.describe('P10.16 connectors against the vendor stand-in', forSlice('p10/16'
     const context = await playwright.request.newContext();
     for (const id of made) await deleteConnector(context, admin, id);
     await dropVendor(context, admin, vendor);
+    await retireConnectorCaller(context, admin, caller ?? null);
     await context.dispose();
   });
 
@@ -159,7 +189,7 @@ test.describe('P10.16 connectors against the vendor stand-in', forSlice('p10/16'
     const row = await connector(request, { enabled: false });
     expect(row.attributes.enabled).toBe(false);
     const name = String(row.attributes.name);
-    const run = await runTool(request, admin, connectorTool(name, 'accept'), { body: {} }, { catch: [{ errorEquals: ['Connector.Disabled'], next: 'Caught' }] });
+    const run = await runTool(request, admin, caller, connectorTool(name, 'accept'), { body: {} }, { catch: [{ errorEquals: ['Connector.Disabled'], next: 'Caught' }] });
     expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
     const rows = await requestsOf(request, admin, name);
     expect(rows[0]?.attributes.status).toBe('FAILED');
@@ -170,20 +200,20 @@ test.describe('P10.16 connectors against the vendor stand-in', forSlice('p10/16'
   test('a call mints one token for two calls in a minute and the request row holds the allowlist only (R6, R10, R17)', async ({ request }) => {
     const row = await connector(request, {
       operationSettings: {
-        accept: { reference: '/reference', record: { request: ['/note'], response: ['/status'] } },
+        accept: { reference: '/reference', record: { request: ['/body/note'], response: ['/status'] } },
       },
     });
     const name = String(row.attributes.name);
     const tool = connectorTool(name, 'accept');
     for (const note of ['one', 'two']) {
-      const run = await runTool(request, admin, tool, { body: { note, hidden: 'not-recorded' } });
+      const run = await runTool(request, admin, caller, tool, { body: { note, hidden: 'not-recorded' } });
       expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
       expect(resultOf(run).status).toBeDefined();
     }
     expect((await vendorState(request)).tokensMinted).toBe(1);
     const latest = (await requestsOf(request, admin, name))[0];
-    expect(latest.attributes.request).toEqual({ note: 'two' });
-    expect(latest.attributes.response).toEqual({ status: 'accepted' });
+    expect(latest.attributes.request).toEqual({ '/body/note': 'two' });
+    expect(latest.attributes.response).toEqual({ '/status': 'accepted' });
     expect(JSON.stringify(latest.attributes)).not.toContain('not-recorded');
     expect(String(latest.attributes.externalReference)).toMatch(/^ref-/);
   });
@@ -194,6 +224,7 @@ test.describe('P10.16 connectors against the vendor stand-in', forSlice('p10/16'
     const run = await runTool(
       request,
       admin,
+      caller,
       connectorTool(name, 'accept'),
       { query: { delayMs: 4000 }, body: {} },
       { catch: [{ errorEquals: ['Connector.Timeout'], next: 'Caught' }] },
@@ -221,32 +252,35 @@ test.describe('P10.16 connectors against the vendor stand-in', forSlice('p10/16'
     expect(tooLong.status, show(tooLong)).toBe(400);
   });
 
-  test('perMinute refuses the next call with retryAfterSeconds, a vendor 429 pauses the connector (R31, R33)', async ({ request }) => {
+  test('perMinute refuses the next call and a vendor 429 pauses the connector (R31, R33)', async ({ request }) => {
     const limited = await connector(request, { limits: { perMinute: 1 } });
     const tool = connectorTool(String(limited.attributes.name), 'accept');
-    expect((await runTool(request, admin, tool, { body: {} })).attributes.status).toBe('SUCCEEDED');
-    const second = await runTool(request, admin, tool, { body: {} }, { catch: [{ errorEquals: ['Connector.RateLimited'], next: 'Caught' }] });
+    expect((await runTool(request, admin, caller, tool, { body: {} })).attributes.status).toBe('SUCCEEDED');
+    const second = await runTool(request, admin, caller, tool, { body: {} }, { catch: [{ errorEquals: ['Connector.RateLimited'], next: 'Caught' }] });
     expect(second.attributes.status, JSON.stringify(second.attributes)).toBe('SUCCEEDED');
     expect((await vendorState(request)).accepts, 'the second call never reached the vendor').toBe(1);
 
     const paused = await connector(request);
     const limitedTool = connectorTool(String(paused.attributes.name), 'limited');
-    const catches = { catch: [{ errorEquals: ['Connector.RateLimited'], next: 'Caught' }] };
-    await runTool(request, admin, limitedTool, {}, catches);
+    const catches = { retry: [], catch: [{ errorEquals: ['Connector.RateLimited'], next: 'Caught' }] };
+    const first = await runTool(request, admin, caller, limitedTool, { query: { retryAfter: 30 } }, catches);
+    expect(first.attributes.status, JSON.stringify(first.attributes)).toBe('SUCCEEDED');
     const before = (await vendorState(request)).calls.length;
-    await runTool(request, admin, limitedTool, {}, catches);
+    const refused = await runTool(request, admin, caller, limitedTool, {}, catches);
+    expect(refused.attributes.status, JSON.stringify(refused.attributes)).toBe('SUCCEEDED');
+    const [pausedRequest, vendorRequest] = await requestsOf(request, admin, String(paused.attributes.name));
+    expect(errorNameOf(vendorRequest)).toBe('Connector.RateLimited');
+    expect(errorNameOf(pausedRequest)).toBe('Connector.RateLimited');
     expect((await vendorState(request)).calls.length, 'a paused connector does not contact the vendor').toBe(before);
   });
 
   test('a double answers from data and its record says mode double (R35)', async ({ request }) => {
     const row = await connector(request, {
       mode: 'double',
-      operationSettings: {
-        accept: { double: { examples: [], default: { status: 200, body: { reference: 'dbl-1', status: 'accepted' } } }, record: { response: ['/status'] } },
-      },
+      operationSettings: doubles,
     });
     const name = String(row.attributes.name);
-    const run = await runTool(request, admin, connectorTool(name, 'accept'), { body: {} });
+    const run = await runTool(request, admin, caller, connectorTool(name, 'accept'), { body: {} });
     expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
     expect(resultOf(run).double).toBe(true);
     expect((await requestsOf(request, admin, name))[0].attributes.mode).toBe('double');
@@ -265,7 +299,7 @@ test.describe('P10.16 connectors against the vendor stand-in', forSlice('p10/16'
 
   test('error names are catchable and carry no vendor body (R16)', async ({ request }) => {
     const row = await connector(request);
-    const run = await runTool(request, admin, connectorTool(String(row.attributes.name), 'status'), { path: { ref: 'unknown' } }, { catch: [{ errorEquals: ['Connector.Rejected'], next: 'Caught' }] });
+    const run = await runTool(request, admin, caller, connectorTool(String(row.attributes.name), 'status'), { path: { ref: 'unknown' } }, { catch: [{ errorEquals: ['Connector.Rejected'], next: 'Caught' }] });
     expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
     const latest = (await requestsOf(request, admin, String(row.attributes.name)))[0];
     expect((latest.attributes.error as { cause?: string }).cause ?? '').not.toContain('unknown_reference');
@@ -274,7 +308,7 @@ test.describe('P10.16 connectors against the vendor stand-in', forSlice('p10/16'
 
   test('enable, disable and mode changes are audit events (R40)', async ({ request }) => {
     const row = await connector(request, { enabled: false });
-    for (const attributes of [{ enabled: true }, { enabled: false }, { mode: 'double' }]) {
+    for (const attributes of [{ enabled: true }, { enabled: false }, { mode: 'double', operationSettings: doubles }]) {
       const changed = await call(request, admin, 'PATCH', `/api/connectors/${row.id}`, { data: { type: 'connectors', id: row.id, attributes } });
       expect(changed.status, show(changed)).toBe(200);
     }

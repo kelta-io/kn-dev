@@ -12,6 +12,7 @@ license = "Apache-2.0"
 workspace = true
 
 [dependencies]
+httpdate = "1"
 html5ever.workspace = true
 kn-config.workspace = true
 kn-egress.workspace = true

@@ -2258,7 +2258,7 @@
       "key": "calculation.run",
       "displayName": "Start a calculation run",
       "category": "calculations",
-      "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs (kn-dev spec p10/06 R33). The run and its plan job commit with the step, so a resumed step never makes a second run. The step does not wait: read the run's status with record.get on calculation-runs, or wait for it, then close it with calculation.close.",
+      "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs (kn-dev spec p10/06 R33). The run and its plan job commit with the step, so a resumed step never makes a second run. The step waits durably for the calculation to finish and raises a catchable error when it fails or is cancelled. Use calculation.close as a separate step.",
       "kind": "core",
       "owner": "core",
       "inputSchema": {
@@ -2313,6 +2313,8 @@
         "Calculation.Forbidden",
         "Calculation.NotFound",
         "Calculation.Conflict",
+        "Calculation.Failed",
+        "Calculation.Cancelled",
         "Record.ActorUnavailable"
       ],
       "timeoutSeconds": 30,
@@ -2560,6 +2562,15 @@
           "variables": {
             "type": "object"
           },
+          "review": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["process"],
+            "properties": {
+              "process": {"type": "string", "minLength": 1},
+              "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 604800}
+            }
+          },
           "maxOutputTokens": {
             "type": "integer",
             "minimum": 1
@@ -2624,7 +2635,9 @@
         "Llm.BudgetExceeded",
         "Llm.LimitExceeded",
         "Llm.PromptRetired",
-        "Llm.ReplayMiss"
+        "Llm.ReplayMiss",
+        "Llm.Rejected",
+        "Llm.ReviewRequired"
       ],
       "timeoutSeconds": 60,
       "maxTimeoutSeconds": 120,

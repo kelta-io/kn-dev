@@ -44,7 +44,7 @@ import {
   tenantB,
   type Client,
 } from './tenancy';
-import { idPrefixFor, wire } from '../../support/wire';
+import { wire, withCollectionPrefix } from '../../support/wire';
 
 export { anonymous, isRecord, KN_PHASE, runsWhen, slicesBuilt, tenantB, uniqueName, type Client };
 
@@ -483,14 +483,9 @@ export async function createNamedCollection(
   recordAccess?: RecordAccess,
 ): Promise<UserCollection> {
   // Kn-dev spec p10/09 R7: a collection's `idPrefix` is required; a clash with another is retried.
-  let created: ApiResult | undefined;
-  for (let salt = 0; salt < 8; salt += 1) {
-    created = await call(request, client, 'POST', '/api/collections', {
-      body: { data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix: idPrefixFor(name, salt) } } },
-    });
-    if (created.status !== 409) break;
-  }
-  if (!created) throw new Error('unreachable');
+  const created = await withCollectionPrefix(name, (idPrefix) => call(request, client, 'POST', '/api/collections', {
+    body: { data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, idPrefix } } },
+  }));
   expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
   const id = resourceOf(created).id;
   const getDefinition = (path: string, timeout: number) => call(request, client, 'GET', path, { timeout });

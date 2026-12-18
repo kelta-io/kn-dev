@@ -54,6 +54,7 @@ export function completeWrite(write = {}) {
         locale: write.locale ?? 'en',
         now: write.now ?? new Date().toISOString().replace('Z', '000Z'),
         settings: write.settings ?? {},
+        dryRun: write.dryRun ?? false,
     };
 }
 function witWrite(write) {
@@ -126,6 +127,7 @@ function host(options, logs) {
         }
     };
     return {
+        dryRun: () => options.write?.dryRun ?? false,
         log: (level, message) => {
             logs.push({ level, message });
         },

@@ -329,7 +329,11 @@ async fn core_mints_a_principal_token_through_the_loopback_listener(pool: PgPool
     let client = Client::new(stack.port);
     let answer = client.get_as(&token, &me()).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
-    assert!(answer.body.contains(&principal.user_id.to_string()), "{}", answer.body);
+    let response: Value = serde_json::from_str(&answer.body).unwrap();
+    assert_eq!(
+        common::decode_wire_id("usr", &response["data"]["id"]),
+        principal.user_id
+    );
     stack.stop().await;
 }
 

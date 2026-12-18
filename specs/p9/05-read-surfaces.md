@@ -144,7 +144,7 @@ otherwise, the slice built second adapts.
 |---|---|---|
 | R12 | **Per-record history follows the live record, when a record or a node moves** (§5 Q1, decided). At a node, `GET /api/{collection}/{id}/_history`, `…/_history/{version}` and `…/_diff` answer only when the record is readable at the binding: `history_record`'s `readable()` check runs the scope's conditions, reach included, against the live table (p2/30 C9). Otherwise they answer `404`, as for a record the caller cannot list: a sibling's record, an ancestor's record of a `down` collection, a record moved out of reach, a deleted record. A readable record shows every version, those written before it moved into reach included, with fields projected by the caller's scope as today. | p2/30 C9 |
 | R13 | **Collection history stays `root-only`.** `GET /api/{collection}/_history` needs an all-row read of the collection (p2/30 C15); a non-root binding's scope is never all-row (03 R20). It is tagged `root-only` with no `until` and the detail "needs an all-row read (spec p2/30 C15)", so the gate refuses it before the handler (04 R14) with `403 ORG_NODE_NOT_ENFORCED`, not the handler's `403 FORBIDDEN`. | p2/30 C15 |
-| R14 | **`_revert` stays `root-only`.** A user collection's revert answers `404` (p2/30 §4); a system collection's needs the system path R16 refuses. Tagged `root-only`, no `until`, detail "reverts system collections only (spec p2/30 §4)". | p2/30 §4 |
+| R14 | **`_revert` stays `root-only`.** System collections need the system path R16 refuses. Spec p10/11 R32 adds reverts for user collections with defined values, also at the root. Other user collections still answer `404` (p2/30 §4). | p2/30 §4; p10/11 R32 |
 | R15 | **A version is never served outside its record's reach**: R12's check runs before any version query, in the same transaction, and the version read names the record id the check admitted. So a move that commits between them cannot serve a version: the check and the read see one snapshot. | p2/30 C9 |
 | R16 | **System-collection history is refused at a node.** The system path (`Scoped`) checks the scope's id exclusions only, never its row conditions (`core-metadata/src/history.rs:407-450`). So every history route of a collection that is not a user collection answers `403 ORG_NODE_NOT_ENFORCED` to a non-root binding, whatever the collection's `treeScope` (a `root-write` collection included, R25), before any version is read. Slice 07 lifts this only by routing system-collection history through the row scope (A4). | p2/30; 03 R36 |
 
@@ -198,7 +198,7 @@ and `asyncapi/realtime.v1.yaml`, and `generated/tree-operations.json` follows.
 | `GET /api/metric-definitions`, `…/{name}` | `self` | R11 |
 | `GET /api/{collection}/{id}/_history`, `…/_history/{version}`, `…/_diff` | `reach` | R12, R15, R16 |
 | `GET /api/{collection}/_history` | `root-only`, no `until`, detail "needs an all-row read (spec p2/30 C15)" | R13 |
-| `POST /api/{collection}/{id}/_revert` | `root-only`, no `until`, detail "reverts system collections only (spec p2/30 §4)" | R14 |
+| `POST /api/{collection}/{id}/_revert` | `root-only`, no `until`, detail "reverts system collections and collections with defined values (spec p10/11 R32)" | R14 |
 | the realtime channel's handshake | `reach` | R17–R22 |
 | `GET /api/collection-definitions`, `…/{name}` | `self` | R23 |
 | `GET /api/ui-views/{name}/render` | `self` | R24 |

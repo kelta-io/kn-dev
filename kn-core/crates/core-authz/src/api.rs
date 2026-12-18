@@ -686,11 +686,18 @@ async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkB
     let Value::Object(maps) = permissions else {
         return Err(ApiError::internal(&"the permissions document is not an object"));
     };
-    Resource::new("principal-permissions", caller.principal.user_id.to_string())
-        .attributes(maps)
-        .self_link(links.path(&["me", "permissions"]))
-        .build()
-        .map_err(|e| ApiError::internal(&e))
+    Resource::new(
+        "principal-permissions",
+        state
+            .pipeline
+            .registry()
+            .prefixes()
+            .wire("users", &caller.principal.user_id.to_string()),
+    )
+    .attributes(maps)
+    .self_link(links.path(&["me", "permissions"]))
+    .build()
+    .map_err(|e| ApiError::internal(&e))
 }
 
 /// The caller's time zone (kn-dev spec p2/43 Q1) and locale (p8/14 R29): the user's own
@@ -749,10 +756,12 @@ async fn me(
     let caller = state.auth.signed_in(&head).await?;
     let links = LinkBuilder::new(&slug);
     let principal = &caller.principal;
-    let user_id = principal.user_id.to_string();
+    let registry = state.pipeline.registry();
+    let prefixes = registry.prefixes();
+    let user_id = prefixes.wire("users", &principal.user_id.to_string());
     let profile = principal
         .profile_id
-        .map(|id| Identifier::new("profiles", id.to_string()));
+        .map(|id| Identifier::new("profiles", prefixes.wire("profiles", &id.to_string())));
     let (zone, locale) = zone_and_locale(&state, &caller).await?;
     let data = Resource::new("principals", user_id.clone())
         .attribute("email", principal.email.clone())
@@ -776,16 +785,22 @@ async fn me(
             "orgAssignment",
             Relationship::to_one(Some(Identifier::new(
                 "org-assignments",
-                caller.binding.assignment.to_string(),
+                prefixes.wire("org-assignments", &caller.binding.assignment.to_string()),
             ))),
         )
         .relationship(
             "orgNode",
-            Relationship::to_one(Some(Identifier::new("org-nodes", caller.binding.node.to_string()))),
+            Relationship::to_one(Some(Identifier::new(
+                "org-nodes",
+                prefixes.wire("org-nodes", &caller.binding.node.to_string()),
+            ))),
         )
         .relationship(
             "tenant",
-            Relationship::to_one(Some(Identifier::new(TENANTS, caller.tenant.id.as_uuid().to_string()))),
+            Relationship::to_one(Some(Identifier::new(
+                TENANTS,
+                prefixes.wire(TENANTS, &caller.tenant.id.as_uuid().to_string()),
+            ))),
         )
         .relationship(
             "permissions",

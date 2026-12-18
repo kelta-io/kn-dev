@@ -79,6 +79,7 @@ pub(crate) fn call(capability: &str, settings: &str) -> Call {
     Call {
         entry: Entry::BeforeSave,
         write: write(capability, settings),
+        dry_run: false,
         now: NOW,
         limits: Limits::effective(&Settings::default(), &Requested::default(), None),
         // Each call is its own tenant unless a test says otherwise: tests run side by side on
@@ -309,7 +310,7 @@ fn engine_config_snapshot() {
     assert_eq!(
         settings,
         [
-            "wasmtime=50.0.4",
+            "wasmtime=50.0.5",
             "component-model=on",
             "async=on",
             "consume-fuel=on",

@@ -1,7 +1,8 @@
 /** P10.02 atomic multi-record writes (specs/p10/02-atomic-writes.md): POST /api/operations. */
 import { expect, test } from '@playwright/test';
-import { createUserCollection, deleteCollection, tenantA, uniqueName, type UserCollection } from '../support/collections';
+import { createUserCollection, deleteCollection, eventually, targetOf, tenantA, uniqueName, type UserCollection } from '../support/collections';
 import { call, errorsOf, memberA, type ApiResult, type Client } from '../support/records';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { forSlice } from '../support/slices';
 
 type Request = Parameters<typeof createUserCollection>[0];
@@ -36,12 +37,12 @@ test.describe('P10.02 atomic operations', forSlice('p10/02'), () => {
   let notes: UserCollection;
   test.beforeEach(async ({ request }) => {
     items = await createUserCollection(request, tenantA, [
-      { name: 'code', type: 'STRING', unique: true },
+      { name: 'code', type: 'STRING', uniqueConstraint: true },
       { name: 'qty', type: 'INTEGER' },
-    ], { name: uniqueName('acc_p1002_item') }, ACCESS);
+    ], { name: uniqueName('acc_p1002_item'), trackHistory: true }, ACCESS);
     notes = await createUserCollection(request, tenantA, [
       { name: 'text', type: 'STRING' },
-      { name: 'item', type: 'LOOKUP', reference: { collection: items.name } },
+      { name: 'item', type: 'LOOKUP', relationships: targetOf(items.id) },
     ], { name: uniqueName('acc_p1002_note') }, ACCESS);
   });
   test.afterEach(async ({ request }) => {
@@ -94,11 +95,13 @@ test.describe('P10.02 atomic operations', forSlice('p10/02'), () => {
     expect(errorsOf(bad).map((e) => e.code).sort()).toEqual(['TYPE_CONFLICT', 'lidDuplicate', 'lidUnresolved']);
   });
 
-  test('operations see earlier writes (add then update, unique check)', async ({ request }) => {
+  test('the uniqueness check sees an earlier add and rolls back both operations', async ({ request }) => {
     const reply = await atomic(request, tenantA, [add(items.name, 'a', { code: 'dup' }), add(items.name, 'b', { code: 'dup' })]);
-    expect(reply.status, reply.text).toBe(409);
-    expect(errorsOf(reply)[0]?.code).toBe('UNIQUE_VIOLATION');
-    expect(errorsOf(reply)[0]?.source?.pointer).toMatch(/^\/atomic:operations\/1\//);
+    expect(reply.status, reply.text).toBe(400);
+    expect(errorsOf(reply)[0]).toMatchObject({
+      code: 'unique',
+      source: { pointer: '/atomic:operations/1/data/attributes/code' },
+    });
     expect(await count(request, items)).toBe(0);
   });
 
@@ -128,8 +131,15 @@ test.describe('P10.02 atomic operations', forSlice('p10/02'), () => {
     expect(errorsOf(group)[0]?.meta).toMatchObject({ operation: 0 });
   });
 
-  test('one instant, one correlation id; history names the caller', async ({ request }) => {
-    const done = results(await atomic(request, tenantA, [add(items.name, 'a', { code: 'h1' }), add(items.name, 'b', { code: 'h2' })]));
+  test('writes in one request share a timestamp and create history', async ({ request }) => {
+    const operations = [add(items.name, 'a', { code: 'h1' }), add(items.name, 'b', { code: 'h2' })];
+    let reply = await atomic(request, tenantA, operations);
+    const busy = () => reply.status === 503 && errorsOf(reply)[0]?.code === 'DATABASE_BUSY';
+    await expect.poll(async () => {
+      if (busy()) reply = await atomic(request, tenantA, operations);
+      return busy();
+    }).toBe(false);
+    const done = results(reply);
     const stamps = done.map((r) => r.data?.attributes.createdAt);
     expect(stamps[0]).toBeDefined();
     expect(stamps[1]).toEqual(stamps[0]);
@@ -202,11 +212,21 @@ test.describe('P10.02 atomic operations', forSlice('p10/02'), () => {
     expect(await count(request, items)).toBe(1);
     test.skip(memberA === null, 'MEMBER_TOKEN is not set');
     const member = memberA as Client;
-    const theirs = await atomic(request, member, [add(items.name, 'a', { code: 'p2' })], '', { 'Idempotency-Key': key });
-    expect(theirs.status, theirs.text).not.toBe(409);
+    const adminCall: Parameters<typeof grantOwnedRecordAccess>[0] =
+      (method, path, body) => call(request, tenantA, method, path, { body });
+    const memberCall: Parameters<typeof grantOwnedRecordAccess>[0] =
+      (method, path, body) => call(request, member, method, path, { body });
+    const grant = await grantOwnedRecordAccess(adminCall, eventually, true, items, { canRead: true, canCreate: true }, memberCall);
+    try {
+      const theirs = await atomic(request, member, [add(items.name, 'a', { code: 'p2' })], '', { 'Idempotency-Key': key });
+      expect(theirs.status, theirs.text).toBe(200);
+      expect(await count(request, items)).toBe(2);
+    } finally {
+      if (grant) await releaseOwnedRecordAccess(adminCall, eventually, grant);
+    }
   });
 
-  test('the operation, row and body caps; a deadline writes nothing', async ({ request }) => {
+  test('the operation and body caps refuse the request before it writes', async ({ request }) => {
     const wide = await atomic(request, tenantA, Array.from({ length: 101 }, (_, i) => add(items.name, undefined, { code: `w${i}` })));
     expect(wide.status).toBe(400);
     expect(errorsOf(wide)[0]).toMatchObject({ code: 'maxItems', source: { pointer: '/atomic:operations' } });

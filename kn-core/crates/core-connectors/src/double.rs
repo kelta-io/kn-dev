@@ -1,11 +1,11 @@
 //! The test double (spec p10/16 R35): an operation's own `double` data answers when the connector's
 //! mode is `double`; nothing leaves the platform.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// One `when` clause: the input member at `pointer` equals `equals`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct When {
     /// An RFC 6901 pointer into the input.
@@ -15,7 +15,7 @@ pub struct When {
 }
 
 /// The inbound event the double delivers to itself after a delay.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Callback {
     /// Seconds after the call.
@@ -31,7 +31,7 @@ pub struct Callback {
 }
 
 /// One answer.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Example {
     /// All must hold; none: always.
@@ -51,7 +51,7 @@ pub struct Example {
 }
 
 /// An operation's `double`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Double {
     /// Matched in order.

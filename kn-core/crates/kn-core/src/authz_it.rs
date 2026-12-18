@@ -3345,6 +3345,7 @@ mod config_git;
 mod config_items;
 mod config_plan;
 mod data_snapshots;
+mod defined_fields;
 mod definition_reads;
 mod delegated;
 mod document_config;

@@ -51,6 +51,12 @@
         "renderer": {
           "type": "string"
         },
+        "definedValues": {
+          "$ref": "kn.defined-values.v1.schema.json"
+        },
+        "definedLoading": {
+          "type": "boolean"
+        },
         "value": {},
         "error": {
           "type": [

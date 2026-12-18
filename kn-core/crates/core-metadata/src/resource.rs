@@ -41,6 +41,21 @@ pub fn resource_with(
         .filter(|f| !f.spec.server_only && keep(f.name()))
     {
         let value = value_of(field.name()).unwrap_or(Value::Null);
+        let value = if field.entry.is_defined_values() {
+            wire_defined_value(&collection.prefixes, &value)
+        } else if collection.name() == "defined-value-revalidation-results" {
+            let target = match field.name() {
+                "fromSet" | "toSet" => Some(crate::defined_sets::SETS.to_owned()),
+                "record" => value_of("recordCollection").and_then(|name| name.as_str().map(str::to_owned)),
+                _ => None,
+            };
+            match (target, value) {
+                (Some(target), Value::String(id)) => Value::String(collection.prefixes.wire(&target, &id)),
+                (_, value) => value,
+            }
+        } else {
+            value
+        };
         // Kn-dev spec p3/11 C3: a polymorphic reference's type is its sibling's value.
         let polymorphic = field.type_field().and_then(|sibling| match value_of(sibling) {
             Some(Value::String(target)) => Some(target),
@@ -74,6 +89,17 @@ pub fn resource_with(
         resource = resource.relationship(&to_many.name, Relationship::related(related));
     }
     resource.build()
+}
+
+/// A defined-values pin is a set identifier inside the otherwise opaque JSON value.
+pub fn wire_defined_value(prefixes: &core_model::Prefixes, value: &Value) -> Value {
+    let mut value = value.clone();
+    if let Some(set) = value.get_mut("set")
+        && let Some(id) = set.as_str()
+    {
+        *set = Value::String(prefixes.wire(crate::defined_sets::SETS, id));
+    }
+    value
 }
 
 #[cfg(test)]

@@ -30,7 +30,12 @@ impl Engine for Doubling {
             }
             let points = doc["subject"]["points"].as_i64().unwrap_or(0);
             let extra = i64::from(FLIP.load(std::sync::atomic::Ordering::SeqCst));
-            Verdict::Ok(json!({"outputs": {"score": [{"points": points * 2 + extra}]}}))
+            let mut outputs = json!({"score": [{"points": points * 2 + extra}]});
+            if doc["subject"]["title"] == "unbalanced" {
+                outputs["entry"] = json!([{"title": "Unbalanced entry", "account": "cash",
+                    "amount": {"amount": "1.00", "currency": "USD"}, "effectiveOn": "2026-12-01"}]);
+            }
+            Verdict::Ok(json!({"outputs": outputs}))
         })
     }
 }
@@ -42,7 +47,7 @@ impl Engines for Fake {
         &'a self,
         _: kn_db::TenantId,
         _: &'a Value,
-        _: Option<&'a str>,
+        _: Option<&'a Value>,
     ) -> Pin<Box<dyn Future<Output = Option<Arc<dyn Engine>>> + Send + 'a>> {
         Box::pin(async { Some(Arc::new(Doubling) as Arc<dyn Engine>) })
     }
@@ -187,6 +192,138 @@ pub(crate) async fn create_run(h: &Harness, key: &str, extra: Value) -> (StatusC
     .await
 }
 
+/// R34: an output can suppress record events while committing its result rows.
+#[sqlx::test(migrations = false)]
+async fn calculation_output_can_suppress_record_events(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 1).await;
+    let mut admin = h.tdb.admin().await;
+    let set_events = "UPDATE calculation_kind SET outputs = jsonb_set(outputs, '{0,events}', $2) \
+                      WHERE tenant_id = $1 AND key = 'doubling'";
+    sqlx::query(set_events)
+        .bind(h.b.uuid())
+        .bind(json!(false))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+
+    let (status, body) = create_run(&h, "quiet", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let row = settled(&h, &resource_id(&body), "CALCULATED").await;
+    assert_eq!(row["resultRecords"], 1);
+    let (status, scores) = h.get(&api_path(&h.b, "scores"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{scores}");
+    assert_eq!(scores["data"][0]["attributes"]["points"], 2);
+
+    let subject = format!("kelta.record.changed.{}.scores", h.b.uuid());
+    let queued: bool = sqlx::query_scalar("SELECT EXISTS (SELECT FROM outbox WHERE tenant_id = $1 AND kind = $2)")
+        .bind(h.b.uuid())
+        .bind(&subject)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert!(!queued, "the calculation enqueued an event with events disabled");
+    let stream = h
+        .nats
+        .jetstream()
+        .get_stream(kn_nats::streams::KELTA_RECORDS.name)
+        .await
+        .unwrap();
+    let absent = stream.get_last_raw_message_by_subject(&subject).await.unwrap_err();
+    assert_eq!(
+        absent.kind(),
+        async_nats::jetstream::stream::LastRawMessageErrorKind::NoMessageFound
+    );
+
+    sqlx::query(set_events)
+        .bind(h.b.uuid())
+        .bind(json!(true))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (status, body) = create_run(&h, "with-events", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    settled(&h, &resource_id(&body), "CALCULATED").await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if stream.get_last_raw_message_by_subject(&subject).await.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("an output with events enabled is published");
+}
+
+/// R18: the ledger group check rejects a subject's unbalanced output and rolls back its other
+/// output. A different subject still commits in the same chunk.
+#[sqlx::test(migrations = false)]
+async fn a_refused_group_check_rolls_back_just_its_subject(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 1).await;
+    let mut books = definition(
+        "books",
+        json!([
+            {"name": "title", "type": "STRING"},
+            {"name": "account", "type": "STRING", "required": true},
+            {"name": "amount", "type": "MONEY", "required": true, "money": {"currency": {"mode": "variable"}}},
+            {"name": "effectiveOn", "type": "DATE", "required": true},
+            {"name": "run", "type": "LOOKUP", "reference": {"collection": RUNS}},
+            {"name": "person", "type": "LOOKUP", "reference": {"collection": "people"}}
+        ]),
+    );
+    books["data"]["attributes"]["ledger"] =
+        json!({"account": "account", "amount": "amount", "effectiveDate": "effectiveOn", "dimensions": []});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(books),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .post(&h.b, h.b.admin, "people", json!({"title": "unbalanced", "points": 99}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE calculation_kind SET outputs = outputs || $2 WHERE tenant_id = $1 AND key = 'doubling'")
+        .bind(h.b.uuid())
+        .bind(json!([{"key": "entry", "collection": "books", "runField": "run", "subjectField": "person"}]))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (status, body) = create_run(
+        &h,
+        "subject-check",
+        json!({"failurePolicy": {"mode": "tolerate", "count": 1}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let run = resource_id(&body);
+    let row = settled(&h, &run, "CALCULATED").await;
+    assert_eq!(row["subjectsSucceeded"], 1, "{row}");
+    assert_eq!(row["subjectsFailed"], 1, "{row}");
+    assert_eq!(row["resultRecords"], 1, "{row}");
+    let cause: String =
+        sqlx::query_scalar("SELECT error_cause FROM calculation_subject WHERE tenant_id = $1 AND status = 'FAILED'")
+            .bind(h.b.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(cause, "LEDGER_UNBALANCED");
+    let (status, scores) = h.get(&api_path(&h.b, "scores"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{scores}");
+    let scores = scores["data"].as_array().unwrap();
+    assert_eq!(scores.len(), 1);
+    assert_eq!(scores[0]["attributes"]["points"], 2);
+}
+
 async fn patch_status(h: &Harness, id: &str, status: &str) -> (StatusCode, Value) {
     h.call(
         Method::PATCH,
@@ -196,6 +333,185 @@ async fn patch_status(h: &Harness, id: &str, status: &str) -> (StatusCode, Value
         Some(json!({"data": {"type": RUNS, "attributes": {"status": status}}})),
     )
     .await
+}
+
+struct WaitingEngine {
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+impl Engine for WaitingEngine {
+    fn digest(&self) -> String {
+        Doubling.digest()
+    }
+
+    fn calculate<'a>(&'a self, input: &'a str, limit: Duration) -> Pin<Box<dyn Future<Output = Verdict> + Send + 'a>> {
+        Box::pin(async move {
+            self.entered.notify_one();
+            self.release.notified().await;
+            Doubling.calculate(input, limit).await
+        })
+    }
+}
+
+struct WaitingEngines(Arc<WaitingEngine>);
+
+impl Engines for WaitingEngines {
+    fn engine<'a>(
+        &'a self,
+        _: kn_db::TenantId,
+        _: &'a Value,
+        _: Option<&'a Value>,
+    ) -> Pin<Box<dyn Future<Output = Option<Arc<dyn Engine>>> + Send + 'a>> {
+        Box::pin(async { Some(self.0.clone() as Arc<dyn Engine>) })
+    }
+}
+
+/// R18, R21 and R26: cancel while the calculator is outside its transaction, after a second
+/// plan has hit the active cap. The expired queued run still fails when it wakes with capacity.
+#[sqlx::test(migrations = false)]
+async fn cancellation_discards_in_flight_results_and_an_expired_plan_stays_expired(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let engine = Arc::new(WaitingEngine {
+        entered: Default::default(),
+        release: Default::default(),
+    });
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(WaitingEngines(engine.clone())));
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[
+            ("calc.max-active-runs", "1"),
+            ("calc.queue-timeout-minutes", "1"),
+            ("calc.subject-timeout-ms", "25000"),
+        ],
+    )
+    .await;
+    setup(&h, 1).await;
+
+    let (status, first) = create_run(&h, "in-flight", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let first = resource_id(&first);
+    tokio::time::timeout(Duration::from_secs(15), engine.entered.notified())
+        .await
+        .unwrap();
+    assert_eq!(run_row(&h, &first).await["status"], "CALCULATING");
+
+    let (status, second) = create_run(&h, "queued", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    let second = resource_id(&second);
+    let mut db = h.tdb.admin().await;
+    let queued = crate::testing::parse_any(&second).expect("calculation run wire id");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let delayed: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM job_queue WHERE tenant_id = $1 AND kind = 'core.calculation.plan' \
+                 AND payload->>'run' = $2 AND run_at > now() AND lease IS NULL AND attempts = 0)",
+            )
+            .bind(h.b.uuid())
+            .bind(queued.to_string())
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+            if delayed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(run_row(&h, &second).await["status"], "QUEUED");
+
+    for _ in 0..2 {
+        let (status, body) = patch_status(&h, &first, "CANCELLED").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(attributes(&body)["status"], "CANCELLED");
+    }
+    engine.release.notify_one();
+    sqlx::query(
+        "UPDATE calculation_run SET queued_at = now() - interval '61 seconds' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(h.b.uuid())
+    .bind(queued)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE job_queue SET run_at = now() WHERE tenant_id = $1 AND kind = 'core.calculation.plan' AND payload->>'run' = $2")
+        .bind(h.b.uuid()).bind(queued.to_string()).execute(&mut db).await.unwrap();
+    let expired = settled(&h, &second, "FAILED").await;
+    assert_eq!(expired["errorCode"], "QUEUE_TIMEOUT", "{expired}");
+
+    let chunk = crate::testing::parse_any(&first)
+        .expect("calculation run wire id")
+        .to_string();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let pending: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM job_queue WHERE tenant_id = $1 AND kind = 'core.calculation.chunk' AND payload->>'run' = $2)",
+            ).bind(h.b.uuid()).bind(&chunk).fetch_one(&mut db).await.unwrap();
+            if !pending { break; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.unwrap();
+    let (status, subjects) = h
+        .get(&api_path(&h.b, &format!("{RUNS}/{first}/subjects")), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{subjects}");
+    assert_eq!(subjects["data"][0]["attributes"]["status"], "PENDING", "{subjects}");
+    let (status, scores) = h.get(&api_path(&h.b, "scores"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{scores}");
+    assert_eq!(scores["data"], json!([]), "{scores}");
+}
+
+/// R17: the queue admits only the configured chunk window and replaces a finished chunk.
+#[sqlx::test(migrations = false)]
+async fn calculation_chunks_refill_the_bounded_queue(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let engine = Arc::new(WaitingEngine {
+        entered: Default::default(),
+        release: Default::default(),
+    });
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(WaitingEngines(engine.clone())));
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[
+            ("calc.chunk-size", "1"),
+            ("calc.max-parallel-chunks", "1"),
+            ("calc.subject-timeout-ms", "25000"),
+        ],
+    )
+    .await;
+    setup(&h, 3).await;
+
+    let (status, body) = create_run(&h, "chunk-window", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let run = crate::testing::parse_any(&id)
+        .expect("calculation run wire id")
+        .to_string();
+    let mut db = h.tdb.admin().await;
+    for expected in 0..3 {
+        tokio::time::timeout(Duration::from_secs(15), engine.entered.notified())
+            .await
+            .expect("the next chunk reached the engine");
+        let chunks: Vec<i64> = sqlx::query_scalar(
+            "SELECT (payload->>'chunk')::bigint FROM job_queue WHERE tenant_id = $1 \
+             AND kind = 'core.calculation.chunk' AND payload->>'run' = $2",
+        )
+        .bind(h.b.uuid())
+        .bind(&run)
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+        assert_eq!(chunks, [expected]);
+        engine.release.notify_one();
+    }
+    let result = settled(&h, &id, "CALCULATED").await;
+    assert_eq!(result["chunksDone"], 3, "{result}");
+    assert_eq!(result["subjectsSucceeded"], 3, "{result}");
 }
 
 /// R15: a new version replaces a run still `CALCULATED`: the old one is cancelled as superseded.
@@ -333,7 +649,7 @@ impl Engines for Churn {
         &'a self,
         _: kn_db::TenantId,
         _: &'a Value,
-        _: Option<&'a str>,
+        _: Option<&'a Value>,
     ) -> Pin<Box<dyn Future<Output = Option<Arc<dyn Engine>>> + Send + 'a>> {
         Box::pin(async {
             Some(Arc::new(ChurnEngine(Arc::new(Churn(std::sync::atomic::AtomicI64::new(0))))) as Arc<dyn Engine>)

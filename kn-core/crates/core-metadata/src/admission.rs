@@ -283,6 +283,19 @@ impl Admissions {
         self.entries.get(collection).map(std::borrow::Cow::Borrowed)
     }
 
+    /// Whether the caller can inspect the named fields of a related collection through the
+    /// same pinned bundle as this write. Use for conditional lookups that run only when the
+    /// caller names the related record.
+    pub(crate) fn can_read_fields(&self, collection: &str, fields: &[&str]) -> bool {
+        let entry = self.entry(collection).or_else(|| {
+            self.source
+                .as_ref()
+                .and_then(|source| source.entry(collection))
+                .map(std::borrow::Cow::Owned)
+        });
+        entry.is_some_and(|entry| entry.can_read() && fields.iter().all(|name| !entry.hidden.contains(*name)))
+    }
+
     /// The admissions of a cascade into `collection`: its entry from the bundle if the request
     /// has none, keeping the closure's flags, with exactly `fields`, the references the plan
     /// clears, exempt, while the stored value still points at one of `deleted`. Clearing a hidden

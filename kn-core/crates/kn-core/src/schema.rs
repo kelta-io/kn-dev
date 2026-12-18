@@ -13,7 +13,7 @@ pub fn migrations() -> Migrations {
 
 /// The packaged `node` tables a migration makes (kn-dev spec p9/06 R9, R26, R30, R32, p10/17).
 #[cfg(test)]
-const NODE_SYSTEM_TABLES: [&str; 22] = [
+const NODE_SYSTEM_TABLES: [&str; 23] = [
     // Kn-dev spec p10/17: a declaration's applied contract, change log and hash key sit at the root.
     "analytics_key",
     "analytics_schema_applied",
@@ -28,6 +28,7 @@ const NODE_SYSTEM_TABLES: [&str; 22] = [
     "calculation_subject_input",
     "data_snapshot",
     "data_snapshot_item",
+    "defined_value_revalidation_job",
     "defined_value_revalidation_result",
     "document",
     "field_definition",
@@ -691,6 +692,8 @@ mod tests {
             "event_type",
             "federated_user_receipt",
             "field",
+            "defined_value_revalidation_job",
+            "defined_value_revalidation_page_record",
             "defined_value_revalidation_result",
             "field_definition",
             "field_definition_set",
@@ -1032,6 +1035,8 @@ mod tests {
             "event_type",
             "federated_user_receipt",
             "field",
+            "defined_value_revalidation_job",
+            "defined_value_revalidation_page_record",
             "defined_value_revalidation_result",
             "field_definition",
             "field_definition_set",
@@ -1200,6 +1205,8 @@ mod tests {
             .flat_map(|t| dml.iter().map(|p| ((*t).to_owned(), (*p).to_owned())))
             // Kn-dev spec p4/05 C17: the module dead-letter view is read-only.
             .chain([("tenant_module_dead_letter".to_owned(), "SELECT".to_owned())])
+            // Kn-dev spec p10/17 R43: the applied analytics column catalog is read-only.
+            .chain([("analytics_column_catalog".to_owned(), "SELECT".to_owned())])
             // Kn-dev spec p10/19 R28: the audit tables are append-only by privilege; the two sealing
             // columns' `UPDATE` is a column privilege, which this table-level list does not show.
             .chain(

@@ -316,6 +316,11 @@
     "entry": "src/core/actions.ts",
     "export": "connectorTestAction"
   },
+  "kn.analytics-grants": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "analyticsGrantsBlock"
+  },
   "kn.platform-credentials": {
     "kind": "block",
     "entry": "src/blocks/index.ts",

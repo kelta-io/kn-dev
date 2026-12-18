@@ -32,7 +32,7 @@ suites:                                # in run order
   # The tree, its assignments and sessions (p9/01, p9/02).
   - { id: kn-org-tree-model, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-01|@p9-02", cases: 51, timeout: 1800 }
   # Reach, surface tagging and the read surfaces (p9/03, p9/04, p9/05).
-  - { id: kn-org-tree-reach, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-03|@p9-04|@p9-05", cases: 65, timeout: 2700 }
+  - { id: kn-org-tree-reach, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-03|@p9-04|@p9-05", cases: 66, timeout: 2700 }
   # Flows, jobs, approvals, kn-files, kn-mcp and the audit log at a node (p9/06).
   - { id: kn-org-tree-async, dir: acceptance/org-tree, fixture: kn-org-tree, grep: "@p9-06", cases: 30, timeout: 3600 }
   # Delegated node administration, node settings and branding (p9/07, p9/08).

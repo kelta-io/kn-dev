@@ -460,6 +460,7 @@ with node type names that carry a per-run suffix, and deletes what it built, lea
 | `tests/switch.spec.ts` | `core.authz.org-assignments` | `@p9-02` |
 | `tests/revocation.spec.ts` | `core.authz.org-assignments` | `@p9-02` |
 | `tests/reach.spec.ts` | `core.authz.org-reach` | `@p9-03` |
+| `tests/range-key-scope.spec.ts` | `core.metadata.range-keys` | `@p9-03` |
 | `tests/placement.spec.ts` | `core.authz.org-reach` | `@p9-03` |
 | `tests/surface.spec.ts` | `core.authz.org-reach` | `@p9-03` |
 | `tests/tagging.spec.ts` | `core.authz.org-reach` | `@p9-04` |

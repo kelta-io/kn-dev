@@ -31,6 +31,23 @@ fn an_api_operation_takes_the_items_schemas_and_the_connectors_additions() {
     assert_eq!(violations[0].code, "recordClassified");
 }
 
+/// Spec p10/16 R13 and R35: resolving an API operation keeps connector-specific settings.
+#[test]
+fn api_connectors_keep_operation_timeout_and_double() {
+    let connector = parse(&record(json!({
+        "name": "vendor", "kind": "api", "api": "vendor", "mode": "double",
+        "operationSettings": {"accept": {"timeoutSeconds": 1, "double": {
+            "default": {"status": 200, "body": {"reference": "sample"}}
+        }}}
+    })))
+    .unwrap();
+    let items = [json!({"key": "accept", "method": "POST", "path": "/accept", "timeoutSeconds": 3})];
+    let resolved = resolve_api_operations(&connector, "vendor", &items);
+    assert_eq!(resolved[0].timeout_seconds, Some(1));
+    let answer = resolved[0].double.as_ref().unwrap().answer(&json!({})).unwrap();
+    assert_eq!(answer.body, json!({"reference": "sample"}));
+}
+
 /// R1: a record parses; a wrong shape is refused with the parser's words, never a value.
 #[test]
 fn parse_reads_the_item() {

@@ -130,7 +130,7 @@ export function InlineFieldView({
   if (field.editing !== undefined) {
     return <InlineEditor field={field} editing={field.editing} testId={testId} send={send} />;
   }
-  if (field.value.link !== undefined) {
+  if (field.value.link !== undefined || field.value.definedValues !== undefined) {
     return (
       <div data-testid={testId} className="flex items-center gap-2">
         <ModelValue value={field.value} />

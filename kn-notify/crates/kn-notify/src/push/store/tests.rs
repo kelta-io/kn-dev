@@ -204,6 +204,41 @@ async fn a_push_is_queued_through_the_outbox_and_clears_its_parts(
             .unwrap(),
         Claim::Defer(_)
     ));
+    // An Android provider's delay survives the database fence and is enforced on redelivery.
+    let provider_delay = Duration::from_secs(90);
+    assert_eq!(
+        failed(
+            &mut tx,
+            id,
+            attempt.fence,
+            Failure::Temporary,
+            3,
+            Duration::from_secs(2),
+            provider_delay
+        )
+        .await
+        .unwrap(),
+        Some(After::Retry(provider_delay))
+    );
+    let Claim::Defer(delay) = claim(&mut tx, id, Duration::from_secs(60), 3)
+        .await
+        .unwrap()
+    else {
+        panic!("the persisted provider delay should defer redelivery");
+    };
+    assert!(delay > Duration::from_secs(85));
+    sqlx::query("UPDATE notify.push_message SET next_attempt_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2")
+        .bind(stack.a.id().as_uuid())
+        .bind(id)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    let Claim::Send(attempt) = claim(&mut tx, id, Duration::from_secs(60), 3)
+        .await
+        .unwrap()
+    else {
+        panic!("the next attempt should be claimable after the delay");
+    };
     assert!(sent(&mut tx, id, attempt.fence, 2).await.unwrap());
     assert!(
         !sent(&mut tx, id, attempt.fence, 2).await.unwrap(),

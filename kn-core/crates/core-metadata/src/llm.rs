@@ -42,47 +42,70 @@ pub struct LiteralPrompt {
     pub name: String,
     /// The pinned version, if any.
     pub version: Option<i64>,
+    /// Whether the task provides a review configuration.
+    pub has_review: bool,
+}
+
+fn tasks<'a>(value: &'a Value, at: &str, out: &mut Vec<(String, &'a Value)>) {
+    match value {
+        Value::Object(map) => {
+            if map.get("tool").and_then(Value::as_str) == Some("llm.complete")
+                && let Some(parameters) = map.get("parameters")
+            {
+                out.push((format!("{at}/parameters"), parameters));
+            }
+            for (key, child) in map {
+                tasks(
+                    child,
+                    &format!("{at}/{}", key.replace('~', "~0").replace('/', "~1")),
+                    out,
+                );
+            }
+        }
+        Value::Array(items) => {
+            for (i, child) in items.iter().enumerate() {
+                tasks(child, &format!("{at}/{i}"), out);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The `llm.complete` tasks of `definition` whose `parameters.prompt` is a literal
 /// `{name, version?}` (a path expression is not checked at save).
 #[must_use]
 pub fn literal_prompts(definition: &Value) -> Vec<LiteralPrompt> {
-    fn walk(value: &Value, at: &str, out: &mut Vec<LiteralPrompt>) {
-        match value {
-            Value::Object(map) => {
-                if map.get("tool").and_then(Value::as_str) == Some("llm.complete")
-                    && let Some(prompt) = map
-                        .get("parameters")
-                        .and_then(|p| p.get("prompt"))
-                        .and_then(Value::as_object)
-                    && let Some(name) = prompt.get("name").and_then(Value::as_str)
-                {
-                    out.push(LiteralPrompt {
-                        pointer: format!("{at}/parameters/prompt"),
-                        name: name.to_owned(),
-                        version: prompt.get("version").and_then(Value::as_i64),
-                    });
-                }
-                for (key, child) in map {
-                    walk(
-                        child,
-                        &format!("{at}/{}", key.replace('~', "~0").replace('/', "~1")),
-                        out,
-                    );
-                }
-            }
-            Value::Array(items) => {
-                for (i, child) in items.iter().enumerate() {
-                    walk(child, &format!("{at}/{i}"), out);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    walk(definition, "", &mut out);
-    out
+    let mut found = Vec::new();
+    tasks(definition, "", &mut found);
+    found
+        .into_iter()
+        .filter_map(|(at, parameters)| {
+            let prompt = parameters.get("prompt")?.as_object()?;
+            let name = prompt.get("name")?.as_str()?;
+            Some(LiteralPrompt {
+                pointer: format!("{at}/prompt"),
+                name: name.to_owned(),
+                version: prompt.get("version").and_then(Value::as_i64),
+                has_review: parameters.get("review").is_some_and(Value::is_object),
+            })
+        })
+        .collect()
+}
+
+/// Review process names paired with each task's JSON pointer, including tasks with dynamic prompts.
+pub(crate) fn literal_reviews(definition: &Value) -> Vec<(String, &str)> {
+    let mut found = Vec::new();
+    tasks(definition, "", &mut found);
+    found
+        .into_iter()
+        .filter_map(|(at, params)| {
+            let review = params.get("review")?;
+            Some((
+                format!("{at}/review/process"),
+                review.get("process").and_then(Value::as_str).unwrap_or_default(),
+            ))
+        })
+        .collect()
 }
 
 /// The attributes that decide where a model's call goes and which credential goes with it (R15).
@@ -615,7 +638,8 @@ mod literal_tests {
             vec![LiteralPrompt {
                 pointer: "/states/A/parameters/prompt".into(),
                 name: "p".into(),
-                version: Some(2)
+                version: Some(2),
+                has_review: false,
             }]
         );
     }

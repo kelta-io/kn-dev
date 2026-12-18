@@ -58,7 +58,7 @@ impl ParamType {
             (Self::String, Value::String(_)) | (Self::Boolean, Value::Bool(_)) => true,
             (Self::Integer, Value::Number(n)) => n.is_i64() || n.is_u64(),
             (Self::Date, Value::String(s)) => s.parse::<jiff::civil::Date>().is_ok(),
-            (Self::Uuid, Value::String(s)) => uuid::Uuid::parse_str(s).is_ok(),
+            (Self::Uuid, Value::String(s)) => uuid::Uuid::try_parse(s).is_ok() || kn_wire_id::decode(s).is_ok(),
             _ => false,
         }
     }
@@ -281,8 +281,11 @@ impl Spec {
             if let Some(id) = &id {
                 match marker(id) {
                     Some(_) => check(id, Position::Id, &format!("{at}/id"), &mut problems),
-                    None if id.as_str().and_then(|s| uuid::Uuid::parse_str(s).ok()).is_some() => {}
-                    None => problems.push(problem(format!("{at}/id"), "must be a uuid or a parameter marker")),
+                    None if ParamType::Uuid.admits(id) => {}
+                    None => problems.push(problem(
+                        format!("{at}/id"),
+                        "must be a record id, a UUID, or a parameter marker",
+                    )),
                 }
             }
             match (&filter, &limit) {

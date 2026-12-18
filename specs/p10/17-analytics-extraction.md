@@ -17,8 +17,8 @@
 > catalog self-check R38 at runtime, re-apply of `blocked`; R34-R37), the reconcile re-creation of a
 > missing view (R36), the config plan DDL lines, `analytics-schema.changed` as a flow trigger, R42,
 > the tombstone prune dry-run until armed, and the seeded list, new and edit pages (R43).
-> Not built: R43's column table, what-changed list and grants page, the kn-observability dashboard
-> row, a DB or HTTP test of the grants route, `external_tenant_records_unmanaged_grants` (waits for
+> R43 also has the column table, schema-change list and platform grants page. Remaining work
+> includes the kn-observability dashboard row, `external_tenant_records_unmanaged_grants` (waits for
 > p8/01), the `acceptance/analytics/` suite and the replica overlay, and the R42 DB test. See
 > Implementation outcomes. It changes `kn-sdk-rust/crates/kn-db/src/ddl.rs`
 > and `migrate.rs` (the DDL session and the role contract: `.github/security-paths.yaml`, spec p9/03),
@@ -178,7 +178,7 @@ Postgres as a provisioned reader login (the only suite that speaks SQL).
 | R40 | **Tenant isolation holds by type, and by catalog.** Declaration and grant routes run in the caller's `TenantTx` (grants in a labelled `PlatformTx`, spec p3/05 C11's pattern); the DDL runs in the DDL session of the tenant being applied (rule 4); no statement of the apply names another tenant. R13 and R38 make a cross-tenant read through a view a failed test. |
 | R41 | **Audit.** Security `event-types` rows (spec p2/11, category `analytics`, `audit: true`): `analytics-schema.applied`, `.deprecated`, `.retired`, `.blocked`, `analytics-grant.created`, `.deleted`, `.expired`, `analytics-role.unsafe`; the item's name, version, the grant's role and tenant, and the changed column names (never a value). A change to `analytics.pii.allowed` or `analytics.sensitive.allowed` is an audited platform-settings change (spec p2/11). |
 | R42 | **Permissions.** `MANAGE_ANALYTICS` writes declarations; `VIEW_ANALYTICS` reads declarations, status, drift and freshness; grants need the platform admin. A member has none. A declaration's column list reveals which fields exist, so reading needs `VIEW_ANALYTICS`, not `VIEW_SETUP` alone. A write that publishes a `pii` or `sensitive` column additionally needs the writer to hold read access to that field (field security, spec p2/24), so a writer cannot publish what they cannot see. |
-| R43 | **Pages are seeded views** (p3 design call 8): `/setup/analytics` (`setupCategory: data`, `VIEW_ANALYTICS`): the declarations with version, status, drift and freshness, a column table with classification and redaction, a "what changed" list from `_schema_changes`, and a deprecate action. The platform admin's grants page is a seeded view of `/api/admin/analytics-grants`. No UI code. |
+| R43 | **Pages are seeded views** (p3 design call 8): `/setup/analytics` (`setupCategory: data`, `VIEW_ANALYTICS`): the declarations with version, status, drift and freshness, a column table with classification and redaction, a "what changed" list from `_schema_changes`, and a deprecate action. The platform admin's grants page is a seeded view backed by `/api/admin/analytics-grants`. |
 | R44 | **Runbook** (kn-core `docs/runbooks/analytics.md`): create a login, grant `kn_analytics_reader`, set role settings; create a platform grant; point the tool at the schema; a replica topology; reading `_meta` and `_columns`; the watermark and the cursor rule (`updated_at <= watermark`); how deletions arrive; rotating the login's password (a database credential held by the operator and the tool, never by the platform); enabling `pgaudit`; the version change procedure and notice. |
 
 ## 3. Deliberate changes
@@ -252,7 +252,7 @@ For Craig. Each has my recommendation.
 | R38 | `kn_core::analytics_it::catalog_self_check_fails_on_a_planted_cross_tenant_view`; `kn_db::testing::tests::check_catalog_accepts_published_schemas_as_an_exception` | DB; kn-sdk-rust |
 | R39 | `acceptance/analytics` runs the same suite against a streaming replica of the test cluster in the split stack; `kn_core::analytics_it::external_tenant_records_unmanaged_grants` | `acceptance/analytics`; DB |
 | R40, R41 | `kn_core::analytics_it::apply_names_only_its_tenant`; `analytics-schemas.spec.ts › applies, grants and unsafe-role findings are audited` | DB; black-box |
-| R43 | `analytics-schemas.spec.ts › the seeded page lists declarations with drift and freshness` (`acceptance/ui`) | black-box |
+| R43 | `acceptance/api/tests/analytics-schemas.spec.ts` exercises the applied columns, change history and platform grants API. `acceptance/ui/tests/admin/analytics-schemas.spec.ts` exercises the seeded tabs and grants page. | black-box |
 | C1–C12 | the route-table snapshot (`/api/admin/analytics-grants`: `session-only`); `core_settings::seed::tests::analytics_settings_are_seeded`; schema and OpenAPI validation in `kn-protocol`; the permission catalog snapshot | unit; protocol |
 
 Every rule and change above has a test before the slice is built.
@@ -406,8 +406,9 @@ route handler, the jobs (`analytics.index`, `.health`, `.tombstone.prune`), audi
   `AnalyticsCreateCursorIndex` and `AnalyticsDropSchema` lines.
 - **Seeded pages (R43)**: views `core.analytics`, `core.analytics.new`, `core.analytics.edit` and
   routes `/analytics`, `/analytics/new`, `/analytics/:id` (setup category `dataModel`) on the generic
-  record list and config editor. Not built: the column table, the what-changed list and the grants page
-  (the grants route is not a collection: it needs a bespoke component).
+  record list and config editor. The Columns and Schema changes tabs use the generic record list
+  with read-only, tenant-scoped collections. The seeded platform grants route uses a dedicated
+  setup block for the session-only platform API, which has its own authorization and pagination.
 - **kn-observability row (R37)**: deferred. Its dashboards are tenant-scoped; these gauges are
   platform-wide with no tenant label, so they do not fit a tenant view. Decide with Craig whether a
   platform-level page is wanted.
@@ -415,9 +416,9 @@ route handler, the jobs (`analytics.index`, `.health`, `.tombstone.prune`), audi
   `large_table_index_is_built_by_the_job_and_declaration_is_applying`,
   `health_publishes_lag_freshness_and_drift`, `catalog_self_check_fails_on_a_planted_cross_tenant_view`,
   `apply_names_only_its_tenant`, `maintain_dry_runs_the_prune_until_armed`.
-- **Remaining**: the grants route DB test, `external_tenant_records_unmanaged_grants`, an R42 DB test, a
+- **Remaining**: `external_tenant_records_unmanaged_grants`, an R42 DB test, a
   flow-trigger run test, a replica-lag test against a real streaming replica, the
-  `acceptance/analytics/` suite with the replica overlay, R43's remaining pages, the dashboard row. The
+  `acceptance/analytics/` suite with the replica overlay and the dashboard row. The
   `acceptance/api` afterEach now deprecates a declaration it cannot delete, but quota
   `quota.analytics-schemas` (10) still counts deprecated ones until retired.
 

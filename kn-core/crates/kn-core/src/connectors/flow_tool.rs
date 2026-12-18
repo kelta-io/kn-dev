@@ -131,6 +131,9 @@ fn output_of(outcome: &Outcome) -> Value {
         "status": outcome.status.as_str(),
         "replayed": outcome.replayed,
     });
+    if outcome.double {
+        result["double"] = json!(true);
+    }
     if let Some(output) = &outcome.output {
         result["output"] = output.clone();
     }

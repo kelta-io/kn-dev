@@ -267,6 +267,9 @@ mod tests {
             "record-transitions",
             // Spec p10/12: a model call is written at the node of its caller.
             "llm-calls",
+            // Spec p10/17 R43: setup lists follow the node of the applied analytics declaration.
+            "analytics-columns",
+            "analytics-schema-changes",
         ];
         for name in placed {
             assert_eq!(

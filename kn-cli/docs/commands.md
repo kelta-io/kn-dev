@@ -374,7 +374,7 @@ kelta config seed <verb> <collection> [options]
 | Option | Description |
 |---|---|
 | `--filter <name=value>` | only rows whose attribute has the value (repeats) (repeats) |
-| `--out <dir>` | the directory that gets seed/<collection>/<key>.json (default .) |
+| `--out <dir>` | the directory that gets seed/<collection>/k~<key>.json (default .) |
 
 - the published definition sets as seed files:
 

@@ -32,9 +32,13 @@ async fn migrate_needs_only_database_and_nats_values_and_reaches_head(pool: PgPo
     let url = database_url(&tdb);
     let nats = NatsServer::start();
     for run in ["first", "second"] {
-        let Output { status, stdout, .. } = migrate(&url, &nats);
+        let Output { status, stdout, stderr } = migrate(&url, &nats);
         let stdout = String::from_utf8_lossy(&stdout);
-        assert!(status.success(), "{run} run: {status}\n{stdout}");
+        assert!(
+            status.success(),
+            "{run} run: {status}\n{stdout}\n{}",
+            String::from_utf8_lossy(&stderr)
+        );
         // Logs go to stderr: stdout is the steps' JSON-lines report only (spec p1/03).
         assert!(
             stdout.lines().all(|line| line.starts_with("{\"kind\":")),

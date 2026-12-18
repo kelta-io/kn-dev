@@ -63,19 +63,17 @@ export interface RuleCheck {
   readonly now?: () => Date;
 }
 
-/**
- * Kn-dev spec p2/47 R20: a rule that reads the stored record (`PRIORVALUE`, `ISCHANGED`) needs the
- * stored values the server holds, which a form lacks on create and may have stale on update. The
- * server judges it; the form skips it.
- */
-const PRIOR_VALUE_CALL = /\b(?:PRIORVALUE|ISCHANGED)\s*\(/i;
+// The browser has neither the stored before image (p2/47 R20) nor the tenant calendar (p10/20 R26).
+const SERVER_RULE_CALL =
+  /\b(?:PRIORVALUE|ISCHANGED|ISWORKINGDAY|ADDWORKINGDAYS|ROLLDATE|WORKINGDAYSBETWEEN|CUTOFFREACHED)\s*\(/i;
+const STRING_LITERAL = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g;
 
 /** The rules of `check.schema` that fail for `check.values`, `ERROR` and `WARNING` alike. */
 export async function failedClientRules(check: RuleCheck): Promise<readonly RuleFailure[]> {
   const applying = (check.schema.validationRules ?? []).filter(
     (rule) =>
       (rule.evaluateOn === 'CREATE_AND_UPDATE' || rule.evaluateOn === (check.create ? 'CREATE' : 'UPDATE')) &&
-      !PRIOR_VALUE_CALL.test(rule.errorConditionFormula),
+      !SERVER_RULE_CALL.test(rule.errorConditionFormula.replace(STRING_LITERAL, ' ')),
   );
   const zone = check.schema.formulaTimeZone;
   if (applying.length === 0 || zone === undefined) {

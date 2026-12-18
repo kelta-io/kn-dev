@@ -44,6 +44,9 @@ impl Retention {
         let calls = sqlx::query(
             "DELETE FROM llm_call WHERE id IN (SELECT id FROM llm_call WHERE tenant_id = $1 \
              AND status <> 'STARTED' AND created_at < now() - make_interval(days => $2::int) \
+             AND (status <> 'PENDING_REVIEW' OR NOT EXISTS ( \
+                 SELECT 1 FROM flow_run WHERE tenant_id = $1 AND id = llm_call.run_id \
+                 AND status IN ('QUEUED', 'RUNNING', 'WAITING'))) \
              ORDER BY created_at LIMIT $3)",
         )
         .bind(tenant.id().as_uuid())

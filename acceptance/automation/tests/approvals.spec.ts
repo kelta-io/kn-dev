@@ -181,6 +181,26 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
     expect(resourceOf(await getRecord(request, admin, target, record.id)).attributes.title).toBe('claim');
   });
 
+  test('a seal rolls back the approval decision and its field updates', { tag: '@p2-47' }, async ({ request }) => {
+    const asMember = need(member, 'MEMBER_TOKEN is not set');
+    const { target, record } = await memberApproves(request);
+    const approval = await submitted(request, admin, target, record.id);
+    const [assignment] = await assignments(request, admin, approval.id);
+    const seal = await create(request, admin, '/api/seal-rules', 'seal-rules', {
+      name: 'seal-submitted', condition: "stage = 'Submitted'", errorMessage: 'Submitted record is sealed',
+    }, { collectionId: { data: { type: 'collections', id: target.id } } });
+    expect(seal.status, show(seal)).toBe(201);
+    try {
+      const error = expectError(await decide(request, asMember, assignment.id, 'APPROVED'), 409, 'APPROVAL_OUTCOME_REFUSED');
+      expect(error.meta).toMatchObject({ code: 'RECORD_SEALED', outcome: 'approve' });
+      expect((await readRequest(request, admin, approval.id)).attributes.status).toBe('PENDING');
+      expect((await assignments(request, admin, approval.id))[0].attributes.status).toBe('PENDING');
+      expect(resourceOf(await getRecord(request, admin, target, record.id)).attributes.stage).toBe('Submitted');
+    } finally {
+      await call(request, admin, 'DELETE', `/api/seal-rules/${resourceOf(seal).id}`);
+    }
+  });
+
   test('approving the last step approves the request, writes the outcome and unlocks', async ({ request }) => {
     const asMember = need(member, 'MEMBER_TOKEN is not set');
     const { target, memberId } = await memberApproves(request);

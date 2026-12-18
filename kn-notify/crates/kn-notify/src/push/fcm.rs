@@ -92,6 +92,20 @@ impl Account {
     }
 }
 
+/// A provider-supplied delay in seconds or as an HTTP date, bounded to one hour.
+fn retry_delay(value: &str, now: std::time::SystemTime) -> Option<Duration> {
+    let value = value.trim();
+    let delay = value
+        .parse::<u64>()
+        .ok()
+        .map(Duration::from_secs)
+        .or_else(|| {
+            let until = httpdate::parse_http_date(value).ok()?;
+            Some(until.duration_since(now).unwrap_or_default())
+        })?;
+    Some(delay.min(Duration::from_secs(3600)))
+}
+
 /// How one device's request ended (R41).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -332,8 +346,7 @@ impl Client {
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.parse::<u64>().ok())
-                .map(|seconds| Duration::from_secs(seconds.min(3600)));
+                .and_then(|value| retry_delay(value, std::time::SystemTime::now()));
             let mut body = Vec::new();
             while let Ok(Some(chunk)) = response.chunk().await {
                 if body.len() + chunk.len() > 8192 {

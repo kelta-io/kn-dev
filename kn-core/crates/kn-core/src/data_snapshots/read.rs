@@ -108,6 +108,27 @@ pub(crate) async fn pin(
     Ok((id, snap.digest.clone()))
 }
 
+/// A calculation's configuration pin, projected in the transaction that checks its visibility.
+pub(crate) async fn pinned_document(
+    state: &Snapshots,
+    identity: Identity,
+    scope: &kn_db::TenantScope,
+    id: Uuid,
+) -> Result<Value, ApiError> {
+    let (mut opened, snap, slug) = open_visible(state, identity, scope, id).await?;
+    let items = all_items(&mut opened, &snap).await?;
+    if !content_visible(state, &mut opened, &slug, &items).await? {
+        return Err(withheld());
+    }
+    Ok(json!({
+        "snapshot": id,
+        "digest": snap.digest,
+        "items": items.iter().map(|item| json!({
+            "kind": item.kind.as_str(), "key": item.key, "value": item.value,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
 /// `snapshot.read` (R23): the items of snapshot `id` the identity may read, under R16 and R17.
 /// `Err(404)` for a snapshot the identity may not see, `403 SNAPSHOT_CONTENT_WITHHELD` for content
 /// it may not read.
@@ -357,8 +378,33 @@ pub(crate) async fn list(
             spec: param(&pairs, "filter[spec]").map(str::to_owned),
             digest: param(&pairs, "filter[digest]").map(str::to_owned),
             subject: match (param(&pairs, "filter[subjectType]"), param(&pairs, "filter[subject]")) {
-                (Some(c), Some(id)) => id.parse::<Uuid>().ok().map(|id| (c.to_owned(), id)),
-                _ => None,
+                (Some(collection), Some(id)) => {
+                    let stored = super::subject_id(&state, &mut opened.tx, collection, id).await?;
+                    let id = stored.ok_or_else(|| {
+                        ApiError::of(
+                            kn_jsonapi::ErrorObject::new(
+                                StatusCode::BAD_REQUEST,
+                                kn_jsonapi::INVALID_QUERY,
+                                "Invalid subject id",
+                            )
+                            .with_source(kn_jsonapi::Source::Parameter("filter[subject]".into())),
+                        )
+                    })?;
+                    Some((collection.to_owned(), id))
+                }
+                (None, None) => None,
+                (None, Some(_)) => {
+                    return Err(ApiError::required_parameter(
+                        "filter[subjectType]",
+                        "The subject type is required",
+                    ));
+                }
+                (Some(_), None) => {
+                    return Err(ApiError::required_parameter(
+                        "filter[subject]",
+                        "The subject id is required",
+                    ));
+                }
             },
             candidates_for: if manager { None } else { opened.user() },
             after: None,
@@ -396,12 +442,13 @@ pub(crate) async fn list(
         let mut links = Map::new();
         links.insert("self".to_owned(), json!(format!("/{slug}/api/data-snapshots")));
         if more && let Some(last) = page.last() {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            query.extend_pairs(pairs.iter().filter(|(name, _)| name.starts_with("filter[")));
+            query.append_pair("page[after]", &last.id.to_string());
+            query.append_pair("page[size]", &size.to_string());
             links.insert(
                 "next".to_owned(),
-                json!(format!(
-                    "/{slug}/api/data-snapshots?page[after]={}&page[size]={size}",
-                    last.id
-                )),
+                json!(format!("/{slug}/api/data-snapshots?{}", query.finish())),
             );
         }
         Ok(json!({"links": links, "data": page.iter().map(|s| super::resource(&slug, s)).collect::<Vec<_>>()}))

@@ -36,16 +36,13 @@ pub async fn with_denials(
     let tenant = tx.tenant().as_uuid();
     for field in fields {
         let Some(field_id) = field.id else { continue };
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT DISTINCT d.key, d.read_permission FROM field_definition d \
-             JOIN field_definition_set s ON s.tenant_id = d.tenant_id AND s.id = d.set_id \
-             WHERE d.tenant_id = $1 AND s.field_id = $2 AND d.read_permission IS NOT NULL",
-        )
-        .bind(tenant)
-        .bind(field_id)
-        .fetch_all(tx.conn())
-        .await
-        .map_err(|e| ApiError::busy(&e.to_string()))?;
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT key, read_permission FROM kn_defined_value_read_permissions($1, $2)")
+                .bind(tenant)
+                .bind(field_id)
+                .fetch_all(tx.conn())
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?;
         let denied: BTreeSet<String> = rows
             .into_iter()
             .filter(|(_, permission)| match caller {

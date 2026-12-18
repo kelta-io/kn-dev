@@ -69,6 +69,10 @@
         "richText": {
           "type": "object"
         },
+        "definedValues": {
+          "$ref": "kn.defined-values.v1.schema.json",
+          "description": "A record detail's read-only dynamic values, using the record's pinned definition set."
+        },
         "error": {
           "type": "string"
         },

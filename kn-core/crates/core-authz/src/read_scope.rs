@@ -156,6 +156,29 @@ pub fn cedar_access(
         .subject_decision(tenant, subject, stamp, collection, action)
         .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))?;
     if !decided.allowed {
+        // R27: a pending assignment lets its approver read the proposal and its model
+        // provenance. The model's rendered input and other call rows remain withheld.
+        if matches!(operation, Operation::Read)
+            && collection.name() == "llm-calls"
+            && let crate::compiler::Subject::User(principal) = subject
+            && principal.has("API_ACCESS")
+        {
+            return Ok(ReadScope::from_access_stage(
+                Some(vec![Condition::PendingApprover {
+                    tenant: tenant.as_uuid(),
+                    collection: collection.name().to_owned(),
+                    approver: principal.user_id,
+                    pending: None,
+                }]),
+                Some(
+                    ["output", "promptVersion", "model"]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                ),
+                Some(stamp),
+            ));
+        }
         // Kn-dev spec p8/19 R5: a signed-in user's launch reaches the member launch, which
         // `records::CedarPermission` judges in the write (`flow_launch::decide`). A write's scope
         // is not read; this one reads no row.

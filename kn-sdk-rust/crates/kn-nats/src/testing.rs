@@ -594,12 +594,13 @@ fn shared_endpoint_named(name: &str) -> Result<(String, u16, u16), String> {
 fn wait_for_shared(name: &str) -> Result<(String, u16, u16), String> {
     let started = Instant::now();
     let deadline = started + SHARED_READY_TIMEOUT;
+    let mut readiness_deadline = None;
     let mut last_error = String::from("none");
     let mut last_state = String::from("not looked at");
     let mut looks = 0_u32;
     // The instance in a non-running state and since when it has been in it.
     let mut waiting: Option<(SharedInstance, Instant)> = None;
-    while Instant::now() < deadline {
+    while Instant::now() < readiness_deadline.map_or(deadline, |ready| deadline.max(ready)) {
         looks += 1;
         match shared_state(name)? {
             Some(instance) if instance.status == "running" => {
@@ -635,7 +636,11 @@ fn wait_for_shared(name: &str) -> Result<(String, u16, u16), String> {
                 last_state = String::from("absent");
                 waiting = None;
                 match start_shared(name) {
-                    Ok(()) => {}
+                    Ok(()) => {
+                        // A loaded Docker daemon can return from start after the setup deadline.
+                        // Give the new server its normal readiness window once, after that start.
+                        readiness_deadline.get_or_insert_with(|| Instant::now() + READY_TIMEOUT);
+                    }
                     // Another caller won the name (`Conflict … already in use`): wait for it.
                     Err(e) => last_error = e,
                 }

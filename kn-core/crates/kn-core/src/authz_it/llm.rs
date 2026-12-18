@@ -93,6 +93,51 @@ fn error_name(run: &Value) -> &str {
 pub(crate) mod bodies {
     use super::*;
 
+    /// R24: the tenant's exhausted window parks the call, and the deferral cap stops a repeat.
+    pub(crate) async fn the_call_budget_defers_without_an_attempt(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(
+            pool,
+            connect,
+            &[("llm.max-calls-per-minute", "1"), ("llm.max-deferrals", "1")],
+        )
+        .await;
+        publish(&f, "p", json!({})).await;
+        f.api.answer("/v1/chat/completions", answer(r#"{"a":"hello"}"#, 1, 1));
+        let flow = flow(&f, "budget", params()).await;
+        let first = f.ended(&f.launch(&flow, json!({})).await).await;
+        assert_eq!(first["status"], "SUCCEEDED", "{first}");
+
+        let run = f.launch(&flow, json!({})).await;
+        f.deferred(&run).await;
+        assert_eq!(f.job_attempts(&run).await, [0]);
+        assert_eq!(f.api.seen().len(), 1);
+        assert_eq!(rows(&f).await.len(), 1);
+        f.admin_sql("UPDATE llm_call_budget SET window_started_at = now() - interval '61 seconds'")
+            .await;
+        f.due_now(&run).await;
+        let ended = f.ended(&run).await;
+        assert_eq!(ended["status"], "SUCCEEDED", "{ended}");
+        assert_eq!(f.api.seen().len(), 2);
+        let steps = f.steps(&run).await;
+        let attempts: Vec<_> = steps["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|step| step["attributes"]["attempt"].as_i64())
+            .collect();
+        assert!(
+            !attempts.is_empty() && attempts.iter().all(|attempt| *attempt == 1),
+            "{steps}"
+        );
+
+        let capped = f.launch(&flow, json!({})).await;
+        f.deferred(&capped).await;
+        f.due_now(&capped).await;
+        let ended = f.ended(&capped).await;
+        assert_eq!(error_name(&ended), "Llm.BudgetExceeded", "{ended}");
+        assert_eq!(f.api.seen().len(), 2);
+    }
+
     pub(crate) async fn a_call_answers_and_is_recorded(pool: PgPoolOptions, connect: PgConnectOptions) {
         let f = fixture(pool, connect, &[]).await;
         publish(&f, "p", json!({})).await;
@@ -261,6 +306,173 @@ pub(crate) mod bodies {
         assert_eq!(status, StatusCode::CREATED, "{created}");
     }
 
+    /// R28: a newer prompt can require review for an existing flow, before any outbound call.
+    pub(crate) async fn a_prompt_can_require_review_before_a_model_is_called(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        let f = fixture(pool, connect, &[]).await;
+        publish(&f, "p", json!({})).await;
+        let original = flow(&f, "existing", params()).await;
+        publish(&f, "p", json!({"version": 2, "reviewRequired": true})).await;
+
+        let t = f.tenant();
+        let (status, refused) =
+            f.h.post(
+                t,
+                t.admin,
+                "flows",
+                json!({
+                    "name": "without-review", "displayName": "Without review", "active": true,
+                    "trigger": {"type": "manual", "config": {}},
+                    "definition": call("llm.complete", params(), json!({})),
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["errors"][0]["code"], "FLOW_DEFINITION_INVALID", "{refused}");
+        assert_eq!(refused["errors"][0]["meta"]["reason"], "reviewRequired", "{refused}");
+
+        let run = f.ended(&f.launch(&original, json!({})).await).await;
+        assert_eq!(run["status"], "FAILED", "{run}");
+        assert_eq!(error_name(&run), "Llm.ReviewRequired", "{run}");
+        assert!(f.api.seen().is_empty());
+        assert!(rows(&f).await.is_empty());
+
+        let mut pinned = params();
+        pinned["prompt"]["version"] = json!(1);
+        let pinned = flow(&f, "pinned", pinned).await;
+        f.api.answer("/v1/chat/completions", answer(r#"{"a":"ok"}"#, 1, 1));
+        let run = f.ended(&f.launch(&pinned, json!({})).await).await;
+        assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    }
+
+    /// R27: review delays the answer, approval returns it and rejection raises a catchable error.
+    pub(crate) async fn a_reviewed_answer_waits_for_the_approver(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fixture(pool, connect, &[("llm.calls.record-content", "\"none\"")]).await;
+        let t = f.tenant();
+        let email = "reviewer@example.test";
+        let reviewer = f.h.user(t, email, "Standard User").await;
+        publish(&f, "p", json!({"reviewRequired": true})).await;
+        let (status, process) =
+            f.h.post(
+                t,
+                t.admin,
+                "approval-processes",
+                json!({
+                    "name": "review-answer", "displayName": "Review answer", "collection": "llm-calls",
+                    "steps": [{"name": "review", "approvers": [{"user": email}]}],
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{process}");
+        let (status, refused) =
+            f.h.patch(
+                t,
+                t.admin,
+                "approval-processes",
+                &resource_id(&process),
+                json!({"fieldUpdates": {"approve": [{"field": "output", "value": {"a": "edited"}}]}}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(refused["errors"].as_array().unwrap().iter().any(|error| {
+            error["code"] == "immutable" && error["source"]["pointer"] == "/data/attributes/fieldUpdates"
+        }));
+
+        let mut missing = params();
+        missing["review"] = json!({"process": "unknown-review"});
+        let (status, refused) =
+            f.h.post(
+                t,
+                t.admin,
+                "flows",
+                json!({"name": "unknown-review", "displayName": "Unknown review", "active": true,
+                    "trigger": {"type": "manual", "config": {}},
+                    "definition": call("llm.complete", missing, json!({}))}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(refused["errors"][0]["code"], "reference", "{refused}");
+        f.api
+            .answer("/v1/chat/completions", answer(r#"{"a":"proposal"}"#, 1, 1));
+        let mut parameters = params();
+        parameters["review"] = json!({"process": "review-answer", "timeoutSeconds": 30});
+        let flow = flow(&f, "ask-for-review", parameters).await;
+        for decision in ["APPROVED", "REJECTED"] {
+            let run_id = f.launch(&flow, json!({})).await;
+            let waiting = tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    let run = f.run(&run_id).await;
+                    match run["status"].as_str() {
+                        Some("WAITING") => break run,
+                        Some("FAILED" | "SUCCEEDED" | "CANCELLED") => panic!("{run}"),
+                        _ => tokio::time::sleep(Duration::from_millis(100)).await,
+                    }
+                }
+            })
+            .await
+            .unwrap();
+            assert!(waiting["output"].is_null(), "{waiting}");
+            let calls = rows(&f).await;
+            let call = calls
+                .iter()
+                .find(|row| row["attributes"]["status"] == "PENDING_REVIEW")
+                .unwrap();
+            let call_id = call["id"].as_str().unwrap();
+            let (status, read) = f.h.get(&api_path(t, &format!("{CALLS}/{call_id}")), t, reviewer).await;
+            assert_eq!(status, StatusCode::OK, "{read}");
+            assert_eq!(attributes(&read)["output"]["value"], json!({"a": "proposal"}), "{read}");
+            assert_eq!(attributes(&read)["model"], "m", "{read}");
+            assert_eq!(attributes(&read)["promptVersion"], 1, "{read}");
+            assert!(attributes(&read).get("actor").is_none(), "{read}");
+
+            let mut db = f.h.tdb.admin().await;
+            let assignment: Uuid = sqlx::query_scalar(
+                "SELECT s.id FROM approval_assignment s JOIN llm_call c \
+                 ON c.tenant_id = s.tenant_id AND c.review_id = s.request_id WHERE c.tenant_id = $1 AND c.id = $2",
+            )
+            .bind(t.uuid())
+            .bind(crate::testing::parse_any(call_id).unwrap())
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+            let (status, decided) =
+                f.h.patch(
+                    t,
+                    reviewer,
+                    "approval-assignments",
+                    &assignment.to_string(),
+                    json!({"status": decision, "comment": "private review comment"}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{decided}");
+            let final_run = f.ended(&run_id).await;
+            if decision == "APPROVED" {
+                assert_eq!(final_run["status"], "SUCCEEDED", "{final_run}");
+                assert_eq!(
+                    final_run["output"]["result"]["output"],
+                    json!({"a": "proposal"}),
+                    "{final_run}"
+                );
+            } else {
+                assert_eq!(final_run["status"], "FAILED", "{final_run}");
+                assert_eq!(error_name(&final_run), "Llm.Rejected", "{final_run}");
+                assert!(!final_run.to_string().contains("private review comment"), "{final_run}");
+            }
+            let (status, row) = f.h.get(&api_path(t, &format!("{CALLS}/{call_id}")), t, t.admin).await;
+            assert_eq!(status, StatusCode::OK, "{row}");
+            assert_eq!(attributes(&row)["status"], decision, "{row}");
+        }
+        let mut timed = params();
+        timed["review"] = json!({"process": "review-answer", "timeoutSeconds": 1});
+        let timeout_flow = f.flow("review-timeout", call("llm.complete", timed, json!({}))).await;
+        let timed_run = f.ended(&f.launch(&timeout_flow, json!({})).await).await;
+        assert_eq!(timed_run["status"], "FAILED", "{timed_run}");
+        assert_eq!(error_name(&timed_run), "States.Timeout", "{timed_run}");
+        assert_eq!(f.api.seen().len(), 3);
+    }
+
     /// R15: a PAT creates or repoints a model only with the tenant's consent to destructive PAT
     /// writes; a session needs none.
     pub(crate) async fn a_pat_manages_models_only_with_consent(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -291,6 +503,7 @@ macro_rules! cases {
 
 cases!(
     a_call_answers_and_is_recorded,
+    the_call_budget_defers_without_an_attempt,
     a_tenant_without_the_switch_is_refused,
     an_unapproved_host_is_blocked,
     an_invalid_answer_fails_after_the_repair_attempts,
@@ -299,5 +512,7 @@ cases!(
     a_pat_manages_models_only_with_consent,
     a_host_or_credential_a_model_uses_is_kept,
     a_flow_naming_a_missing_prompt_is_refused,
+    a_prompt_can_require_review_before_a_model_is_called,
+    a_reviewed_answer_waits_for_the_approver,
     retention_deletes_old_calls,
 );

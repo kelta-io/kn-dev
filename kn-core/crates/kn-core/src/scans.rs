@@ -407,6 +407,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:analytics/health", BACKGROUND),
     ("kn-core:analytics/index", BACKGROUND),
     ("kn-core:analytics/jobs", BACKGROUND),
+    ("kn-core:calculations/admission", BACKGROUND),
     ("kn-core:calculations/retention", BACKGROUND),
     ("kn-core:calculations/wasm_engine", FLOW),
     ("kn-core:llm/retention", BACKGROUND),

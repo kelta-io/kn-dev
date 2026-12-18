@@ -73,6 +73,13 @@ pub struct SeedRef {
     pub key: String,
 }
 
+impl SeedRef {
+    /// Definition sets refer to a field by its config natural key, which is independent of seeds.
+    pub fn is_definition_field(&self, source: &str, relationship: &str) -> bool {
+        source == "field-definition-sets" && relationship == "field" && self.collection == "fields"
+    }
+}
+
 /// A seed record as the request carries it (R13).
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -220,7 +227,9 @@ pub fn parse(value: Value) -> Result<Bundle, BundleError> {
                     record.collection, record.key
                 ));
             }
-            if !keys.contains(&(target.collection.as_str(), target.key.as_str())) {
+            if !target.is_definition_field(&record.collection, field)
+                && !keys.contains(&(target.collection.as_str(), target.key.as_str()))
+            {
                 problems.push(format!(
                     "{}/{}: {field} names {}/{}, which the bundle lacks",
                     record.collection, record.key, target.collection, target.key
@@ -387,8 +396,9 @@ pub fn insert_order(seed: &[SeedRecord]) -> Result<Vec<usize>, BundleError> {
             *s = 1;
         }
         if let Some(record) = seed.get(at) {
-            for target in record.relationships.values() {
-                if let Some(&next) = index.get(&(target.collection.as_str(), target.key.as_str()))
+            for (field, target) in &record.relationships {
+                if !target.is_definition_field(&record.collection, field)
+                    && let Some(&next) = index.get(&(target.collection.as_str(), target.key.as_str()))
                     && next != at
                 {
                     visit(next, seed, index, state, order)?;
@@ -445,6 +455,9 @@ pub fn decide_seed(
 pub fn seed_body(bundle: &str, record: &SeedRecord) -> Map<String, Value> {
     let mut body = record.attributes.clone();
     for (field, target) in &record.relationships {
+        if target.is_definition_field(&record.collection, field) {
+            continue;
+        }
         body.insert(
             field.clone(),
             Value::String(seed_id(bundle, &target.collection, &target.key).to_string()),

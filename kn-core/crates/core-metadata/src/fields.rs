@@ -715,6 +715,18 @@ impl ValidatorHook for FieldRules {
             if let Some(error) = hierarchical_error(&parent, after) {
                 errors.push(error);
             }
+            // Kn-dev spec p2/48 R4: an existing range key keeps its lower bound required.
+            if before.is_some_and(|stored| flag(stored, "required"))
+                && !flag(after, "required")
+                && let Some(name) = text(after, "name")
+                && crate::range_keys::items(&parent).is_some_and(|items| items.iter().any(|item| item.from == name))
+            {
+                errors.push(FieldError::new(
+                    "required",
+                    crate::range_keys::FROM_REQUIRED,
+                    format!("Field '{name}' must remain required while it is a range key's 'from'"),
+                ));
+            }
             // Kn-dev spec p10/04 R4, R33: a ledger's reserved names and personal data.
             if before.is_none() {
                 errors.extend(crate::ledger::field_problems(&parent, after, !api));
@@ -741,6 +753,9 @@ impl ValidatorHook for FieldRules {
             FIELDS,
             &["collectionId", "name", "columnName"],
         ));
+        let required = Trigger::Field("required".into());
+        reads.push(StoredRead::new(required.clone(), FIELDS, "required"));
+        reads.push(StoredRead::new(required, COLLECTIONS, crate::range_keys::ATTRIBUTE));
         // C9 compares and echoes each.
         for field in ["name", "fieldType", "referenceTarget", "referenceCollectionId"] {
             reads.push(StoredRead::new(Trigger::Field(field.into()), FIELDS, field));

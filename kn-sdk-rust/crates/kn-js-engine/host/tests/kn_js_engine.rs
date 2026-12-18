@@ -398,6 +398,7 @@ fn the_argument_is_the_write_in_camel_case() {
             "capability": "check",
             "tenantId": "0198a1b2-0000-7000-8000-000000000001",
             "collection": "orders",
+            "dryRun": false,
             "operation": "update",
             "recordId": "0198a1b2-0000-7000-8000-000000000002",
             "before": {"id": "r1", "name": "old"},
@@ -417,7 +418,7 @@ fn the_argument_is_the_write_in_camel_case() {
                 [Object.keys(write).join(), Object.keys(write.caller).join(), typeof write.before, typeof write.recordId].join(' ') }] }; }";
     assert_eq!(
         said(save(keys, &create)),
-        "capability,tenantId,collection,operation,after,changed,caller,changeSource,locale,now,settings kind undefined undefined"
+        "capability,tenantId,collection,dryRun,operation,after,changed,caller,changeSource,locale,now,settings kind undefined undefined"
     );
 }
 

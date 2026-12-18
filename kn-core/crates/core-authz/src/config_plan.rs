@@ -829,6 +829,14 @@ async fn read_installed(
     let collection_named = |name: &str| NodeId::new("collections", name);
     let mut problems = Vec::new();
     for record in &bundle.seed {
+        if let Some(field) = record.relationships.get("field")
+            && field.is_definition_field(&record.collection, "field")
+        {
+            let node = NodeId::new("fields", &field.key);
+            if !snapshot.items.contains_key(&node) && !desired.items.contains_key(&node) {
+                problems.push(format!("{}: no definition field named {}", record.key, field.key));
+            }
+        }
         let node = collection_named(&record.collection);
         if !snapshot.items.contains_key(&node) && !desired.items.contains_key(&node) {
             problems.push(format!(
@@ -870,7 +878,26 @@ async fn read_installed(
     }
     let mut present = std::collections::BTreeSet::new();
     for (collection, ids) in by_collection {
-        present.extend(core_storage::engine::existing_ids(tx, collection, &ids).await?);
+        let sql = match collection {
+            core_metadata::defined_sets::SETS => {
+                Some("SELECT id FROM field_definition_set WHERE tenant_id = $1 AND id = ANY($2)")
+            }
+            core_metadata::defined_sets::ITEMS => {
+                Some("SELECT id FROM field_definition WHERE tenant_id = $1 AND id = ANY($2)")
+            }
+            _ => None,
+        };
+        if let Some(sql) = sql {
+            present.extend(
+                sqlx::query_scalar::<_, Uuid>(sql)
+                    .bind(tenant)
+                    .bind(ids)
+                    .fetch_all(tx.conn())
+                    .await?,
+            );
+        } else {
+            present.extend(core_storage::engine::existing_ids(tx, collection, &ids).await?);
+        }
     }
     let seed = bundle::decide_seed(&bundle.manifest.name, &bundle.seed, &order, &present, &recorded);
     let install = installs
@@ -1869,6 +1896,28 @@ async fn planned(
     )
     .await?;
     problems.extend(saved);
+    for step in &plan.steps {
+        if step.node.kind != core_model::kernel::COLLECTIONS
+            || !matches!(step.action, Action::Update | Action::Replace)
+            || for_this.unwritable.iter().any(|entry| entry.node == step.node)
+        {
+            continue;
+        }
+        let (Some(before), Some(after)) = (snapshot.items.get(&step.node), desired.items.get(&step.node)) else {
+            continue;
+        };
+        let registry = state.pipeline.registry();
+        let errors =
+            core_metadata::range_keys::plan_problems(tx, registry, &step.node.key, &before.content, after).await?;
+        if !errors.is_empty() {
+            problems.extend(write_problems(
+                registry,
+                &request.source,
+                &step.node,
+                WriteError::Validation(errors),
+            )?);
+        }
+    }
     refuse(state, problems)?;
     annotate_counts(tx, &mut plan).await?;
     let violations = condition_violations(state, tx, &plan).await?;
@@ -2350,6 +2399,11 @@ async fn seed(
             collection: record.collection.clone(),
             id,
             body: bundle::seed_body(name, record),
+            definition_field: record
+                .relationships
+                .get("field")
+                .filter(|target| target.is_definition_field(&record.collection, "field"))
+                .map(|target| target.key.clone()),
         })
         .collect();
     let recorded = pick(SeedAction::Record).count();

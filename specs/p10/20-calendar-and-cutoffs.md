@@ -1,7 +1,7 @@
 # P10.20 — Calendars and cutoffs: working days, holidays, periods and cutoff times as effective-dated data
 
 > **Status:** 🟡 Part 1 built (2026-12-16; R1–R24, R28–R30), on the branch `feature/p10-all`. Part 2 (R25–R27, the
-> formula functions) is built (2026-12-16; 5 functions in the Rust engine, the shared vectors, the validation rule and seal condition hosts; the wasm and `@kn/formula` copies come from CI's rebuild; not built: the client rules evaluator's skip of a rule using one, `calendar-formulas.spec.ts`, the seeded views' create and edit forms). A security slice: it touches `core-jobs`
+> formula functions) is built (2026-12-16; 5 functions in the Rust engine, the shared vectors, the validation rule and seal condition hosts; the wasm and `@kn/formula` copies come from CI's rebuild; the client rules evaluator defers these functions to the server; the seeded views' create and edit forms remain pending). A security slice: it touches `core-jobs`
 > (already a security path) and adds `core-calendars`, `core-api/src/calendars.rs` and `kn-core/src/calendar_tools.rs`
 > to `.github/security-paths.yaml`, so Craig reviews it. A calendar write is admin-grade (R4).
 >
@@ -206,8 +206,8 @@ For Craig. Each has my recommendation.
 | R19, R20 | `calendars.spec.ts › a flow waits for a cutoff: calendar.cutoff feeds a wait's timestampPath; a past cutoff continues at once; an edit after the wait started does not move it` | black-box |
 | R21–R23 | `calendars.spec.ts › a daily job skips, moves forward or back on a holiday and records NON_WORKING_DAY; two slots on one date make one run`; `records_it::calendars::shifted_slots_run_once_across_replicas` | black-box; kn-core DB |
 | R24 | `calendars.spec.ts › adding a holiday moves the next run`; `records_it::calendars::rescan_is_enqueued_in_the_write_and_deduped`, `…::stale_next_run_at_is_corrected_at_due_time` | black-box; kn-core DB |
-| R25, R26 | `calendar-formulas.spec.ts › the functions work in validation rules and are refused elsewhere`; `core_formula::tests::calendar_functions_only_in_rules`; shared vectors run by Rust, wasm and TypeScript | black-box; kn-core unit; three runtimes |
-| R27 | `calendar-formulas.spec.ts › a seal rule on CUTOFFREACHED refuses the write after the cutoff and fails closed on an undefined date` | black-box |
+| R25, R26 | `calendar-formulas.spec.ts › a validation rule uses the tenant calendar to admit working days; calendar calls are refused in formula checks and derived fields`; `core_formula::tests::calendar_functions_only_in_rules`; shared vectors run by Rust, wasm and TypeScript | black-box; kn-core unit; three runtimes |
+| R27 | `calendar-formulas.spec.ts › a cutoff seals a past record and an undefined date fails closed` | black-box |
 | R28 | `core_settings::seed::tests::calendar_settings_and_quotas` | kn-core unit |
 | R29 | `calendars.spec.ts › calendar writes have history and events` | black-box |
 | C1–C8 | `errors.yaml` check; `acceptance/metadata-contract` picks the five collections and the seeded views up by rule | kn-protocol; black-box |
@@ -238,3 +238,9 @@ bulk job; reading `meta.chain`), `kn-sdk-web` formula docs (part 2), `specs/p3/0
 reason and the `calendar` columns, as an "Amended by spec p10/20" note), `inventory/features.yaml` (four rows),
 `specs/p10/README.md` index, this status line. Not a security PR: it changes no path in
 `.github/security-paths.yaml`; part 2's change to `core-formula` is not listed there either.
+
+- The standalone `formula-checks` endpoint returns its normal `201` diagnostic resource with
+  `valid: false` and `CALENDAR_UNAVAILABLE`. Saving a derived field using the same formula returns
+  `400 FORMULA_INVALID`. The API acceptance cases exercise these responses and cutoff-based seals.
+- Authorization uses the validation-rule compiler to track the record fields a hosted rule reads.
+  The same field-visibility checks apply whether or not the rule calls a calendar function.

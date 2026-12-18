@@ -797,7 +797,12 @@ pub(crate) fn tree_scope_exceptions() -> Vec<kn_db::testing::Exception> {
             )
         })
         .collect();
-    let groups: [(&str, &[&str]); 11] = [
+    let groups: [(&str, &[&str]); 12] = [
+        (
+            "internal page receipts keyed by job and record; the coordinator must collect or clear \
+             them even after a record's node moves or is suspended (spec p10/11 R39)",
+            &["defined_value_revalidation_page_record"],
+        ),
         (
             "an offboarding's export and purge ledger: reached only through its offboarding, a root \
              collection (kn-dev spec p9/12 R32, R43)",

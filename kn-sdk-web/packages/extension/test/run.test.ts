@@ -29,6 +29,14 @@ const said = async (name: string, options: RunOptions<'beforeSave'> = {}): Promi
 };
 
 describe('kn-extension test', { timeout: 120_000 }, () => {
+  it('exposes the dry-run flag and defaults normal writes to false', async () => {
+    const hook = 'export function beforeSave(write) { return { change: { dry: write.dryRun } }; }';
+    for (const dryRun of [true, false]) {
+      const result = await runBundle(hook, { write: dryRun ? { dryRun } : {} });
+      expect(result).toMatchObject({ ok: true, value: { change: { dry: dryRun } } });
+    }
+  });
+
   it('test runs a bundle on the pinned engine', async () => {
     // Every verdict of `beforeSave`, through the conformance stub.
     for (const name of ['allow', 'anything else', 'keep']) {

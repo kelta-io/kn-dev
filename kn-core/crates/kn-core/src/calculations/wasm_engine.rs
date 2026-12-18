@@ -4,8 +4,7 @@
 //! `wasmComponents[]` path and pinned digest); the bytes are read from the version store, checked
 //! against the digest, compiled once per digest on the compile pool and run in the sandbox under
 //! the tenant's `wasm.*` limits and share. A run in flight keeps the digest it recorded: after a
-//! module upgrade the new digest is a different engine, and the old one is unavailable until a
-//! run that recorded it is verified or fails `ENGINE_UNAVAILABLE`.
+//! module upgrade the new digest is a different engine, and a run that pinned the old version reopens its retained artifact.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -66,7 +65,7 @@ impl WasmEngines {
     }
 
     /// The calculator `capability` of the enabled install of `module`, from its stored manifest.
-    async fn find(&self, tenant: TenantId, module: &str, capability: &str) -> Option<Found> {
+    async fn find(&self, tenant: TenantId, module: &str, capability: &str, pinned: Option<Uuid>) -> Option<Found> {
         let scope = self.tenants.get(tenant)?.scope();
         let mut tx = self
             .db
@@ -79,17 +78,22 @@ impl WasmEngines {
         if !install.enabled {
             return None;
         }
-        let version = install.tenant_version_id.or(install.registry_version_id)?;
-        let manifest = match tenant::get(&mut tx, version, true).await.ok()? {
-            Some(found) => found.manifest,
+        let version = pinned.or(install.tenant_version_id).or(install.registry_version_id)?;
+        let stored = match tenant::get(&mut tx, version, true).await.ok()? {
+            Some(found) => found,
             None => {
                 tx.commit().await.ok()?;
                 let mut platform_tx = self.db.begin_platform_read(BLOB_READ).await.ok()?;
                 let found = platform::get(&mut platform_tx, version, true).await.ok()??;
                 platform_tx.commit().await.ok()?;
-                found.manifest
+                found
             }
-        }?;
+        };
+        let manifest = stored.manifest?;
+        if manifest.get("id").and_then(Value::as_str) != Some(module) {
+            return None;
+        }
+        let module_version = manifest.get("version").and_then(Value::as_str)?.to_owned();
         let entry = manifest
             .get("calculators")?
             .as_array()?
@@ -103,7 +107,7 @@ impl WasmEngines {
             .find(|c| c.get("key").and_then(Value::as_str) == Some(component))?;
         Some(Found {
             version,
-            module_version: install.version,
+            module_version,
             path: code.get("path")?.as_str()?.to_owned(),
             sha256: code.get("sha256")?.as_str()?.to_ascii_lowercase(),
             fuel: code.pointer("/limits/fuel").and_then(Value::as_u64),
@@ -181,16 +185,27 @@ impl Engines for WasmEngines {
         &'a self,
         tenant: TenantId,
         engine: &'a Value,
-        recorded: Option<&'a str>,
+        recorded: Option<&'a Value>,
     ) -> BoxFuture<'a, Option<Arc<dyn Engine>>> {
         Box::pin(async move {
-            if engine.get("type").and_then(Value::as_str) != Some("wasm") {
+            let descriptor = recorded
+                .filter(|record| record.get("moduleVersionId").is_some())
+                .unwrap_or(engine);
+            if descriptor.get("type").and_then(Value::as_str) != Some("wasm") {
                 return None;
             }
-            let module = engine.get("owner")?.as_str()?.strip_prefix("module:")?;
-            let capability = engine.get("capability")?.as_str()?;
-            let found = self.find(tenant, module, capability).await?;
-            if recorded.is_some_and(|digest| digest != found.sha256) {
+            let module = descriptor.get("owner")?.as_str()?.strip_prefix("module:")?;
+            let capability = descriptor.get("capability")?.as_str()?;
+            let pinned = match recorded.and_then(|record| record.get("moduleVersionId")) {
+                Some(id) => Some(id.as_str()?.parse::<Uuid>().ok()?),
+                None => None,
+            };
+            let found = self.find(tenant, module, capability, pinned).await?;
+            if recorded
+                .and_then(|record| record.get("digest"))
+                .and_then(Value::as_str)
+                .is_some_and(|digest| digest != found.sha256)
+            {
                 return None;
             }
             let code = self.code(tenant, &found).await?;
@@ -220,6 +235,10 @@ impl Engine for WasmEngine {
 
     fn module_version(&self) -> Option<String> {
         Some(self.found.module_version.clone())
+    }
+
+    fn module_version_id(&self) -> Option<Uuid> {
+        Some(self.found.version)
     }
 
     fn calculate<'a>(&'a self, input: &'a str, timeout: Duration) -> BoxFuture<'a, Verdict> {

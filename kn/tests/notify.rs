@@ -214,7 +214,7 @@ fn unfolded(mail: &str) -> String {
 
 /// A `Kn-System-Call` from kn-identity for `tenant` over `body`, signed with the stack's identity
 /// key (`JWK_SET`), as kn-identity's delivery client signs one (spec p4/07 C9).
-fn system_call(port: u16, tenant: &str, body: &str) -> String {
+fn system_call(port: u16, tenant: uuid::Uuid, body: &str) -> String {
     let keys = kn_identity::keys::SigningKeys::from_jwk_set(&kn_identity::keys::testing::jwk_set()).unwrap();
     let key = kn_jose::system_call::SystemCallKey::from_pkcs1_der(keys.private_der(), keys.kid()).unwrap();
     let now = i64::try_from(
@@ -228,7 +228,7 @@ fn system_call(port: u16, tenant: &str, body: &str) -> String {
         &key,
         &common::issuer_base(port),
         "kn-identity",
-        tenant,
+        &tenant.to_string(),
         body.as_bytes(),
         now,
     )
@@ -292,9 +292,7 @@ async fn identity_mail_goes_through_core_to_notify(pool: PgPoolOptions, connect:
         serve.authorization_diagnostics()
     );
     let principal: Value = serde_json::from_str(&me.body).unwrap();
-    let tenant = principal["data"]["relationships"]["tenant"]["data"]["id"]
-        .as_str()
-        .unwrap();
+    let tenant = common::decode_wire_id("tnt", &principal["data"]["relationships"]["tenant"]["data"]["id"]);
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
@@ -362,14 +360,13 @@ async fn identity_mail_goes_through_core_to_notify(pool: PgPoolOptions, connect:
     assert!(loopback.starts_with("127.0.0.1:"), "internal listener is loopback only");
 
     // kn-identity's own mail: the claim's password-changed notice, sent through the broker.
-    let tenant_id = uuid::Uuid::parse_str(tenant).unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
         let (count,): (i64,) = sqlx::query_as(
             "SELECT count(*) FROM notify.email_message WHERE tenant_id=$1 AND source='kn-identity' \
              AND template_key='user.password_changed'",
         )
-        .bind(tenant_id)
+        .bind(tenant)
         .fetch_one(&mut tdb.admin().await)
         .await
         .unwrap();
@@ -446,7 +443,7 @@ async fn identity_mail_goes_through_core_to_notify(pool: PgPoolOptions, connect:
         let state: Option<(String, i32, String, bool, bool, i64, i64)> = tokio::time::timeout(Duration::from_secs(3), async {
             sqlx::query_as(
             "SELECT status,attempts,COALESCE(split_part(last_error,':',1),'NONE'),next_attempt_at<=clock_timestamp(),COALESCE(lease_until>clock_timestamp(),false),(SELECT count(*) FROM notify.outbox WHERE tenant_id=$2),(SELECT count(*) FROM notify.outbox_dead WHERE tenant_id=$2) FROM notify.email_message WHERE id=$1"
-        ).bind(uuid::Uuid::parse_str(id).unwrap()).bind(uuid::Uuid::parse_str(tenant).unwrap())
+        ).bind(uuid::Uuid::parse_str(id).unwrap()).bind(tenant)
                 .fetch_optional(&mut tdb.admin().await).await
         }).await.ok().and_then(Result::ok).flatten();
         let bounded = state.map(|(status, attempts, error, due, leased, outbox, dead)| {
@@ -529,7 +526,7 @@ async fn identity_mail_goes_through_core_to_notify(pool: PgPoolOptions, connect:
     assert_eq!(replay["output"]["id"], accepted["output"]["id"], "{replay}");
     assert_eq!(replay["output"]["replayed"], true, "{replay}");
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.email_message WHERE tenant_id=$1::uuid AND source='kn-identity' AND template_key='integration.loopback'")
-        .bind(tenant_id).fetch_one(&mut tdb.admin().await).await.unwrap();
+        .bind(tenant).fetch_one(&mut tdb.admin().await).await.unwrap();
     assert_eq!(count, 1, "replay keeps one production acceptance row");
     let (attempts, cleared): (i32, bool) = sqlx::query_as("SELECT attempts, status='SENT' AND body_html IS NULL AND body_text IS NULL FROM notify.email_message WHERE id=$1")
         .bind(uuid::Uuid::parse_str(id).unwrap()).fetch_one(&mut tdb.admin().await).await.unwrap();
@@ -890,12 +887,9 @@ async fn notify_reads_its_smtp_credential_through_the_loopback_listener(
     let me = client.get_as(&access, &format!("/{}/api/me", common::SLUG)).await;
     assert_eq!(me.status, 200, "{}", me.body);
     let principal: Value = serde_json::from_str(&me.body).unwrap();
-    let tenant = principal["data"]["relationships"]["tenant"]["data"]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let tenant = common::decode_wire_id("tnt", &principal["data"]["relationships"]["tenant"]["data"]["id"]);
     let body = send_call("integration.vault", "integration-vault-once");
-    let (accepted, answer) = port_call(&http, &loopback, Some(&system_call(port, &tenant, &body)), &body).await;
+    let (accepted, answer) = port_call(&http, &loopback, Some(&system_call(port, tenant, &body)), &body).await;
     assert_eq!(accepted, 200, "{answer}");
     let accepted: Value = serde_json::from_str(&answer).unwrap();
     assert_eq!(accepted["outcome"], "output", "{accepted}");
@@ -984,12 +978,7 @@ async fn core_runs_notify_jobs_through_the_loopback_listener(pool: PgPoolOptions
     let me = client.get_as(&access, &format!("/{}/api/me", common::SLUG)).await;
     assert_eq!(me.status, 200, "{}", me.body);
     let principal: Value = serde_json::from_str(&me.body).unwrap();
-    let tenant = uuid::Uuid::parse_str(
-        principal["data"]["relationships"]["tenant"]["data"]["id"]
-            .as_str()
-            .unwrap(),
-    )
-    .unwrap();
+    let tenant = common::decode_wire_id("tnt", &principal["data"]["relationships"]["tenant"]["data"]["id"]);
 
     // One sent message older than the 90-day window, one inside it.
     let mut inserted = Vec::new();

@@ -589,9 +589,9 @@ notClaimed:
     reason: Core decides each impersonation in its own transaction from the actor's binding (spec p10/14 R40, R44), proved by kn-core's `impersonation_checks::each_refusal_in_order` and the auth suite's impersonation cases, not by a sibling-blind case of the org-tree gate; an org-tree case is open work of that slice.
     operations: [openapi/identity/impersonations.yaml]
   - id: defined-field-sets
-    statement: Definition sets of dynamic fields (resolve, publish, re-validate) are not proven by a sibling-blind case in the org-tree gate.
+    statement: Dynamic-field resolution, publishing, and revalidation are not proven by a sibling-blind case in the org-tree gate.
     reason: A set is configuration read as the platform inside the writer's transaction, and a worker at one node pins a set authored at an ancestor (spec p10/11 R30). The set's own writes follow reach, as the records claim states; a dedicated org-tree case is open work of that slice.
-    operations: [resolveDefinedFields, publishFieldDefinitionSet, createDefinedValueRevalidation]
+    operations: [resolveDefinedFields, publishFieldDefinitionSet, createDefinedValueRevalidation, getDefinedValueRevalidation]
   - id: provider-configuration
     statement: The gate proves the mechanism on fixture data, not a provider's own configuration.
     reason: A collection the provider marks as tenant-wide or readable up the tree is shared by design, and a root assignment given too widely reads everything. Auditing that configuration is the provider's task.

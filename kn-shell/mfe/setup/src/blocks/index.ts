@@ -10,6 +10,7 @@ import { NewView } from './builder/NewView.tsx';
 import { Palette } from './builder/Palette.tsx';
 import { RecordPageStart } from './builder/RecordPageStart.tsx';
 import { ViewBuilder } from './builder/ViewBuilder.tsx';
+import { AnalyticsGrants } from './config/AnalyticsGrants.tsx';
 import { ConfigDictionary } from './config/ConfigDictionary.tsx';
 import { ConfigEditor } from './config/ConfigEditor.tsx';
 import { ConfigGit } from './config/ConfigGit.tsx';
@@ -93,6 +94,7 @@ export const adminChangesBlock = defineBlock('kn.admin-changes', AdminChanges);
 export const themeEditorBlock = defineBlock('kn.theme-editor', ThemeEditor);
 
 // Spec p3/05: the platform's vault.
+export const analyticsGrantsBlock = defineBlock('kn.analytics-grants', AnalyticsGrants);
 export const platformCredentialsBlock = defineBlock('kn.platform-credentials', PlatformCredentials);
 export const credentialEditorBlock = defineBlock('kn.credential-editor', CredentialEditor);
 

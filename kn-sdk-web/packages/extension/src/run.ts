@@ -135,6 +135,7 @@ export function completeWrite(write: Partial<Write> = {}): Write {
     locale: write.locale ?? 'en',
     now: write.now ?? new Date().toISOString().replace('Z', '000Z'),
     settings: write.settings ?? {},
+    dryRun: write.dryRun ?? false,
   };
 }
 
@@ -218,6 +219,7 @@ function host(options: RunOptions, logs: LogLine[]): EngineHost {
     }
   };
   return {
+    dryRun: () => options.write?.dryRun ?? false,
     log: (level, message) => {
       logs.push({ level, message });
     },

@@ -99,8 +99,14 @@ describe('fixtureConfig', () => {
     assert.equal(fixtureConfig({ MODULE_FIXTURE_PORT: '18443' }).port, 18443);
   });
 
+  test('binds the localhost TLS fixture to loopback', () => {
+    assert.deepEqual(fixtureConfig({ MODULE_FIXTURE_ORIGIN: 'https://localhost:18443' }), {
+      origin: 'https://localhost:18443', port: 18443, bind: '127.0.0.1',
+    });
+  });
+
   test('refuses an origin the certificate cannot serve', () => {
-    for (const origin of ['http://module-fixture:8443', 'https://localhost:8443', 'https://module-fixture:8443/x']) {
+    for (const origin of ['http://module-fixture:8443', 'https://other-host:8443', 'https://module-fixture:8443/x']) {
       assert.throws(() => fixtureConfig({ MODULE_FIXTURE_ORIGIN: origin }), /MODULE_FIXTURE_ORIGIN/);
     }
   });

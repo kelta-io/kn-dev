@@ -3,6 +3,7 @@
 
 use axum::http::StatusCode;
 use core_api::error::ApiError;
+use core_authz::records::Identity;
 use core_metadata::{FieldError, WriteError};
 use kn_db::TenantTx;
 use kn_jobs::{NewJob, NodeContext};
@@ -24,11 +25,13 @@ pub(crate) struct Request {
     pub(crate) failure_policy: Value,
     pub(crate) reason: Option<String>,
     pub(crate) verifies: Option<Uuid>,
+    pub(crate) snapshot_from: Option<Uuid>,
 }
 
 /// Who creates: the owner and the node context the run is bound at (R22, R23).
 pub(crate) struct Creator<'a> {
     pub(crate) user: Uuid,
+    pub(crate) identity: &'a Identity,
     pub(crate) context: &'a NodeContext,
     /// Whether the creator holds the kind's permission, checked by the caller.
     pub(crate) permitted: bool,
@@ -46,7 +49,13 @@ fn conflict(code: &'static str, detail: &str, run: Uuid) -> ApiError {
 }
 
 /// R7: exactly one of `filter` and `ids`, the ids within `calc.max-explicit-subjects`.
-fn check_subjects(subjects: &Value, limits: &CalcSettings) -> Result<(), ApiError> {
+async fn check_subjects(
+    state: &Calculations,
+    tx: &mut TenantTx<'_>,
+    collection: &str,
+    subjects: &Value,
+    limits: &CalcSettings,
+) -> Result<(), ApiError> {
     let object = subjects.as_object();
     let filter = object.and_then(|o| o.get("filter")).filter(|v| !v.is_null());
     let ids = object.and_then(|o| o.get("ids")).filter(|v| !v.is_null());
@@ -60,13 +69,22 @@ fn check_subjects(subjects: &Value, limits: &CalcSettings) -> Result<(), ApiErro
                     "the list names more subjects than calc.max-explicit-subjects",
                 ));
             }
-            if ids
-                .iter()
-                .all(|id| id.as_str().is_some_and(|s| s.parse::<Uuid>().is_ok()))
-            {
+            let resolved = state
+                .records
+                .engine()
+                .resolve(tx, collection, core_query::Fresh::Registry)
+                .await?;
+            if ids.iter().all(|id| {
+                id.as_str()
+                    .is_some_and(|id| resolved.collection.prefixes.stored_or_bare(collection, id).is_ok())
+            }) {
                 Ok(())
             } else {
-                Err(invalid("subjects/ids", "type", "every id is a UUID"))
+                Err(invalid(
+                    "subjects/ids",
+                    "type",
+                    "every id names a record of the subject collection",
+                ))
             }
         }
         _ => Err(invalid(
@@ -123,7 +141,7 @@ pub(crate) async fn create(
             &violation.message,
         ));
     }
-    check_subjects(&request.subjects, limits)?;
+    check_subjects(state, tx, &kind.subject_collection, &request.subjects, limits).await?;
     core_calculations::policy::Failure::parse(&request.failure_policy).ok_or_else(|| {
         invalid(
             "failurePolicy",
@@ -148,9 +166,17 @@ pub(crate) async fn create(
     if version > 1 && request.mode != "VERIFY" && request.reason.as_deref().is_none_or(|r| r.trim().is_empty()) {
         return Err(invalid("reason", "required", "a new version needs a reason"));
     }
+    let snapshot = match request.snapshot_from {
+        Some(source) => Some(reuse_pin(state, tx, creator, request, source).await?),
+        None => None,
+    };
     let id = Uuid::now_v7();
     // R13: a CALCULATED version that is not closed is superseded by a new one.
-    if let Some(previous) = previous {
+    if let Some(previous) = previous
+        && let Some(before) = store::lock_run(tx, previous).await.map_err(internal)?
+        && before.status == "CALCULATED"
+        && before.mode == "CALCULATE"
+    {
         sqlx::query(
             "UPDATE calculation_run SET status = 'CANCELLED', reason = 'SUPERSEDED', finished_at = now(), \
              updated_at = now() WHERE tenant_id = $1 AND id = $2 AND status = 'CALCULATED' AND mode = 'CALCULATE'",
@@ -160,6 +186,9 @@ pub(crate) async fn create(
         .execute(tx.conn())
         .await
         .map_err(internal)?;
+        super::audit::engine_stage(state, tx, &before, "CANCELLED")
+            .await
+            .map_err(|error| ApiError::internal(&error))?;
     }
     store::insert_run(
         tx,
@@ -174,7 +203,7 @@ pub(crate) async fn create(
             params: &request.params,
             subjects: &request.subjects,
             failure_policy: &request.failure_policy,
-            snapshot: None,
+            snapshot,
             reason: request.reason.as_deref(),
             owner: creator.user,
             supersedes: previous,
@@ -192,10 +221,55 @@ pub(crate) async fn create(
         )
         .await
         .map_err(|e| ApiError::internal(&format!("enqueue the plan job: {e}")))?;
-    store::get_run(tx, id)
+    let run = store::get_run(tx, id)
         .await
         .map_err(internal)?
-        .ok_or_else(|| ApiError::internal(&"the run just created is gone"))
+        .ok_or_else(|| ApiError::internal(&"the run just created is gone"))?;
+    super::audit::stage(
+        &state.emitter,
+        tx,
+        &run,
+        (None, "QUEUED"),
+        creator.user,
+        &id.to_string(),
+        None,
+    )
+    .await?;
+    Ok(run)
+}
+
+/// R11: a later version may pin a completed run's snapshot for the same kind and key.
+async fn reuse_pin(
+    state: &Calculations,
+    tx: &mut TenantTx<'_>,
+    creator: &Creator<'_>,
+    request: &Request,
+    source: Uuid,
+) -> Result<Uuid, ApiError> {
+    let unavailable = || {
+        invalid(
+            "snapshotFrom",
+            "reference",
+            "no configuration pin is available from that run",
+        )
+    };
+    let run = store::get_run(tx, source)
+        .await
+        .map_err(|error| ApiError::internal(&error))?
+        .filter(|run| {
+            run.kind == request.kind
+                && run.key == request.key
+                && run.mode == "CALCULATE"
+                && matches!(run.status.as_str(), "CALCULATED" | "CLOSED")
+        })
+        .ok_or_else(unavailable)?;
+    let id = run.snapshot_id.ok_or_else(unavailable)?;
+    let snapshots = crate::data_snapshots::Snapshots::new(state.records.clone(), state.emitter.clone());
+    match crate::data_snapshots::read::pin(&snapshots, creator.identity, tx.scope(), id).await {
+        Ok(_) => Ok(id),
+        Err(error) if matches!(error.status(), StatusCode::NOT_FOUND | StatusCode::FORBIDDEN) => Err(unavailable()),
+        Err(error) => Err(error),
+    }
 }
 
 /// R30: the request a `VERIFY` run stands for: the verified run's kind, `asOf`, `params` and
@@ -210,6 +284,13 @@ async fn replay_of(state: &Calculations, tx: &mut TenantTx<'_>, asked: &Request)
             "a VERIFY run names the run it verifies",
         ));
     };
+    if asked.snapshot_from.is_some_and(|source| source != id) {
+        return Err(invalid(
+            "snapshotFrom",
+            "reference",
+            "VERIFY uses the snapshot of the run it verifies",
+        ));
+    }
     let verified = store::get_run(tx, id)
         .await
         .map_err(internal)?
@@ -233,12 +314,12 @@ async fn replay_of(state: &Calculations, tx: &mut TenantTx<'_>, asked: &Request)
         .await
         .map_err(internal)?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "no such calculation kind"))?;
-    let digest = verified
-        .engine
-        .as_ref()
-        .and_then(|e| e.get("digest"))
-        .and_then(Value::as_str);
-    if state.engines.engine(tx.tenant(), &kind.engine, digest).await.is_none() {
+    if state
+        .engines
+        .engine(tx.tenant(), &kind.engine, verified.engine.as_ref())
+        .await
+        .is_none()
+    {
         return Err(conflict_with(
             "CALCULATION_ENGINE_UNAVAILABLE",
             "the engine the run recorded is not available",
@@ -254,6 +335,7 @@ async fn replay_of(state: &Calculations, tx: &mut TenantTx<'_>, asked: &Request)
         failure_policy: json!({"mode": "stop"}),
         reason: asked.reason.clone(),
         verifies: Some(verified.id),
+        snapshot_from: None,
     })
 }
 

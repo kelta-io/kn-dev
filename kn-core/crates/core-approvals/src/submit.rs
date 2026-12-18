@@ -30,8 +30,8 @@ use uuid::Uuid;
 use crate::pinned::{Outcome, Pinned};
 use crate::{
     APPROVAL_NOT_APPLICABLE, APPROVAL_NOT_PENDING, APPROVAL_PENDING, Approvals, PROCESSES, REQUESTS, acting_user,
-    apply_transition, apply_updates, assign, caller, cancel_pending, conflict, ending, id_of, now, steps, system, text,
-    user_collection,
+    apply_transition, apply_updates, assign, caller, cancel_pending, conflict, ending, id_of, now, steps, system,
+    tenant_tx, text, user_collection,
 };
 
 /// What a submit may send.
@@ -165,9 +165,15 @@ impl RequestHooks {
             return Err(required("record", "a submit names its record's collection"));
         };
         // (1) The record's gate as the caller, which locks the record (C7: the record first).
-        let collection = match self.0.authority.collection(&writer, &name)? {
-            Some(collection) if collection.origin == core_model::Origin::User => collection,
-            _ => return Err(WriteError::NotFound),
+        let collection = if matches!(name.as_str(), "calculation-runs" | "llm-calls") {
+            user_collection(&context, tx, &name)
+                .await?
+                .ok_or(WriteError::NotFound)?
+        } else {
+            match self.0.authority.collection(&writer, &name)? {
+                Some(collection) if collection.origin == core_model::Origin::User => collection,
+                _ => return Err(WriteError::NotFound),
+            }
         };
         let record_id = collection
             .prefixes
@@ -175,11 +181,30 @@ impl RequestHooks {
             .ok()
             .or_else(|| Uuid::try_parse(record_id).ok())
             .ok_or_else(|| required("record", "a submit names its record"))?;
-        let record = self
-            .0
-            .authority
-            .submittable(&writer, tx, &collection, record_id)
-            .await?;
+        let record = if name == "calculation-runs" {
+            self.0
+                .calculations
+                .as_ref()
+                .ok_or(WriteError::NotFound)?
+                .submit(tenant_tx(tx)?, &writer, record_id)
+                .await?
+        } else if name == "llm-calls" {
+            let record = store::find(tx, &collection, record_id, true)
+                .await?
+                .ok_or(WriteError::NotFound)?;
+            if text(&record, "status") != Some("PENDING_REVIEW")
+                || id_of(&record, "actor") != Some(user)
+                || id_of(&record, "review").is_some()
+            {
+                return Err(WriteError::NotFound);
+            }
+            record
+        } else {
+            self.0
+                .authority
+                .submittable(&writer, tx, &collection, record_id)
+                .await?
+        };
         // (2) One pending request per record (R5).
         if crate::store::pending_on(tx, &name, record_id).await?.is_some() {
             return Err(conflict(
@@ -414,6 +439,7 @@ impl EffectHook for RequestHooks {
                     );
                     pending.extend(
                         apply_transition(
+                            &self.0,
                             &context,
                             tx,
                             id,
@@ -441,6 +467,7 @@ impl EffectHook for RequestHooks {
                         );
                         pending.extend(
                             apply_transition(
+                                &self.0,
                                 &context,
                                 tx,
                                 id,
@@ -472,6 +499,7 @@ impl EffectHook for RequestHooks {
                         );
                         pending.extend(
                             apply_transition(
+                                &self.0,
                                 &context,
                                 tx,
                                 id,

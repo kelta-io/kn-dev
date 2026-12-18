@@ -1,6 +1,7 @@
 # The seeded setup hub entries (spec p2/41 C6): every area-setup row of core's package with a
 # setupCategory, as '<route name> <category>', by name. ui_routes::tests::seeded_hub_entries_match_the_golden.
 core.analytics dataModel
+core.analytics-grants administration
 core.apis automation
 core.approvals automation
 core.auth-methods administration
@@ -18,6 +19,7 @@ core.email-suppressions administration
 core.erasure administration
 core.flow-runs automation
 core.flows automation
+core.lifecycles dataModel
 core.llm-models automation
 core.login-history administration
 core.module-registry extensions
@@ -35,11 +37,13 @@ core.resources dataModel
 core.routes userInterface
 core.sandboxes environments
 core.scheduled-jobs automation
+core.seal-rules dataModel
 core.search-settings dataModel
 core.security-audit administration
 core.settings administration
 core.setup-audit administration
 core.slot-assignments userInterface
+core.snapshot-specs dataModel
 core.tenants administration
 core.themes userInterface
 core.users administration

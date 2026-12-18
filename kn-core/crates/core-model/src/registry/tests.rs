@@ -74,6 +74,8 @@ fn built_from_embedded_package_without_db() {
             "erasure-tombstones",
             "seal-rules",
             "analytics-schemas",
+            "analytics-columns",
+            "analytics-schema-changes",
             "calendars",
             "calendar-rules",
             "calendar-days",

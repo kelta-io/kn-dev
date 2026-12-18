@@ -11,8 +11,13 @@ import {
   createUserCollection,
   deleteCollection,
   errorAtPointer,
+  errorsOf,
+  postField,
   postRecord,
+  relationTo,
+  resourceOf,
   show,
+  targetOf,
   tenantA,
   type UserCollection,
 } from '../support/collections';
@@ -98,4 +103,71 @@ test.describe('P10.03 money', forSlice('p10/03'), () => {
       expect(refused.status, show(refused)).toBe(400);
     }
   });
+  test('a fixed-currency rollup is exact and rejects an overflowing child write', async ({ request }) => {
+    const recordAccess = { canRead: true, canCreate: true };
+    const parent = await createUserCollection(request, tenantA, [], {}, { recordAccess });
+    made.push(parent);
+    const money = { currency: { mode: 'fixed', code: 'USD' } };
+    const child = await createUserCollection(request, tenantA, [
+      { name: 'amount', type: 'MONEY', money },
+      { name: 'mixed', type: 'MONEY', money: { currency: { mode: 'variable' } } },
+      { name: 'owner', type: 'MASTER_DETAIL', relationships: targetOf(parent.id) },
+    ], {}, { recordAccess });
+    made.push(child);
+    const rollup = { childCollection: child.name, relationshipField: 'owner', function: 'SUM' };
+    const addTotal = (field: string) => postField(request, tenantA, parent.id, {
+      name: 'total', type: 'ROLLUP_SUMMARY_MONEY', money, rollup: { ...rollup, field },
+    });
+    const refused = await addTotal('mixed');
+    expect(refused.status, show(refused)).toBe(400);
+    expect(errorsOf(refused)[0]).toMatchObject({ code: 'ROLLUP_INVALID', meta: { reason: 'moneyVariable' } });
+    const added = await addTotal('amount');
+    expect(added.status, show(added)).toBe(201);
+    try {
+      const order = await postRecord(request, tenantA, parent.name, {});
+      expect(order.status, show(order)).toBe(201);
+      const id = resourceOf(order).id;
+      const readTotal = async () => {
+        const result = await call(request, tenantA, 'GET', `/api/${parent.name}/${id}`);
+        expect(result.status, show(result)).toBe(200);
+        return resourceOf(result).attributes.total;
+      };
+      expect(await readTotal()).toBeNull();
+      const addLine = (amount: string) => postRecord(request, tenantA, child.name, {
+        amount: { amount, currency: 'USD' },
+      }, { owner: relationTo(parent.name, id) });
+      for (const amount of ['12.50', '0.25']) {
+        const result = await addLine(amount);
+        expect(result.status, show(result)).toBe(201);
+      }
+      expect(await readTotal()).toEqual({ amount: '12.75', currency: 'USD' });
+      const overflow = await addLine('92233720368547758.07');
+      expect(overflow.status, show(overflow)).toBe(422);
+      expect(errorsOf(overflow)[0]?.code).toBe('ROLLUP_OVERFLOW');
+      expect(await readTotal()).toEqual({ amount: '12.75', currency: 'USD' });
+      const lines = await call(request, tenantA, 'GET', `/api/${child.name}`);
+      expect(lines.status, show(lines)).toBe(200);
+      expect(lines.body.data).toHaveLength(2);
+    } finally {
+      await call(request, tenantA, 'DELETE', `/api/fields/${resourceOf(added).id}?confirmDestructive=true`);
+    }
+  });
+
+  test('encrypted money reads back with its currency and refuses amount filters', async ({ request }) => {
+    const c = await createUserCollection(request, tenantA, [
+      { name: 'sealedPrice', type: 'MONEY', encrypted: true },
+      { name: 'plainPrice', type: 'MONEY' },
+    ], {}, { recordAccess: { canRead: true, canCreate: true } });
+    made.push(c);
+    const money = { amount: '19.99', currency: 'USD' };
+    const created = await postRecord(request, tenantA, c.name, { sealedPrice: money, plainPrice: money });
+    expect(created.status, show(created)).toBe(201);
+    const id = resourceOf(created).id;
+    const read = await call(request, tenantA, 'GET', `/api/${c.name}/${id}`);
+    expect(read.status, show(read)).toBe(200);
+    expect(resourceOf(read).attributes).toMatchObject({ sealedPrice: money, plainPrice: money });
+    const refused = await call(request, tenantA, 'GET', `/api/${c.name}?filter[sealedPrice.amount][gt]=1&filter[sealedPrice.currency][eq]=USD`);
+    expect(refused.status, show(refused)).toBe(400);
+  });
+
 });

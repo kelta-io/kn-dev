@@ -296,3 +296,53 @@ pub async fn count(tx: &mut TenantTx<'_>, table: &str, columns: &[String]) -> Re
     let n: i64 = qb.build_query_scalar().fetch_one(tx.conn()).await?;
     Ok(n)
 }
+
+/// The conflicts a proposed exclusion constraint would find in existing tenant rows. Reads under
+/// RLS and the config plan's statement deadline. Sorting each key group makes this a single
+/// window pass, including periods that contain other periods and open-ended upper bounds.
+pub async fn range_conflicts(
+    tx: &mut TenantTx<'_>,
+    table: &str,
+    key: &[String],
+    from: &str,
+    to: &str,
+    kind: kn_db::RangeKind,
+    scope: kn_db::UniqueScope,
+) -> Result<(bool, bool), DbError> {
+    let table = tx.user_table(table)?.quoted();
+    let quote = |name: &str| format!("t.\"{}\"", name.replace('"', "\"\""));
+    let (from, to) = (quote(from), quote(to));
+    let valid_key = key
+        .iter()
+        .map(|f| format!("{} IS NOT NULL", quote(f)))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    let valid_key = if valid_key.is_empty() { "true" } else { &valid_key };
+    let mut partition = vec![quote("tenant_id")];
+    if scope == kn_db::UniqueScope::Node {
+        partition.push(quote("org_node_id"));
+    }
+    partition.extend(key.iter().map(|name| quote(name)));
+    let partition = partition.join(", ");
+    let (inverted, overlaps) = match kind {
+        kn_db::RangeKind::Date => ("<", "<="),
+        kn_db::RangeKind::DateTime => ("<=", "<"),
+    };
+    let mut query = QueryBuilder::new(format!(
+        "SELECT coalesce(bool_or(inverted), false), coalesce(bool_or(overlapping), false)
+         FROM (
+            SELECT {to} {inverted} {from} AS inverted,
+                   ({valid_key}) AND
+                       (bool_or({to} IS NULL) OVER prior OR {from} {overlaps} max({to}) OVER prior
+                        OR ({from} IS NULL AND count(*) OVER prior > 0)) AS overlapping
+            FROM {table} AS t
+            WHERE t.tenant_id = "
+    ));
+    query.push_bind(tx.tenant().as_uuid());
+    query.push(format!(
+        " WINDOW prior AS (PARTITION BY {partition} ORDER BY {from} NULLS FIRST, t.id
+                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+         ) AS checked"
+    ));
+    Ok(query.build_query_as().fetch_one(tx.conn()).await?)
+}

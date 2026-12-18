@@ -63,6 +63,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`erasure-tombstones`](#erasure-tombstones) | `record_tombstone` | core package | `log` |
 | [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
 | [`analytics-schemas`](#analytics-schemas) | `analytics_schema` | core package | `config` |
+| [`analytics-columns`](#analytics-columns) | `analytics_column_catalog` | core package | `log` |
+| [`analytics-schema-changes`](#analytics-schema-changes) | `analytics_schema_change` | core package | `log` |
 | [`calendars`](#calendars) | `calendar` | core package | `data` |
 | [`calendar-rules`](#calendar-rules) | `calendar_rule` | core package | `data` |
 | [`calendar-days`](#calendar-days) | `calendar_day` | core package | `data` |
@@ -1465,6 +1467,49 @@ Immutable: `name`, `version`.
 | `drift` | `STRING` | `drift` | required, default `"NONE"`, pattern `^(NONE\|MISSING_VIEW\|DEFINITION_CHANGED\|ORPHAN_OBJECT\|BLOCKED_COLUMN)$` | NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN (R36). Set by the platform. |
 | `lastChangeAt` | `DATETIME` | `last_change_at` |  | When the newest change of the declaration's tables was written: the freshness of its views (R35). Set by the health job; empty before its first run or while the tables are empty. |
 
+## `analytics-columns`
+
+The published column contracts of analytics declarations (p10/17 R19 and R43).
+
+Analytics columns · table `analytics_column_catalog` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  |  |
+| `declaration` | `STRING` | `declaration` |  |  |
+| `version` | `INTEGER` | `version` |  |  |
+| `viewName` | `STRING` | `view_name` |  |  |
+| `columnName` | `STRING` | `column_name` |  |  |
+| `ordinal` | `INTEGER` | `ordinal` |  |  |
+| `dataType` | `STRING` | `data_type` |  |  |
+| `classification` | `STRING` | `classification` |  |  |
+| `redaction` | `STRING` | `redaction` |  |  |
+| `description` | `STRING` | `description` |  |  |
+
+## `analytics-schema-changes`
+
+The schema-change notices published to analytics readers (p10/17 R33 and R43).
+
+Analytics schema changes · table `analytics_schema_change` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  |  |
+| `schemaName` | `STRING` | `schema_name` |  |  |
+| `at` | `DATETIME` | `at` |  |  |
+| `kind` | `STRING` | `kind` |  |  |
+| `viewName` | `STRING` | `view_name` |  |  |
+| `columnName` | `STRING` | `column_name` |  |  |
+| `detail` | `STRING` | `detail` |  |  |
+
 ## `calendars`
 
 A named working calendar (kn-dev spec p10/20 R1): a time zone and an optional parent whose rules and days it inherits. Shared reference data, written at the root and read at every node. The platform ships no calendar content; a tenant or a module package loads its own.
@@ -2764,7 +2809,7 @@ Immutable: `name`.
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the setup pages and the designer show. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the API is for. |
 | `baseUrl` | `STRING` | `base_url` | required, ≤ 2000 chars, pattern `^https://[^/@?#]+(/[^?#]*)?$` | An absolute https URL without userinfo, query or fragment, stored in WHATWG form without a default port or trailing slashes. Its host and port must be an approved host (egressHostNotApproved); an approved host an API names cannot be deleted. |
-| `credential` | `STRING` | `credential` | ≤ 100 chars | The name of the tenant credential of type api-key, basic-auth or bearer-token every call carries; its baseUrl must equal this item's (credentialBindingMismatch). A credential an API names cannot be deleted. Empty: calls carry none. |
+| `credential` | `STRING` | `credential` | ≤ 100 chars | The tenant credential the API carries. The credential's baseUrl (apiBaseUrl for an OAuth 2.0 connector credential) must equal the API's baseUrl. A credential an API names cannot be deleted. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A call's timeout when neither the task nor the operation sets one; at most apis.call.max-timeout-seconds. |
 | `operations` | `JSON` | `operations` | required | The operations, 1 to apis.max-operations with unique keys: method, path template, parameter and body schemas, the response's kept headers and schema, the accepted statuses, idempotency, timeout and retry. |
 

@@ -15,6 +15,36 @@
     },
     {
       "agent": {
+        "detail": "This catalog serves the tenant analytics setup views (p10/17 R43).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "analytics-columns",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_ANALYTICS"
+      ],
+      "source": "collections/analytics-columns.json"
+    },
+    {
+      "agent": {
+        "detail": "This catalog serves the tenant analytics setup views (p10/17 R43).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "kind": "log",
+      "name": "analytics-schema-changes",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_ANALYTICS"
+      ],
+      "source": "collections/analytics-schema-changes.json"
+    },
+    {
+      "agent": {
         "detail": "A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26).",
         "read": true,
         "write": "plan"

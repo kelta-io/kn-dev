@@ -4066,6 +4066,43 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves to the pagination controls when more grants exist.",
+                "keys": "Tab"
+              }
+            ],
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Lists the platform’s recorded database grants for published analytics schemas.",
+          "displayName": "Analytics grants",
+          "events": [],
+          "icon": "database",
+          "key": "kn.analytics-grants",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "renderers": [
+            "web"
+          ],
+          "slots": [],
+          "surface": "authoring",
+          "testIds": {
+            "parts": [],
+            "root": "analytics-grants"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves through the filters, rows and their actions.",
                 "keys": "Tab"
               }
@@ -44981,6 +45018,25 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "Database roles granted access to published analytics schemas",
+          "enabled": true,
+          "icon": "database",
+          "name": "core.analytics-grants",
+          "path": "/analytics/grants",
+          "permissions": [
+            "MANAGE_TENANTS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 76,
+          "target": {
+            "kind": "view",
+            "ref": "core.analytics-grants"
+          },
+          "title": "Analytics grants"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "enabled": true,
           "name": "core.analytics.new",
           "path": "/analytics/new",
@@ -45345,6 +45401,159 @@
             "ref": "core.calendar-cutoffs"
           },
           "title": "Calendar cutoffs"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Manage rules that protect records from updates and deletes.",
+          "enabled": true,
+          "icon": "lock",
+          "name": "core.seal-rules",
+          "path": "/seal-rules",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 58,
+          "target": {
+            "kind": "view",
+            "ref": "core.seal-rules"
+          },
+          "title": "Seal rules"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.seal-rules.new",
+          "path": "/seal-rules/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.seal-rules.new"
+          },
+          "title": "New seal rule"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.seal-rules.edit",
+          "path": "/seal-rules/:id",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.seal-rules.edit"
+          },
+          "title": "Seal rule"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Manage record states and their allowed transitions.",
+          "enabled": true,
+          "icon": "workflow",
+          "name": "core.lifecycles",
+          "path": "/lifecycles",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 59,
+          "target": {
+            "kind": "view",
+            "ref": "core.lifecycles"
+          },
+          "title": "Lifecycles"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.lifecycles.new",
+          "path": "/lifecycles/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.lifecycles.new"
+          },
+          "title": "New lifecycle"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.lifecycles.edit",
+          "path": "/lifecycles/:id",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.lifecycles.edit"
+          },
+          "title": "Lifecycle"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Manage the settings, config items, and records captured by snapshots.",
+          "enabled": true,
+          "icon": "database",
+          "name": "core.snapshot-specs",
+          "path": "/snapshot-specs",
+          "permissions": [
+            "MANAGE_SNAPSHOTS"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 60,
+          "target": {
+            "kind": "view",
+            "ref": "core.snapshot-specs"
+          },
+          "title": "Snapshot specs"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.snapshot-specs.new",
+          "path": "/snapshot-specs/new",
+          "permissions": [
+            "MANAGE_SNAPSHOTS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.snapshot-specs.new"
+          },
+          "title": "New snapshot spec"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.snapshot-specs.edit",
+          "path": "/snapshot-specs/:id",
+          "permissions": [
+            "MANAGE_SNAPSHOTS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.snapshot-specs.edit"
+          },
+          "title": "Snapshot spec"
         }
       ]
     },
@@ -47322,6 +47531,90 @@
           "key": "core.activity.flowRun.WAITING",
           "locale": "en",
           "text": "{flowDisplayName} waiting"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.allNodes",
+          "locale": "en",
+          "text": "All nodes"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.declarations",
+          "locale": "en",
+          "text": "Declarations"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.empty",
+          "locale": "en",
+          "text": "No analytics grants"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.error",
+          "locale": "en",
+          "text": "Could not load analytics grants"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.expires",
+          "locale": "en",
+          "text": "Expires"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.next",
+          "locale": "en",
+          "text": "Next"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.noExpiry",
+          "locale": "en",
+          "text": "No expiry"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.node",
+          "locale": "en",
+          "text": "Org node"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.pagination",
+          "locale": "en",
+          "text": "Analytics grant pages"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.previous",
+          "locale": "en",
+          "text": "Previous"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.role",
+          "locale": "en",
+          "text": "Database role"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.state",
+          "locale": "en",
+          "text": "State"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.tenant",
+          "locale": "en",
+          "text": "Tenant"
+        },
+        {
+          "area": "setup",
+          "key": "core.analyticsGrants.title",
+          "locale": "en",
+          "text": "Analytics grants"
         },
         {
           "area": "setup",
@@ -64965,51 +65258,175 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.7.0",
+                "componentVersion": "1.0.0",
                 "events": {},
-                "id": "declarations",
+                "id": "analytics-tabs",
                 "kind": "component",
                 "props": {
-                  "collection": "analytics-schemas",
-                  "columnLayout": [
+                  "label": "Analytics extraction",
+                  "tabs": [
                     {
-                      "field": "name"
+                      "label": "Declarations",
+                      "value": "declarations"
                     },
                     {
-                      "field": "version"
+                      "label": "Columns",
+                      "value": "columns"
                     },
                     {
-                      "field": "displayName"
-                    },
-                    {
-                      "field": "status"
-                    },
-                    {
-                      "field": "drift"
-                    },
-                    {
-                      "field": "lastChangeAt"
-                    },
-                    {
-                      "field": "sunsetAt"
-                    },
-                    {
-                      "field": "updatedAt"
+                      "label": "Schema changes",
+                      "value": "changes"
                     }
-                  ],
-                  "defaultSort": "name",
-                  "routes": {
-                    "detail": "core.analytics.edit",
-                    "edit": "core.analytics.edit",
-                    "list": "core.analytics",
-                    "new": "core.analytics.new"
-                  },
-                  "rowActions": [
-                    "edit"
                   ]
                 },
-                "slots": {},
-                "type": "kn.record-list"
+                "slots": {
+                  "tab1": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "declarations",
+                      "kind": "component",
+                      "props": {
+                        "collection": "analytics-schemas",
+                        "columnLayout": [
+                          {
+                            "field": "name"
+                          },
+                          {
+                            "field": "version"
+                          },
+                          {
+                            "field": "displayName"
+                          },
+                          {
+                            "field": "status"
+                          },
+                          {
+                            "field": "drift"
+                          },
+                          {
+                            "field": "lastChangeAt"
+                          },
+                          {
+                            "field": "sunsetAt"
+                          },
+                          {
+                            "field": "updatedAt"
+                          }
+                        ],
+                        "defaultSort": "name",
+                        "routes": {
+                          "detail": "core.analytics.edit",
+                          "edit": "core.analytics.edit",
+                          "list": "core.analytics",
+                          "new": "core.analytics.new"
+                        },
+                        "rowActions": [
+                          "edit"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab2": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "columns",
+                      "kind": "component",
+                      "props": {
+                        "collection": "analytics-columns",
+                        "columnLayout": [
+                          {
+                            "field": "declaration",
+                            "label": "Declaration"
+                          },
+                          {
+                            "field": "version",
+                            "label": "Version"
+                          },
+                          {
+                            "field": "viewName",
+                            "label": "View"
+                          },
+                          {
+                            "field": "columnName",
+                            "label": "Column"
+                          },
+                          {
+                            "field": "dataType",
+                            "label": "Data type"
+                          },
+                          {
+                            "field": "classification",
+                            "label": "Classification"
+                          },
+                          {
+                            "field": "redaction",
+                            "label": "Redaction"
+                          },
+                          {
+                            "field": "description",
+                            "label": "Description"
+                          }
+                        ],
+                        "defaultSort": "declaration",
+                        "routes": {
+                          "list": "core.analytics"
+                        },
+                        "rowActions": []
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab3": [
+                    {
+                      "componentVersion": "1.7.0",
+                      "events": {},
+                      "id": "changes",
+                      "kind": "component",
+                      "props": {
+                        "collection": "analytics-schema-changes",
+                        "columnLayout": [
+                          {
+                            "field": "at",
+                            "label": "Changed at"
+                          },
+                          {
+                            "field": "schemaName",
+                            "label": "Published schema"
+                          },
+                          {
+                            "field": "kind",
+                            "label": "Change"
+                          },
+                          {
+                            "field": "viewName",
+                            "label": "View"
+                          },
+                          {
+                            "field": "columnName",
+                            "label": "Column"
+                          },
+                          {
+                            "field": "detail",
+                            "label": "Details"
+                          }
+                        ],
+                        "defaultSort": "-at",
+                        "routes": {
+                          "list": "core.analytics"
+                        },
+                        "rowActions": []
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ]
+                },
+                "type": "kn.setup-tabs"
               }
             ],
             "schemaVersion": 1,
@@ -65019,6 +65436,32 @@
           "description": "The declared views a replication tool may read: each declaration's version, status, drift and freshness (kn-dev spec p10/17 R43).",
           "displayName": "Analytics extraction",
           "name": "core.analytics",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "analytics-grants",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.analytics-grants"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Database roles granted access to published analytics schemas.",
+          "displayName": "Analytics grants",
+          "name": "core.analytics-grants",
           "published": true,
           "systemView": true
         },
@@ -66710,6 +67153,297 @@
           "description": "The cutoffs that stop records changing at a calendar time (kn-dev spec p10/20).",
           "displayName": "Calendar cutoffs",
           "name": "core.calendar-cutoffs",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "seal-rules",
+                  "listRoute": "core.seal-rules",
+                  "newRoute": "core.seal-rules.new",
+                  "recordRoute": "core.seal-rules.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage rules that protect records from updates and deletes.",
+          "displayName": "Seal rules",
+          "name": "core.seal-rules",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "seal-rules",
+                  "listRoute": "core.seal-rules",
+                  "mode": "new",
+                  "newRoute": "core.seal-rules.new",
+                  "recordRoute": "core.seal-rules.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage rules that protect records from updates and deletes.",
+          "displayName": "New seal rule",
+          "name": "core.seal-rules.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "seal-rules",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.seal-rules",
+                  "newRoute": "core.seal-rules.new",
+                  "recordRoute": "core.seal-rules.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage rules that protect records from updates and deletes.",
+          "displayName": "Seal rule",
+          "name": "core.seal-rules.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "lifecycles",
+                  "listRoute": "core.lifecycles",
+                  "newRoute": "core.lifecycles.new",
+                  "recordRoute": "core.lifecycles.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage record states and their allowed transitions.",
+          "displayName": "Lifecycles",
+          "name": "core.lifecycles",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "lifecycles",
+                  "listRoute": "core.lifecycles",
+                  "mode": "new",
+                  "newRoute": "core.lifecycles.new",
+                  "recordRoute": "core.lifecycles.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage record states and their allowed transitions.",
+          "displayName": "New lifecycle",
+          "name": "core.lifecycles.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "lifecycles",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.lifecycles",
+                  "newRoute": "core.lifecycles.new",
+                  "recordRoute": "core.lifecycles.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage record states and their allowed transitions.",
+          "displayName": "Lifecycle",
+          "name": "core.lifecycles.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "snapshot-specs",
+                  "listRoute": "core.snapshot-specs",
+                  "newRoute": "core.snapshot-specs.new",
+                  "recordRoute": "core.snapshot-specs.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage the settings, config items, and records captured by snapshots.",
+          "displayName": "Snapshot specs",
+          "name": "core.snapshot-specs",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "snapshot-specs",
+                  "listRoute": "core.snapshot-specs",
+                  "mode": "new",
+                  "newRoute": "core.snapshot-specs.new",
+                  "recordRoute": "core.snapshot-specs.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage the settings, config items, and records captured by snapshots.",
+          "displayName": "New snapshot spec",
+          "name": "core.snapshot-specs.new",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "snapshot-specs",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.snapshot-specs",
+                  "newRoute": "core.snapshot-specs.new",
+                  "recordRoute": "core.snapshot-specs.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Manage the settings, config items, and records captured by snapshots.",
+          "displayName": "Snapshot spec",
+          "name": "core.snapshot-specs.edit",
           "published": true,
           "systemView": true
         }
@@ -68525,6 +69259,124 @@
       ]
     },
     {
+      "collection": "lifecycles",
+      "records": [
+        {
+          "active": true,
+          "collection": "calculation-runs",
+          "description": "Engine stages and the close transition of a calculation run.",
+          "displayName": "Calculation stages",
+          "field": "status",
+          "initialState": "QUEUED",
+          "name": "calculation-stages",
+          "states": [
+            {
+              "final": false,
+              "name": "QUEUED"
+            },
+            {
+              "final": false,
+              "name": "PLANNING"
+            },
+            {
+              "final": false,
+              "name": "CALCULATING"
+            },
+            {
+              "final": false,
+              "name": "CALCULATED"
+            },
+            {
+              "final": true,
+              "name": "CLOSED"
+            },
+            {
+              "final": true,
+              "name": "FAILED"
+            },
+            {
+              "final": true,
+              "name": "CANCELLED"
+            }
+          ],
+          "transitions": [
+            {
+              "displayName": "Plan",
+              "from": [
+                "QUEUED"
+              ],
+              "name": "plan",
+              "to": "PLANNING"
+            },
+            {
+              "displayName": "Calculate",
+              "from": [
+                "PLANNING"
+              ],
+              "name": "calculate",
+              "to": "CALCULATING"
+            },
+            {
+              "displayName": "Complete",
+              "from": [
+                "CALCULATING"
+              ],
+              "name": "complete",
+              "to": "CALCULATED"
+            },
+            {
+              "displayName": "Close",
+              "from": [
+                "CALCULATED"
+              ],
+              "name": "close",
+              "to": "CLOSED"
+            },
+            {
+              "displayName": "Fail queued",
+              "from": [
+                "QUEUED"
+              ],
+              "name": "fail-queued",
+              "to": "FAILED"
+            },
+            {
+              "displayName": "Fail planning",
+              "from": [
+                "PLANNING"
+              ],
+              "name": "fail-planning",
+              "to": "FAILED"
+            },
+            {
+              "displayName": "Fail calculating",
+              "from": [
+                "CALCULATING"
+              ],
+              "name": "fail-calculating",
+              "to": "FAILED"
+            },
+            {
+              "displayName": "Cancel queued",
+              "from": [
+                "QUEUED"
+              ],
+              "name": "cancel-queued",
+              "to": "CANCELLED"
+            },
+            {
+              "displayName": "Cancel calculating",
+              "from": [
+                "CALCULATING"
+              ],
+              "name": "cancel-calculating",
+              "to": "CANCELLED"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "agent": {
         "detail": "The transition engine records each move; `POST /api/record-transitions` fires one.",
         "read": true,
@@ -69672,6 +70524,143 @@
       "writePermission": [
         "MANAGE_ANALYTICS"
       ]
+    },
+    {
+      "agent": {
+        "detail": "This catalog serves the tenant analytics setup views (p10/17 R43).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "description": "The published column contracts of analytics declarations (p10/17 R19 and R43).",
+      "displayName": "Analytics columns",
+      "fields": [
+        {
+          "column": "org_node_id",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "declaration",
+          "name": "declaration",
+          "type": "STRING"
+        },
+        {
+          "column": "version",
+          "name": "version",
+          "type": "INTEGER"
+        },
+        {
+          "column": "view_name",
+          "name": "viewName",
+          "type": "STRING"
+        },
+        {
+          "column": "column_name",
+          "name": "columnName",
+          "type": "STRING"
+        },
+        {
+          "column": "ordinal",
+          "name": "ordinal",
+          "type": "INTEGER"
+        },
+        {
+          "column": "data_type",
+          "name": "dataType",
+          "type": "STRING"
+        },
+        {
+          "column": "classification",
+          "name": "classification",
+          "type": "STRING"
+        },
+        {
+          "column": "redaction",
+          "name": "redaction",
+          "type": "STRING"
+        },
+        {
+          "column": "description",
+          "name": "description",
+          "type": "STRING"
+        }
+      ],
+      "idPrefix": "anc",
+      "kind": "log",
+      "name": "analytics-columns",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_ANALYTICS"
+      ],
+      "table": "analytics_column_catalog",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "agent": {
+        "detail": "This catalog serves the tenant analytics setup views (p10/17 R43).",
+        "read": false,
+        "reason": "refused",
+        "write": "never"
+      },
+      "description": "The schema-change notices published to analytics readers (p10/17 R33 and R43).",
+      "displayName": "Analytics schema changes",
+      "fields": [
+        {
+          "column": "org_node_id",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "schema_name",
+          "name": "schemaName",
+          "type": "STRING"
+        },
+        {
+          "column": "at",
+          "name": "at",
+          "type": "DATETIME"
+        },
+        {
+          "column": "kind",
+          "name": "kind",
+          "type": "STRING"
+        },
+        {
+          "column": "view_name",
+          "name": "viewName",
+          "type": "STRING"
+        },
+        {
+          "column": "column_name",
+          "name": "columnName",
+          "type": "STRING"
+        },
+        {
+          "column": "detail",
+          "name": "detail",
+          "type": "STRING"
+        }
+      ],
+      "idPrefix": "ach",
+      "kind": "log",
+      "name": "analytics-schema-changes",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_ANALYTICS"
+      ],
+      "table": "analytics_schema_change",
+      "treeReads": "down",
+      "treeScope": "node"
     },
     {
       "agent": {
@@ -77460,13 +78449,15 @@
         },
         {
           "category": "calculations",
-          "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs (kn-dev spec p10/06 R33). The run and its plan job commit with the step, so a resumed step never makes a second run. The step does not wait: read the run's status with record.get on calculation-runs, or wait for it, then close it with calculation.close.",
+          "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs (kn-dev spec p10/06 R33). The run and its plan job commit with the step, so a resumed step never makes a second run. The step waits durably for the calculation to finish and raises a catchable error when it fails or is cancelled. Use calculation.close as a separate step.",
           "displayName": "Start a calculation run",
           "errors": [
             "Calculation.Invalid",
             "Calculation.Forbidden",
             "Calculation.NotFound",
             "Calculation.Conflict",
+            "Calculation.Failed",
+            "Calculation.Cancelled",
             "Record.ActorUnavailable"
           ],
           "idempotent": true,
@@ -77742,7 +78733,9 @@
             "Llm.BudgetExceeded",
             "Llm.LimitExceeded",
             "Llm.PromptRetired",
-            "Llm.ReplayMiss"
+            "Llm.ReplayMiss",
+            "Llm.Rejected",
+            "Llm.ReviewRequired"
           ],
           "idempotent": false,
           "inputSchema": {
@@ -77779,6 +78772,24 @@
               "replay": {
                 "description": "`false` forces a live call whatever `llm.replay.mode` says (R30).",
                 "type": "boolean"
+              },
+              "review": {
+                "additionalProperties": false,
+                "properties": {
+                  "process": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "timeoutSeconds": {
+                    "maximum": 604800,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "process"
+                ],
+                "type": "object"
               },
               "temperature": {
                 "maximum": 2,
@@ -81833,14 +82844,15 @@
           }
         },
         {
-          "description": "The name of the tenant credential of type api-key, basic-auth or bearer-token every call carries; its baseUrl must equal this item's (credentialBindingMismatch). A credential an API names cannot be deleted. Empty: calls carry none.",
+          "description": "The tenant credential the API carries. The credential's baseUrl (apiBaseUrl for an OAuth 2.0 connector credential) must equal the API's baseUrl. A credential an API names cannot be deleted.",
           "name": "credential",
           "reference": {
             "collection": "credentials",
             "credentialTypes": [
               "api-key",
               "basic-auth",
-              "bearer-token"
+              "bearer-token",
+              "oauth2-client-credentials"
             ]
           },
           "type": "STRING",

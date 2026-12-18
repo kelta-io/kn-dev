@@ -30,7 +30,7 @@ pub(crate) struct Body {
     pub(crate) params: Map<String, Value>,
     pub(crate) label: Option<String>,
     pub(crate) retain_days: Option<u64>,
-    pub(crate) subject: Option<(String, Uuid)>,
+    pub(crate) subject: Option<(String, String)>,
 }
 
 /// R9 (1): the body's members, each refusal `400` at its pointer.
@@ -88,9 +88,9 @@ pub(crate) fn body(bytes: &[u8]) -> Result<Body, ApiError> {
             let id = m
                 .get("id")
                 .and_then(Value::as_str)
-                .and_then(core_api::body::stored_uuid);
+                .filter(|id| core_api::body::stored_uuid(id).is_some());
             match (collection, id) {
-                (Some(c), Some(id)) => Some((c.to_owned(), id)),
+                (Some(c), Some(id)) => Some((c.to_owned(), id.to_owned())),
                 _ => return Err(invalid("subject", "format", "subject is {type, id} of a record")),
             }
         }
@@ -515,14 +515,21 @@ pub(crate) async fn prepare(
         flow,
     };
     // R9 (3).
-    if let Some((collection, id)) = &body.subject
-        && reading
-            .one(&mut tx, collection, &id.to_string(), &["id".to_owned()])
+    let subject = if let Some((collection, id)) = body.subject {
+        let stored = super::subject_id(state, &mut tx, &collection, &id)
+            .await?
+            .ok_or_else(not_found)?;
+        if reading
+            .one(&mut tx, &collection, &id, &["id".to_owned()])
             .await?
             .is_none()
-    {
-        return Err(not_found());
-    }
+        {
+            return Err(not_found());
+        }
+        Some((collection, stored))
+    } else {
+        None
+    };
     let node = tx.node();
     let captured_micros = store::transaction_micros(&mut tx)
         .await
@@ -537,7 +544,7 @@ pub(crate) async fn prepare(
     let snap = Snap {
         id: Uuid::now_v7(),
         spec: row.name.clone(),
-        spec_version: None,
+        spec_version: row.version,
         label: body.label,
         parameters: Value::Object(body.params),
         algorithm: core_metadata::snapshots::ALGORITHM.to_owned(),
@@ -546,7 +553,7 @@ pub(crate) async fn prepare(
         byte_size: i32::try_from(bytes).unwrap_or(i32::MAX),
         captured_micros,
         captured_by: Some(user),
-        subject: body.subject,
+        subject,
         retain_micros: (days > 0)
             .then(|| captured_micros.saturating_add(i64::try_from(days).unwrap_or(0).saturating_mul(86_400_000_000))),
     };

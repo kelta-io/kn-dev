@@ -86,7 +86,9 @@ pub fn api_operation(api: &str, operation: &Value, settings: Option<&Value>) -> 
         tool.get("outputSchema").cloned().unwrap_or(json!({})),
     );
     merged.insert("idempotent".into(), Value::Bool(crate::apis::idempotent(operation)));
-    if let Some(timeout) = operation.get("timeoutSeconds") {
+    if merged.get("timeoutSeconds").is_none_or(Value::is_null)
+        && let Some(timeout) = operation.get("timeoutSeconds")
+    {
         merged.insert("timeoutSeconds".into(), timeout.clone());
     }
     let mut parsed: Operation = serde_json::from_value(Value::Object(merged)).unwrap_or_default();
@@ -142,7 +144,8 @@ pub fn derived_tool(connector: &str, operation: &Operation) -> Record {
             "requestId": {"type": "string"},
             "status": {"type": "string"},
             "externalReference": {"type": ["string", "null"]},
-            "replayed": {"type": "boolean"}
+            "replayed": {"type": "boolean"},
+            "double": {"type": "boolean"}
         }
     });
     if !operation.output_schema.is_null()
@@ -602,6 +605,7 @@ impl DeleteGuard for Audit {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct OperationSettings<'a> {
+    timeout_seconds: Option<u64>,
     reference: &'a Option<String>,
     record: &'a core_connectors::record::Policy,
     awaits_callback: bool,
@@ -609,11 +613,13 @@ struct OperationSettings<'a> {
     error_code_path: &'a Option<String>,
     safe_to_test: bool,
     test_input: &'a Option<Value>,
+    double: &'a Option<core_connectors::double::Double>,
 }
 
 impl<'a> From<&'a Operation> for OperationSettings<'a> {
     fn from(op: &'a Operation) -> Self {
         Self {
+            timeout_seconds: op.timeout_seconds,
             reference: &op.reference,
             record: &op.record,
             awaits_callback: op.awaits_callback,
@@ -621,6 +627,7 @@ impl<'a> From<&'a Operation> for OperationSettings<'a> {
             error_code_path: &op.error_code_path,
             safe_to_test: op.safe_to_test,
             test_input: &op.test_input,
+            double: &op.double,
         }
     }
 }

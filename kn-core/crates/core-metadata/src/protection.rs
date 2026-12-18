@@ -160,6 +160,14 @@ impl Protected {
         self.0.is_empty()
     }
 
+    pub(crate) fn value(&self, field: &str) -> Option<&Value> {
+        self.0.get(field).map(Secret::expose)
+    }
+
+    pub(crate) fn replace(&mut self, field: String, value: Value) {
+        self.0.insert(field, Secret::new(value));
+    }
+
     /// The names the write supplied.
     pub fn names(&self) -> impl Iterator<Item = &String> {
         self.0.keys()

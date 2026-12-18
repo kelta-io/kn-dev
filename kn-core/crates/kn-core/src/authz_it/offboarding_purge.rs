@@ -1453,13 +1453,13 @@ async fn seed_each_purged_table(h: &Harness, tree: &Tree, stored: i64) {
     let snapshot = Uuid::now_v7();
     let calc = Uuid::now_v7();
     let definitions = Uuid::now_v7();
+    let page_job = Uuid::now_v7();
     let generation = "g".repeat(130);
     let statements: Vec<String> = vec![
         format!(
             "INSERT INTO job_queue (id, tenant_id, kind, payload, run_at, max_attempts, backoff_seconds, \
-             timeout_seconds, org_node_id, org_assignment_id, bound_at) VALUES ('{}', '{t}', 'test.never', '{{}}', \
-             now() + interval '1 day', 1, 0, 60, '{n}', '{a}', now())",
-            Uuid::now_v7()
+             timeout_seconds, org_node_id, org_assignment_id, bound_at) VALUES ('{page_job}', '{t}', 'test.never', '{{}}', \
+             now() + interval '1 day', 1, 0, 60, '{n}', '{a}', now())"
         ),
         format!(
             "INSERT INTO job_queue_dead (id, tenant_id, kind, payload, attempts, max_attempts, backoff_seconds, \
@@ -1574,6 +1574,16 @@ async fn seed_each_purged_table(h: &Harness, tree: &Tree, stored: i64) {
         format!(
             "INSERT INTO calculation_subject_input (id, tenant_id, org_node_id, run_id, ordinal, document, bytes) \
              VALUES ('{}', '{t}', '{n}', '{calc}', 1, '{{}}', 2)",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO defined_value_revalidation_job (id, tenant_id, org_node_id, owner_id, request, page_job_id) \
+             VALUES ('{}', '{t}', '{n}', '{u}', '{{}}', '{page_job}')",
+            Uuid::now_v7()
+        ),
+        format!(
+            "INSERT INTO defined_value_revalidation_page_record (tenant_id, job_id, record_id, org_node_id) \
+             VALUES ('{t}', '{page_job}', '{}', '{n}')",
             Uuid::now_v7()
         ),
         format!(
@@ -1717,6 +1727,14 @@ async fn one_row_of_each_table_at_s_and_lowers_document_usage(pool: PgPoolOption
     assert_eq!(h.status_becomes(id, "PURGED").await, "PURGED");
     let left = rows_at(&h, &nodes).await;
     assert!(left.iter().all(|(_, count)| *count == 0), "left at S: {left:?}");
+    assert_eq!(
+        h.count(
+            "SELECT count(*) FROM defined_value_revalidation_page_record WHERE tenant_id = $1",
+            t
+        )
+        .await,
+        0
+    );
     assert_eq!(usage(&h).await, before, "the documents' bytes left the usage");
     let counts = h
         .scalar_i64(

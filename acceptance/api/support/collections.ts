@@ -30,6 +30,7 @@ import { waitForOwnedDefinition } from '../../support/owned-definition';
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
+import { withCollectionPrefix } from '../../support/wire';
 import { sliceBuilt } from './slices';
 import {
   admin,
@@ -260,7 +261,10 @@ export async function createUserCollection(
   options: { readonly recordAccess?: RecordAccess; readonly deferRecordRouteUntilAuthorized?: boolean } = {},
 ): Promise<UserCollection> {
   const name = typeof attributes.name === 'string' ? attributes.name : uniqueName();
-  const created = await postCollection(request, client, { name, displayName: `Acc ${name}`, ...attributes });
+  const create = (idPrefix: string) => postCollection(request, client, { name, displayName: `Acc ${name}`, idPrefix, ...attributes });
+  const created = typeof attributes.idPrefix === 'string'
+    ? await create(attributes.idPrefix)
+    : await withCollectionPrefix(name, create);
   expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
   const id = resourceOf(created).id;
   const getDefinition = (path: string, timeout: number) => call(request, client, 'GET', path, undefined, {}, timeout);

@@ -1,3 +1,4 @@
+import { withCollectionPrefix } from '../../support/wire';
 /** Draft P2/22, P2/23 and P2/28 helpers: config rows, personal rows, the manifest and an owned collection. Not a test file. */
 import type { APIRequestContext, Page } from '@playwright/test';
 import { waitForOwnedDefinition } from '../../support/owned-definition';
@@ -123,7 +124,8 @@ async function settle(description: string, check: () => Promise<boolean>): Promi
 export async function createCollection(request: APIRequestContext, fields: readonly Json[], access?: RecordAccess, memberAccess?: RecordAccess): Promise<OwnedCollection> {
   const collectionName = `acc_${unique('list').replaceAll('-', '_')}`;
   const options = { timeout: 30_000 };
-  const made = await api(request, 'POST', '/api/collections', jsonapi('collections', { name: collectionName, displayName: collectionName }), options);
+  const made = await withCollectionPrefix(collectionName, (idPrefix) =>
+    api(request, 'POST', '/api/collections', jsonapi('collections', { name: collectionName, displayName: collectionName, idPrefix }), options));
   expect(made.status, JSON.stringify(made.body)).toBe(201);
   const collection = { id: idOf(made), name: collectionName };
   const definition = (route: string, timeout: number) => api(request, 'GET', route, undefined, { timeout });
@@ -146,11 +148,17 @@ export async function createCollection(request: APIRequestContext, fields: reado
   }
   return { ...collection, fields: fieldIds, ...(recordAccessGrant === undefined ? {} : { recordAccessGrant }), ...(memberAccessGrant === undefined ? {} : { memberAccessGrant }) };
 }
-export async function dropCollection(request: APIRequestContext, collection: OwnedCollection): Promise<void> {
+export async function dropCollection(request: APIRequestContext, collection: OwnedCollection, publishedDefinitions = false): Promise<void> {
   const call = (method: 'GET' | 'POST' | 'DELETE', route: string, body?: Json) => api(request, method, route, body, { timeout: 30_000 });
   if (collection.memberAccessGrant !== undefined) await releaseOwnedRecordAccess(call, settle, collection.memberAccessGrant);
   if (collection.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(call, settle, collection.recordAccessGrant);
-  await dropRow(request, `/api/collections/${collection.id}?confirmDestructive=true`);
+  const route = `/api/collections/${collection.id}?confirmDestructive=true`;
+  if (publishedDefinitions) {
+    const result = await api(request, 'DELETE', route);
+    expect([204, 404, 409], 'published definitions are sealed').toContain(result.status);
+  } else {
+    await dropRow(request, route);
+  }
 }
 /** A record; a lookup's value is a relationship (`{field: {data: {type, id}}}`), never an attribute. */
 export function createRecord(request: APIRequestContext, collection: string, attributes: Json, relationships?: Json): Promise<string> {

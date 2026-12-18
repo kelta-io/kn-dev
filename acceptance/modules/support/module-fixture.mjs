@@ -56,6 +56,7 @@ const WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 const CERTS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'certs');
 const FILLER_CHUNK = 64 * 1024;
+const LOCAL_CERTS = path.resolve(CERTS, '../../../../kn-core/crates/kn-core/tests/fixtures');
 
 const CONTENT_TYPES = new Map([
   ['.json', 'application/json'],
@@ -87,15 +88,16 @@ function optional(env, name) {
 export function fixtureConfig(env = process.env) {
   const origin = (optional(env, 'MODULE_FIXTURE_ORIGIN') ?? `https://${FIXTURE_HOST}:8443`).replace(/\/+$/, '');
   const url = new URL(origin);
-  if (url.protocol !== 'https:' || url.hostname !== FIXTURE_HOST || url.pathname !== '/' || url.search !== '') {
-    throw new Error(`MODULE_FIXTURE_ORIGIN is "${origin}": use https://${FIXTURE_HOST}[:<port>], the certificate's one name`);
+  const local = url.hostname === 'localhost';
+  if (url.protocol !== 'https:' || (!local && url.hostname !== FIXTURE_HOST) || url.pathname !== '/' || url.search !== '') {
+    throw new Error(`MODULE_FIXTURE_ORIGIN is "${origin}": use https://${FIXTURE_HOST}[:<port>] or https://localhost[:<port>]`);
   }
   const originPort = url.port === '' ? 443 : Number(url.port);
   const port = Number(optional(env, 'MODULE_FIXTURE_PORT') ?? String(originPort));
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`MODULE_FIXTURE_PORT is "${env.MODULE_FIXTURE_PORT}": use a port number`);
   }
-  return { origin: url.origin, port, bind: optional(env, 'MODULE_FIXTURE_BIND') ?? '0.0.0.0' };
+  return { origin: url.origin, port, bind: local ? '127.0.0.1' : optional(env, 'MODULE_FIXTURE_BIND') ?? '0.0.0.0' };
 }
 
 function contentTypeOf(urlPath) {
@@ -321,7 +323,9 @@ class ModuleFixture {
     /** An origin this process reaches the fixture at (connect with servername `module-fixture`). */
     this.localOrigin = `https://127.0.0.1:${port}`;
     /** The CA certificate (PEM) the fixture's leaf chains to. */
-    this.caPem = fixtureCaPem();
+    this.caPem = new URL(config.origin).hostname === 'localhost'
+      ? readFileSync(path.join(LOCAL_CERTS, 'ca.test-only.pem'), 'utf-8')
+      : fixtureCaPem();
     this.routes = new Map();
     this.upgrades = new Map();
     /** Proxied prefixes (no trailing slash) to their upstream `{ host, port }`. */
@@ -564,9 +568,11 @@ function tunnel(req, socket, head, { host, port, target }) {
  */
 export async function startModuleFixture(options = {}) {
   const config = { ...fixtureConfig(), ...options };
+  const host = new URL(config.origin).hostname;
+  const directory = host === 'localhost' ? LOCAL_CERTS : CERTS;
   const server = createServer({
-    cert: readFileSync(path.join(CERTS, `${FIXTURE_HOST}.test-only.pem`)),
-    key: readFileSync(path.join(CERTS, `${FIXTURE_HOST}-key.test-only.pem`)),
+    cert: readFileSync(path.join(directory, `${host}.test-only.pem`)),
+    key: readFileSync(path.join(directory, `${host}-key.test-only.pem`)),
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);

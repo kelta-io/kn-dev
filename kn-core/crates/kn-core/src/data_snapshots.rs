@@ -175,6 +175,25 @@ pub async fn redact(tx: &mut kn_db::TenantTx<'_>, collection: &str, record: uuid
     store::redact(tx, collection, record).await
 }
 
+/// Decode a subject in the current tenant and verify its wire prefix against its collection.
+async fn subject_id(
+    state: &Snapshots,
+    tx: &mut kn_db::TenantTx<'_>,
+    collection: &str,
+    text: &str,
+) -> Result<Option<uuid::Uuid>, ApiError> {
+    match state
+        .records
+        .engine()
+        .resolve(tx, collection, core_query::Fresh::Registry)
+        .await
+    {
+        Ok(resolved) => Ok(resolved.collection.prefixes.stored_or_bare(collection, text).ok()),
+        Err(core_query::EngineError::CollectionNotFound(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// `snap` as a `data-snapshots` resource (R15).
 pub(crate) fn resource(slug: &str, snap: &store::Snap) -> Value {
     let at = |micros: i64| {

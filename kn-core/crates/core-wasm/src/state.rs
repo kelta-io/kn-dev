@@ -197,6 +197,7 @@ pub(crate) struct State {
     pub(crate) limits: Limits,
     /// The write's instant, since the Unix epoch.
     pub(crate) now: Duration,
+    pub(crate) dry_run: bool,
     pub(crate) logs: SharedLogs,
     pub(crate) memory: Memory,
     pub(crate) ticks: Arc<Ticks>,

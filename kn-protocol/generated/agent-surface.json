@@ -1083,6 +1083,16 @@
     {
       "area": "core/defined-fields",
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/defined-value-revalidations/{id}",
+      "operationId": "getDefinedValueRevalidation",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "The requesting user reads revalidation results."
+    },
+    {
+      "area": "core/defined-fields",
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/field-definition-sets/{id}/_publish",
       "operationId": "publishFieldDefinitionSet",
@@ -4281,6 +4291,24 @@
       "write": "never",
       "reason": "platform",
       "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
+    },
+    {
+      "name": "analytics-columns",
+      "kind": "log",
+      "readOnly": true,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "This catalog serves the tenant analytics setup views (p10/17 R43)."
+    },
+    {
+      "name": "analytics-schema-changes",
+      "kind": "log",
+      "readOnly": true,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "This catalog serves the tenant analytics setup views (p10/17 R43)."
     },
     {
       "name": "analytics-schemas",

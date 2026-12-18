@@ -505,7 +505,7 @@ fn seed_record(relative: &str, content: &str) -> Result<Value, ConfigFailure> {
         && collection.len() <= 63
         && collection
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
     let key_ok = key
         .chars()
         .next()

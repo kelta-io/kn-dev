@@ -2203,18 +2203,48 @@ fn filter_value<'a>(params: &'a [(String, String)], name: &str) -> Option<&'a st
 
 /// R20: a list of `audit-events` filtered to one record's trail (`targetType` `record` with a
 /// `targetId`): the record's collection is `targetName`. `None` for any other list.
-fn trail_target(params: &[(String, String)]) -> Option<Trail> {
+fn trail_target(params: &[(String, String)], prefixes: &core_model::Prefixes) -> Option<Trail> {
     if filter_value(params, "targetType") != Some("record") {
         return None;
     }
     let id = filter_value(params, "targetId")?;
-    let (Some(collection), Ok(id)) = (filter_value(params, "targetName"), Uuid::parse_str(id)) else {
+    let Some(collection) = filter_value(params, "targetName") else {
+        return Some(Trail::Unreadable);
+    };
+    let Some(id) = prefixes
+        .stored(collection, id)
+        .ok()
+        .or_else(|| Uuid::try_parse(id).ok())
+    else {
         return Some(Trail::Unreadable);
     };
     Some(Trail::Record {
         collection: collection.to_owned(),
         id,
     })
+}
+
+/// Audit targets can also be natural keys or opaque strings. Match a known wire ID as sent
+/// and as the UUID held by historical audit rows. The record-trail check still admits the caller.
+fn match_audit_target_ids(filters: &mut [grammar::Condition], prefixes: &core_model::Prefixes) {
+    use grammar::{Condition, Typed};
+
+    for condition in filters {
+        if let Condition::Compare {
+            field,
+            op: core_query::Operator::Eq,
+            value: Typed::Text(wire),
+        } = condition
+            && field.name == "targetId"
+            && let Ok((prefix, id)) = kn_wire_id::decode(wire)
+            && prefixes.collection_of(prefix).is_some()
+        {
+            *condition = Condition::In {
+                field: field.clone(),
+                values: vec![Typed::Text(wire.clone()), Typed::Text(id.to_string())],
+            };
+        }
+    }
 }
 
 /// Kn-dev spec p10/01 R19: whether a list asks for `meta.transitions` (`withTransitions=true`).
@@ -2359,7 +2389,7 @@ async fn perform<G: Gate>(
             }
             (Some(actor), Some(admissions), Origin::Calculation(calc)) => {
                 Ok(
-                    Request::calculation(actor, admissions, Some(ctx.request_id.as_str()), calc.run)
+                    Request::calculation(actor, admissions, Some(ctx.request_id.as_str()), calc.run, calc.events)
                         .within(call.session)
                         .with_lookups(&lookups)
                         .with_cascade_max(view.u64_or(CASCADE_MAX_RECORDS, 10_000)),
@@ -2419,7 +2449,7 @@ async fn perform<G: Gate>(
         Op::List => {
             // Kn-dev spec p10/19 R20: a record's trail needs read access to that record, else `404`.
             if collection.name() == AUDIT_EVENTS
-                && let Some(trail) = trail_target(params)
+                && let Some(trail) = trail_target(params, &collection.prefixes)
             {
                 let readable = match &trail {
                     Trail::Record { collection: target, id } => {
@@ -2454,6 +2484,9 @@ async fn perform<G: Gate>(
             };
             let mut query =
                 grammar::parse_with_related_sorts(params, collection, in_max, &related).map_err(ApiError::from)?;
+            if collection.name() == AUDIT_EVENTS {
+                match_audit_target_ids(&mut query.filters, &collection.prefixes);
+            }
             // Kn-dev spec p10/04 R22: a running balance reads the ledger's fixed order.
             let running = match (&collection.ledger, wants_running(params)) {
                 (Some(spec), true) => {
@@ -2684,7 +2717,25 @@ async fn perform<G: Gate>(
             return Ok(Done::Read(Answer::of(document).at(rows)));
         }
         Op::Get(id) => {
-            let included = scanned(call, tx, collection, caller, scope, params, &[]).await?;
+            // The set's items have per-key visibility (kn-dev spec p10/11 R28, R35).
+            let include_items = collection.name() == core_metadata::defined_sets::SETS
+                && params
+                    .iter()
+                    .filter(|(name, _)| name == "include")
+                    .map(|(_, value)| value.as_str())
+                    .eq(["items"]);
+            let ordinary_params;
+            let scan_params = if include_items {
+                ordinary_params = params
+                    .iter()
+                    .filter(|(name, _)| name != "include")
+                    .cloned()
+                    .collect::<Vec<_>>();
+                ordinary_params.as_slice()
+            } else {
+                params
+            };
+            let included = scanned(call, tx, collection, caller, scope, scan_params, &[]).await?;
             let fields = grammar::get_params(params, collection).map_err(ApiError::from)?;
             let (record, sealed) = state.engine.get_sealed(tx, collection, id, scope).await?;
             let data = call
@@ -2759,6 +2810,34 @@ async fn perform<G: Gate>(
                         &mut rows,
                     )
                     .await?;
+            }
+            if include_items {
+                let set = document
+                    .pointer("/data/id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| collection.prefixes.stored_or_bare(collection.name(), id).ok())
+                    .ok_or_else(|| ApiError::internal(&"a definition set has no valid id"))?;
+                let holds = |permission: &str| state.gate.holds(caller, permission);
+                let set_document = core_metadata::defined_serve::serve_set(
+                    &mut core_metadata::store::Tx::Tenant(tx),
+                    slug_of(call.head.uri.path()),
+                    &collection.prefixes,
+                    set,
+                    &holds,
+                    holds("CUSTOMIZE_APPLICATION"),
+                )
+                .await
+                .map_err(ApiError::from)?
+                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "no such definition set"))?;
+                let items = set_document["included"]
+                    .as_array()
+                    .ok_or_else(|| ApiError::internal(&"definition set items are missing"))?;
+                if fields.is_none() {
+                    document["data"]["relationships"]["items"] = json!({"data": items.iter().map(|item| {
+                        json!({"type": item["type"], "id": item["id"]})
+                    }).collect::<Vec<_>>()});
+                }
+                document["included"] = set_document["included"].clone();
             }
             // A record read without `updatedAt` has no tag (R12): its column was not selected.
             return Ok(Done::Read(Answer {
@@ -2933,8 +3012,9 @@ async fn perform<G: Gate>(
             return Ok(Done::Transition(Box::new(fired)));
         }
         Op::Revert(id, bytes) => {
-            // Spec p2/30 § 4: no restore of a record, answered before anything reads a version.
-            if collection.identity.is_some() {
+            // p10/11 R32 opens data reverts on collections that store defined values. Other
+            // data collections retain p2/30's refusal before any version is read.
+            if collection.identity.is_some() && core_metadata::defined_write::fields(collection).next().is_none() {
                 return Err(EngineError::RecordNotFound {
                     collection: collection.name().to_owned(),
                     id: id.clone(),
@@ -2945,7 +3025,9 @@ async fn perform<G: Gate>(
             // §5.4: `newVersion` would show whether a snapshot equals the current row, and the
             // check uses the definition and the grants, never the stored values.
             let admission = entry()?;
-            let restricted = core_metadata::history::revert_fields(collection).any(|f| admission.restricts(f.name()));
+            let restricted = core_metadata::history::revert_fields(collection).any(|f| {
+                admission.restricts(f.name()) || scope.denied_keys(f.name()).is_some_and(|keys| !keys.is_empty())
+            });
             if !admission.can_read() || restricted {
                 return Err(ApiError::forbidden(op.operation().action(), collection.name()).into());
             }
@@ -3465,10 +3547,8 @@ impl Includes {
     }
 }
 
-/// A `400` on a user collection may come from a definition the registry has not caught up
-/// with, such as a field added a moment ago on another pod: the stored definition decides
-/// before the `400` is answered (C21). Any other failure stands, and so does the `400` when
-/// the definition cannot be read.
+/// A failure based on a cached user collection can change when its definition moves (C21).
+/// In particular a newly active seal takes precedence over a stale ETag (p2/47 R13).
 async fn explain<G: Gate>(
     state: &RecordsState<G>,
     tx: &mut TenantTx<'_>,
@@ -3477,10 +3557,11 @@ async fn explain<G: Gate>(
 ) -> Failure {
     match failure {
         Failure::Api(error)
-            if matches!(
+            if (matches!(
                 error.status(),
                 StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY
-            ) && resolved.definition.is_some() =>
+            ) || error.code() == "STALE_WRITE")
+                && resolved.definition.is_some() =>
         {
             match state.engine.check_definition(tx, resolved).await {
                 Err(EngineError::StaleDefinition(_)) => Failure::Stale,
@@ -4131,6 +4212,8 @@ pub struct ToolAnswer {
     pub document: Option<Value>,
     /// The write's events: the step's transaction commits them (`Outbox::commit_all`).
     pub pending: Vec<kn_outbox::PendingReceipt>,
+    /// The stored record written by this call, for checks over a group of writes.
+    pub touched: Option<core_metadata::Touched>,
 }
 
 /// **The record entry's part before a step's transaction** (C3): the actor's authorization has
@@ -4448,8 +4531,10 @@ async fn entry_call<G: Gate>(
                     Entered::Read(answer) => ToolAnswer {
                         document: Some(answer.document),
                         pending: Vec::new(),
+                        touched: None,
                     },
                     Entered::Write(wrote) => ToolAnswer {
+                        touched: touched_by(&op, collection, &wrote.written),
                         document: wrote.data.map(|data| json!({ "data": data })),
                         pending: wrote.written.pending,
                     },
@@ -4540,6 +4625,10 @@ pub struct CalculationCall<'a> {
     pub operation: ToolOperation,
     /// The run: a write's `CALCULATION` source and `correlationId`.
     pub run: Uuid,
+    /// Whether this output publishes record events (p10/06 R34).
+    pub events: bool,
+    /// The session shared by all outputs for a subject. Its caller runs the group checks (R18).
+    pub subject_session: Option<&'a core_metadata::extensions::WriteSession>,
 }
 
 /// **The record entry's part for one result row** (kn-dev spec p10/06 R10, R18, R22): `call` as
@@ -4568,7 +4657,8 @@ pub async fn calculation_call<G: Gate>(
         request_id_of(call.run),
         Origin::Calculation(call),
         EntryExtra {
-            checks: call.operation.is_write(),
+            checks: call.subject_session.is_none() && call.operation.is_write(),
+            session: call.subject_session,
             ..EntryExtra::default()
         },
     )
@@ -5232,6 +5322,8 @@ pub struct SeedWrite {
     pub id: Uuid,
     /// The attributes, references as ids.
     pub body: core_metadata::store::Record,
+    /// For a definition set, the config natural key of its field.
+    pub definition_field: Option<String>,
 }
 
 /// Inserts `records` in one transaction of their own, as the request's caller, through the record
@@ -5294,6 +5386,7 @@ async fn seed_attempt<G: Gate>(
     let mut pending = Vec::new();
     let mut stamps = Vec::new();
     let written_collections: Vec<String> = records.iter().map(|record| record.collection.clone()).collect();
+    let mut publish = Vec::new();
     for record in records {
         let (resolved, _) = admit_collection(
             &*state.gate,
@@ -5318,11 +5411,68 @@ async fn seed_attempt<G: Gate>(
             caller: &caller,
         };
         let request = Request::caller(&actor, &admissions, None, None).with_lookups(&lookups);
+        let mut body = record.body.clone();
+        if let Some(natural_key) = &record.definition_field {
+            let (owner, field_name) = natural_key.split_once('.').ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "BUNDLE_INVALID",
+                    "A definition field needs a collection and field name",
+                )
+            })?;
+            let owner = engine.resolve(&mut tx, owner, fresh).await?;
+            let field = owner
+                .collection
+                .field(field_name)
+                .filter(|field| field.entry.is_defined_values())
+                .and_then(|field| field.id)
+                .ok_or_else(|| {
+                    ApiError::new(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "BUNDLE_INVALID",
+                        format!("{natural_key} is no defined-values field"),
+                    )
+                })?;
+            body.insert("field".to_owned(), serde_json::json!(field));
+        }
+        if record.collection == core_metadata::defined_sets::SETS
+            && let Some(status @ ("published" | "retired")) = body.get("status").and_then(Value::as_str)
+        {
+            publish.push((record.id, status == "retired"));
+            body.insert("status".to_owned(), serde_json::json!("draft"));
+        }
         let written = engine
-            .create_identified(&mut tx, &request, collection, record.body.clone(), record.id)
+            .create_identified(&mut tx, &request, collection, body, record.id)
             .await?;
         state.engine.check_definition(&mut tx, &resolved).await?;
         pending.extend(written.pending);
+    }
+    if !publish.is_empty() {
+        let (resolved, access) = admit_collection(
+            &*state.gate,
+            &state.engine,
+            &mut tx,
+            &caller,
+            core_metadata::defined_sets::SETS,
+            fresh,
+            Operation::Update,
+            Borrow::None,
+        )
+        .await?;
+        let collection = &resolved.collection;
+        let admissions = state.gate.admissions(&caller, collection, Operation::Update)?;
+        stamps.push(admissions.stamp());
+        let request = Request::caller(&actor, &admissions, None, None);
+        for (id, retire) in publish {
+            let wire_id = state.wire_id(collection.name(), id);
+            for status in ["published"].into_iter().chain(retire.then_some("retired")) {
+                let body = serde_json::Map::from_iter([("status".to_owned(), serde_json::json!(status))]);
+                let written = engine
+                    .update(&mut tx, &request, collection, &wire_id, body, None, access.conditions())
+                    .await?;
+                pending.extend(written.pending);
+            }
+        }
     }
     // Kn-dev spec p5/02 C3, p5/06: the lockout guard, once per transaction that wrote a guarded
     // collection.
@@ -5368,7 +5518,10 @@ mod trail_tests {
     #[test]
     fn a_trail_names_one_record() {
         let id = Uuid::now_v7();
-        let found = trail_target(&params(&[
+        let mut prefixes = core_model::Prefixes::default();
+        prefixes.insert("widgets", "wdg");
+        let trail = |params: Vec<(String, String)>| trail_target(&params, &prefixes);
+        let found = trail(params(&[
             ("filter[targetType][eq]", "record"),
             ("filter[targetId]", &id.to_string()),
             ("filter[targetName]", "widgets"),
@@ -5380,17 +5533,34 @@ mod trail_tests {
                 id
             })
         );
-        assert_eq!(trail_target(&params(&[("filter[eventType]", "x")])), None);
-        assert_eq!(trail_target(&params(&[("filter[targetType]", "record")])), None);
+        let wire = prefixes.wire("widgets", &id.to_string());
         assert_eq!(
-            trail_target(&params(&[
+            trail(params(&[
+                ("filter[targetType]", "record"),
+                ("filter[targetId]", &wire),
+                ("filter[targetName]", "widgets"),
+            ])),
+            found
+        );
+        assert_eq!(
+            trail(params(&[
+                ("filter[targetType]", "record"),
+                ("filter[targetId]", &wire),
+                ("filter[targetName]", "others"),
+            ])),
+            Some(Trail::Unreadable)
+        );
+        assert_eq!(trail(params(&[("filter[eventType]", "x")])), None);
+        assert_eq!(trail(params(&[("filter[targetType]", "record")])), None);
+        assert_eq!(
+            trail(params(&[
                 ("filter[targetType]", "record"),
                 ("filter[targetId]", &id.to_string())
             ])),
             Some(Trail::Unreadable)
         );
         assert_eq!(
-            trail_target(&params(&[
+            trail(params(&[
                 ("filter[targetType]", "record"),
                 ("filter[targetId]", "nope"),
                 ("filter[targetName]", "widgets")

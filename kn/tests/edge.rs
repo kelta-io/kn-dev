@@ -42,7 +42,7 @@ async fn a_request_through_the_edge_reaches_core_as_the_user(pool: PgPoolOptions
     let client = Client::new(port);
     client.claim(&token).await;
     let (access, claims) = client.sign_in().await;
-    let user = claims["sub"].as_str().unwrap().to_owned();
+    let user: Uuid = claims["sub"].as_str().unwrap().parse().unwrap();
     let me = format!("/{}/api/me", common::SLUG);
 
     let answer = client.get_as(&access, &me).await;
@@ -53,8 +53,9 @@ async fn a_request_through_the_edge_reaches_core_as_the_user(pool: PgPoolOptions
         answer.body,
         serve.authorization_diagnostics()
     );
-    let caller = |body: &str| serde_json::from_str::<Value>(body).unwrap()["data"]["id"].clone();
-    assert_eq!(caller(&answer.body), user.as_str(), "core sees another caller");
+    let caller =
+        |body: &str| common::decode_wire_id("usr", &serde_json::from_str::<Value>(body).unwrap()["data"]["id"]);
+    assert_eq!(caller(&answer.body), user, "core sees another caller");
 
     // A forged assertion for another user, with the token: stripped, so the answer is the same.
     let forged = TestSigner::new().for_request(kn_core::AUDIENCE, tenant, Some(Uuid::now_v7()), "GET", &me);
@@ -69,7 +70,7 @@ async fn a_request_through_the_edge_reaches_core_as_the_user(pool: PgPoolOptions
         )
         .await;
     assert_eq!(answer.status, 200, "{}", answer.body);
-    assert_eq!(caller(&answer.body), user.as_str(), "the forged assertion reached core");
+    assert_eq!(caller(&answer.body), user, "the forged assertion reached core");
 
     // The forged assertion alone: the edge needs a credential on core's API route.
     let answer = client

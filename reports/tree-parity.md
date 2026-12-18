@@ -14,18 +14,18 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 | Owner | reach | self | subtree-admin | root-only | public | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| core | 67 | 44 | 29 | 195 | 4 | 339 |
+| core | 68 | 44 | 29 | 195 | 4 | 340 |
 | kn-edge | 0 | 0 | 0 | 0 | 1 | 1 |
 | kn-identity | 0 | 7 | 16 | 8 | 29 | 60 |
 | kn-notify | 0 | 8 | 0 | 7 | 4 | 19 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
 | module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **76** | **59** | **45** | **218** | **38** | **436** |
+| **All** | **77** | **59** | **45** | **218** | **38** | **437** |
 
 ## What a non-root binding reaches today
 
-76 `reach` operations (on collections whose `treeScope` is not `root`: 28 of 116 system collections, and every user collection), 59 `self` operations and 45 `subtree-admin` operations.
+77 `reach` operations (on collections whose `treeScope` is not `root`: 30 of 118 system collections, and every user collection), 59 `self` operations and 45 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -255,6 +255,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
 | POST | `/{slug}/api/defined-value-revalidations` | createDefinedValueRevalidation | reach |  |
+| GET | `/{slug}/api/defined-value-revalidations/{id}` | getDefinedValueRevalidation | reach |  |
 | POST | `/{slug}/api/field-definition-sets/{id}/_publish` | publishFieldDefinitionSet | reach |  |
 | GET | `/{slug}/api/{collection}/_defined-fields/{field}` | resolveDefinedFields | reach |  |
 
@@ -896,6 +897,8 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | Collection | treeScope | treeReads |
 |---|---|---|
 | activity-sources | root |  |
+| analytics-columns | node | down |
+| analytics-schema-changes | node | down |
 | analytics-schemas | root |  |
 | apis | root |  |
 | approval-assignments | node | down |

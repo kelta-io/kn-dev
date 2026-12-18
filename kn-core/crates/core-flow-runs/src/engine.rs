@@ -35,7 +35,7 @@ use crate::module_tasks;
 use crate::store::{self, Child, End, NewRun, Parked, Position, Run, Step};
 use crate::tools::{
     ApiAnswer, ApiCall, ApiEntry, ConnectorAnswer, ConnectorEntry, ConnectorTool, ModuleAnswer, ModuleEntry,
-    ModuleTool, StepTool, Tool, ToolCall, Tools,
+    ModuleTool, StepTool, Tool, ToolAnswer, ToolCall, Tools,
 };
 use crate::{INVOKE, RunLimits, STEP_KIND};
 
@@ -82,6 +82,8 @@ enum Wake {
     Signal(Uuid, Uuid),
     /// The module completed the task the wait is for (kn-dev spec p4/04 C12).
     Task(Uuid),
+    /// A step tool is checking whether its persisted target has settled.
+    StepWait(Uuid),
     /// The run passed its deadline.
     Deadline,
 }
@@ -104,6 +106,8 @@ fn parse(payload: &Value) -> Option<(Uuid, Wake)> {
             Wake::Resume(wait)
         } else if payload.get("task").and_then(Value::as_bool) == Some(true) {
             Wake::Task(wait)
+        } else if payload.get("stepWait").and_then(Value::as_bool) == Some(true) {
+            Wake::StepWait(wait)
         } else if let Some(signal) = uuid_at(payload, "signal") {
             Wake::Signal(wait, signal)
         } else {
@@ -490,6 +494,7 @@ impl Inner {
             }
             // Kn-dev spec p4/04 C12, C13: the module completed the task, or its deadline came. A
             // completion wins over the deadline, as a delivered signal does.
+            Wake::StepWait(wait) if awaits(&run, wait) => self.check_step_wait(&mut tx, run, limits).await?,
             Wake::Task(wait) if awaits(&run, wait) => self.task_ended(&mut tx, run, limits, false).await?,
             Wake::WaitTimeout(wait)
                 if awaits(&run, wait) && module_tasks::awaited_task(run.awaiting.as_ref()).is_some() =>
@@ -511,7 +516,8 @@ impl Inner {
             | Wake::WaitTimeout(_)
             | Wake::Resume(_)
             | Wake::Signal(..)
-            | Wake::Task(_) => {}
+            | Wake::Task(_)
+            | Wake::StepWait(_) => {}
         }
         self.done(job, tx).await
     }
@@ -1263,6 +1269,11 @@ impl Inner {
                 return self.done(job, tx).await;
             }
         };
+        if let Some(target) = call.tool.wait_for(&answer.output) {
+            tx.release_savepoint(savepoint).await?;
+            self.park_step_wait(&mut tx, &ctx, target, None).await?;
+            return self.done_with(job, tx, answer.pending).await;
+        }
         let action = interpret::complete(&ctx.state, &ctx.raw, answer.output, &ctx.limits.state);
         let pending = if matches!(action, Action::Error(_) | Action::Fail(_)) {
             // C7: a result the step cannot keep (`States.ResultTooLarge`) takes its write along.
@@ -1274,6 +1285,81 @@ impl Inner {
         };
         self.act(&mut tx, &ctx, action).await?;
         self.done_with(job, tx, pending).await
+    }
+
+    async fn park_step_wait(
+        &self,
+        tx: &mut TenantTx<'_>,
+        ctx: &Ctx,
+        target: Uuid,
+        deadline: Option<Timestamp>,
+    ) -> Result<(), JobError> {
+        let wait = Uuid::now_v7();
+        let awaiting = json!({"id": wait, "kind": "step-tool", "sequence": ctx.sequence, "target": target, "toolDeadline": deadline.map(|at| at.to_string())});
+        let waiting = json!({"state": ctx.name, "step": ctx.step_id});
+        store::park(
+            tx,
+            ctx.run.id,
+            Parked {
+                current: &ctx.name,
+                state: &ctx.raw,
+                attempt: ctx.run.attempt,
+                awaiting: &awaiting,
+                waiting: &waiting,
+                step_id: ctx.step_id,
+            },
+        )
+        .await?;
+        self.log(tx, ctx, Logged::open("WAITING")).await?;
+        self.enqueue_step_wait(tx, &ctx.run, wait).await
+    }
+
+    async fn enqueue_step_wait(&self, tx: &mut TenantTx<'_>, run: &Run, wait: Uuid) -> Result<(), JobError> {
+        let job = step_job(
+            json!({"runId": run.id, "wait": wait, "stepWait": true}),
+            Duration::from_secs(1),
+            Duration::from_secs(60),
+        );
+        enqueue_for(&self.queue, tx, run, job).await?;
+        Ok(())
+    }
+
+    async fn check_step_wait(&self, tx: &mut TenantTx<'_>, run: Run, limits: RunLimits) -> Result<(), JobError> {
+        let Some(awaiting) = run.awaiting.as_ref().filter(|value| value["kind"] == "step-tool") else {
+            return Ok(());
+        };
+        let Some((wait, target)) = uuid_at(awaiting, "id").zip(uuid_at(awaiting, "target")) else {
+            return Ok(());
+        };
+        let deadline = awaiting
+            .get("toolDeadline")
+            .and_then(Value::as_str)
+            .and_then(|text| text.parse::<Timestamp>().ok());
+        let sequence = awaited_sequence(&run);
+        let Some(ctx) = self.ctx(tx, run, sequence, limits).await? else {
+            return Ok(());
+        };
+        let key = ctx.state.get("tool").and_then(Value::as_str).unwrap_or_default();
+        let settled = match (deadline, self.tools.get(key), self.tools.get_step(key)) {
+            (Some(at), _, _) if at <= Timestamp::now() => Some(Err(FlowError::new(
+                errors::TIMEOUT,
+                "the task's review deadline passed",
+            ))),
+            (Some(_), Some(tool), _) => tool.settled(tx, target).await?,
+            (None, _, Some(tool)) => tool.settled(tx, target).await?,
+            _ => Some(Err(FlowError::new(
+                errors::TASK_FAILED,
+                "The waiting tool is unavailable",
+            ))),
+        };
+        match settled {
+            None => self.enqueue_step_wait(tx, &ctx.run, wait).await,
+            Some(Err(error)) => self.route(tx, &ctx, error).await,
+            Some(Ok(output)) => {
+                let action = interpret::complete(&ctx.state, &ctx.raw, output, &ctx.limits.state);
+                self.act(tx, &ctx, action).await
+            }
+        }
     }
 
     /// Ends a step tool's step whose call failed with `error`, or was never made: nothing it
@@ -1340,16 +1426,29 @@ impl Inner {
             )
         };
         let module = matches!(call.tool, Called::Module(..));
-        // Kn-dev spec p6/10 C13: an API call the tenant's budget deferred, and when it runs again.
+        // Kn-dev specs p6/10 C13 and p10/12 R24: a call deferred by the tenant's budget.
         let mut deferred: Option<Duration> = None;
+        let mut tool_wait = None;
         // Kn-dev spec p10/16 R26: the request the step waits for, and its wait's timeout.
         let mut awaiting: Option<(String, Option<u64>)> = None;
         // `Ok(None)` is a module's `202`: the step waits for its task.
         let result: Result<Option<Value>, FlowError> = match call.tool {
-            Called::Tool(tool) => tokio::time::timeout_at(until, tool.call(tool_call))
-                .await
-                .unwrap_or_else(|_| Err(timed_out()))
-                .map(Some),
+            Called::Tool(tool) => {
+                let previous = u32::try_from(run.deferrals).unwrap_or(0);
+                match tokio::time::timeout_at(until, tool.call_with_deferrals(tool_call, previous)).await {
+                    Err(_) => Err(timed_out()),
+                    Ok(Err(error)) => Err(error),
+                    Ok(Ok(ToolAnswer::Output(output))) => Ok(Some(output)),
+                    Ok(Ok(ToolAnswer::Deferred(after))) => {
+                        deferred = Some(after);
+                        Ok(None)
+                    }
+                    Ok(Ok(ToolAnswer::Waiting { target, deadline })) => {
+                        tool_wait = Some((target, deadline));
+                        Ok(None)
+                    }
+                }
+            }
             Called::Module(host, entry) => tokio::time::timeout_at(until, host.call(&entry, tool_call))
                 .await
                 .unwrap_or_else(|_| Err(timed_out()))
@@ -1412,6 +1511,10 @@ impl Inner {
         }
         let sequence = run.step_count;
         if let Some(ctx) = self.ctx(&mut tx, run, sequence, limits).await? {
+            if let Some((target, deadline)) = tool_wait {
+                self.park_step_wait(&mut tx, &ctx, target, Some(deadline)).await?;
+                return self.done(job, tx).await;
+            }
             if let Some((request, timeout_seconds)) = awaiting {
                 // R26: the wait takes a result delivered before it started, at once.
                 let wait = Wait::Signal {

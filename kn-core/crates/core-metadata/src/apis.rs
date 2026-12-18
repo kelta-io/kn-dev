@@ -90,7 +90,12 @@ pub const DEFAULT_MAX_OPERATIONS: u64 = 100;
 pub const DEFAULT_MAX_TIMEOUT: u64 = 120;
 
 /// The credential types an API may name (C6).
-pub const CREDENTIAL_TYPES: [&str; 3] = ["api-key", "basic-auth", "bearer-token"];
+pub const CREDENTIAL_TYPES: [&str; 4] = [
+    "api-key",
+    "basic-auth",
+    "bearer-token",
+    core_vault::capabilities::OAUTH2_TYPE,
+];
 
 /// C11's error names, the derived row's `errors`, in this order.
 pub const ERRORS: [&str; 10] = [
@@ -649,9 +654,14 @@ impl ValidatorHook for Rules {
                     ));
                 }
                 if let Some(credential) = &named {
+                    let binding = if credential.kind == core_vault::capabilities::OAUTH2_TYPE {
+                        "apiBaseUrl"
+                    } else {
+                        "baseUrl"
+                    };
                     let bound = credential
                         .properties
-                        .get("baseUrl")
+                        .get(binding)
                         .and_then(Value::as_str)
                         .and_then(normalize_base_url);
                     if bound.as_deref() != Some(base.as_str()) {

@@ -11,6 +11,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone)]
 pub(crate) struct SpecRow {
     pub(crate) name: String,
+    pub(crate) version: Option<i32>,
     pub(crate) attributes: Map<String, Value>,
     pub(crate) permission: Option<String>,
     pub(crate) retain_days: Option<i32>,
@@ -67,8 +68,11 @@ fn snap(row: &sqlx::postgres::PgRow) -> Result<Snap, sqlx::Error> {
 /// The spec named `name`.
 pub(crate) async fn spec(tx: &mut TenantTx<'_>, name: &str) -> Result<Option<SpecRow>, sqlx::Error> {
     let row = sqlx::query(
-        "SELECT name, params, settings, config, records, permission, retain_days, active \
-         FROM snapshot_spec WHERE tenant_id = $1 AND name = $2",
+        "SELECT s.name, s.params, s.settings, s.config, s.records, s.permission, s.retain_days, s.active, \
+                (SELECT max(v.version_number) FROM record_version v \
+                 JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
+                 WHERE v.tenant_id = s.tenant_id AND v.record_id = s.id AND c.name = 'snapshot-specs') AS version \
+         FROM snapshot_spec s WHERE s.tenant_id = $1 AND s.name = $2",
     )
     .bind(tx.tenant().as_uuid())
     .bind(name)
@@ -81,6 +85,7 @@ pub(crate) async fn spec(tx: &mut TenantTx<'_>, name: &str) -> Result<Option<Spe
     }
     Ok(Some(SpecRow {
         name: row.try_get("name")?,
+        version: row.try_get("version")?,
         attributes,
         permission: row.try_get("permission")?,
         retain_days: row.try_get("retain_days")?,
@@ -339,24 +344,4 @@ pub(crate) async fn held(tx: &mut TenantTx<'_>, id: Uuid) -> Result<bool, sqlx::
         .bind(id)
         .fetch_one(tx.conn())
         .await
-}
-
-/// The configuration pin a calculation run hands its function (kn-dev spec p10/06 R9, R11):
-/// `{snapshot, digest, items: [{kind, key, value}]}`, a snapshot's items in stored order.
-pub(crate) async fn pinned_document(tx: &mut TenantTx<'_>, snapshot: Uuid) -> Result<Value, sqlx::Error> {
-    let digest: Option<String> =
-        sqlx::query_scalar("SELECT digest FROM data_snapshot WHERE tenant_id = $1 AND id = $2")
-            .bind(tx.tenant().as_uuid())
-            .bind(snapshot)
-            .fetch_optional(tx.conn())
-            .await?;
-    let items = items(tx, snapshot, None, None, 0, 5000).await?;
-    Ok(serde_json::json!({
-        "snapshot": snapshot.to_string(),
-        "digest": digest,
-        "items": items
-            .iter()
-            .map(|i| serde_json::json!({"kind": i.kind.as_str(), "key": i.key, "value": i.value}))
-            .collect::<Vec<_>>(),
-    }))
 }

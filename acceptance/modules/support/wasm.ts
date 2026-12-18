@@ -37,6 +37,9 @@ import {
   uniqueName,
   until,
 } from './api';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
+import { withCollectionPrefix } from '../../support/wire';
+import { sliceBuilt } from './slices';
 import { applyOf, digestOf, INSTALLS, installIdOf, patchEnabled, planOf, uninstallQuietly } from './installs';
 import { sha256Hex, type FixtureSpace } from './module-fixture.mjs';
 
@@ -45,6 +48,7 @@ import { sha256Hex, type FixtureSpace } from './module-fixture.mjs';
 // ---------------------------------------------------------------------------------------------
 
 export interface Scratch {
+  readonly recordAccessGrant?: string;
   readonly id: string;
   readonly name: string;
 }
@@ -58,9 +62,16 @@ export async function scratchCollection(
   client: Client,
   name: string = uniqueName('acc_p4'),
 ): Promise<Scratch> {
-  const created = await create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}` });
+  const created = await withCollectionPrefix(name, (idPrefix) =>
+    create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}`, idPrefix }),
+  );
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;
+  const recordAccessGrant = await grantOwnedRecordAccess(
+    (method, path, body) => call(request, client, method, path, body),
+    async (_what, check) => { await until(check, (ok) => ok, 60_000); },
+    sliceBuilt('p2/14'), { id, name }, { canRead: true, canCreate: true, canEdit: true, canDelete: true },
+  );
   for (const field of ['name', 'note', 'code']) {
     const added = await create(
       request,
@@ -78,12 +89,23 @@ export async function scratchCollection(
     60_000,
   );
   expect(ready.status, show(ready)).toBe(200);
-  return { id, name };
+  return { id, name, recordAccessGrant };
 }
 
 /** Deletes a scratch collection; any status is accepted (cleanup). */
 export async function dropScratch(request: APIRequestContext, client: Client, scratch: Scratch | null): Promise<void> {
-  if (scratch !== null) await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  if (scratch === null) return;
+  try {
+    if (scratch.recordAccessGrant) {
+      await releaseOwnedRecordAccess(
+        (method, path, body) => call(request, client, method, path, body),
+        async (_what, check) => { await until(check, (ok) => ok, 60_000); },
+        scratch.recordAccessGrant,
+      );
+    }
+  } finally {
+    await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+  }
 }
 
 /** Creates a record of `collection` with `attributes`; asserts nothing. */
@@ -145,6 +167,8 @@ export interface StubModuleOptions {
   readonly javascript?: boolean;
   /** Serve a component other than the stub (STUB.network). */
   readonly file?: string;
+  /** A probe component and the capability name it handles. */
+  readonly probe?: { readonly bytes: Uint8Array; readonly hook: string };
   /** Pin this digest in the manifest instead of the served bytes' own. */
   readonly sha256?: string;
   /** A second collection the principal may read; it is the hook's one `reads` entry. */
@@ -176,7 +200,7 @@ function packageDocument(id: string): string {
 export function serveStubModule(space: FixtureSpace, options: StubModuleOptions): StubModule {
   const id = `acc-wasm-${randomBytes(6).toString('hex')}`;
   const file = options.javascript === true ? STUB.bundle : (options.file ?? STUB.component);
-  const bytes = stubBytes(file);
+  const bytes = options.probe?.bytes ?? stubBytes(file);
   const codePath = `code/${file}`;
   space.serve(codePath, { body: bytes });
   const packageBody = packageDocument(id);
@@ -207,7 +231,7 @@ export function serveStubModule(space: FixtureSpace, options: StubModuleOptions)
     ],
     hooks: [
       {
-        key: 'stub-hook',
+        key: options.probe?.hook ?? 'stub-hook',
         runtime: 'wasm',
         wasm: { component: 'stub' },
         collections: [options.collection],
@@ -228,7 +252,7 @@ export function serveStubModule(space: FixtureSpace, options: StubModuleOptions)
     ],
   };
   const url = space.serve('kn-module.json', { body: `${JSON.stringify(manifest, null, 2)}\n` });
-  return { id, url, codePath, hook: 'stub-hook', validator: 'stub-validator' };
+  return { id, url, codePath, hook: options.probe?.hook ?? 'stub-hook', validator: 'stub-validator' };
 }
 
 // ---------------------------------------------------------------------------------------------

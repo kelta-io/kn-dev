@@ -48,7 +48,7 @@ import {
   runSteps,
 } from '../support/flows';
 import { registerSecret } from '../support/run-secrets';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 import { wire } from '../../support/wire';
 
 const TOOLS = ['record.create', 'record.update', 'record.delete', 'record.query', 'record.aggregate'] as const;
@@ -384,6 +384,33 @@ test.describe('P3.06 record tools', forSlice('p3/06'), () => {
     expect(resourceOf(await call(request, admin, 'GET', path)).attributes.tally).toBe(7);
     const same = await call(request, admin, 'PATCH', path, { data: { type: target.name, id: record.id, attributes: { title: 'renamed' } } });
     expect(same.status, show(same)).toBe(200);
+  });
+
+  test('a seal blocks the flow until it reopens the record through a system-maintained flag', { tag: '@p2-47' }, async ({ request }) => {
+    test.skip(!sliceBuilt('p2/47'), 'needs seal rules');
+    const target = await scratch(request, [
+      { name: 'title', type: 'STRING' },
+      { name: 'sealed', type: 'BOOLEAN', systemMaintained: true },
+    ]);
+    const record = await postRecord(request, admin, target, { title: 'original' });
+    const change = (attributes: Record<string, unknown>) => runTool(request, 'record.update', { collection: target.name, id: record.id, attributes });
+    expect((await change({ sealed: true })).attributes.status).toBe('SUCCEEDED');
+    const rule = await create(request, admin, '/api/seal-rules', 'seal-rules', {
+      name: 'sealed', condition: 'sealed = true', allowedFields: ['sealed'], errorMessage: 'Sealed',
+    }, { collectionId: { data: { type: 'collections', id: target.id } } });
+    expect(rule.status, show(rule)).toBe(201);
+
+    const refused = await change({ title: 'blocked' });
+    expect(refused.attributes.status).toBe('FAILED');
+    expect(errorNameOf(refused)).toBe('Record.Conflict');
+    const path = `/api/${target.name}/${record.id}`;
+    expectError(await call(request, admin, 'PATCH', path, {
+      data: { type: target.name, id: record.id, attributes: { sealed: false } },
+    }), 400, 'systemMaintained', '/data/attributes/sealed');
+    expect(resourceOf(await call(request, admin, 'GET', path)).attributes).toMatchObject({ title: 'original', sealed: true });
+    expect((await change({ sealed: false })).attributes.status).toBe('SUCCEEDED');
+    expect((await change({ title: 'reopened' })).attributes.status).toBe('SUCCEEDED');
+    expect(resourceOf(await call(request, admin, 'GET', path)).attributes).toMatchObject({ title: 'reopened', sealed: false });
   });
 
   test("a flow's write is history source WORKFLOW naming the run and the actor", async ({ request }) => {

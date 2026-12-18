@@ -9,7 +9,7 @@ use core_api::error::ApiError;
 use core_api::records::{CalculationCall, ToolOperation};
 use core_calculations::hash;
 use futures::future::BoxFuture;
-use kn_db::TenantTx;
+use kn_db::{NodeBinding, TenantTx};
 use kn_jobs::{GiveUp, Handler, Job, NewJob, Outcome};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -126,6 +126,8 @@ impl Reader<'_> {
             collection,
             operation: ToolOperation::List(params),
             run: self.run,
+            events: true,
+            subject_session: None,
         };
         let answer = core_api::records::calculation_call(
             &self.state.records,
@@ -154,19 +156,24 @@ impl PlanHandler {
     /// Ends the run `FAILED` with `code` and completes the job.
     async fn fail(&self, job: &Job, run: Uuid, code: &str) -> Result<Outcome, BoxError> {
         let mut tx = self.state.records.db().begin_tenant(&job.tenant, job.binding()).await?;
-        let mut pending = Vec::new();
         if let Some(row) = store::lock_run(&mut tx, run).await?
             && matches!(row.status.as_str(), "QUEUED" | "PLANNING")
         {
-            store::end_run(&mut tx, run, "FAILED", code).await?;
-            pending.push(
-                super::audit::failed(&self.state, &mut tx, &row, code)
-                    .await
-                    .map_err(|e| e.code().to_owned())?,
-            );
+            return self.fail_locked(job, tx, &row, code).await;
         }
         job.complete(&mut tx).await?;
-        self.state.emitter.outbox().commit(tx, pending).await?;
+        tx.commit().await?;
+        Ok(Outcome::Done)
+    }
+
+    async fn fail_locked(&self, job: &Job, mut tx: TenantTx<'_>, run: &Run, code: &str) -> Result<Outcome, BoxError> {
+        store::end_run(&mut tx, run.id, "FAILED", code).await?;
+        super::audit::engine_stage(&self.state, &mut tx, run, "FAILED").await?;
+        let receipt = super::audit::failed(&self.state, &mut tx, run, code)
+            .await
+            .map_err(|e| e.code().to_owned())?;
+        job.complete(&mut tx).await?;
+        self.state.emitter.outbox().commit(tx, vec![receipt]).await?;
         Ok(Outcome::Done)
     }
 
@@ -182,44 +189,51 @@ impl PlanHandler {
         let limits = CalcSettings::of(records.settings(), job.tenant.id()).await;
         // 1. The run's row: only a run still to plan is planned.
         let (run, kind) = {
-            let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
+            // Admission is tenant-wide. Only the run at the queued job's verified node can
+            // transition here. The planner reads subjects and writes inputs at that node.
+            let mut tx = db
+                .begin_tenant(&job.tenant, NodeBinding::root("kn-core:calculations/admission"))
+                .await?;
+            store::lock_admission(&mut tx).await?;
             let Some(run) = store::lock_run(&mut tx, run_id).await? else {
                 job.complete(&mut tx).await?;
                 tx.commit().await?;
                 return Ok(Outcome::Done);
             };
-            if !matches!(run.status.as_str(), "QUEUED" | "PLANNING") {
+            if run.org_node_id != job.context().node() || !matches!(run.status.as_str(), "QUEUED" | "PLANNING") {
                 job.complete(&mut tx).await?;
                 tx.commit().await?;
                 return Ok(Outcome::Done);
             }
-            if run.status == "QUEUED"
-                && u64::try_from(store::active_runs(&mut tx, run.id).await?).unwrap_or(u64::MAX)
-                    >= limits.max_active_runs
-            {
-                // R26: a run past `calc.queue-timeout-minutes` fails `QUEUE_TIMEOUT`.
-                if store::queued_longer_than(&mut tx, run.id, limits.queue_timeout_seconds).await? {
-                    drop(tx);
-                    return self.fail(job, run_id, codes::QUEUE_TIMEOUT).await;
+            if run.status == "QUEUED" {
+                let seconds_left = store::queue_seconds_left(&mut tx, run.id, limits.queue_timeout_seconds).await?;
+                if seconds_left <= 0 {
+                    return self.fail_locked(job, tx, &run, codes::QUEUE_TIMEOUT).await;
                 }
-                // R26: a run past `calc.max-active-runs` stays QUEUED; its plan job comes back.
-                self.state
-                    .queue
-                    .enqueue(
-                        &mut tx,
-                        job.context(),
-                        NewJob::new(PLAN_KIND, json!({"run": run.id}))
-                            .after(std::time::Duration::from_secs(30))
-                            .with_policy(limits.plan_policy()),
-                    )
-                    .await?;
-                job.complete(&mut tx).await?;
-                tx.commit().await?;
-                return Ok(Outcome::Done);
+                if u64::try_from(store::active_runs(&mut tx, run.id).await?).unwrap_or(u64::MAX)
+                    >= limits.max_active_runs
+                {
+                    // Leave a single plan job queued and wake no later than the queue deadline.
+                    let delay = u64::try_from(seconds_left).unwrap_or(30).min(30);
+                    self.state
+                        .queue
+                        .enqueue(
+                            &mut tx,
+                            job.context(),
+                            NewJob::new(PLAN_KIND, json!({"run": run.id}))
+                                .after(std::time::Duration::from_secs(delay))
+                                .with_policy(limits.plan_policy()),
+                        )
+                        .await?;
+                    job.complete(&mut tx).await?;
+                    tx.commit().await?;
+                    return Ok(Outcome::Done);
+                }
             }
             let kind = store::kind(&mut tx, &run.kind).await?;
             if kind.is_some() {
                 store::start_planning(&mut tx, run.id).await?;
+                super::audit::engine_stage(&self.state, &mut tx, &run, "PLANNING").await?;
             }
             tx.commit().await?;
             match kind {
@@ -247,13 +261,7 @@ impl PlanHandler {
         if run.mode == "VERIFY" && verified.is_none() {
             return Ok(Planning::Fail(codes::INPUTS_PURGED));
         }
-        let recorded = verified
-            .as_ref()
-            .unwrap_or(run)
-            .engine
-            .as_ref()
-            .and_then(|e| e.get("digest"))
-            .and_then(Value::as_str);
+        let recorded = verified.as_ref().unwrap_or(run).engine.as_ref();
         let Some(engine) = self.state.engines.engine(job.tenant.id(), &kind.engine, recorded).await else {
             return Ok(Planning::Fail(codes::ENGINE_UNAVAILABLE));
         };
@@ -271,12 +279,29 @@ impl PlanHandler {
                 Err(Unavailable::Busy(code)) => return Ok(Planning::Done(Outcome::Retry(code))),
             }
         }
-        let mut engine_doc = kind.engine.as_object().cloned().unwrap_or_default();
+        let mut engine_doc = recorded
+            .and_then(Value::as_object)
+            .or_else(|| kind.engine.as_object())
+            .cloned()
+            .unwrap_or_default();
+        engine_doc.remove("moduleVersionId");
+        engine_doc.remove("moduleVersion");
         engine_doc.insert("digest".to_owned(), json!(engine.digest()));
+        if let Some(id) = engine.module_version_id() {
+            engine_doc.insert("moduleVersionId".to_owned(), json!(id));
+        }
         if let Some(version) = engine.module_version() {
             engine_doc.insert("moduleVersion".to_owned(), json!(version));
         }
         if let Some(verified) = verified.filter(|_| run.mode == "VERIFY") {
+            if let Some(id) = verified.snapshot_id {
+                let snapshots = crate::data_snapshots::Snapshots::new(records.clone(), self.state.emitter.clone());
+                match crate::data_snapshots::read::pin(&snapshots, &acting.identity, &job.tenant, id).await {
+                    Ok(_) => {}
+                    Err(error) if busy(&error) => return Ok(Planning::Done(Outcome::Retry(error.code().to_owned()))),
+                    Err(_) => return Ok(Planning::Fail(codes::PIN_UNREADABLE)),
+                }
+            }
             // R30: the verified run's pin, engine digest and stored inputs; nothing is assembled.
             let copied = {
                 let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
@@ -334,8 +359,14 @@ impl PlanHandler {
         };
         let pinned = match run.snapshot_id {
             Some(id) => {
-                let mut tx = db.begin_tenant_read(&job.tenant, job.binding()).await?;
-                crate::data_snapshots::store::pinned_document(&mut tx, id).await?
+                let snapshots = crate::data_snapshots::Snapshots::new(records.clone(), self.state.emitter.clone());
+                match crate::data_snapshots::read::pinned_document(&snapshots, acting.identity.clone(), &job.tenant, id)
+                    .await
+                {
+                    Ok(document) => document,
+                    Err(error) if busy(&error) => return Ok(Planning::Done(Outcome::Retry(error.code().to_owned()))),
+                    Err(_) => return Ok(Planning::Fail(codes::PIN_UNREADABLE)),
+                }
             }
             None => Value::Null,
         };
@@ -416,6 +447,7 @@ impl PlanHandler {
                 Ok(_) => {}
                 Err(core_settings::quota::MeterError::Exceeded { .. }) => {
                     store::end_run(&mut tx, run.id, "FAILED", codes::QUOTA_EXCEEDED).await?;
+                    super::audit::engine_stage(&self.state, &mut tx, &locked, "FAILED").await?;
                     let after = store::get_run(&mut tx, run.id).await?.unwrap_or(locked);
                     let receipt = super::audit::failed(&self.state, &mut tx, &after, codes::QUOTA_EXCEEDED)
                         .await
@@ -428,6 +460,8 @@ impl PlanHandler {
             }
         }
         store::finish_planning(&mut tx, run.id, total, skipped + missing, chunks).await?;
+        let after = if total == 0 { "CALCULATED" } else { "CALCULATING" };
+        super::audit::engine_stage(&self.state, &mut tx, &locked, after).await?;
         for chunk in 0..i64::from(chunks).min(i64::try_from(limits.max_parallel_chunks).unwrap_or(4)) {
             self.state
                 .queue
@@ -532,7 +566,7 @@ impl PlanHandler {
         if let Some(ids) = run.subjects.get("ids").and_then(Value::as_array) {
             let mut wanted: Vec<Uuid> = ids
                 .iter()
-                .filter_map(|id| id.as_str().and_then(|s| s.parse().ok()))
+                .filter_map(|id| id.as_str().and_then(|id| prefixes.stored_or_bare(collection, id).ok()))
                 .collect();
             wanted.sort();
             wanted.dedup();
@@ -681,6 +715,12 @@ impl Handler for PlanHandler {
                 && matches!(row.status.as_str(), "QUEUED" | "PLANNING")
             {
                 store::end_run(tx, run, "FAILED", code).await.map_err(|e| invalid(&e))?;
+                super::audit::engine_stage(&self.state, tx, &row, "FAILED")
+                    .await
+                    .map_err(|e| invalid(&e))?;
+                let _receipt = super::audit::failed(&self.state, tx, &row, code)
+                    .await
+                    .map_err(|e| invalid(&e.code()))?;
             }
             Ok(())
         })

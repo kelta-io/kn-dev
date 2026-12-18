@@ -148,13 +148,8 @@ async fn core_runs_identity_retention_as_a_native_job(pool: PgPoolOptions, conne
     let me = client.get_as(&access, &format!("/{SLUG}/api/me")).await;
     assert_eq!(me.status, 200, "{}", me.body);
     let principal: Value = serde_json::from_str(&me.body).unwrap();
-    let tenant = uuid::Uuid::parse_str(
-        principal["data"]["relationships"]["tenant"]["data"]["id"]
-            .as_str()
-            .unwrap(),
-    )
-    .unwrap();
-    let user = uuid::Uuid::parse_str(principal["data"]["id"].as_str().unwrap()).unwrap();
+    let tenant = common::decode_wire_id("tnt", &principal["data"]["relationships"]["tenant"]["data"]["id"]);
+    let user = common::decode_wire_id("usr", &principal["data"]["id"]);
 
     // One grant that expired 100 days ago, one that expired 10 days ago (inside the window).
     let mut inserted = Vec::new();

@@ -35,6 +35,8 @@ export interface Write<Settings extends JsonObject = JsonObject> {
   tenantId: string;
   collection: string;
   operation: Operation;
+  /** True when all writes in the request are rolled back after the preview. */
+  dryRun: boolean;
   /** Absent on create. */
   recordId?: string;
   /** The stored record (update, delete). Absent on create. */

@@ -90,7 +90,7 @@ There is nothing to keep from the reference. The rules are new.
 | R12 | **Report every failure, then roll back.** The engine runs every operation in order (R10). If operation *i* fails, its savepoint is rolled back and its errors are collected; the engine continues with the next operation **unless** the failed operation `add`ed a `lid` that a later operation uses (that later operation is not run and adds no error of its own: it would only repeat the cause, and `meta.skipped` lists their indices). After the last operation, if any failed, the **whole** transaction rolls back, nothing is written, no event is enqueued and the answer carries every error. If none failed, the group checks run (R22) and then the transaction commits. The pass is bounded: the engine stops collecting at `atomic.max-errors` errors (seeded 50) and sets `meta.errorsTruncated: true`. |
 | R13 | **Errors have pointers into the request.** Each error object is the single write's own error with its `source.pointer` prefixed by `/atomic:operations/<i>`: a field error at `/atomic:operations/<i>/data/attributes/<field>`, a relationship at `/atomic:operations/<i>/data/relationships/<field>`, a `ref` fault at `/atomic:operations/<i>/ref/id`, a refusal that names no field (`RECORD_SEALED`, `RECORD_LOCKED`, `409 UNIQUE_VIOLATION`, a stale `If-Match`) at `/atomic:operations/<i>`. `meta.operation` repeats `i` and `meta.lid` names the operation's lid when it has one, so a client maps an error back without parsing a pointer. Codes, titles and `meta` are exactly the single write's, which is why a client has one error handler. |
 | R14 | **The response status is the first failing operation's**, and each error object carries its own `status`. A request whose body is invalid before any operation runs (`415`, `406`, `413`, an empty array, a missing `op`) is that status with no write attempted. |
-| R15 | **`dryRun`.** `POST /api/operations?dryRun=true` (a name with a character outside `a-z`, spec p2/40 G3) runs R10–R12 and R22 as a real request would, then rolls the transaction back whatever the result: `200` with `atomic:results` as the writes would have answered (with the ids a real request would **not** get: ids in a dry run are generated and discarded, `meta.dryRun: true`), or the errors of R13. A dry run writes no record, version, search document, event, audit row or key row, takes no idempotency key (R16: `Idempotency-Key` with `dryRun` is `400`), and counts against the rate budget as a real request does. Module hooks bound to the collection **do** run (R11): a tenant whose hook has side effects marks nothing here, and the documentation says so (to confirm how a hook learns it is in a dry run, §5 Q4). |
+| R15 | **`dryRun`.** `POST /api/operations?dryRun=true` (a name with a character outside `a-z`, spec p2/40 G3) runs R10–R12 and R22 as a real request would, then rolls the transaction back whatever the result: `200` with `atomic:results` as the writes would have answered (with the ids a real request would **not** get: ids in a dry run are generated and discarded, `meta.dryRun: true`), or the errors of R13. A dry run writes no record, version, search document, event, audit row or key row, takes no idempotency key (R16: `Idempotency-Key` with `dryRun` is `400`), and counts against the rate budget as a real request does. Module hooks bound to the collection **do** run (R11): WASM hooks can distinguish previews with the write-context import (§5 Q4). |
 
 ### Idempotency
 
@@ -184,13 +184,13 @@ For Craig. Each has my recommendation.
 | R8 | `atomic-operations.spec.ts › one instant, one correlation id; history names the caller` | black-box |
 | R9 | `atomic-operations.spec.ts › a module-owned collection and a collection the caller cannot write are refused per operation` | black-box |
 | R10, R12, R13, R14 | `atomic-operations.spec.ts › every failure is reported with its pointer and nothing is written`; `core_api::atomic::tests::skips_dependants_of_a_failed_add`, `…::error_cap_truncates` | black-box; kn-core unit |
-| R11 | `core_api::atomic::tests::module_call_budget_is_per_request` (to confirm the budget) | kn-core unit |
+| R11 | `authz_it::module_installs::wasm::module_call_budget_is_per_request` | kn-core integration with an installed WASM hook |
 | R15 | `atomic-operations.spec.ts › dryRun answers as a write would and writes nothing` | black-box |
 | R16, R17 | `atomic-operations.spec.ts › a retry returns the first answer; two concurrent requests with one key write once`; `core_api::atomic::tests::key_row_commits_with_the_writes` | black-box; kn-core integration |
 | R18 | `atomic-operations.spec.ts › a key with another body is 409; another principal's key is a different key` | black-box |
 | R19 | `core_api::atomic::retention::tests::bounded_and_uncounted`, `…::oversize_answer_replays_compact` | kn-core integration |
-| R20 | `atomic-operations.spec.ts › the operation, row and body caps; a deadline writes nothing`; `core_api::atomic::tests::deadline_drops_the_transaction` | black-box; kn-core unit |
-| R21 | `core_api::atomic::tests::deadlock_is_503_without_a_partial_write` | kn-core integration |
+| R20 | `atomic-operations.spec.ts › the operation and body caps refuse the request before it writes`; `records_it::atomic::{the_limits_are_settings, deadline_drops_the_transaction}` | black-box; kn-core integration |
+| R21 | `records_it::atomic::deadlock_is_503_without_a_partial_write` | kn-core integration |
 | R22 | `core_metadata::group_check::tests::runs_once_after_the_last_operation`, `…::refusal_rolls_the_group_back`, `…::single_write_runs_checks_too` | kn-core unit |
 | R23 | `atomic-operations.spec.ts › events commit with the writes and a failed request enqueues none`; `kn_core::outbox_it::atomic_request_events_share_a_correlation_id` | black-box; kn-core integration |
 | R24 | `atomic-operations.spec.ts › a config write broadcasts; a definition change mixed with data is refused` | black-box |
@@ -240,10 +240,10 @@ What the build changed against this text (2026-12-15), each a decision of the im
   the module-call budget is per operation there (one `WriteSession` per call), per request on the route.
 - **Retention** is a hours-based `Log` (`Unit::Hours`) in `core_jobs::retention`; its test is
   `kn_core::records_it::retention::idempotency_keys_go_after_their_window_in_hours`.
-- **Q4 (the hook's `dryRun` flag) is not built.** The hook input is the WIT record `kn:extension/types.write`;
-  a new member is an ABI change of the world (every compiled component and the vectors), not an optional
-  defaulted member. Hooks run in a dry run as R15 says and the documentation says so; the flag waits for the
-  next world version.
+- **Q4 (the hook's `dryRun` flag).** WASM components can import
+  `kn:extension/write-context@1.0.0` and call `dry-run()`. The Rust guest SDK exposes it as
+  `Write::is_dry_run()`. Existing compiled components continue to use the same write record and
+  exports. JavaScript guest hooks receive the same flag as `write.dryRun`.
 - **`kn-sdk-web`** has the pure request builder and error mapper (`@kn/sdk` `atomic.ts`); the HTTP client
   does not send the extension media type yet (no consumer).
 - **Not run here:** `acceptance/api/tests/atomic-operations.spec.ts` and

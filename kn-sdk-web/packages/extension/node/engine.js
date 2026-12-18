@@ -15,10 +15,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 /** The pinned engine: `engine/SOURCE.md` names the same release and digest. */
 export const ENGINE = {
-    source: 'kelta-io/kn-sdk-rust',
-    tag: 'v0.34.0',
+    source: 'kelta-io/kn-dev',
+    tag: 'workspace',
     world: 'kn:extension/js-engine@1.0.0',
-    sha256: '779d4b46730c26f764555ab21f1eac83e3aced67103033716177cb94ee20e24f',
+    sha256: '39d4d54a4dc31bfbda9466f06defa136ea97c2b6207e60bbdadc237ee01ec09a',
 };
 const ENGINE_FILE = new URL('../engine/kn-js-engine.wasm', import.meta.url);
 /** The engine's bytes. Throws unless their `sha256` is the pinned one. */
@@ -96,6 +96,7 @@ async function load() {
                 ...imports,
                 'kn:extension/log': { write: host.log },
                 'kn:extension/records': { get: host.get, find: host.find },
+                'kn:extension/write-context': { dryRun: host.dryRun },
             });
             return root.javascript;
         },

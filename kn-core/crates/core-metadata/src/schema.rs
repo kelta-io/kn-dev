@@ -180,6 +180,16 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     let rules = &field.rules;
     let mut p = Map::new();
     p.insert("title".into(), json!(spec.label()));
+    if field.entry.is_defined_values() {
+        let config = spec.type_config.as_ref();
+        p.insert(
+            "x-kn-defined-values".into(),
+            json!({
+                "select": config.and_then(|value| value.get("select")).cloned().unwrap_or_else(|| json!({})),
+                "asOf": config.and_then(|value| value.get("asOf")),
+            }),
+        );
+    }
     if let Some(picklist) = &spec.picklist {
         p.insert("x-kn-picklist".into(), picklist.clone());
     }

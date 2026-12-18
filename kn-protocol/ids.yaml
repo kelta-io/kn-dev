@@ -17,6 +17,7 @@ resources:
   - { type: audit-signing-keys, prefix: ask }
   - { type: calendar-evaluations, prefix: cev }
   - { type: decision-table-evaluations, prefix: dev }
+  - { type: defined-value-revalidations, prefix: dvj }
   - { type: operations, prefix: opn }
   - { type: launchable-flows, prefix: lfl }
   - { type: agent-views, prefix: avw }

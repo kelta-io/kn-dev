@@ -307,7 +307,11 @@ fn bind_authorization(
     // Kn-dev spec p2/42 C1: the shape and level order of `ui-hierarchies`.
     let builder = core_metadata::hierarchies::Rules::bind(builder);
     // Kn-dev spec p10/11: the definition sets' and items' seal, publish and item rules.
-    let builder = core_metadata::defined_sets::Rules::bind(builder);
+    let builder = core_metadata::defined_sets::Rules::bind(builder).effect(
+        core_metadata::defined_sets::SETS,
+        "defined-revalidate-on-publish",
+        std::sync::Arc::new(crate::defined_fields::revalidate::OnPublish),
+    );
     // Kn-dev spec p9/01: the org tree's lock, root, checks, closure and audit, and its types.
     let builder = core_org_tree::bind(
         builder,
@@ -391,7 +395,11 @@ fn bind_authorization(
     let builder = match authorization {
         Some(authorization) => {
             let authority = core_authz::approvals::Authority::new(authorization.clone());
-            core_approvals::bind(builder, &core_approvals::Approvals::new(authority, settings.clone()))
+            let calculations = std::sync::Arc::new(crate::calculations::approvals::Stages(settings.clone()));
+            core_approvals::bind(
+                builder,
+                &core_approvals::Approvals::with_calculations(authority, settings.clone(), calculations),
+            )
         }
         None => builder,
     };

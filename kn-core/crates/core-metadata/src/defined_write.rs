@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use core_protection::{FieldKeys, Owner, Plain};
 use kn_settings::Settings;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -16,6 +17,7 @@ use uuid::Uuid;
 use crate::defined::{self, Candidate, FieldConfig, Item};
 use crate::error::{FieldError, WriteError};
 use crate::pipeline::Request;
+use crate::protection::{self, Protected};
 use crate::store::{Record, Tx};
 use crate::{Actor, defined_sets};
 use core_model::{Collection, Field};
@@ -76,6 +78,13 @@ fn text(value: Option<&Value>) -> Option<String> {
     }
 }
 
+/// Match the requested subset of a field's selector inputs using the same encoding as resolution.
+pub fn matches_selector(record: &Record, inputs: &BTreeMap<&str, &str>) -> bool {
+    inputs
+        .iter()
+        .all(|(field, expected)| text(record.get(*field)).as_deref() == Some(*expected))
+}
+
 /// The selector a record resolves with (R11): one string per `select` key; `None` when an input
 /// is null (no exact match).
 fn selector_of(config: &FieldConfig, merged: &Record) -> Option<BTreeMap<String, String>> {
@@ -114,6 +123,7 @@ pub async fn resolve_set(
     selector: Option<&BTreeMap<String, String>>,
     as_of: &str,
     node: Option<Uuid>,
+    inherit: bool,
 ) -> Result<Option<String>, WriteError> {
     let Some(tenant) = tx.tenant().map(|t| t.as_uuid()) else {
         return Ok(None);
@@ -124,8 +134,22 @@ pub async fn resolve_set(
     if let Some(selector) = selector {
         hashes.push(defined_sets::selector_hash(&to_map(selector)));
     }
-    let query = sqlx::query_as::<_, (Uuid, Value, String, Option<String>, i32, Option<i16>, bool)>(
-        "SELECT s.id, s.selector, s.effective_from::text, s.effective_to::text, s.version, \
+    let rows = match tx {
+        Tx::Tenant(tx) if inherit => {
+            sqlx::query_as::<_, (Uuid, Value, String, Option<String>, i32, Option<i16>, bool)>(
+                "SELECT * FROM kn_defined_value_candidates($1, $2, $3, $4)",
+            )
+            .bind(tenant)
+            .bind(field_id)
+            .bind(hashes)
+            .bind(node)
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|e| WriteError::Internal(format!("defined values: {e}")))?
+        }
+        _ => {
+            let query = sqlx::query_as::<_, (Uuid, Value, String, Option<String>, i32, Option<i16>, bool)>(
+                "SELECT s.id, s.selector, s.effective_from::text, s.effective_to::text, s.version, \
                 (SELECT min(c.depth) FROM org_node_closure c WHERE c.tenant_id = s.tenant_id \
                    AND c.ancestor_id = s.org_node_id AND c.descendant_id = $4), \
                 EXISTS (SELECT 1 FROM org_node n WHERE n.tenant_id = s.tenant_id \
@@ -133,12 +157,14 @@ pub async fn resolve_set(
          FROM field_definition_set s \
          WHERE s.tenant_id = $1 AND s.field_id = $2 AND s.status = 'published' \
            AND s.selector_hash = ANY($3)",
-    )
-    .bind(tenant)
-    .bind(field_id)
-    .bind(hashes)
-    .bind(node);
-    let rows = run!(tx, query, fetch_all);
+            )
+            .bind(tenant)
+            .bind(field_id)
+            .bind(hashes)
+            .bind(node);
+            run!(tx, query, fetch_all)
+        }
+    };
     let mut roots = BTreeSet::new();
     let candidates: Vec<Candidate> = rows
         .into_iter()
@@ -183,13 +209,23 @@ pub async fn load_items(tx: &mut Tx<'_, '_>, set: Uuid) -> Result<Vec<Item>, Wri
     let Some(tenant) = tx.tenant().map(|t| t.as_uuid()) else {
         return Ok(Vec::new());
     };
-    let query = sqlx::query_scalar::<_, Value>(
-        "SELECT to_jsonb(d) FROM field_definition d WHERE d.tenant_id = $1 AND d.set_id = $2 \
+    let rows: Vec<Value> = match tx {
+        Tx::Tenant(tx) => sqlx::query_scalar("SELECT * FROM kn_defined_value_pinned_items($1, $2)")
+            .bind(tenant)
+            .bind(set)
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|e| WriteError::Internal(format!("defined values: {e}")))?,
+        _ => {
+            let query = sqlx::query_scalar::<_, Value>(
+                "SELECT to_jsonb(d) FROM field_definition d WHERE d.tenant_id = $1 AND d.set_id = $2 \
          ORDER BY d.item_order NULLS LAST, d.key",
-    )
-    .bind(tenant)
-    .bind(set);
-    let rows: Vec<Value> = run!(tx, query, fetch_all);
+            )
+            .bind(tenant)
+            .bind(set);
+            run!(tx, query, fetch_all)
+        }
+    };
     rows.iter()
         .map(|row| Item::from_record(&defined_sets::item_attributes(row)))
         .collect::<Result<Vec<_>, _>>()
@@ -200,11 +236,75 @@ fn uuid_of(value: &str) -> Option<Uuid> {
     Uuid::parse_str(value).ok()
 }
 
+/// The encrypted portion of the write, kept outside the record seen by hooks.
+pub(crate) struct EncryptedWrite<'a> {
+    pub(crate) values: &'a mut Protected,
+    pub(crate) keys: Option<&'a FieldKeys>,
+    pub(crate) record: Option<Uuid>,
+}
+
+async fn previous_value(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    field: &Field,
+    id: Uuid,
+    keys: Option<&FieldKeys>,
+) -> Result<Option<Plain>, WriteError> {
+    let Some(envelope) = crate::store::envelope(tx, collection, id, field).await? else {
+        return Ok(None);
+    };
+    let keys = keys.ok_or_else(|| WriteError::Internal("a protected write needs the field keys".into()))?;
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("a protected write needs a tenant".into()))?;
+    let slot = protection::slot(tenant.as_uuid(), collection, id, field)
+        .ok_or_else(|| WriteError::Internal("a protected defined value needs a slot".into()))?;
+    let unavailable = |_| WriteError::Unavailable {
+        code: "KEY_UNAVAILABLE",
+        detail: "The previous encrypted definition values could not be opened; nothing was written".to_owned(),
+        retry_after_secs: 5,
+    };
+    keys.ensure_envelope(Owner::Tenant(tenant.as_uuid()), &envelope)
+        .await
+        .map_err(unavailable)?;
+    keys.open(&slot, &envelope).map(Some).map_err(unavailable)
+}
+
+/// The candidate selected by the pipeline for one record and field during revalidation.
+#[derive(Debug)]
+pub struct Revalidation<'a> {
+    collection: &'a str,
+    field: &'a str,
+    record: Uuid,
+    candidate: std::sync::OnceLock<Uuid>,
+}
+
+impl<'a> Revalidation<'a> {
+    /// Observe one attempt, including the selection made before a validation refusal.
+    pub fn new(collection: &'a str, field: &'a str, record: Uuid) -> Self {
+        Self {
+            collection,
+            field,
+            record,
+            candidate: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// The resolved candidate, if the write reached resolution and a set applied.
+    pub fn candidate(&self) -> Option<Uuid> {
+        self.candidate.get().copied()
+    }
+
+    fn matches(&self, collection: &str, field: &str, record: Option<Uuid>) -> bool {
+        self.collection == collection && self.field == field && Some(self.record) == record
+    }
+}
+
 /// The stage: resolves, pins and judges every `DEFINED_VALUES` field `body` writes (and, on a
 /// change of selector input, every one that depends on it). `before` is the stored record of an
 /// update. Replaces each field's value in `body` with the stored form.
 #[allow(clippy::too_many_arguments)]
-pub async fn stage(
+pub(crate) async fn stage(
     registry: &core_model::SystemCollectionRegistry,
     settings: Option<&Settings>,
     tx: &mut Tx<'_, '_>,
@@ -213,6 +313,7 @@ pub async fn stage(
     before: Option<&Record>,
     body: &mut Record,
     now: jiff::Timestamp,
+    encrypted: EncryptedWrite<'_>,
 ) -> Result<(), WriteError> {
     let defined: Vec<&Field> = fields(collection).collect();
     if defined.is_empty() {
@@ -236,14 +337,34 @@ pub async fn stage(
                 )));
             }
         };
-        let stored_value = before.and_then(|b| b.get(&name)).filter(|v| !v.is_null());
-        let changed = request.is_revalidating()
+        let revalidation = request
+            .revalidation()
+            .filter(|target| target.matches(collection.name(), &name, encrypted.record));
+        let changed = revalidation.is_some()
             || match before {
                 None => true,
                 Some(b) => inputs_changed(&config, b, body),
             };
+        let (previous, supplied) = if field.spec.encrypted {
+            let supplied = encrypted.values.value(&name);
+            let previous = match encrypted.record {
+                Some(id) if changed || supplied.is_some_and(|value| !value.is_null()) => {
+                    previous_value(tx, collection, field, id, encrypted.keys).await?
+                }
+                _ => None,
+            };
+            (previous, supplied)
+        } else {
+            (None, body.get(&name))
+        };
+        let stored_value = if field.spec.encrypted {
+            previous.as_ref().map(core_protection::Plain::expose)
+        } else {
+            before.and_then(|record| record.get(&name))
+        }
+        .filter(|value| !value.is_null());
         // The value this write is judged on: the submitted one, else (a changed input) the stored.
-        let submitted = match body.get(&name) {
+        let submitted = match supplied {
             Some(v) => Some(v.clone()),
             None if changed && before.is_some() => stored_value.cloned(),
             None => None,
@@ -279,7 +400,11 @@ pub async fn stage(
         let pinned: Option<String> = stored_value
             .and_then(|v| defined::split(v))
             .and_then(|(s, _)| s.map(str::to_owned));
-        let set: Option<String> = if !changed && pinned.is_some() {
+        let history_pin = request.history_pin(collection.name(), encrypted.record, &name);
+        let repinned = history_pin.is_some_and(|set| pinned.as_deref() != Some(set));
+        let set: Option<String> = if let Some(set) = history_pin {
+            Some(set.to_owned())
+        } else if !changed && pinned.is_some() {
             pinned
         } else {
             let Some(field_id) = field.id else {
@@ -297,12 +422,20 @@ pub async fn stage(
                 selector.as_ref(),
                 &as_of(&config, &merged, now),
                 node,
+                true,
             )
             .await?
         };
+        let mut write = |value| {
+            if field.spec.encrypted {
+                encrypted.values.replace(name.clone(), value);
+            } else {
+                body.insert(name.clone(), value);
+            }
+        };
         let Some(set) = set else {
             if values.is_empty() && !field.required {
-                body.insert(name, Value::Null);
+                write(Value::Null);
             } else {
                 errors.push(FieldError::new(
                     &at(""),
@@ -313,7 +446,14 @@ pub async fn stage(
             continue;
         };
         if let Some(client) = &client_set
-            && client != &set
+            && collection
+                .prefixes
+                .stored_or_bare(defined_sets::SETS, client)
+                .ok()
+                // A version supplies the stored UUID. Only a historical write may accept it
+                // for a collection that serves typed IDs.
+                .or_else(|| history_pin.and_then(|_| uuid_of(client)))
+                .is_none_or(|id| id.to_string() != set)
         {
             errors.push(FieldError::new(
                 &at("set"),
@@ -323,7 +463,18 @@ pub async fn stage(
             continue;
         }
         let Some(set_id) = uuid_of(&set) else { continue };
+        if let Some(revalidation) = revalidation {
+            let _ = revalidation.candidate.set(set_id);
+        }
         let items = load_items(tx, set_id).await?;
+        if history_pin.is_some() && items.is_empty() {
+            errors.push(FieldError::new(
+                &at("set"),
+                defined::NO_SET,
+                "The historical definition set is unavailable",
+            ));
+            continue;
+        }
         // R26: a key the caller may not write refuses the whole write; a key they cannot read
         // is kept as stored.
         let refused = defined::forbidden_keys(&items, &values, &caller);
@@ -336,7 +487,7 @@ pub async fn stage(
                 )]),
             });
         }
-        let stored_values: Map<String, Value> = if changed {
+        let stored_values: Map<String, Value> = if changed || repinned {
             Map::new()
         } else {
             stored_value
@@ -344,7 +495,7 @@ pub async fn stage(
                 .map(|(_, v)| v.clone())
                 .unwrap_or_default()
         };
-        let submitted_values = if changed {
+        let submitted_values = if changed || repinned {
             values
         } else {
             defined::merge_back_unreadable(&items, &stored_values, &values, &caller)
@@ -358,7 +509,7 @@ pub async fn stage(
             before.is_none(),
         );
         if judged.errors.is_empty() {
-            body.insert(name, defined::join(Some(&set), judged.values));
+            write(defined::join(Some(&set), judged.values));
         } else {
             errors.extend(judged.errors);
         }

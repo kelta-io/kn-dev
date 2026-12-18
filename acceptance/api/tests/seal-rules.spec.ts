@@ -1,6 +1,6 @@
 /** P2.47 seal rule contract (specs/p2/47-seal-rules.md). */
 import { expect, test } from '@playwright/test';
-import { createUserCollection, deleteCollection, tenantA, uniqueName, type UserCollection } from '../support/collections';
+import { createUserCollection, deleteCollection, relationTo, targetOf, tenantA, uniqueName, type UserCollection } from '../support/collections';
 import { readAttributes } from '../support/field-types';
 import { createRecord, patchRecord, postRecord } from '../support/records';
 import { call, errorsOf, member, resourceOf, resourcesOf, type ApiResult, type Client } from '../support/tenancy';
@@ -25,6 +25,15 @@ function sealed(reply: ApiResult) {
   const [error] = errorsOf(reply).filter((e) => e.code === 'RECORD_SEALED');
   expect(error, JSON.stringify(reply.body)).toBeDefined();
   return error!;
+}
+
+async function auditDetails(request: Request, event: string, target: string, details: Record<string, string>) {
+  const path = `/api/audit-events?filter[eventType][eq]=${event}&filter[targetId][eq]=${encodeURIComponent(target)}`;
+  await expect.poll(async () => {
+    const result = await call(request, tenantA, 'GET', path);
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    return resourcesOf(result).map((row) => row.attributes.details);
+  }, { timeout: 15_000 }).toContainEqual(expect.objectContaining(details));
 }
 
 test.describe('P2.47 seal rules', forSlice('p2/47'), () => {
@@ -127,9 +136,7 @@ test.describe('P2.47 seal rules', forSlice('p2/47'), () => {
     const item = await createRecord(request, tenantA, collection.name, { status: 'ISSUED', amount: 1 });
     // The administrator's profile holds OVERRIDE_SEAL.
     expect((await patchRecord(request, tenantA, collection.name, item.id, { amount: 2 })).status).toBe(200);
-    const audit = await call(request, tenantA, 'GET', `/api/admin/audit-events?filter[eventType][eq]=record.seal-overridden&filter[targetId][eq]=${item.id}`);
-    expect(audit.status, JSON.stringify(audit.body)).toBe(200);
-    expect(JSON.stringify(audit.body)).toContain('"operation":"update"');
+    await auditDetails(request, 'record.seal-overridden', item.id, { operation: 'update' });
     // A rule with no overrideBy cannot be overridden by anyone.
     const final = await createRecord(request, tenantA, collection.name, { status: 'FINAL', amount: 1 });
     sealed(await patchRecord(request, tenantA, collection.name, final.id, { amount: 2 }));
@@ -150,12 +157,29 @@ test.describe('P2.47 seal rules', forSlice('p2/47'), () => {
     sealed(reply);
   });
 
+  test('a sealed child rolls back the parent cascade', async ({ request }) => {
+    const children = await createUserCollection(request, tenantA, [
+      { name: 'parent', type: 'MASTER_DETAIL', relationships: targetOf(collection.id) },
+    ], { name: uniqueName('acc_p247_child') }, ACCESS);
+    try {
+      await addSeal(request, children, { name: 'keep', condition: 'true', operations: ['delete'] });
+      const parent = await createRecord(request, tenantA, collection.name, { status: 'open' });
+      const added = await postRecord(request, tenantA, children.name, {}, { parent: relationTo(collection.name, parent.id) });
+      expect(added.status, JSON.stringify(added.body)).toBe(201);
+      const child = resourceOf(added);
+
+      sealed(await call(request, tenantA, 'DELETE', `/api/${collection.name}/${parent.id}`));
+      expect((await call(request, tenantA, 'GET', `/api/${collection.name}/${parent.id}`)).status).toBe(200);
+      expect((await call(request, tenantA, 'GET', `/api/${children.name}/${child.id}`)).status).toBe(200);
+    } finally {
+      await deleteCollection(request, tenantA, children);
+    }
+  });
+
   test('changing a rule is audited as a seal-rule change', async ({ request }) => {
     const id = await addSeal(request, collection, { name: 'issued', condition: "status = 'ISSUED'" });
     const relaxed = await call(request, tenantA, 'PATCH', `/api/seal-rules/${id}`, { data: { type: 'seal-rules', id, attributes: { allowedFields: ['note'] } } });
     expect(relaxed.status, JSON.stringify(relaxed.body)).toBe(200);
-    const audit = await call(request, tenantA, 'GET', `/api/admin/audit-events?filter[eventType][eq]=seal-rule.changed&filter[targetId][eq]=${id}`);
-    expect(audit.status, JSON.stringify(audit.body)).toBe(200);
-    expect(JSON.stringify(audit.body)).toContain('"change":"updated"');
+    await auditDetails(request, 'seal-rule.changed', id, { change: 'updated' });
   });
 });

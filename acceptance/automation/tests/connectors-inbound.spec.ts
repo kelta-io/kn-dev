@@ -15,6 +15,7 @@ import { admin, call, resourcesOf, show, uniqueName } from '../support/api';
 import {
   CALLBACK_BASE,
   awaitRequest,
+  connectorCaller,
   connectorTool,
   createConnector,
   createVendor,
@@ -23,6 +24,7 @@ import {
   hasVendor,
   inboundFor,
   keyFor,
+  retireConnectorCaller,
   runTool,
   signDelivery,
   vendorReset,
@@ -65,16 +67,18 @@ test.describe('P10.16 connector events', forSlice('p10/16'), () => {
 });
 
 test.describe('P10.16 connector events against the vendor stand-in', forSlice('p10/16'), () => {
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: 'default' });
   test.skip(!hasVendor, 'VENDOR_STAND_IN_ADMIN is not set (compose/overlays/connectors.yaml)');
 
   let vendor: Vendor | null = null;
+  let caller: Awaited<ReturnType<typeof connectorCaller>>;
   const connectors: string[] = [];
   const credentials: string[] = [];
 
   test.beforeAll(async ({ playwright }) => {
     const context = await playwright.request.newContext();
     vendor = await createVendor(context, admin);
+    caller = await connectorCaller(context, admin);
     await context.dispose();
   });
 
@@ -83,6 +87,7 @@ test.describe('P10.16 connector events against the vendor stand-in', forSlice('p
     for (const id of connectors) await deleteConnector(context, admin, id);
     for (const id of credentials) await deleteCredential(context, admin, id);
     await dropVendor(context, admin, vendor);
+    await retireConnectorCaller(context, admin, caller ?? null);
     await context.dispose();
   });
 
@@ -123,7 +128,7 @@ test.describe('P10.16 connector events against the vendor stand-in', forSlice('p
   };
 
   const pending = async (request: APIRequestContext, name: string) => {
-    const run = await runTool(request, admin, connectorTool(name, 'accept'), { body: {} });
+    const run = await runTool(request, admin, caller, connectorTool(name, 'accept'), { body: {} });
     expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
     const row = await awaitRequest(request, admin, name, () => true);
     expect(row.attributes.status).toBe('PENDING');
@@ -213,7 +218,7 @@ test.describe('P10.16 connector events against the vendor stand-in', forSlice('p
       signedPayload: 'timestamp.body',
       eventId: 'from-stand-in',
     };
-    const run = await runTool(request, admin, connectorTool(name, 'accept'), { body: { callback } });
+    const run = await runTool(request, admin, caller, connectorTool(name, 'accept'), { body: { callback } });
     expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
     const done = await awaitRequest(request, admin, name, (r) => r.attributes.status === 'SUCCEEDED');
     expect(done.attributes.status).toBe('SUCCEEDED');

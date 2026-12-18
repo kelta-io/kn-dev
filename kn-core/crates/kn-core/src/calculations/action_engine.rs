@@ -53,7 +53,7 @@ impl Engines for ActionEngines {
         &'a self,
         tenant: TenantId,
         engine: &'a Value,
-        recorded: Option<&'a str>,
+        recorded: Option<&'a Value>,
     ) -> BoxFuture<'a, Option<Arc<dyn Engine>>> {
         Box::pin(async move {
             if engine.get("type").and_then(Value::as_str) != Some("action") {
@@ -65,7 +65,11 @@ impl Engines for ActionEngines {
             let host = self.host.0.get()?.clone();
             let scope = self.tenants.get(tenant)?.scope();
             let described = pure_action::describe(&host, &scope, &module, &key).await?;
-            if recorded.is_some_and(|digest| digest != described.digest) {
+            if recorded
+                .and_then(|record| record.get("digest"))
+                .and_then(Value::as_str)
+                .is_some_and(|digest| digest != described.digest)
+            {
                 return None;
             }
             Some(Arc::new(ActionEngine {

@@ -62,7 +62,10 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
             | "notification-preferences"
             | "notifications"
             | "period-schedules" => ("root-write", None),
+            // Kn-dev spec p10/17 R43: both analytics catalogs inherit the applied node scope.
             "org-assignments"
+            | "analytics-columns"
+            | "analytics-schema-changes"
             | "approval-assignments"
             | "approval-requests"
             | "bulk-job-results"

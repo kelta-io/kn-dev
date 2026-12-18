@@ -10,6 +10,7 @@ import { kn } from '../support/cli';
 import { describeCollection, fieldKey } from '../support/fixtures';
 import { exportTree, MANIFEST, plan, planOf, type TreeFile } from '../support/tree';
 import { forSlice } from '../support/slices';
+import { withCollectionPrefix } from '../../support/wire';
 
 test.describe('bundles', forSlice('p2/36'), () => {
   test('the server takes files, not an archive', async ({ request }) => {
@@ -98,6 +99,65 @@ test.describe('bundles', forSlice('p2/36'), () => {
     expect((await install(request, files, bundle)).status).toBe(201);
     await install(request, files, bundle);
     expect(await rows(request, name)).toHaveLength(1);
+  });
+
+  test('a bundle publishes definition seeds after their items and applies them only once', async ({ request }) => {
+    const name = uniqueName();
+    const made = await withCollectionPrefix(name, (idPrefix) => call(request, 'POST', '/api/collections', {
+      data: { type: 'collections', attributes: { name, displayName: name, idPrefix } },
+    }));
+    expect(made.status, show(made)).toBe(201);
+    const owner = String((made.body.data as { id: string }).id);
+    const selector = await call(request, 'POST', '/api/fields', {
+      data: {
+        type: 'fields',
+        attributes: { name: 'country', displayName: 'Country', fieldType: 'STRING' },
+        relationships: { collectionId: { data: { type: 'collections', id: owner } } },
+      },
+    });
+    expect(selector.status, show(selector)).toBe(201);
+    const field = await call(request, 'POST', '/api/fields', {
+      data: {
+        type: 'fields',
+        attributes: { name: 'details', displayName: 'Details', fieldType: 'DEFINED_VALUES', fieldTypeConfig: { select: { country: 'country' } } },
+        relationships: { collectionId: { data: { type: 'collections', id: owner } } },
+      },
+    });
+    expect(field.status, show(field)).toBe(201);
+    const fieldId = (field.body.data as { id: string }).id;
+    const version: SeedRecord = {
+      ...seed('field-definition-sets', 'definition-v1', { status: 'published', effectiveFrom: '2021-01-01', selector: {} }),
+      relationships: { field: { collection: 'fields', key: fieldKey(name, 'details') } },
+    };
+    const item: SeedRecord = {
+      ...seed('field-definitions', 'definition-v1-code', { key: 'code', label: 'Code', itemType: 'STRING', required: true }),
+      relationships: { set: { collection: version.collection, key: version.key } },
+    };
+    const files = await sealedTree(request, uniqueName());
+    const bundle = bundleOf(manifest(name.replaceAll('_', '-'), '1.0.0'), [version, item]);
+    const result = await install(request, files, bundle);
+    expect(result.status, show(result)).toBe(201);
+    const sets = () => call(request, 'GET', `/api/field-definition-sets?filter[field][eq]=${fieldId}`);
+    const published = await sets();
+    expect(published.status, show(published)).toBe(200);
+    expect(published.body.data).toMatchObject([{ attributes: { status: 'published', version: 1 } }]);
+    const again = planOf(await planBundle(request, files, bundle));
+    expect(again.steps).toEqual([]);
+    const replay = await install(request, files, bundle);
+    expect(replay.status, show(replay)).toBe(200);
+    expect(replay.body.meta).toMatchObject({ outcome: 'no-changes' });
+    expect((await sets()).body.data).toMatchObject(published.body.data as object[]);
+
+    const empty = bundleOf(manifest(`${name.replaceAll('_', '-')}-empty`, '1.0.0'), [
+      { ...version, key: 'empty-version', attributes: { ...version.attributes, effectiveFrom: '2000-01-01' } },
+    ]);
+    const emptyFiles = await sealedTree(request, uniqueName());
+    const rejected = await install(request, emptyFiles, empty);
+    expect(rejected.status, show(rejected)).toBe(201);
+    expect(rejected.body.meta, show(rejected)).toMatchObject({
+      outcome: 'seed-failed', error: { code: 'definedSetEmpty' },
+    });
+    expect((await sets()).body.data).toHaveLength(1);
   });
 
   test('a deleted seed record is not recreated', async ({ request }) => {

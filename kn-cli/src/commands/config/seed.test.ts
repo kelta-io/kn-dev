@@ -43,8 +43,8 @@ describe('kelta config seed pull (kn-dev spec p10/11 R8)', () => {
   it('writes a published set and its items as seed files, relationships by seed key; drafts are left out', () => {
     const files = seedFiles([SET, DRAFT], [ITEM], new Map([['f1', 'workers.details']]));
     expect(files.map((f) => f.file)).toEqual([
-      'seed/field-definition-sets/workers-details-ab12-v2.json',
-      'seed/field-definitions/workers-details-ab12-v2-tax_id.json',
+      'seed/field-definition-sets/k~workers-details-ab12-v2.json',
+      'seed/field-definitions/k~workers-details-ab12-v2-tax_id.json',
     ]);
     expect(files[0]?.content).toEqual({
       key: 'workers-details-ab12-v2',
@@ -79,9 +79,9 @@ describe('kelta config seed pull (kn-dev spec p10/11 R8)', () => {
     const out = mkdtempSync(path.join(tmpdir(), 'kn-cli-seed-'));
     expect(await cli(rt, ['config', 'seed', 'pull', 'field-definition-sets', '--out', out])).toBe(0);
     expect(sent(rt).every((line) => line.startsWith('GET '))).toBe(true);
-    const file = path.join(out, 'seed/field-definition-sets/workers-details-ab12-v2.json');
+    const file = path.join(out, 'seed/field-definition-sets/k~workers-details-ab12-v2.json');
     expect(JSON.parse(readFileSync(file, 'utf8')).key).toBe('workers-details-ab12-v2');
-    expect(existsSync(path.join(out, 'seed/field-definitions/workers-details-ab12-v2-tax_id.json'))).toBe(true);
+    expect(existsSync(path.join(out, 'seed/field-definitions/k~workers-details-ab12-v2-tax_id.json'))).toBe(true);
     expect(await cli(rt, ['config', 'seed', 'pull', 'field-definition-sets', '--out', out])).not.toBe(0);
     expect(rt.captured.err).toContain('FILE_EXISTS');
     expect(await cli(rt, ['config', 'seed', 'pull', 'accounts', '--out', out])).toBe(2);

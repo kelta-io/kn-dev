@@ -4,6 +4,7 @@
  */
 
 import type { ComponentDescriptor } from '@kn/sdk';
+import { analyticsGrantsDescriptor } from './analytics.ts';
 import { authMethodsMfaRuleDescriptor } from './auth-methods-mfa-rule.ts';
 import {
   builderCanvasDescriptor,
@@ -148,6 +149,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   // Spec p3/05: the vault's pages.
   credentialsTestDescriptor,
   connectorTestDescriptor,
+  analyticsGrantsDescriptor,
   platformCredentialsDescriptor,
   credentialEditorDescriptor,
   // Spec p3/15: the git page.

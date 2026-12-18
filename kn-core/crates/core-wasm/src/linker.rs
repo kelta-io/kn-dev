@@ -21,10 +21,11 @@ use crate::state::{SharedLogs, State, with_logs};
 use crate::types::{Failure, Level, ReadError};
 
 /// The interfaces the linker links, without their versions, in link order.
-pub(crate) const LINKED: [&str; 23] = [
+pub(crate) const LINKED: [&str; 24] = [
     "kn:extension/types",
     "kn:extension/log",
     "kn:extension/records",
+    "kn:extension/write-context",
     "wasi:io/error",
     "wasi:io/poll",
     "wasi:io/streams",
@@ -374,6 +375,11 @@ fn link(l: &mut Linker<State>, interface: &str) -> wasmtime::Result<()> {
             records.func_wrap_async("get", |ctx, params| Box::new(records_get(ctx, params)))?;
             records.func_wrap_async("find", |ctx, params| Box::new(records_find(ctx, params)))?;
         }
+        "kn:extension/write-context" => l
+            .instance("kn:extension/write-context@1.0.0")?
+            .func_wrap("dry-run", |ctx: StoreContextMut<'_, State>, (): ()| {
+                Ok((ctx.data().dry_run,))
+            })?,
         "wasi:io/error" => io::error::add_to_linker::<State, HasIo>(l, |s| &mut s.table)?,
         "wasi:io/poll" => io::poll::add_to_linker::<State, HasIo>(l, |s| &mut s.table)?,
         "wasi:io/streams" => io::streams::add_to_linker::<State, HasIo>(l, |s| &mut s.table)?,

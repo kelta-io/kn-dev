@@ -1145,6 +1145,10 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                     bulk_jobs::BATCH_KIND,
                     bulk_jobs::batch::BatchHandler::new(records.clone(), core_jobs::engine::queue()),
                 ),
+                (
+                    defined_fields::revalidate::KIND,
+                    Arc::new(defined_fields::revalidate::Revalidate(records.clone())),
+                ),
                 // Kn-dev spec p10/06 R15-R18: a calculation run's plan and its chunks.
                 (
                     calculations::PLAN_KIND,

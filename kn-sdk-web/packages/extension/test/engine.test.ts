@@ -21,14 +21,14 @@ describe('the pinned engine', { timeout: 120_000 }, () => {
   });
 
   it('refuses a file with another digest', () => {
-    expect(() => engineBytes(engineFile('SOURCE.md'))).toThrow(/not the pinned 779d4b46/);
+    expect(() => engineBytes(engineFile('SOURCE.md'))).toThrow(`not the pinned ${ENGINE.sha256}`);
     expect(engineBytes().length).toBeGreaterThan(1 << 20);
   });
 
   it('gives a fresh instance per call, with the exports of kn:extension/javascript', async () => {
     const engine = await loadEngine();
     expect(await loadEngine()).toBe(engine);
-    const host = { log: () => {}, get: () => undefined, find: () => [] };
+    const host = { dryRun: () => false, log: () => {}, get: () => undefined, find: () => [] };
     const [first, second] = [await engine.instantiate(host), await engine.instantiate(host)];
     expect(first).not.toBe(second);
     const source = 'globalThis.calls = (globalThis.calls ?? 0) + 1; export const validate = () => [];';

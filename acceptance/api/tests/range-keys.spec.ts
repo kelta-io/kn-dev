@@ -12,6 +12,7 @@ import {
   createUserCollection,
   deleteCollection,
   errorAtPointer,
+  errorsOf,
   postRecord,
   show,
   tenantA,
@@ -76,21 +77,25 @@ test.describe('P2.48 range keys', forSlice('p2/48'), () => {
     const owner = await collection(request);
     expect((await collectionRow(request, tenantA, owner.id)).attributes.rangeKeys).toEqual([]);
     await setKeys(request, owner, [dates]);
-    expect((await collectionRow(request, tenantA, owner.id)).attributes.rangeKeys).toEqual([{ ...dates, scope: 'node' }]);
+    expect((await collectionRow(request, tenantA, owner.id)).attributes.rangeKeys).toEqual([dates]);
 
     const unknown = await patchCollection(request, tenantA, owner.id, { rangeKeys: [{ key: ['nope'], from: 'startsOn', to: 'endsOn' }] });
     expect(unknown.status, show(unknown)).toBe(400);
     const mixed = await patchCollection(request, tenantA, owner.id, { rangeKeys: [{ key: ['plan'], from: 'startsOn', to: 'endsAt' }] });
     expect(errorAtPointer(mixed, '/data/attributes/rangeKeys/0', 'rangeKeyType').code).toBe('rangeKeyType');
     const optionalFrom = await patchCollection(request, tenantA, owner.id, { rangeKeys: [{ key: ['plan'], from: 'optional', to: 'endsOn' }] });
-    expect(errorAtPointer(optionalFrom, '/data/attributes/rangeKeys/0', 'rangeKeyFromRequired').code).toBe('rangeKeyFromRequired');
+    expect(errorAtPointer(optionalFrom, '/data/attributes/rangeKeys/0/from', 'rangeKeyFromRequired').code).toBe('rangeKeyFromRequired');
     const repeated = await patchCollection(request, tenantA, owner.id, { rangeKeys: [dates, dates] });
     expect(repeated.status, show(repeated)).toBe(400);
+    const keys = [['plan'], ['startsAt'], ['endsAt'], ['plan', 'startsAt'], ['plan', 'endsAt']];
     const tooMany = await patchCollection(request, tenantA, owner.id, {
-      rangeKeys: [1, 2, 3, 4, 5].map((n) => ({ key: [`plan`], from: 'startsOn', to: 'endsOn', scope: n % 2 ? 'node' : 'tenant', extra: n })),
+      rangeKeys: keys.map((key) => ({ ...dates, key })),
     });
     expect(tooMany.status, show(tooMany)).toBe(400);
-    expect((await collectionRow(request, tenantA, owner.id)).attributes.rangeKeys).toEqual([{ ...dates, scope: 'node' }]);
+    expect(errorsOf(tooMany)).toContainEqual(expect.objectContaining({
+      source: { pointer: '/data/attributes/rangeKeys' }, meta: expect.objectContaining({ limit: 4 }),
+    }));
+    expect((await collectionRow(request, tenantA, owner.id)).attributes.rangeKeys).toEqual([dates]);
 
     const users = await call(request, tenantA, 'GET', '/api/collections?filter[name][eq]=users');
     const id = String((users.body.data as { id: string }[])[0].id);
@@ -106,6 +111,25 @@ test.describe('P2.48 range keys', forSlice('p2/48'), () => {
     await setKeys(request, owner, []);
     const deleted = await call(request, tenantA, 'DELETE', `/api/fields/${owner.fieldIds.endsOn}?confirmDestructive=true`);
     expect(deleted.status, show(deleted)).toBe(204);
+  });
+
+  test('a range start stays required until its key is removed', async ({ request }) => {
+    const owner = await collection(request);
+    await setKeys(request, owner, [dates]);
+    const id = owner.fieldIds.startsOn;
+    const change = { data: { type: 'fields', id, attributes: { required: false } } };
+    const refused = await call(request, tenantA, 'PATCH', `/api/fields/${id}`, change);
+    expect(errorAtPointer(refused, '/data/attributes/required', 'rangeKeyFromRequired').code)
+      .toBe('rangeKeyFromRequired');
+
+    const current = await call(request, tenantA, 'GET', `/api/fields/${id}`);
+    expect(current.status, show(current)).toBe(200);
+    expect((current.body.data as { attributes: { required: boolean } }).attributes.required).toBe(true);
+
+    await setKeys(request, owner, []);
+    const allowed = await call(request, tenantA, 'PATCH', `/api/fields/${id}`, change);
+    expect(allowed.status, show(allowed)).toBe(200);
+    expect((allowed.body.data as { attributes: { required: boolean } }).attributes.required).toBe(false);
   });
 
   test('adjacent dates do not overlap, a shared end date does (DATE); half-open (DATETIME)', async ({ request }) => {
@@ -151,15 +175,13 @@ test.describe('P2.48 range keys', forSlice('p2/48'), () => {
     await write(request, owner, row, 201);
   });
 
-  test('node scope allows the same period in two nodes, tenant scope refuses', async ({ request }) => {
+  test('a tenant-scoped key rejects repeated periods', async ({ request }) => {
     const owner = await collection(request, { treeScope: 'node' });
     await setKeys(request, owner, [{ ...dates, scope: 'tenant' }]);
     const row = { plan: 'p', startsOn: '2026-01-01', endsOn: '2026-12-31', startsAt: '2026-01-01T00:00:00Z' };
     await write(request, owner, row, 201);
     const refused = await postRecord(request, tenantA, owner.name, row);
     expect(errorsWith(refused, 409)[0].code).toBe('RANGE_OVERLAP');
-    // Two nodes of one tenant are covered by the org-tree suite's placement cases; a node-scope key
-    // keeps the node in front of the key, shown here by the stored scope.
     await setKeys(request, owner, [{ ...dates, scope: 'node' }]);
     expect((await collectionRow(request, tenantA, owner.id)).attributes.rangeKeys).toEqual([{ ...dates, scope: 'node' }]);
   });

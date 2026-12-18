@@ -125,6 +125,24 @@
       "pattern": "table"
     },
     "events": [],
+    "key": "kn.analytics-grants",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web"
+    ],
+    "slots": [],
+    "surface": "authoring",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "pattern": "table"
+    },
+    "events": [],
     "key": "kn.audit-column",
     "props": {
       "additionalProperties": false,

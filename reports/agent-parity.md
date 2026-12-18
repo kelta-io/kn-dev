@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-392 operations, 116 system collections.
+393 operations, 118 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 101 |
-| never (refused) | 84 |
+| never (refused) | 85 |
 | never (platform) | 54 |
 | tool plan | 35 |
 | never (caller-credential) | 30 |
@@ -232,6 +232,7 @@ tool serves it.
 | Method | Path | Operation | Agent path | Toolset | Detail |
 |---|---|---|---|---|---|
 | POST | `/api/defined-value-revalidations` | createDefinedValueRevalidation | never (refused) |  | Kn-dev spec p10/11 R39: it rewrites many records' pins, so a person starts it. |
+| GET | `/api/defined-value-revalidations/{id}` | getDefinedValueRevalidation | never (refused) |  | The requesting user reads revalidation results. |
 | POST | `/api/field-definition-sets/{id}/_publish` | publishFieldDefinitionSet | never (refused) |  | Kn-dev spec p10/11 R6: a published set changes what every record of a field is judged by, so a person publishes it. |
 | GET | `/api/{collection}/_defined-fields/{field}` | resolveDefinedFields | tool read |  |  |
 
@@ -791,6 +792,8 @@ User collections are not listed: an agent reads and writes them directly, as the
 | Collection | Kind | Read | Write | Reason | Detail |
 |---|---|---|---|---|---|
 | activity-sources (read-only) | config | yes | never | platform | A catalog the core package and the module host seed; no tenant caller writes it. |
+| analytics-columns (read-only) | log | no | never | refused | This catalog serves the tenant analytics setup views (p10/17 R43). |
+| analytics-schema-changes (read-only) | log | no | never | refused | This catalog serves the tenant analytics setup views (p10/17 R43). |
 | analytics-schemas | config | yes | plan |  | A declaration decides which columns leave the platform: an agent drafts plans a person approves (kn-dev spec p10/17 R26). |
 | apis | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | approval-assignments | log | yes | direct |  | An approver's decision, as the caller (the assignee). |

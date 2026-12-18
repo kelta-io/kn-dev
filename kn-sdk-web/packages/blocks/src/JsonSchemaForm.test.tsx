@@ -441,7 +441,9 @@ it('x-kn-icon draws the picker', async () => {
   expect(trigger).toHaveTextContent('house');
   expect(screen.getByLabelText('Plain').tagName).toBe('INPUT');
   await user.click(trigger);
-  await user.type(await screen.findByTestId('kn-icon-picker-search'), 'rocket');
+  // The search renders before the lazy icon list loads.
+  await screen.findByTestId('kn-icon-picker-grid', {}, { timeout: 4000 });
+  await user.type(screen.getByTestId('kn-icon-picker-search'), 'rocket');
   await user.click(await screen.findByRole('button', { name: 'rocket' }));
   expect(onValue).toHaveBeenLastCalledWith({ icon: 'rocket' });
   await user.click(screen.getByTestId('kn-icon-picker-clear'));

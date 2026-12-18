@@ -128,6 +128,18 @@ case also needs `UI_MEMBER_*` and `MEMBER_TOKEN`, one user, with a read grant fr
 helper), kn-observability's packaged pages, and tenant views of `kn.data-table` over a fixture
 module's route and of `kn.html-document`.
 
+## Phase 10 fixtures
+
+`atomic-dry-run-hook.spec.ts` installs its own hook through the module fixture. A native local
+stack can use `MODULE_FIXTURE_ORIGIN=https://localhost:<port>` with the core's localhost test CA
+and an exact localhost egress allow entry for that port.
+
+`calculation-upgrade.spec.ts` requires the disposable fixture described in
+[automation](../automation/README.md). Set `CALC_ACCEPTANCE_MODULE_ID` to the installed module
+at version 1.0.0 and `CALC_ACCEPTANCE_COMPONENT_PATH` to the component file it serves. The
+calculator capability must be named `statement`. The test upgrades that install to 2.0.0,
+then replays a run made with version 1.0.0. Start with a fresh fixture for each run.
+
 ## The module fixture
 
 [`support/module-fixture.mjs`](support/module-fixture.mjs) is a small HTTPS server in the Playwright

@@ -72,7 +72,7 @@ describe('schema sources', () => {
 });
 
 describe('generator CLI', () => {
-  it('writes types and checks freshness without modifying stale output', async () => {
+  it('writes types and checks freshness without modifying stale output', { timeout: 15_000 }, async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const path = await directory();

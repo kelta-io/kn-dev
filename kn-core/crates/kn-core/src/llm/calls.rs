@@ -6,8 +6,8 @@ use core_api::RecordsState;
 use core_authz::RecordGate;
 use core_metadata::store::{Record, Tx};
 use core_metadata::{PlatformWriter, Request, WriteError};
-use kn_db::{Db, NodeBinding, TenantScope};
-use kn_outbox::Outbox;
+use kn_db::{Db, NodeBinding, TenantScope, TenantTx};
+use kn_outbox::{Outbox, PendingReceipt};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -20,8 +20,8 @@ pub const LLM_RECORDINGS: &str = "llm-recordings";
 #[derive(Clone)]
 pub struct Calls {
     db: Db,
-    records: RecordsState<RecordGate>,
-    outbox: Outbox,
+    pub(super) records: RecordsState<RecordGate>,
+    pub(super) outbox: Outbox,
     emitter: core_outbox::Emitter,
 }
 
@@ -116,23 +116,35 @@ impl Calls {
         id: Uuid,
         facts: Map<String, Value>,
     ) -> Result<(), String> {
+        let mut tx = self.db.begin_tenant(tenant, binding).await.map_err(|e| e.to_string())?;
+        let pending = self.settle_in(&mut tx, who, id, facts).await?;
+        self.outbox.commit(tx, pending).await.map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub(super) async fn settle_in(
+        &self,
+        tx: &mut TenantTx<'_>,
+        who: &Identity,
+        id: Uuid,
+        facts: Map<String, Value>,
+    ) -> Result<Vec<PendingReceipt>, String> {
         let collection = self.collection(LLM_CALLS).await?;
         let mut body: Record = facts;
         body.insert("finishedAt".into(), json!(jiff::Timestamp::now().to_string()));
-        let mut tx = self.db.begin_tenant(tenant, binding).await.map_err(|e| e.to_string())?;
         let correlation = who.call_id.to_string();
         let request = Request::platform(PlatformWriter::LLM_CALLS, Some(&correlation), None);
         let written = self
             .records
             .engine()
             .pipeline()
-            .update(&mut Tx::Tenant(&mut tx), &request, &collection, id, body)
+            .update(&mut Tx::Tenant(tx), &request, &collection, id, body)
             .await
             .map_err(write_failed)?;
         let mut pending = written.pending;
         // R21: the audit event of a finished call, in the settling transaction.
         if let Some(status) = written.record.get("status").and_then(Value::as_str)
-            && status != "STARTED"
+            && !matches!(status, "STARTED" | "PENDING_REVIEW")
             && let Some(queue) = self.emitter.audit()
         {
             let mut details = Map::new();
@@ -167,14 +179,9 @@ impl Calls {
                 .details(&Value::Object(details))
                 .build()
                 .map_err(|e| e.to_string())?;
-            pending.push(
-                kn_audit::enqueue(queue, &mut tx, event)
-                    .await
-                    .map_err(|e| e.to_string())?,
-            );
+            pending.push(kn_audit::enqueue(queue, tx, event).await.map_err(|e| e.to_string())?);
         }
-        self.outbox.commit(tx, pending).await.map_err(|e| e.to_string())?;
-        Ok(())
+        Ok(pending)
     }
 
     /// Stores a recording (R31) in record mode, unless one of that hash exists.

@@ -1,0 +1,76 @@
+{
+  "name": "analytics-columns",
+  "displayName": "Analytics columns",
+  "description": "The published column contracts of analytics declarations (p10/17 R19 and R43).",
+  "table": "analytics_column_catalog",
+  "idPrefix": "anc",
+  "kind": "log",
+  "readOnly": true,
+  "readPermission": [
+    "VIEW_ANALYTICS"
+  ],
+  "treeScope": "node",
+  "treeReads": "down",
+  "agent": {
+    "read": false,
+    "write": "never",
+    "reason": "refused",
+    "detail": "This catalog serves the tenant analytics setup views (p10/17 R43)."
+  },
+  "fields": [
+    {
+      "name": "orgNode",
+      "column": "org_node_id",
+      "type": "LOOKUP",
+      "reference": {
+        "collection": "org-nodes",
+        "relationshipName": "Org Node"
+      }
+    },
+    {
+      "name": "declaration",
+      "type": "STRING",
+      "column": "declaration"
+    },
+    {
+      "name": "version",
+      "type": "INTEGER",
+      "column": "version"
+    },
+    {
+      "name": "viewName",
+      "type": "STRING",
+      "column": "view_name"
+    },
+    {
+      "name": "columnName",
+      "type": "STRING",
+      "column": "column_name"
+    },
+    {
+      "name": "ordinal",
+      "type": "INTEGER",
+      "column": "ordinal"
+    },
+    {
+      "name": "dataType",
+      "type": "STRING",
+      "column": "data_type"
+    },
+    {
+      "name": "classification",
+      "type": "STRING",
+      "column": "classification"
+    },
+    {
+      "name": "redaction",
+      "type": "STRING",
+      "column": "redaction"
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "column": "description"
+    }
+  ]
+}

@@ -406,7 +406,13 @@ impl<'a> Projection<'a> {
         } else {
             record
         };
-        let opened = self.open(record, sealed, fields.as_ref(), &allowed, &formula_allowed)?;
+        let mut opened = self.open(record, sealed, fields.as_ref(), &allowed, &formula_allowed)?;
+        for (field, value) in &mut opened.values {
+            scope.omit_denied_value(field, value);
+        }
+        if let Some(input) = opened.input.as_mut() {
+            scope.omit_denied(input);
+        }
         let unavailable = self.unavailable(&opened.failed, fields.as_ref(), &allowed);
         let protected = self.unavailable(&opened.withheld, fields.as_ref(), &allowed);
         // A failed open is a denied input: its formula is suppressed, never computed (R3); so is

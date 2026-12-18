@@ -419,7 +419,7 @@ impl Fixture {
         self.flow(&format!("{name}-flow"), call(&tool, parameters, task)).await
     }
 
-    async fn admin_sql(&self, sql: &'static str) {
+    pub(super) async fn admin_sql(&self, sql: &'static str) {
         let mut admin = self.h.tdb.admin().await;
         sqlx::query(sql).execute(&mut admin).await.unwrap();
     }
@@ -434,7 +434,7 @@ impl Fixture {
     }
 
     /// Makes the run's pending step job due now (not its deadline job).
-    async fn due_now(&self, run: &str) {
+    pub(super) async fn due_now(&self, run: &str) {
         let mut admin = self.h.tdb.admin().await;
         sqlx::query(
             "UPDATE job_queue SET run_at = now() WHERE payload->>'runId' = $1 AND payload ? 'token' AND lease IS NULL",
@@ -446,7 +446,7 @@ impl Fixture {
     }
 
     /// The `attempts` of the run's pending step jobs (not its deadline job).
-    async fn job_attempts(&self, run: &str) -> Vec<i32> {
+    pub(super) async fn job_attempts(&self, run: &str) -> Vec<i32> {
         let mut admin = self.h.tdb.admin().await;
         sqlx::query_scalar("SELECT attempts FROM job_queue WHERE payload->>'runId' = $1 AND payload ? 'token'")
             .bind(run)
@@ -456,7 +456,7 @@ impl Fixture {
     }
 
     /// Waits until the run was deferred at least once.
-    async fn deferred(&self, run: &str) {
+    pub(super) async fn deferred(&self, run: &str) {
         for _ in 0..200 {
             if self.deferrals(run).await > 0 {
                 return;
