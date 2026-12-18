@@ -1205,6 +1205,8 @@ mod tests {
             .flat_map(|t| dml.iter().map(|p| ((*t).to_owned(), (*p).to_owned())))
             // Kn-dev spec p4/05 C17: the module dead-letter view is read-only.
             .chain([("tenant_module_dead_letter".to_owned(), "SELECT".to_owned())])
+            // Kn-dev spec p10/17 R43: the applied analytics column catalog is read-only.
+            .chain([("analytics_column_catalog".to_owned(), "SELECT".to_owned())])
             // Kn-dev spec p10/19 R28: the audit tables are append-only by privilege; the two sealing
             // columns' `UPDATE` is a column privilege, which this table-level list does not show.
             .chain(
