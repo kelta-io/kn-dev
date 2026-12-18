@@ -82324,14 +82324,15 @@
           }
         },
         {
-          "description": "The name of the tenant credential of type api-key, basic-auth or bearer-token every call carries; its baseUrl must equal this item's (credentialBindingMismatch). A credential an API names cannot be deleted. Empty: calls carry none.",
+          "description": "The tenant credential the API carries. The credential's baseUrl (apiBaseUrl for an OAuth 2.0 connector credential) must equal the API's baseUrl. A credential an API names cannot be deleted.",
           "name": "credential",
           "reference": {
             "collection": "credentials",
             "credentialTypes": [
               "api-key",
               "basic-auth",
-              "bearer-token"
+              "bearer-token",
+              "oauth2-client-credentials"
             ]
           },
           "type": "STRING",

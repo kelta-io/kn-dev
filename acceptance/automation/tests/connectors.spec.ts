@@ -34,7 +34,8 @@ import { toolRow } from '../support/apis';
 import { forSlice } from '../support/slices';
 
 const module = (name: string, extra: Record<string, unknown> = {}) => ({
-  name,
+  name: name.replace(/_/g, '-'),
+  displayName: 'Acceptance connector',
   kind: 'module',
   module: 'conformance-stub',
   port: 'conformance-stub.connector',
@@ -64,7 +65,8 @@ test.describe('P10.16 connectors', forSlice('p10/16'), () => {
     );
     // An api-backed connector over a missing API cannot be saved enabled.
     const enabled = await create(request, admin, '/api/connectors', 'connectors', {
-      name: uniqueName('c'),
+      name: uniqueName('c').replace(/_/g, '-'),
+      displayName: 'Incomplete connector',
       kind: 'api',
       api: 'no-such-api',
       enabled: true,
@@ -73,16 +75,19 @@ test.describe('P10.16 connectors', forSlice('p10/16'), () => {
     if (made.status === 201) await call(request, admin, 'DELETE', `/api/connectors/${resourceOf(made).id}`);
   });
 
-  test('a record that pointers a classified member is refused on save (R17)', async ({ request }) => {
+  test('a pointer to a secret-classified member is refused on save (R17)', async ({ request }) => {
     const refused = await create(
       request,
       admin,
       '/api/connectors',
       'connectors',
-      module(uniqueName('c'), { operations: [{ key: 'echo', record: { request: ['/not/a/pointer'] } }] }),
+      module(uniqueName('c'), { operations: [{
+        key: 'echo',
+        inputSchema: { type: 'object', properties: { credential: { type: 'string', 'x-kn-classification': 'secret' } } },
+        record: { request: ['/credential'] },
+      }] }),
     );
-    expect(refused.status, show(refused)).toBeGreaterThanOrEqual(400);
-    expect(refused.status, show(refused)).toBeLessThan(500);
+    expectError(refused, 400, 'recordClassified');
   });
 
   test('a timeout above the maximum is refused on save (R13)', async ({ request }) => {
@@ -107,6 +112,20 @@ test.describe('P10.16 connectors', forSlice('p10/16'), () => {
   test('the request log is read-only (R10)', async ({ request }) => {
     const refused = await create(request, admin, '/api/connector-requests', 'connector-requests', { connector: 'x' });
     expect([403, 405], show(refused)).toContain(refused.status);
+  });
+
+  test('an API can use an OAuth credential bound to its own base URL (R5)', async ({ request }) => {
+    const vendor = await createVendor(request, admin);
+    try {
+      expect(vendor.api.attributes.credential).toBe(vendor.credential.attributes.name);
+      expectError(await create(request, admin, '/api/apis', 'apis', {
+        name: uniqueName('wrong-api').replace(/_/g, '-'), displayName: 'Different base URL',
+        baseUrl: `${vendor.api.attributes.baseUrl}/other`, credential: vendor.credential.attributes.name,
+        operations: vendor.api.attributes.operations,
+      }), 400, 'credentialBindingMismatch');
+    } finally {
+      await dropVendor(request, admin, vendor);
+    }
   });
 });
 
