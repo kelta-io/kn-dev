@@ -344,6 +344,7 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     expect(submitted.status, show(submitted)).toBe(202);
     const queued = resourceOf(submitted);
     expect(queued.attributes.status).toBe('QUEUED');
+    expect(queued.id).toMatch(/^dvj_[0-9A-Za-z]{22}$/);
     const result = await until(
       () => call(api, admin, 'GET', `/api/defined-value-revalidations/${queued.id}`),
       (answer) => answer.status === 200 && ['SUCCEEDED', 'FAILED'].includes(String(resourceOf(answer).attributes.status)),

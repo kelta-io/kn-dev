@@ -111,9 +111,13 @@ const POLICY: JobPolicy = JobPolicy {
 
 type Records = RecordsState<RecordGate>;
 
+fn wire_run(id: Uuid) -> String {
+    core_model::prefixes::register_wire(REVALIDATIONS, id)
+}
+
 fn document(id: Uuid, ask: &Ask, state: &str, error: Option<&str>, progress: Value) -> Value {
     json!({
-        "data": {"type": REVALIDATIONS, "id": id, "attributes": {
+        "data": {"type": REVALIDATIONS, "id": wire_run(id), "attributes": {
             "collection": ask.collection, "field": ask.field, "dryRun": ask.dry_run,
             "status": state, "errorCode": error,
         }},
@@ -178,7 +182,9 @@ pub(crate) async fn create(
     match answer {
         Ok((id, body)) => {
             let mut response = ctx.document(StatusCode::ACCEPTED, &body);
-            if let Ok(location) = axum::http::HeaderValue::from_str(&format!("/{slug}/api/{REVALIDATIONS}/{id}")) {
+            if let Ok(location) =
+                axum::http::HeaderValue::from_str(&format!("/{slug}/api/{REVALIDATIONS}/{}", wire_run(id)))
+            {
                 response.headers_mut().insert(axum::http::header::LOCATION, location);
             }
             response
@@ -196,7 +202,7 @@ pub(crate) async fn show(
     let ctx = core_api::records::context(request_id, &head, state.settings());
     let answer = async {
         let not_found = || ApiError::new(StatusCode::NOT_FOUND, "NOT_FOUND", "No such revalidation");
-        let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
+        let id = core_model::prefixes::register().stored(REVALIDATIONS, &id).map_err(|_| not_found())?;
         let gate = state.gate();
         let identity = gate.identify(&head).await?;
         let mut tx = state.db().begin_tenant_read(&gate.scope(&identity), gate.binding(&identity)).await.map_err(|error| ApiError::internal(&error))?;
@@ -374,9 +380,10 @@ async fn page(
     state: &Records,
     tx: &mut TenantTx<'_>,
     identity: &core_authz::records::Identity,
-    request_id: &str,
+    run_id: Uuid,
     ask: &Ask,
 ) -> Result<Value, ApiError> {
+    let request_id = run_id.to_string();
     let gate = state.gate();
     gate.lock_caller(identity, tx).await?;
     let caller = gate.caller(identity, tx).await?;
@@ -478,7 +485,7 @@ async fn page(
         let pinned = pinned.map(str::to_owned);
         let mut body = core_metadata::store::Record::new();
         body.insert(field.name().to_owned(), json!({"values": values}));
-        let request = Request::caller(&actor, &admissions, Some(request_id), None)
+        let request = Request::caller(&actor, &admissions, Some(&request_id), None)
             .revalidating()
             .within(&session);
         let savepoint = tx.savepoint().await.map_err(|e| ApiError::internal(&e))?;
@@ -530,7 +537,7 @@ async fn page(
                 if !ask.dry_run {
                     // R39: a real run stores each failure (a dry run writes nothing), after
                     // the savepoint rolled back, in the call's transaction at the record's node.
-                    store_failure(tx, request_id, ask, id, node, pinned.as_deref(), &api).await?;
+                    store_failure(tx, &wire_run(run_id), ask, id, node, pinned.as_deref(), &api).await?;
                 }
                 if failures.len() < FAILURES {
                     failures.push(json!({
@@ -570,7 +577,7 @@ impl Revalidate {
                 let outcome = match outcome {
                     Ok(acting) => {
                         let savepoint = tx.savepoint().await.map_err(|error| ApiError::internal(&error))?;
-                        let page = page(&self.0, &mut tx, &acting.identity, &run.to_string(), &ask).await;
+                        let page = page(&self.0, &mut tx, &acting.identity, run, &ask).await;
                         if ask.dry_run || page.is_err() {
                             tx.rollback_to_savepoint(savepoint).await.map_err(|error| ApiError::internal(&error))?;
                         } else {

@@ -129,7 +129,7 @@ paths:
       x-kn-tree: {scope: reach}
       summary: Read a revalidation run and its counts.
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: id, in: path, required: true, schema: { type: string, pattern: '^dvj_[0-9A-Za-z]{22}$', x-kn-id-prefix: dvj } }
       responses:
         '200':
           description: Status and accumulated counts (`meta.pass`, `meta.unchanged`, `meta.fail`) and sample failures.
