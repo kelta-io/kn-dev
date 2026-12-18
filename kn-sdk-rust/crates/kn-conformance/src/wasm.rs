@@ -489,6 +489,10 @@ pub const WIT: [(&str, &str); 8] = [
     ),
     ("write.wit", include_str!("../protocol/wit/kn-extension/write.wit")),
     (
+        "write-context.wit",
+        include_str!("../protocol/wit/kn-extension/write-context.wit"),
+    ),
+    (
         "javascript.wit",
         include_str!("../protocol/wit/kn-extension/javascript.wit"),
     ),

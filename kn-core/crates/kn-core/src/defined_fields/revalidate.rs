@@ -28,7 +28,7 @@ use kn_db::TenantTx;
 use kn_jobs::{GiveUp, Handler, Job, JobPolicy, NewJob, NodeContext, Outcome};
 use kn_outbox::PendingReceipt;
 use kn_service::RequestId;
-use sea_query::{Alias, Expr, ExprTrait as _, Order, PostgresQueryBuilder, Query};
+use sea_query::{Alias, Expr, ExprTrait as _, LockType, Order, PostgresQueryBuilder, Query};
 use sea_query_sqlx::SqlxBinder as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -499,16 +499,19 @@ async fn revalidate_record(
     let table = tx.user_table(collection.name()).map_err(|e| ApiError::internal(&e))?;
     // The binding can read descendants too. Lock the exact placement so a concurrent
     // move cannot turn this into a write from the old node.
-    let at_node: Option<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT id FROM {} WHERE tenant_id = $1 AND id = $2 AND org_node_id = $3 FOR UPDATE",
-        table.quoted()
-    )))
-    .bind(tenant)
-    .bind(id)
-    .bind(node)
-    .fetch_optional(tx.conn())
-    .await
-    .map_err(|e| ApiError::internal(&e))?;
+    let (sql, values) = Query::select()
+        .column(Alias::new("id"))
+        .from(table.table_ref())
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .and_where(Expr::col(Alias::new("org_node_id")).eq(node))
+        .lock(LockType::Update)
+        .build_sqlx(PostgresQueryBuilder);
+    let at_node = QueryBuilder::<Postgres>::with_arguments(sql, values)
+        .build_query_scalar::<Uuid>()
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
     if at_node.is_none() {
         return Ok(RecordOutcome::Skipped);
     }

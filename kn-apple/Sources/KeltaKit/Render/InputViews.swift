@@ -232,7 +232,7 @@ private struct DefinedRecordControl: View {
             "help": item["help"] ?? .null,
             "error": item["error"] ?? .null,
         ]), copy: copy) { _, payload in
-            let entered = payload["value"] ?? .null
+            let entered = payload?["value"] ?? .null
             let number = entered.string.flatMap(Double.init)
             let changed = numeric ? number.flatMap { $0.isFinite ? .number($0) : nil } ?? .null : entered
             send("definedChange", ["field": .string(field), "key": .string(key), "value": changed])

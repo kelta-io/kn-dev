@@ -67,7 +67,9 @@ interface ControlProps {
 
 function Control({ aria, control, onChange, dispatch }: ControlProps): ReactNode {
   const { field, renderer, disabled } = control;
-  if (control.definedLoading === true) return <Skeleton id={aria.id} className="h-10 w-full" />;
+  if (control.definedLoading === true) {
+    return <div id={aria.id}><Skeleton className="h-10 w-full" /></div>;
+  }
   if (control.definedValues !== undefined) {
     return (
       <div id={aria.id}>
