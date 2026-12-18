@@ -72,13 +72,26 @@ fn wire_value(collection: &Collection, name: &str, value: &Value, siblings: &Map
 }
 
 /// A diff's changes with each side served as [`wire_values`] serves it.
-fn wire_changes(collection: &Collection, changes: &[Change]) -> Vec<Change> {
+fn wire_changes(collection: &Collection, changes: &[Change]) -> Vec<Value> {
     changes
         .iter()
-        .map(|c| Change {
-            field: c.field.clone(),
-            from: wire_value(collection, &c.field, &c.from, &Map::new()),
-            to: wire_value(collection, &c.field, &c.to, &Map::new()),
+        .map(|c| {
+            let mut value = json!({
+                "field": c.field,
+                "from": wire_value(collection, &c.field, &c.from, &Map::new()),
+                "to": wire_value(collection, &c.field, &c.to, &Map::new()),
+            });
+            if collection
+                .field(&c.field)
+                .is_some_and(|field| field.entry.is_defined_values())
+            {
+                // Both sides have already been projected for the caller by the history reader.
+                let empty = Map::new();
+                let from = core_metadata::defined::split(&c.from).map_or(&empty, |(_, values)| values);
+                let to = core_metadata::defined::split(&c.to).map_or(&empty, |(_, values)| values);
+                value["meta"] = json!({"keys": core_metadata::defined::changed_keys(from, to)});
+            }
+            value
         })
         .collect()
 }

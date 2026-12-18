@@ -700,7 +700,7 @@ paths:
       operationId: revertRecord
       x-kn-agent: {expose: records, tier: write, gate: {collection: '{collection}', action: edit}, toolset: records, destructive: true}
       x-kn-caller: admin
-      x-kn-tree: {scope: root-only, detail: "reverts system collections only (spec p2/30 §4)"}
+      x-kn-tree: {scope: root-only, detail: "reverts system collections and collections with defined values (spec p10/11 R32)"}
       x-kn-no-location: The `metadata-reverts` resource records one write and has no read URL; the record it changed is in `included`.
       summary: Writes a version's snapshot as an ordinary update (spec p1/03 → History contract; spec p2/40 A14).
       description: |
@@ -712,7 +712,11 @@ paths:
         The answer is `201` with the `metadata-reverts` resource and the record included, its
         `meta.etag` the record's new `ETag`.
 
-        Refused at an org node with `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/05 R14): it reverts system collections only.
+        Refused at an org node with `403 ORG_NODE_NOT_ENFORCED` (kn-dev spec p9/05 R14).
+        A root caller can also restore a version of a record in a collection with a `DEFINED_VALUES`
+        field. The caller needs read and edit access to the record and unrestricted access to the
+        restored fields. Defined values validate against the version's pin, including retired sets
+        (spec p10/11 R32).
       requestBody:
         required: true
         content:

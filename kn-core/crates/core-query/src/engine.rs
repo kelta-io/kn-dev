@@ -1495,7 +1495,14 @@ impl Engine {
         let id = record_id(collection, raw)?;
         let mut written = self
             .pipeline
-            .revert(&mut Tx::Tenant(tx), request, collection, id, version, &Scoped(scope))
+            .revert_snapshot(
+                &mut Tx::Tenant(tx),
+                request,
+                collection,
+                id,
+                &target.snapshot,
+                &|record| scoped_etag(record, scope.conditions(), None),
+            )
             .await
             .map_err(|e| write_error(collection, Write::Update, &sent, Some(raw), e))?;
         written.record = served(collection, written.record);

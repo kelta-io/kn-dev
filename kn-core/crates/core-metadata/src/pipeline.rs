@@ -119,6 +119,8 @@ pub struct Request<'a> {
     calculation: Option<Calculation>,
     /// The record and field re-resolved by this revalidation write (kn-dev spec p10/11 R39).
     revalidation: Option<&'a crate::defined_write::Revalidation<'a>>,
+    /// Pins read from the version used by `_revert`. Ordinary writes cannot supply these.
+    history_pins: Option<HistoryPins<'a>>,
     /// The transition this write fires (kn-dev spec p10/01 R11): the one writer of a bound field.
     /// Set only by [`Request::transitioning`].
     transition: Option<Transitioning<'a>>,
@@ -131,6 +133,13 @@ pub struct Request<'a> {
     /// `query.cascade.max-records` for this writer (kn-dev spec p9/03 R29: a master's move takes
     /// its children); `None` is unbounded, for a writer that keeps integrity.
     cascade_max: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct HistoryPins<'a> {
+    collection: &'a str,
+    record: Uuid,
+    fields: &'a BTreeMap<String, String>,
 }
 
 /// The transition a write fires (kn-dev spec p10/01 R11, R14): stage 4b admits its lifecycle's
@@ -207,6 +216,7 @@ impl<'a> Request<'a> {
             bulk: None,
             calculation: None,
             revalidation: None,
+            history_pins: None,
             transition: None,
         }
     }
@@ -244,6 +254,7 @@ impl<'a> Request<'a> {
             bulk: None,
             calculation: None,
             revalidation: None,
+            history_pins: None,
             transition: None,
         }
     }
@@ -300,6 +311,7 @@ impl<'a> Request<'a> {
             bulk: Some(job),
             calculation: None,
             revalidation: None,
+            history_pins: None,
             transition: None,
         }
     }
@@ -324,6 +336,14 @@ impl<'a> Request<'a> {
     pub fn revalidating(mut self, target: &'a crate::defined_write::Revalidation<'a>) -> Self {
         self.revalidation = Some(target);
         self
+    }
+
+    pub(crate) fn history_pin(&self, collection: &str, record: Option<Uuid>, field: &str) -> Option<&str> {
+        self.history_pins
+            .filter(|pins| pins.collection == collection && Some(pins.record) == record)?
+            .fields
+            .get(field)
+            .map(String::as_str)
     }
 
     /// The target observed by the defined-values stage.
@@ -377,6 +397,7 @@ impl<'a> Request<'a> {
             bulk: None,
             calculation: None,
             revalidation: None,
+            history_pins: None,
             transition: None,
         }
     }
@@ -491,6 +512,7 @@ impl<'a> Request<'a> {
             bulk: None,
             calculation: None,
             revalidation: None,
+            history_pins: None,
             transition: None,
         }
     }
@@ -518,6 +540,7 @@ impl<'a> Request<'a> {
             bulk: None,
             calculation: None,
             revalidation: None,
+            history_pins: None,
             transition: None,
         }
     }
@@ -631,6 +654,7 @@ impl<'a> Request<'a> {
             bulk: None,
             calculation: None,
             revalidation: None,
+            history_pins: None,
             transition: None,
         }
     }
@@ -2855,12 +2879,27 @@ impl Pipeline {
         access: &dyn RecordAccess,
     ) -> Result<Written, WriteError> {
         let target = history::get(tx, collection, id, version, access).await?;
+        self.revert_snapshot(tx, request, collection, id, &target.snapshot, &always)
+            .await
+    }
+
+    /// Restore a projected version read by the history service, rechecking row scope under lock.
+    pub async fn revert_snapshot(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        snapshot: &serde_json::Map<String, Value>,
+        precondition: Precondition<'_>,
+    ) -> Result<Written, WriteError> {
         let pre_locked = self.pre_lock(tx, request, collection, id).await?;
         let current = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
         check_pre_locked(&current, &pre_locked)?;
-        let body = history::revert_body(collection, &target.snapshot);
+        precondition(&current)?;
+        let body = history::revert_body(collection, snapshot);
         let differs = body.iter().any(|(k, v)| current.get(k) != Some(v));
         if !differs {
             return Ok(Written {
@@ -2872,7 +2911,22 @@ impl Pipeline {
                 warnings: Vec::new(),
             });
         }
-        self.update(tx, request, collection, id, body).await
+        let pins = crate::defined_write::fields(collection)
+            .filter_map(|field| {
+                let name = field.name();
+                let (set, _) = crate::defined::split(body.get(name)?)?;
+                Some((name.to_owned(), set?.to_owned()))
+            })
+            .collect();
+        let restore = Request {
+            history_pins: Some(HistoryPins {
+                collection: collection.name(),
+                record: id,
+                fields: &pins,
+            }),
+            ..*request
+        };
+        self.update(tx, &restore, collection, id, body).await
     }
 
     /// Stages 11 and 12.

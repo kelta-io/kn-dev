@@ -4048,7 +4048,7 @@
       "file": "openapi/core/records.yaml",
       "tree": {
         "scope": "root-only",
-        "detail": "reverts system collections only (spec p2/30 §4)"
+        "detail": "reverts system collections and collections with defined values (spec p10/11 R32)"
       }
     },
     {

@@ -400,7 +400,11 @@ pub(crate) async fn stage(
         let pinned: Option<String> = stored_value
             .and_then(|v| defined::split(v))
             .and_then(|(s, _)| s.map(str::to_owned));
-        let set: Option<String> = if !changed && pinned.is_some() {
+        let history_pin = request.history_pin(collection.name(), encrypted.record, &name);
+        let repinned = history_pin.is_some_and(|set| pinned.as_deref() != Some(set));
+        let set: Option<String> = if let Some(set) = history_pin {
+            Some(set.to_owned())
+        } else if !changed && pinned.is_some() {
             pinned
         } else {
             let Some(field_id) = field.id else {
@@ -446,6 +450,9 @@ pub(crate) async fn stage(
                 .prefixes
                 .stored_or_bare(defined_sets::SETS, client)
                 .ok()
+                // A version supplies the stored UUID. Only a historical write may accept it
+                // for a collection that serves typed IDs.
+                .or_else(|| history_pin.and_then(|_| uuid_of(client)))
                 .is_none_or(|id| id.to_string() != set)
         {
             errors.push(FieldError::new(
@@ -460,6 +467,14 @@ pub(crate) async fn stage(
             let _ = revalidation.candidate.set(set_id);
         }
         let items = load_items(tx, set_id).await?;
+        if history_pin.is_some() && items.is_empty() {
+            errors.push(FieldError::new(
+                &at("set"),
+                defined::NO_SET,
+                "The historical definition set is unavailable",
+            ));
+            continue;
+        }
         // R26: a key the caller may not write refuses the whole write; a key they cannot read
         // is kept as stored.
         let refused = defined::forbidden_keys(&items, &values, &caller);
@@ -472,7 +487,7 @@ pub(crate) async fn stage(
                 )]),
             });
         }
-        let stored_values: Map<String, Value> = if changed {
+        let stored_values: Map<String, Value> = if changed || repinned {
             Map::new()
         } else {
             stored_value
@@ -480,7 +495,7 @@ pub(crate) async fn stage(
                 .map(|(_, v)| v.clone())
                 .unwrap_or_default()
         };
-        let submitted_values = if changed {
+        let submitted_values = if changed || repinned {
             values
         } else {
             defined::merge_back_unreadable(&items, &stored_values, &values, &caller)

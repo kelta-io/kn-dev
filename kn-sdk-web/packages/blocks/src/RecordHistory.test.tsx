@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { RecordDetail } from './RecordDetail.tsx';
 import { type FakeRequest, jsonResponse } from './testing/fakeServer.ts';
-import { id, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
+import { field, id, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
 import { ROUTES, sampleServer } from './testing/harness.tsx';
 import { renderBlock } from './testing/render.tsx';
 
@@ -110,6 +110,42 @@ describe('the History tab', () => {
       tab: 'history',
     });
     expect(await screen.findByTestId('record-version-detail')).toHaveTextContent('Title 1');
+  });
+
+  it('expands dynamic values and marks changed and removed keys (p10/11 R32)', async () => {
+    const row = version(2, {
+      changedFields: ['details'],
+      snapshot: { details: { set: 'fset_old', values: { updatedKey: 'new', stableKey: 'same' } } },
+    });
+    const fake = sampleServer({
+      collections: [
+        {
+          schema: { ...TRACKED, fields: [...TRACKED.fields, field('details', 'DEFINED_VALUES')] },
+          records: TASK_RECORDS,
+        },
+      ],
+      intercept: (request) => {
+        if (request.path === `${ROOT}/2`) return jsonResponse(200, { data: row });
+        if (request.path === `/api/tasks/${RECORD}/_diff`) {
+          expect(request.url.searchParams.get('fromVersion')).toBe('1');
+          expect(request.url.searchParams.get('toVersion')).toBe('2');
+          return jsonResponse(200, {
+            data: { attributes: { changes: [{ field: 'details', meta: { keys: ['updatedKey', 'removedKey'] } }] } },
+          });
+        }
+        return undefined;
+      },
+    });
+    renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, {
+      server: fake,
+      query: { version: '2' },
+      tab: 'history',
+    });
+    const detail = within(await screen.findByTestId('record-version-detail'));
+    expect(await detail.findByText('removedKey')).toBeInTheDocument();
+    expect(detail.getByText('updatedKey').nextElementSibling).toHaveTextContent('Changed');
+    expect(detail.getByText('removedKey').nextElementSibling).toHaveTextContent('Not recorded');
+    expect(detail.getByText('stableKey').nextElementSibling).toHaveTextContent('same');
   });
 
   it('says so when the list is empty or fails (R17)', async () => {

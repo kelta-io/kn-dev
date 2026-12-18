@@ -27,6 +27,7 @@ import { credentialText, generatedPassword, credentialRequest } from '../../supp
  *                     registries (default 5000; spec p2/04 → `/api/me/permissions`).
  */
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
+import { withCollectionPrefix } from '../../support/wire';
 import { sliceBuilt } from './slices';
 
 function optional(name: string): string | null {
@@ -470,15 +471,18 @@ export async function createCollection(
   fields: readonly string[],
   name = uniqueName(),
 ): Promise<UserCollection> {
-  const created = await postConverging(request, 'collections', { name, displayName: `Acc ${name}` });
+  const created = await withCollectionPrefix(name, async (idPrefix) => {
+    const { result, retried } = await postConverging(request, 'collections', { name, displayName: `Acc ${name}`, idPrefix });
+    return { ...result, retried };
+  });
   // A 503 after the definition committed (kn-core#212, not in every pinned core) makes the retry a
   // duplicate: the collection is there, so read it back by its unique name.
   let id: string;
-  if (created.retried && unique(created.result)) {
+  if (created.retried && unique(created)) {
     id = await collectionId(request, name);
   } else {
-    expect(created.result.status, `create collection ${name}: ${show(created.result)}`).toBe(201);
-    id = resourceOf(created.result).id;
+    expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
+    id = resourceOf(created).id;
   }
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {

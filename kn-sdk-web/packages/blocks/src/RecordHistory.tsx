@@ -9,6 +9,11 @@ import { fieldLabel, readableFields } from './fields.ts';
 import { RecordContext } from './record-page.tsx';
 import { RecordVersion, useUserLabels } from './record-version.ts';
 
+interface HistoryChange {
+  readonly field: string;
+  readonly meta?: { readonly keys?: readonly string[] };
+}
+
 const PAGE_SIZE = 20;
 
 interface VersionList {
@@ -178,6 +183,19 @@ function VersionDetail({
       return (await client.get<{ readonly data: JsonApiResource }>(path, { signal })).data.data;
     },
   });
+  const diff = useQuery({
+    queryKey: [...recordKeys.one(client.slug, collection, id), 'history-diff', version],
+    enabled: version > 1 && fields.some((field) => field.type === 'DEFINED_VALUES'),
+    queryFn: async ({ signal }) => {
+      const path = `/api/${encodeURIComponent(collection)}/${encodeURIComponent(id)}/_diff` as const;
+      const query = [
+        ['fromVersion', String(version - 1)],
+        ['toVersion', String(version)],
+      ] as const;
+      const { data } = await client.get<{ readonly data: JsonApiResource }>(path, { query, signal });
+      return data.data.attributes.changes as readonly HistoryChange[];
+    },
+  });
   const backButton = (
     <Button variant="secondary" onClick={back}>
       <Icon name="arrow-left" />
@@ -211,7 +229,12 @@ function VersionDetail({
               ) : null}
             </dt>
             <dd className="m-0 min-w-0 text-fg min-[480px]:py-1">
-              {field.name in snapshot ? (
+              {field.type === 'DEFINED_VALUES' && definedEntries(snapshot[field.name]) !== null ? (
+                <DefinedHistoryValue
+                  value={snapshot[field.name]}
+                  changedKeys={diff.data?.find((change) => change.field === field.name)?.meta?.keys ?? []}
+                />
+              ) : field.name in snapshot ? (
                 <FieldValue field={field} value={snapshot[field.name]} attributes={snapshot} />
               ) : (
                 <span className="text-muted-fg">{t('blocks.history.notRecorded')}</span>
@@ -221,5 +244,30 @@ function VersionDetail({
         ))}
       </dl>
     </div>
+  );
+}
+
+function definedEntries(value: unknown): [string, unknown][] | null {
+  if (value === null || typeof value !== 'object' || !('values' in value)) return null;
+  const values = value.values;
+  return values !== null && typeof values === 'object' && !Array.isArray(values) ? Object.entries(values) : null;
+}
+
+function DefinedHistoryValue({ value, changedKeys }: { value: unknown; changedKeys: readonly string[] }): ReactNode {
+  const t = useT();
+  const entries = new Map(definedEntries(value) ?? []);
+  const keys = new Set([...entries.keys(), ...changedKeys]);
+  return (
+    <dl className="m-0 grid grid-cols-[minmax(0,max-content)_1fr] gap-x-3 gap-y-1 text-sm">
+      {[...keys].map((key) => (
+        <div key={key} className="contents">
+          <dt className="text-muted-fg">{key}</dt>
+          <dd className="m-0 flex flex-wrap items-baseline gap-2 break-all">
+            {entries.has(key) ? JSON.stringify(entries.get(key)) : t('blocks.history.notRecorded')}
+            {changedKeys.includes(key) ? <Badge>{t('blocks.history.changed')}</Badge> : null}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

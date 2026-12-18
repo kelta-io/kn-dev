@@ -175,6 +175,66 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     expectError(await call(api, admin, 'DELETE', `${SETS}/${id}`), 409, 'RECORD_SEALED');
   });
 
+  test('R32 history keeps the pin, lists changed keys and reverts to a retired set', async ({ request: api }) => {
+    const { scratch, fieldId } = await definedField(api);
+    scratches.push(scratch);
+    const tracking = await update(api, admin, `/api/collections/${scratch.id}`, 'collections', scratch.id, { trackHistory: true });
+    expect(tracking.status, show(tracking)).toBe(200);
+    const old = await published(api, fieldId, { country: 'DE' }, [
+      { key: 'open', itemType: 'STRING' },
+      { key: 'gated', itemType: 'STRING', readPermission: 'MODIFY_ALL_DATA' },
+    ]);
+    const next = await published(api, fieldId, { country: 'FR' }, [
+      { key: 'open', itemType: 'STRING' }, { key: 'newKey', itemType: 'STRING' },
+    ]);
+    const saved = { set: old, values: { open: 'original', gated: 'restricted' } };
+    const made = await record(api, scratch, { country: 'DE', details: { values: saved.values } });
+    expect(made.status, show(made)).toBe(201);
+    const id = resourceOf(made).id;
+    const path = `/api/${scratch.name}/${id}`;
+    const changed = await update(api, admin, path, scratch.name, id, {
+      country: 'FR', details: { values: { open: 'revised', newKey: 'added' } },
+    });
+    expect(changed.status, show(changed)).toBe(200);
+    expect(resourceOf(changed).attributes.details).toMatchObject({ set: next });
+    const retired = await update(api, admin, `${SETS}/${old}`, 'field-definition-sets', old, { status: 'retired' });
+    expect(retired.status, show(retired)).toBe(200);
+
+    const history = await call(api, admin, 'GET', `${path}/_history/1`);
+    expect(history.status, show(history)).toBe(200);
+    expect(resourceOf(history).attributes).toMatchObject({ snapshot: { details: saved }, changedFields: expect.arrayContaining(['details']) });
+    const diffPath = `${path}/_diff?fromVersion=1&toVersion=current`;
+    const diff = await call(api, admin, 'GET', diffPath);
+    expect(diff.status, show(diff)).toBe(200);
+    expect(resourceOf(diff).attributes.changes).toContainEqual(expect.objectContaining({
+      field: 'details', from: saved, meta: { keys: ['gated', 'newKey', 'open'] },
+    }));
+    const revertBody = { data: { type: 'metadata-reverts', attributes: { version: 1 } } };
+    if (member !== null) {
+      const asMember = member;
+      const ownerCall: Parameters<typeof grantOwnedRecordAccess>[0] = (method, p, body) => call(api, admin, method, p, body);
+      const memberCall: Parameters<typeof grantOwnedRecordAccess>[0] = (method, p, body) => call(api, asMember, method, p, body);
+      const settle: Parameters<typeof grantOwnedRecordAccess>[1] = async (what, check) => {
+        await expect.poll(check, { message: what, timeout: 60_000 }).toBe(true);
+      };
+      const grant = await grantOwnedRecordAccess(ownerCall, settle, true, scratch, { canRead: true, canEdit: true }, memberCall);
+      try {
+        const visible = await call(api, asMember, 'GET', diffPath);
+        expect(visible.status, show(visible)).toBe(200);
+        expect(resourceOf(visible).attributes.changes).toContainEqual(expect.objectContaining({
+          field: 'details', from: { set: old, values: { open: 'original' } }, meta: { keys: ['newKey', 'open'] },
+        }));
+        expectError(await call(api, asMember, 'POST', `${path}/_revert`, revertBody), 403, 'FORBIDDEN');
+      } finally {
+        if (grant) await releaseOwnedRecordAccess(ownerCall, settle, grant);
+      }
+    }
+    const reverted = await call(api, admin, 'POST', `${path}/_revert`, revertBody);
+    expect(reverted.status, show(reverted)).toBe(201);
+    const row = await call(api, admin, 'GET', path);
+    expect(resourceOf(row).attributes).toMatchObject({ country: 'DE', details: saved });
+  });
+
   async function fieldWith(api: Api, config: Record<string, unknown>, extra: Record<string, unknown> = {}) {
     const scratch = await scratchCollection(api, admin, [
       { name: 'country', type: 'STRING' },

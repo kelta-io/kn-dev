@@ -3012,8 +3012,9 @@ async fn perform<G: Gate>(
             return Ok(Done::Transition(Box::new(fired)));
         }
         Op::Revert(id, bytes) => {
-            // Spec p2/30 § 4: no restore of a record, answered before anything reads a version.
-            if collection.identity.is_some() {
+            // p10/11 R32 opens data reverts on collections that store defined values. Other
+            // data collections retain p2/30's refusal before any version is read.
+            if collection.identity.is_some() && core_metadata::defined_write::fields(collection).next().is_none() {
                 return Err(EngineError::RecordNotFound {
                     collection: collection.name().to_owned(),
                     id: id.clone(),
@@ -3024,7 +3025,9 @@ async fn perform<G: Gate>(
             // §5.4: `newVersion` would show whether a snapshot equals the current row, and the
             // check uses the definition and the grants, never the stored values.
             let admission = entry()?;
-            let restricted = core_metadata::history::revert_fields(collection).any(|f| admission.restricts(f.name()));
+            let restricted = core_metadata::history::revert_fields(collection).any(|f| {
+                admission.restricts(f.name()) || scope.denied_keys(f.name()).is_some_and(|keys| !keys.is_empty())
+            });
             if !admission.can_read() || restricted {
                 return Err(ApiError::forbidden(op.operation().action(), collection.name()).into());
             }

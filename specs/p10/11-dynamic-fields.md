@@ -199,7 +199,7 @@ For Craig. Each has my recommendation.
 | R17, R18 | `defined-fields.spec.ts › each value is validated as its type; one entry per failing key with its pointer`; `core_metadata::validate::tests::defined_item_uses_the_column_validator` | black-box; unit |
 | R19 | `defined-fields.spec.ts › requiredWhen and visibleWhen; a hidden key is refused`; `kn_ui_core::defined::tests::conditions_match_the_server_vectors` (shared vectors) | black-box; unit |
 | R20 | `defined-fields.spec.ts › defaults apply on create only` | black-box |
-| R21 | `core_formula::tests::json_member_access_on_defined_values` (to confirm) | unit |
+| R21 | The formula language exposes opaque JSON; see the implementation outcome below. Direct acceptance coverage for the whole-object rule is pending. | — |
 | R22 | `acceptance/automation › bulk-jobs.spec.ts › a bulk row validates defined values`; `flows.spec.ts › the record tool pins` | black-box |
 | R23 | `defined-fields.spec.ts › field grants gate the whole value` | black-box (member token) |
 | R24, R25, R26 | `defined-fields.spec.ts › a key's read and write permissions omit and refuse`; `› an update by a caller who cannot see a key keeps it`; `core_authz::defined::tests::merge_back_unreadable_keys` | black-box (member token); unit |
@@ -208,7 +208,7 @@ For Craig. Each has my recommendation.
 | R29 | `core_authz::audit::tests::definition_writes_emit_security_events` | unit |
 | R30 | `defined-fields.spec.ts › another tenant's set is never resolved`; `scans::root_bindings` lists the resolution read | black-box; scan |
 | R31 | `defined-fields.spec.ts › a record locked by an approval refuses a values change` | black-box |
-| R32 | `record-history.spec.ts › defined values: snapshot, per-key diff, revert to a retired set` | black-box |
+| R32 | `defined-fields.spec.ts › R32 history keeps the pin, lists changed keys and reverts to a retired set`; `RecordHistory.test.tsx › expands dynamic values and marks changed and removed keys (p10/11 R32)` | `acceptance/automation`; SDK web UI test |
 | R33 | `search.spec.ts › a searchable defined key is found; an unreadable one is not` | black-box |
 | R34 | `defined-fields.spec.ts › filter and sort on a declared key; an undeclared key is 400`; `kn_db::ddl::tests::expression_index_names_and_golden_sql` | black-box; kn-sdk-rust unit |
 | R35 | `defined-fields.spec.ts › the resolution route answers the set an author sees`; `› none resolves is 404` | black-box |
