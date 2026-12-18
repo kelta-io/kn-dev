@@ -68896,6 +68896,124 @@
       ]
     },
     {
+      "collection": "lifecycles",
+      "records": [
+        {
+          "active": true,
+          "collection": "calculation-runs",
+          "description": "Engine stages and the close transition of a calculation run.",
+          "displayName": "Calculation stages",
+          "field": "status",
+          "initialState": "QUEUED",
+          "name": "calculation-stages",
+          "states": [
+            {
+              "final": false,
+              "name": "QUEUED"
+            },
+            {
+              "final": false,
+              "name": "PLANNING"
+            },
+            {
+              "final": false,
+              "name": "CALCULATING"
+            },
+            {
+              "final": false,
+              "name": "CALCULATED"
+            },
+            {
+              "final": true,
+              "name": "CLOSED"
+            },
+            {
+              "final": true,
+              "name": "FAILED"
+            },
+            {
+              "final": true,
+              "name": "CANCELLED"
+            }
+          ],
+          "transitions": [
+            {
+              "displayName": "Plan",
+              "from": [
+                "QUEUED"
+              ],
+              "name": "plan",
+              "to": "PLANNING"
+            },
+            {
+              "displayName": "Calculate",
+              "from": [
+                "PLANNING"
+              ],
+              "name": "calculate",
+              "to": "CALCULATING"
+            },
+            {
+              "displayName": "Complete",
+              "from": [
+                "CALCULATING"
+              ],
+              "name": "complete",
+              "to": "CALCULATED"
+            },
+            {
+              "displayName": "Close",
+              "from": [
+                "CALCULATED"
+              ],
+              "name": "close",
+              "to": "CLOSED"
+            },
+            {
+              "displayName": "Fail queued",
+              "from": [
+                "QUEUED"
+              ],
+              "name": "fail-queued",
+              "to": "FAILED"
+            },
+            {
+              "displayName": "Fail planning",
+              "from": [
+                "PLANNING"
+              ],
+              "name": "fail-planning",
+              "to": "FAILED"
+            },
+            {
+              "displayName": "Fail calculating",
+              "from": [
+                "CALCULATING"
+              ],
+              "name": "fail-calculating",
+              "to": "FAILED"
+            },
+            {
+              "displayName": "Cancel queued",
+              "from": [
+                "QUEUED"
+              ],
+              "name": "cancel-queued",
+              "to": "CANCELLED"
+            },
+            {
+              "displayName": "Cancel calculating",
+              "from": [
+                "CALCULATING"
+              ],
+              "name": "cancel-calculating",
+              "to": "CANCELLED"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "agent": {
         "detail": "The transition engine records each move; `POST /api/record-transitions` fires one.",
         "read": true,
@@ -77831,13 +77949,15 @@
         },
         {
           "category": "calculations",
-          "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs (kn-dev spec p10/06 R33). The run and its plan job commit with the step, so a resumed step never makes a second run. The step does not wait: read the run's status with record.get on calculation-runs, or wait for it, then close it with calculation.close.",
+          "description": "Creates a calculation run of a kind as the run's identity, with the checks of POST /api/calculation-runs (kn-dev spec p10/06 R33). The run and its plan job commit with the step, so a resumed step never makes a second run. The step waits durably for the calculation to finish and raises a catchable error when it fails or is cancelled. Use calculation.close as a separate step.",
           "displayName": "Start a calculation run",
           "errors": [
             "Calculation.Invalid",
             "Calculation.Forbidden",
             "Calculation.NotFound",
             "Calculation.Conflict",
+            "Calculation.Failed",
+            "Calculation.Cancelled",
             "Record.ActorUnavailable"
           ],
           "idempotent": true,

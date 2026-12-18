@@ -20,6 +20,11 @@ pub const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 pub const INTERNAL_TOKEN: &str = "dev-internal-token-0123456789abcdef";
 pub const HASH_KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
+/// Decode a public resource ID before comparing it with claims or using it in SQL.
+pub fn decode_wire_id(prefix: &str, value: &Value) -> Uuid {
+    kn_wire_id::decode_as(kn_wire_id::Prefix::parse(prefix).unwrap(), value.as_str().unwrap()).unwrap()
+}
+
 pub fn kn() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_kn"));
     command.env_clear();
