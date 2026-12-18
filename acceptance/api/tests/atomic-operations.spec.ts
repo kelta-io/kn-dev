@@ -226,7 +226,7 @@ test.describe('P10.02 atomic operations', forSlice('p10/02'), () => {
     }
   });
 
-  test('the operation, row and body caps; a deadline writes nothing', async ({ request }) => {
+  test('the operation and body caps refuse the request before it writes', async ({ request }) => {
     const wide = await atomic(request, tenantA, Array.from({ length: 101 }, (_, i) => add(items.name, undefined, { code: `w${i}` })));
     expect(wide.status).toBe(400);
     expect(errorsOf(wide)[0]).toMatchObject({ code: 'maxItems', source: { pointer: '/atomic:operations' } });

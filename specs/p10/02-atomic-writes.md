@@ -184,13 +184,13 @@ For Craig. Each has my recommendation.
 | R8 | `atomic-operations.spec.ts › one instant, one correlation id; history names the caller` | black-box |
 | R9 | `atomic-operations.spec.ts › a module-owned collection and a collection the caller cannot write are refused per operation` | black-box |
 | R10, R12, R13, R14 | `atomic-operations.spec.ts › every failure is reported with its pointer and nothing is written`; `core_api::atomic::tests::skips_dependants_of_a_failed_add`, `…::error_cap_truncates` | black-box; kn-core unit |
-| R11 | `core_api::atomic::tests::module_call_budget_is_per_request` (to confirm the budget) | kn-core unit |
+| R11 | `authz_it::module_installs::wasm::module_call_budget_is_per_request` | kn-core integration with an installed WASM hook |
 | R15 | `atomic-operations.spec.ts › dryRun answers as a write would and writes nothing` | black-box |
 | R16, R17 | `atomic-operations.spec.ts › a retry returns the first answer; two concurrent requests with one key write once`; `core_api::atomic::tests::key_row_commits_with_the_writes` | black-box; kn-core integration |
 | R18 | `atomic-operations.spec.ts › a key with another body is 409; another principal's key is a different key` | black-box |
 | R19 | `core_api::atomic::retention::tests::bounded_and_uncounted`, `…::oversize_answer_replays_compact` | kn-core integration |
-| R20 | `atomic-operations.spec.ts › the operation, row and body caps; a deadline writes nothing`; `core_api::atomic::tests::deadline_drops_the_transaction` | black-box; kn-core unit |
-| R21 | `core_api::atomic::tests::deadlock_is_503_without_a_partial_write` | kn-core integration |
+| R20 | `atomic-operations.spec.ts › the operation and body caps refuse the request before it writes`; `records_it::atomic::{the_limits_are_settings, deadline_drops_the_transaction}` | black-box; kn-core integration |
+| R21 | `records_it::atomic::deadlock_is_503_without_a_partial_write` | kn-core integration |
 | R22 | `core_metadata::group_check::tests::runs_once_after_the_last_operation`, `…::refusal_rolls_the_group_back`, `…::single_write_runs_checks_too` | kn-core unit |
 | R23 | `atomic-operations.spec.ts › events commit with the writes and a failed request enqueues none`; `kn_core::outbox_it::atomic_request_events_share_a_correlation_id` | black-box; kn-core integration |
 | R24 | `atomic-operations.spec.ts › a config write broadcasts; a definition change mixed with data is refused` | black-box |

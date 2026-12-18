@@ -4,6 +4,7 @@
 //! hooks wired together.
 
 use super::*;
+use sqlx::Connection as _;
 
 const EXT: &str = "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"";
 
@@ -303,6 +304,125 @@ async fn the_limits_are_settings(pool: PgPoolOptions, connect: PgConnectOptions)
     let (status, body) = atomic(&h, "", &adds(2), &[]).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(h.count("gadgets").await, 2);
+    h.stop().await;
+}
+
+/// R20: a request that hits its deadline while updating a locked row rolls back earlier writes.
+#[sqlx::test(migrations = false)]
+async fn deadline_drops_the_transaction(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[("atomic.deadline-ms", "1000")]).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let blocked = id(&h.create("gadgets", json!({"name": "blocked", "size": 1})).await);
+    let before = events(&h).await.len();
+    let mut admin = h.tdb.admin().await;
+    let mut lock = admin.begin().await.unwrap();
+    let schema = h.scope.data_schema().quoted();
+    let statement = sqlx::AssertSqlSafe(format!("SELECT id FROM {schema}.gadgets WHERE name = $1 FOR UPDATE"));
+    sqlx::query(statement)
+        .bind("blocked")
+        .fetch_one(&mut *lock)
+        .await
+        .unwrap();
+
+    let (status, body) = atomic(&h, "", &json!({"atomic:operations": [
+        add("gadgets", "first", json!({"name": "rolled-back"})),
+        {"op": "update", "ref": {"type": "gadgets", "id": blocked}, "data": {"type": "gadgets", "attributes": {"size": 2}}},
+    ]}), &[("idempotency-key", "deadline")]).await;
+    lock.rollback().await.unwrap();
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::GATEWAY_TIMEOUT, "ATOMIC_TIMEOUT"),
+        "{body}"
+    );
+    assert_eq!(body["errors"][0]["meta"]["limit"], 1000);
+    assert_eq!(h.count("gadgets").await, 1, "the earlier add was rolled back");
+    assert_eq!(events(&h).await.len(), before, "no record events escaped the request");
+    assert_eq!(key_rows(&h).await, 0, "the request did not store a replay key");
+    h.stop().await;
+}
+
+/// R21: the atomic transaction is the deadlock victim and its earlier update rolls back.
+#[sqlx::test(migrations = false)]
+async fn deadlock_is_503_without_a_partial_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let a = id(&h.create("gadgets", json!({"name": "a", "size": 1})).await);
+    let b = id(&h.create("gadgets", json!({"name": "b", "size": 1})).await);
+    let before = events(&h).await.len();
+    let mut admin = h.tdb.admin().await;
+    let mut lock = admin.begin().await.unwrap();
+    sqlx::query("SET LOCAL deadlock_timeout = '10s'")
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let locker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *lock)
+        .await
+        .unwrap();
+    let schema = h.scope.data_schema().quoted();
+    let statement = format!("SELECT id FROM {schema}.gadgets WHERE name = $1 FOR UPDATE");
+    sqlx::query(sqlx::AssertSqlSafe(statement.clone()))
+        .bind("b")
+        .fetch_one(&mut *lock)
+        .await
+        .unwrap();
+
+    let operations = [a, b].map(|id| {
+        json!({
+            "op": "update", "ref": {"type": "gadgets", "id": id}, "data": {"type": "gadgets", "attributes": {"size": 2}}
+        })
+    });
+    let body = json!({"atomic:operations": operations}).to_string();
+    let request = h.send(
+        Method::POST,
+        "operations",
+        Some(&body),
+        &[("content-type", EXT), ("idempotency-key", "deadlock")],
+    );
+    let collide = async {
+        let mut observer = h.tdb.admin().await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(locker)
+                .fetch_one(&mut observer)
+                .await
+                .unwrap();
+                if waiting {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("the atomic request is waiting for row b");
+        // The API connection detects the cycle before this fixture connection's 10 s timer.
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .bind("a")
+            .fetch_one(&mut *lock)
+            .await
+            .unwrap();
+        lock.rollback().await.unwrap();
+    };
+    let (response, ()) = tokio::join!(request, collide);
+    assert!(response.headers().contains_key("retry-after"));
+    let (status, body) = read(response).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::SERVICE_UNAVAILABLE, "DATABASE_BUSY"),
+        "{body}"
+    );
+    assert_eq!(events(&h).await.len(), before);
+    assert_eq!(key_rows(&h).await, 0);
+    let rows = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM {schema}.gadgets WHERE size = 2"
+    )))
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(rows, 0, "neither update committed");
     h.stop().await;
 }
 
