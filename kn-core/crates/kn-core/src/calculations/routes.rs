@@ -570,6 +570,17 @@ pub(crate) async fn close_in(
     store::finish_run(tx, run.id, "CLOSED", reason)
         .await
         .map_err(|e| ApiError::internal(&e))?;
+    let user = actor.stamp(tx.tenant()).unwrap_or(run.owner_id);
+    super::audit::stage(
+        &state.emitter,
+        tx,
+        run,
+        (Some(run.stage()), "CLOSED"),
+        user,
+        correlation,
+        None,
+    )
+    .await?;
     super::audit::record(
         state,
         tx,
@@ -774,6 +785,19 @@ pub(crate) async fn patch(
             .await
             .map_err(|e| ApiError::internal(&e))?
             .ok_or_else(not_found)?;
+        if after.stage() != "CLOSED" {
+            let user = actor.stamp(opened.tx.tenant()).unwrap_or(run.owner_id);
+            super::audit::stage(
+                &state.emitter,
+                &mut opened.tx,
+                &run,
+                (Some(run.stage()), after.stage()),
+                user,
+                request_id.as_str(),
+                None,
+            )
+            .await?;
+        }
         state
             .emitter
             .outbox()
@@ -803,7 +827,7 @@ pub(crate) async fn retries(
     Path((slug, id)): Path<(String, String)>,
     bytes: Bytes,
 ) -> Response {
-    let ctx = core_api::records::context(request_id, &head, state.records.settings());
+    let ctx = core_api::records::context(request_id.clone(), &head, state.records.settings());
     let answer = async {
         let mut opened = open(&state, &head, true).await?;
         let document: Value = serde_json::from_slice(&bytes).map_err(|_| {
@@ -858,6 +882,16 @@ pub(crate) async fn retries(
                 .map_err(|e| ApiError::internal(&e))?;
             let _ = kind;
             let user = opened.user(&state)?;
+            super::audit::stage(
+                &state.emitter,
+                &mut opened.tx,
+                &run,
+                (Some(run.stage()), "CALCULATING"),
+                user,
+                request_id.as_str(),
+                None,
+            )
+            .await?;
             let gate = state.records.gate();
             let assignment = gate.bound(&opened.identity).map(|(_, assignment)| assignment);
             let context = NodeContext::bound(&mut opened.tx, assignment, Some(user), &core_org_tree::hop::HopCheck)

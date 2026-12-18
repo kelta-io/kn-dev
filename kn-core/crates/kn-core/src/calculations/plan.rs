@@ -159,6 +159,7 @@ impl PlanHandler {
             && matches!(row.status.as_str(), "QUEUED" | "PLANNING")
         {
             store::end_run(&mut tx, run, "FAILED", code).await?;
+            super::audit::engine_stage(&self.state, &mut tx, &row, "FAILED").await?;
             pending.push(
                 super::audit::failed(&self.state, &mut tx, &row, code)
                     .await
@@ -220,6 +221,7 @@ impl PlanHandler {
             let kind = store::kind(&mut tx, &run.kind).await?;
             if kind.is_some() {
                 store::start_planning(&mut tx, run.id).await?;
+                super::audit::engine_stage(&self.state, &mut tx, &run, "PLANNING").await?;
             }
             tx.commit().await?;
             match kind {
@@ -433,6 +435,7 @@ impl PlanHandler {
                 Ok(_) => {}
                 Err(core_settings::quota::MeterError::Exceeded { .. }) => {
                     store::end_run(&mut tx, run.id, "FAILED", codes::QUOTA_EXCEEDED).await?;
+                    super::audit::engine_stage(&self.state, &mut tx, &locked, "FAILED").await?;
                     let after = store::get_run(&mut tx, run.id).await?.unwrap_or(locked);
                     let receipt = super::audit::failed(&self.state, &mut tx, &after, codes::QUOTA_EXCEEDED)
                         .await
@@ -445,6 +448,8 @@ impl PlanHandler {
             }
         }
         store::finish_planning(&mut tx, run.id, total, skipped + missing, chunks).await?;
+        let after = if total == 0 { "CALCULATED" } else { "CALCULATING" };
+        super::audit::engine_stage(&self.state, &mut tx, &locked, after).await?;
         for chunk in 0..i64::from(chunks).min(i64::try_from(limits.max_parallel_chunks).unwrap_or(4)) {
             self.state
                 .queue
@@ -698,6 +703,12 @@ impl Handler for PlanHandler {
                 && matches!(row.status.as_str(), "QUEUED" | "PLANNING")
             {
                 store::end_run(tx, run, "FAILED", code).await.map_err(|e| invalid(&e))?;
+                super::audit::engine_stage(&self.state, tx, &row, "FAILED")
+                    .await
+                    .map_err(|e| invalid(&e))?;
+                let _receipt = super::audit::failed(&self.state, tx, &row, code)
+                    .await
+                    .map_err(|e| invalid(&e.code()))?;
             }
             Ok(())
         })

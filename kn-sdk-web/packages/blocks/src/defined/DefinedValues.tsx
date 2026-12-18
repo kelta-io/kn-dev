@@ -13,8 +13,13 @@ type Item = Ready['groups'][number]['items'][number];
  * `change {key, value}` and the core writes the whole values object to the node's state entry.
  */
 export function DefinedValuesNode(node: ViewComponentProps<RenderModelDefinedValues>): ReactNode {
-  const model = node.model;
-  if (model === undefined) return null;
+  return node.model === undefined ? null : <DefinedValuesControl model={node.model} dispatch={node.dispatch} />;
+}
+
+export function DefinedValuesControl({ model, dispatch }: {
+  readonly model: RenderModelDefinedValues;
+  readonly dispatch: ViewComponentProps<RenderModelDefinedValues>['dispatch'];
+}): ReactNode {
   if (model.status === 'invalid') return <ErrorMessage testId="kn-defined-values" title={model.errorText} />;
   if (model.status === 'noSet') {
     return (
@@ -23,7 +28,7 @@ export function DefinedValuesNode(node: ViewComponentProps<RenderModelDefinedVal
       </p>
     );
   }
-  return <DefinedValuesReady model={model} dispatch={node.dispatch} />;
+  return <DefinedValuesReady model={model} dispatch={dispatch} />;
 }
 
 function DefinedValuesReady({

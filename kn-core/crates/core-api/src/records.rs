@@ -5278,6 +5278,8 @@ pub struct SeedWrite {
     pub id: Uuid,
     /// The attributes, references as ids.
     pub body: core_metadata::store::Record,
+    /// For a definition set, the config natural key of its field.
+    pub definition_field: Option<String>,
 }
 
 /// Inserts `records` in one transaction of their own, as the request's caller, through the record
@@ -5340,6 +5342,7 @@ async fn seed_attempt<G: Gate>(
     let mut pending = Vec::new();
     let mut stamps = Vec::new();
     let written_collections: Vec<String> = records.iter().map(|record| record.collection.clone()).collect();
+    let mut publish = Vec::new();
     for record in records {
         let (resolved, _) = admit_collection(
             &*state.gate,
@@ -5364,11 +5367,68 @@ async fn seed_attempt<G: Gate>(
             caller: &caller,
         };
         let request = Request::caller(&actor, &admissions, None, None).with_lookups(&lookups);
+        let mut body = record.body.clone();
+        if let Some(natural_key) = &record.definition_field {
+            let (owner, field_name) = natural_key.split_once('.').ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "BUNDLE_INVALID",
+                    "A definition field needs a collection and field name",
+                )
+            })?;
+            let owner = engine.resolve(&mut tx, owner, fresh).await?;
+            let field = owner
+                .collection
+                .field(field_name)
+                .filter(|field| field.entry.is_defined_values())
+                .and_then(|field| field.id)
+                .ok_or_else(|| {
+                    ApiError::new(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "BUNDLE_INVALID",
+                        format!("{natural_key} is no defined-values field"),
+                    )
+                })?;
+            body.insert("field".to_owned(), serde_json::json!(field));
+        }
+        if record.collection == core_metadata::defined_sets::SETS
+            && let Some(status @ ("published" | "retired")) = body.get("status").and_then(Value::as_str)
+        {
+            publish.push((record.id, status == "retired"));
+            body.insert("status".to_owned(), serde_json::json!("draft"));
+        }
         let written = engine
-            .create_identified(&mut tx, &request, collection, record.body.clone(), record.id)
+            .create_identified(&mut tx, &request, collection, body, record.id)
             .await?;
         state.engine.check_definition(&mut tx, &resolved).await?;
         pending.extend(written.pending);
+    }
+    if !publish.is_empty() {
+        let (resolved, access) = admit_collection(
+            &*state.gate,
+            &state.engine,
+            &mut tx,
+            &caller,
+            core_metadata::defined_sets::SETS,
+            fresh,
+            Operation::Update,
+            Borrow::None,
+        )
+        .await?;
+        let collection = &resolved.collection;
+        let admissions = state.gate.admissions(&caller, collection, Operation::Update)?;
+        stamps.push(admissions.stamp());
+        let request = Request::caller(&actor, &admissions, None, None);
+        for (id, retire) in publish {
+            let wire_id = state.wire_id(collection.name(), id);
+            for status in ["published"].into_iter().chain(retire.then_some("retired")) {
+                let body = serde_json::Map::from_iter([("status".to_owned(), serde_json::json!(status))]);
+                let written = engine
+                    .update(&mut tx, &request, collection, &wire_id, body, None, access.conditions())
+                    .await?;
+                pending.extend(written.pending);
+            }
+        }
     }
     // Kn-dev spec p5/02 C3, p5/06: the lockout guard, once per transaction that wrote a guarded
     // collection.

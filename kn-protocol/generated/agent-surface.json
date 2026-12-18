@@ -1083,6 +1083,16 @@
     {
       "area": "core/defined-fields",
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/defined-value-revalidations/{id}",
+      "operationId": "getDefinedValueRevalidation",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "The requesting user reads revalidation results."
+    },
+    {
+      "area": "core/defined-fields",
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/field-definition-sets/{id}/_publish",
       "operationId": "publishFieldDefinitionSet",

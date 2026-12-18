@@ -8850,6 +8850,8 @@ export type RenderModelRecordFormControl = {
   field: string;
   label: string;
   renderer: string;
+  definedValues?: RenderModelDefinedValues;
+  definedLoading?: boolean;
   value: unknown;
   error: string | null;
   required: boolean;

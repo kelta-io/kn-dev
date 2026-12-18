@@ -7,10 +7,13 @@
  * must produce one result for the subject and the kind must allow an omitted as-of date.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { createConnection } from 'node:net';
+import { createInterface } from 'node:readline';
 
 import { admin, call, expectError, member, need, resourceOf, resourcesOf, RUN_WAIT_MS, show, tenantB, uniqueName, until } from '../support/api';
 import { createFlow, deleteFlow, finishedRun, launched, outputOf } from '../support/flows';
 import { forSlice } from '../support/slices';
+import { assignments, decide, emailOf, postProcess, recall, step, submit } from '../support/approvals';
 
 const RUNS = '/api/calculation-runs';
 const TERMINAL = ['CALCULATED', 'FAILED', 'CANCELLED', 'CLOSED'];
@@ -160,7 +163,7 @@ test.describe('P10.06 calculation runs', forSlice('p10/06'), () => {
     }
   });
 
-  test('a configured review stage holds close and engine stages cannot be removed', async ({ request }) => {
+  test('a configured review stage holds close until an approval fires it', async ({ request }) => {
     const input = fixture();
     const states = ['QUEUED', 'PLANNING', 'CALCULATING', 'CALCULATED', 'REVIEW', 'CLOSED', 'FAILED', 'CANCELLED']
       .map((name) => ({ name, final: ['CLOSED', 'FAILED', 'CANCELLED'].includes(name) }));
@@ -173,6 +176,7 @@ test.describe('P10.06 calculation runs', forSlice('p10/06'), () => {
     ].map(([name, source, to]) => ({
       name, from: [source], to,
       ...(name === 'review' ? { reason: 'required', guard: 'subjectsSucceeded > 0', guardMessage: 'A result is required' } : {}),
+      ...(name === 'close' ? { approvalOnly: true, reason: 'required' } : {}),
     }));
     const listed = await call(request, admin, 'GET', '/api/lifecycles?filter[name][eq]=calculation-stages');
     expect(listed.status, show(listed)).toBe(200);
@@ -186,10 +190,15 @@ test.describe('P10.06 calculation runs', forSlice('p10/06'), () => {
     expectError(await configure({ states: states.filter(({ name }) => name !== 'PLANNING') }), 400, 'lifecycleEngineStage');
     const configured = await configure({ states, transitions });
     expect(configured.status, show(configured)).toBe(200);
+    let processId: string | undefined;
+    let requestId: string | undefined;
+    let runId: string | undefined;
+    let closedRun = false;
     try {
       const created = await run(request, input);
       expect(created.status, show(created)).toBe(201);
-      const row = await calculated(request, resourceOf(created).id);
+      runId = resourceOf(created).id;
+      const row = await calculated(request, runId);
       const move = (status: string, reason?: string) => call(request, admin, 'PATCH', `${RUNS}/${row.id}`, {
         data: { type: 'calculation-runs', id: row.id, attributes: { status, reason } },
       });
@@ -199,12 +208,87 @@ test.describe('P10.06 calculation runs', forSlice('p10/06'), () => {
       expect(review.status, show(review)).toBe(200);
       expect(resourceOf(review).attributes.status).toBe('REVIEW');
       expectError(await configure({ active: false }), 409, 'IN_USE');
-      const closed = await move('CLOSED');
+      expectError(await move('CLOSED'), 403, 'FORBIDDEN');
+      const target = { name: 'calculation-runs', id: '' };
+      const process = await postProcess(request, target, {
+        fieldUpdates: {},
+        allowSelfApproval: true,
+        steps: [step('Review calculated output', [{ user: await emailOf(request, admin) }])],
+        outcomeTransitions: { approve: { lifecycle: 'calculation-stages', transition: 'close' } },
+      });
+      expect(process.status, show(process)).toBe(201);
+      processId = resourceOf(process).id;
+      const submitted = await submit(request, admin, target, row.id, { process: processId });
+      expect(submitted.status, show(submitted)).toBe(201);
+      requestId = resourceOf(submitted).id;
+      const [assignment] = await assignments(request, admin, requestId);
+      expect(assignment?.attributes.status).toBe('PENDING');
+      expect((await decide(request, admin, assignment.id, 'APPROVED')).status).toBeGreaterThanOrEqual(400);
+      const approval = await decide(request, admin, assignment.id, 'APPROVED', 'Reviewed the calculated output');
+      expect(approval.status, show(approval)).toBe(200);
+      const closed = await call(request, admin, 'GET', `${RUNS}/${row.id}`);
       expect(closed.status, show(closed)).toBe(200);
       expect(resourceOf(closed).attributes.status).toBe('CLOSED');
+      closedRun = true;
     } finally {
+      if (requestId !== undefined) await recall(request, admin, requestId);
+      if (processId !== undefined) await call(request, admin, 'DELETE', `/api/approval-processes/${processId}`);
+      if (runId !== undefined && !closedRun) {
+        await call(request, admin, 'PATCH', `${RUNS}/${runId}`, {
+          data: { type: 'calculation-runs', id: runId, attributes: { status: 'CANCELLED', reason: 'Acceptance fixture cleanup' } },
+        });
+      }
       const restored = await configure(baseline);
       expect(restored.status, show(restored)).toBe(200);
+    }
+  });
+
+  test('the run stages publish one record event each and create and close are audited', async ({ request }) => {
+    const url = process.env.CALC_ACCEPTANCE_NATS_URL;
+    test.skip(!url, 'needs the isolated stack NATS endpoint');
+    const input = fixture();
+    const endpoint = new URL(url!);
+    const socket = createConnection({ host: endpoint.hostname, port: Number(endpoint.port || 4222) });
+    const lines = createInterface({ input: socket, crlfDelay: Infinity });
+    const stages: { stage: string; previous: string | null; type: string; record: string }[] = [];
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('NATS subscription did not become ready')), 5_000);
+        socket.on('error', (error) => { clearTimeout(timer); reject(error); });
+        socket.once('connect', () => socket.write('CONNECT {"verbose":false}\r\nSUB kelta.record.changed.*.calculation-runs 1\r\nPING\r\n'));
+        lines.on('line', (line) => {
+          if (line === 'PING') socket.write('PONG\r\n');
+          if (line === 'PONG') { clearTimeout(timer); resolve(); }
+          if (!line.startsWith('{')) return;
+          const event = JSON.parse(line);
+          if (event.payload?.data?.key !== input.key) return;
+          stages.push({
+            stage: event.payload.data.status, previous: event.payload.previousData?.status ?? null,
+            type: event.eventType, record: event.payload.recordId,
+          });
+        });
+      });
+      const created = await run(request, input);
+      expect(created.status, show(created)).toBe(201);
+      const row = await calculated(request, resourceOf(created).id);
+      const closed = await call(request, admin, 'PATCH', `${RUNS}/${row.id}`, {
+        data: { type: 'calculation-runs', id: row.id, attributes: { status: 'CLOSED' } },
+      });
+      expect(closed.status, show(closed)).toBe(200);
+      await expect.poll(() => stages.map(({ stage }) => stage), { timeout: 15_000 })
+        .toEqual(['QUEUED', 'PLANNING', 'CALCULATING', 'CALCULATED', 'CLOSED']);
+      expect(stages.map(({ previous }) => previous)).toEqual([null, 'QUEUED', 'PLANNING', 'CALCULATING', 'CALCULATED']);
+      expect(stages.map(({ type }) => type)).toEqual(['record.created', ...Array(4).fill('record.updated')]);
+      expect(new Set(stages.map(({ record }) => record)).size).toBe(1);
+      for (const eventType of ['created', 'closed']) {
+        await expect.poll(async () => {
+          const audit = await call(request, admin, 'GET', `/api/audit-events?filter[eventType][eq]=calculation-run.${eventType}&sort=-occurredAt&page[size]=20`);
+          return audit.status === 200 && resourcesOf(audit).some((event) => JSON.stringify(event).includes(input.key));
+        }, { timeout: 15_000 }).toBe(true);
+      }
+    } finally {
+      lines.close();
+      socket.destroy();
     }
   });
 

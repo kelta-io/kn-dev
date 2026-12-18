@@ -1,6 +1,7 @@
 /** P10.11 R36: a published view renders editable and read-only defined values. */
-import { createView, definition, dropView, expect, path, signIn, test } from '../support/runtime';
+import { api, createView, definition, dropView, expect, path, resource, signIn, test, type Json } from '../support/runtime';
 import { forSlice } from '../support/slices';
+import { createCollection, dropCollection } from '../support/config';
 
 test('a published view shows formatted values and follows item visibility', forSlice('p10/11'), async ({ page, request }) => {
   const set = {
@@ -54,5 +55,64 @@ test('a published view shows formatted values and follows item visibility', forS
     await expect(edit.getByLabel('Tax ID')).toHaveCount(0);
   } finally {
     await dropView(request, view.id);
+  }
+});
+
+
+test('a generic record form follows the country and reopens the pinned values', forSlice('p10/11'), async ({ page, request }) => {
+  const owner = await createCollection(request, [
+    { name: 'country', type: 'STRING' },
+    { name: 'details', type: 'DEFINED_VALUES', fieldTypeConfig: { select: { country: 'country' }, fallback: 'none' } },
+  ], { canRead: true, canCreate: true, canEdit: true, canDelete: true });
+  const post = async (type: string, attributes: Json, relationships: Json) => {
+    const made = await api(request, 'POST', `/api/${type}`, { data: { type, attributes, relationships } });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    return String(resource(made.body).id);
+  };
+  const form = (id?: string) => definition([{
+    kind: 'component', id: 'record', type: 'kn.record-form', componentVersion: '1.5.0',
+    props: { collection: owner.name, ...(id === undefined ? {} : { id }) }, slots: {}, events: {},
+  }]);
+  const views: string[] = [];
+  try {
+    const sets: Record<string, string> = {};
+    for (const [country, key, label] of [['DE', 'taxId', 'German tax ID'], ['FR', 'siret', 'French SIRET']]) {
+      const set = await post('field-definition-sets', { effectiveFrom: '2020-01-01', selector: { country } }, {
+        field: { data: { type: 'fields', id: owner.fields?.details } },
+      });
+      await post('field-definitions', { key, label, itemType: 'STRING', required: true }, {
+        set: { data: { type: 'field-definition-sets', id: set } },
+      });
+      const published = await api(request, 'POST', `/api/field-definition-sets/${set}/_publish`, {});
+      expect(published.status, JSON.stringify(published.body)).toBe(200);
+      sets[country] = set;
+    }
+    const create = await createView(request, form());
+    views.push(create.id);
+    await signIn(page);
+    await page.goto(path(create.name));
+    const country = page.getByTestId('field-country');
+    await country.fill('DE');
+    await page.getByLabel('German tax ID').fill('DE-42');
+    await country.fill('FR');
+    await expect(page.getByLabel('German tax ID')).toHaveCount(0);
+    await page.getByLabel('French SIRET').fill('FR-18');
+    const saved = page.waitForResponse((response) => response.request().method() === 'POST'
+      && new URL(response.url()).pathname.endsWith(`/api/${owner.name}`));
+    await page.getByTestId('save-button').click();
+    const response = await saved;
+    const body = await response.json();
+    expect(response.status(), JSON.stringify(body)).toBe(201);
+    const row = resource(body);
+    expect(row.attributes).toMatchObject({ details: { set: sets.FR, values: { siret: 'FR-18' } } });
+    expect((row.attributes as Json).details).toEqual({ set: sets.FR, values: { siret: 'FR-18' } });
+    const edit = await createView(request, form(String(row.id)));
+    views.push(edit.id);
+    await page.goto(path(edit.name));
+    await expect(page.getByLabel('French SIRET')).toHaveValue('FR-18');
+    await expect(page.getByLabel('German tax ID')).toHaveCount(0);
+  } finally {
+    for (const id of views) await dropView(request, id);
+    await dropCollection(request, owner, true);
   }
 });

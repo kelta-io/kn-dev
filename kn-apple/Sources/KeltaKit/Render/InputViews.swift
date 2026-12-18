@@ -129,7 +129,11 @@ struct FieldControl: View {
     @ViewBuilder
     private var input: some View {
         let label = control["label"]?.string ?? field
-        if control["writeOnly"]?.bool == true {
+        if control["definedLoading"]?.bool == true {
+            ProgressView()
+        } else if let definition = control["definedValues"] {
+            DefinedRecordControl(definition: definition, field: field, copy: copy, send: send)
+        } else if control["writeOnly"]?.bool == true {
             // A write-only text (p2/21 R12): masked, never filled from the keychain.
             SecureField(control["placeholder"]?.string ?? "", text: text)
                 .textContentType(.newPassword)
@@ -187,6 +191,55 @@ struct FieldControl: View {
 }
 
 /// An option of a picklist or a choice: the value written and the label shown.
+/// The shared core supplies the same group and item model as the web record form.
+private struct DefinedRecordControl: View {
+    let definition: JSONValue
+    let field: String
+    let copy: RendererCopy
+    let send: NodeSend
+
+    var body: some View {
+        if definition["status"]?.string == "ready" {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array((definition["groups"]?.array ?? []).enumerated()), id: \.offset) { _, group in
+                    if let label = group["label"]?.string { Text(label).font(.headline) }
+                    ForEach(Array((group["items"]?.array ?? []).enumerated()), id: \.offset) { _, item in
+                        itemControl(item)
+                    }
+                }
+            }
+            .disabled(definition["disabled"]?.bool == true)
+        } else {
+            Text(definition["text"]?.string ?? definition["errorText"]?.string ?? "")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private func itemControl(_ item: JSONValue) -> some View {
+        let kind = item["control"]?.string ?? "text"
+        let key = item["key"]?.string ?? ""
+        let renderers = ["select": "picklist", "multiselect": "multi_picklist", "toggle": "checkbox"]
+        let value = item["value"] ?? .null
+        let numeric = kind == "integer" || kind == "number"
+        let display = numeric ? value.number.map { JSONValue.string(String($0)) } ?? .null : value
+        return AnyView(FieldControl(control: .object([
+            "field": .string("\(field)-\(key)"),
+            "renderer": .string(renderers[kind] ?? kind),
+            "label": item["label"] ?? .string(key),
+            "value": display,
+            "options": item["options"] ?? .array([]),
+            "required": item["required"] ?? .bool(false),
+            "help": item["help"] ?? .null,
+            "error": item["error"] ?? .null,
+        ]), copy: copy) { _, payload in
+            let entered = payload["value"] ?? .null
+            let number = entered.string.flatMap(Double.init)
+            let changed = numeric ? number.flatMap { $0.isFinite ? .number($0) : nil } ?? .null : entered
+            send("definedChange", ["field": .string(field), "key": .string(key), "value": changed])
+        })
+    }
+}
+
 struct ChoiceOption: Identifiable, Equatable {
     var value: String
     var label: String

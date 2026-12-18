@@ -75,7 +75,8 @@ pub(crate) fn not_allowed(collection: &Collection, field: &Field) -> bool {
             .key_reference()
             .is_some_and(|reference| reference.collection.as_deref() == Some(CREDENTIALS));
     let secret = field.spec.classification == Some(core_model::Classification::Secret);
-    owner
+    collection.spec.read_only
+        || owner
         || field.audit
         || field.spec.server_only
         || field.spec.encrypted
@@ -284,7 +285,10 @@ impl ProcessHooks {
                 transition: reference.transition.clone(),
                 ..core_metadata::lifecycles::Firing::default()
             };
-            if core_metadata::lifecycles::resolve(&collection, &firing).is_err() {
+            let transition = core_metadata::lifecycles::resolve(&collection, &firing);
+            if transition.is_err()
+                || (name == "calculation-runs" && !transition.is_ok_and(|(_, transition)| transition.approval_only))
+            {
                 errors.push(FieldError::new(
                     &format!("outcomeTransitions/{}/transition", outcome.as_str()),
                     "reference",

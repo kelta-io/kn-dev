@@ -12,6 +12,7 @@ import { expect, test } from '@playwright/test';
 import { admin, call, create, dropScratch, expectError, member, resourceOf, scratchCollection, show, until, update, type Client, type Scratch } from '../support/api';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { forSlice } from '../support/slices';
+import { removeTenantSetting, writeTenantSetting } from '../support/retention';
 
 const SETS = '/api/field-definition-sets';
 const ITEMS = '/api/field-definitions';
@@ -339,6 +340,20 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     return create(api, admin, '/api/defined-value-revalidations', 'defined-value-revalidations', { collection: scratch.name, field: 'details', dryRun, selector });
   }
 
+  async function revalidationResult(api: Api, submitted: Awaited<ReturnType<typeof revalidate>>) {
+    expect(submitted.status, show(submitted)).toBe(202);
+    const queued = resourceOf(submitted);
+    expect(queued.attributes.status).toBe('QUEUED');
+    const result = await until(
+      () => call(api, admin, 'GET', `/api/defined-value-revalidations/${queued.id}`),
+      (answer) => answer.status === 200 && ['SUCCEEDED', 'FAILED'].includes(String(resourceOf(answer).attributes.status)),
+      30_000,
+    );
+    expect(result.status, show(result)).toBe(200);
+    expect(resourceOf(result).attributes.status, JSON.stringify(result.body)).toBe('SUCCEEDED');
+    return result;
+  }
+
   async function endAndSucceed(api: Api, fieldId: string, older: string, items: Array<Record<string, unknown>>) {
     const ended = await update(api, admin, `${SETS}/${older}`, 'field-definition-sets', older, { effectiveTo: '2022-01-01' });
     expect(ended.status, show(ended)).toBe(200);
@@ -351,23 +366,20 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     const ok = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { a: 'x', b: 'y' } } }));
     const bad = resourceOf(await record(api, scratch, { country: 'FR', details: { values: { a: 'x' } } }));
     const v2 = await endAndSucceed(api, fieldId, v1, [{ key: 'a', itemType: 'STRING', required: true }, { key: 'b', itemType: 'STRING', required: true }]);
-    const scoped = await revalidate(api, scratch, true, { country: 'DE' });
-    expect(scoped.status, show(scoped)).toBe(201);
+    const scoped = await revalidationResult(api, await revalidate(api, scratch, true, { country: 'DE' }));
     expect(scoped.body.meta).toMatchObject({ pass: 1, fail: 0 });
     const invalid = await revalidate(api, scratch, true, { missing: 'DE' });
     expectError(invalid, 400, 'INVALID_BODY');
-    const dry = await revalidate(api, scratch, true);
-    expect(dry.status, show(dry)).toBe(201);
+    const dry = await revalidationResult(api, await revalidate(api, scratch, true));
     expect((dry.body as { meta: { pass: number; fail: number } }).meta).toMatchObject({ pass: 1, fail: 1 });
     expect((await show_one(api, admin, scratch, ok.id)).set).toBe(v1);
-    const real = await revalidate(api, scratch, false);
-    expect(real.status, show(real)).toBe(201);
+    const real = await revalidationResult(api, await revalidate(api, scratch, false));
     expect(JSON.stringify((real.body as { meta: unknown }).meta)).toContain(bad.id);
     expect((await show_one(api, admin, scratch, ok.id)).set).toBe(v2);
     expect((await show_one(api, admin, scratch, bad.id)).set).toBe(v1);
     // The real run stored the failure; the dry run stored none; the API only reads the log.
-    const log = await call(api, admin, 'GET', '/api/defined-value-revalidation-results');
     const run = resourceOf(real).id;
+    const log = await call(api, admin, 'GET', `/api/defined-value-revalidation-results?filter[run][eq]=${run}`);
     const rows = (log.body as { data: Array<{ attributes: Record<string, unknown> }> }).data
       .filter((row) => row.attributes.run === run);
     expect(rows.map((r) => r.attributes.record)).toEqual([bad.id]);
@@ -376,11 +388,46 @@ test.describe('P10.11 definition sets', forSlice('p10/11'), () => {
     expect(written.status, show(written)).toBe(403);
   });
 
+  test('R39 a queued job re-pins an encrypted field and preserves its values', async ({ request: api }) => {
+    const { scratch, fieldId } = await fieldWith(api, {}, { encrypted: true });
+    const items = [{ key: 'a', itemType: 'STRING', required: true }];
+    const older = await published(api, fieldId, {}, items, { effectiveFrom: '2020-01-01' });
+    const saved = resourceOf(await record(api, scratch, { country: 'FR', details: { values: { a: 'kept' } } }));
+    const later = await endAndSucceed(api, fieldId, older, items);
+    const preview = await revalidationResult(api, await revalidate(api, scratch, true));
+    expect(preview.body.meta).toMatchObject({ pass: 1, unchanged: 0, fail: 0 });
+    expect(await show_one(api, admin, scratch, saved.id)).toEqual({ set: older, values: { a: 'kept' } });
+    const applied = await revalidationResult(api, await revalidate(api, scratch, false));
+    expect(applied.body.meta).toMatchObject({ pass: 1, unchanged: 0, fail: 0 });
+    expect(await show_one(api, admin, scratch, saved.id)).toEqual({ set: later, values: { a: 'kept' } });
+  });
+
+  test('R39 a queued job visits multiple pages without counting a row twice', async ({ request: api }) => {
+    const setting = 'defined-fields.revalidate.batch';
+    const changed = await writeTenantSetting(api, admin, setting, 1);
+    expect([200, 201], show(changed)).toContain(changed.status);
+    try {
+      const { scratch, fieldId } = await fieldWith(api, {});
+      const items = [{ key: 'a', itemType: 'STRING', required: true }];
+      const older = await published(api, fieldId, {}, items, { effectiveFrom: '2020-01-01' });
+      const records = [];
+      for (const country of ['DE', 'FR', 'ES']) {
+        records.push(resourceOf(await record(api, scratch, { country, details: { values: { a: country } } })));
+      }
+      const later = await endAndSucceed(api, fieldId, older, items);
+      const real = await revalidationResult(api, await revalidate(api, scratch, false));
+      expect(real.body.meta).toMatchObject({ pass: 3, unchanged: 0, fail: 0 });
+      for (const row of records) expect((await show_one(api, admin, scratch, row.id)).set).toBe(later);
+    } finally {
+      await removeTenantSetting(api, admin, setting);
+    }
+  });
+
   test('R40 revalidate onPublish re-pins after the publish', async ({ request: api }) => {
     const { scratch, fieldId } = await fieldWith(api, { revalidate: 'onPublish' });
     const v1 = await published(api, fieldId, {}, [{ key: 'a', itemType: 'STRING' }], { effectiveFrom: '2020-01-01' });
     const made = resourceOf(await record(api, scratch, { country: 'DE', details: { values: { a: 'x' } } }));
     const v2 = await endAndSucceed(api, fieldId, v1, [{ key: 'a', itemType: 'STRING' }]);
-    expect((await show_one(api, admin, scratch, made.id)).set).toBe(v2);
+    await expect.poll(async () => (await show_one(api, admin, scratch, made.id)).set, { timeout: 30_000 }).toBe(v2);
   });
 });

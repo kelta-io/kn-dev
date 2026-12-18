@@ -1985,6 +1985,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/defined-value-revalidations/{id}",
+      "method": "GET",
+      "operationId": "getDefinedValueRevalidation",
+      "file": "openapi/core/defined-fields.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/document-previews",
       "method": "POST",
       "operationId": "previewDocument",

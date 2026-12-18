@@ -154,6 +154,7 @@ impl ChunkHandler {
             && row.status == "CALCULATING"
         {
             store::end_run(&mut tx, run, "FAILED", code).await?;
+            super::audit::engine_stage(&self.state, &mut tx, &row, "FAILED").await?;
             pending.push(
                 super::audit::failed(&self.state, &mut tx, &row, code)
                     .await
@@ -457,6 +458,7 @@ impl ChunkHandler {
         let policy = Failure::parse(&locked.failure_policy).unwrap_or(Failure::Stop);
         if let Policy::Fail(code) = policy.after(u64::try_from(total_failed).unwrap_or(u64::MAX)) {
             store::end_run(&mut tx, run.id, "FAILED", code).await?;
+            super::audit::engine_stage(&self.state, &mut tx, &locked, "FAILED").await?;
             let after = store::get_run(&mut tx, run.id).await?.unwrap_or_else(|| locked.clone());
             pending.push(
                 super::audit::failed(&self.state, &mut tx, &after, code)
@@ -469,12 +471,16 @@ impl ChunkHandler {
         }
         if last {
             let finished = store::chunk_done(&mut tx, run.id).await?;
+            if finished {
+                super::audit::engine_stage(&self.state, &mut tx, &locked, "CALCULATED").await?;
+            }
             if verify && finished {
                 let after = store::get_run(&mut tx, run.id).await?.unwrap_or_else(|| locked.clone());
                 let actor = super::audit::owner(&tx, &after);
                 let bad = after.subjects_differ + after.subjects_missing > 0;
                 if bad {
                     store::end_run(&mut tx, run.id, "FAILED", codes::NON_DETERMINISTIC).await?;
+                    super::audit::engine_stage(&self.state, &mut tx, &after, "FAILED").await?;
                 }
                 pending.push(
                     super::audit::record(
@@ -608,6 +614,12 @@ impl Handler for ChunkHandler {
                 && row.status == "CALCULATING"
             {
                 store::end_run(tx, run, "FAILED", code).await.map_err(|e| invalid(&e))?;
+                super::audit::engine_stage(&self.state, tx, &row, "FAILED")
+                    .await
+                    .map_err(|e| invalid(&e))?;
+                let _receipt = super::audit::failed(&self.state, tx, &row, code)
+                    .await
+                    .map_err(|e| invalid(&e.code()))?;
             }
             Ok(())
         })

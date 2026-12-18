@@ -1,7 +1,7 @@
 /**
  * `kelta config seed pull <collection> [--filter <name=value>] [--out <dir>]` (kn-dev spec p10/11
  * R8): reads the published rows of a seed-exportable collection from the live tenant and writes
- * them as seed files of a bundle (spec p2/36 R13): `seed/<collection>/<encoded-key>.json`, one file
+ * them as seed files of a bundle (spec p2/36 R13): `seed/<collection>/k~<encoded-key>.json`, one file
  * per published set and one per item of it, relationships by seed key. Read-only: it sends only
  * `GET`s and never overwrites a file (`FILE_EXISTS`). Today the one exportable collection is
  * `field-definition-sets` (its items travel with it).
@@ -39,11 +39,11 @@ export function keyPart(name: string): string {
 
 /** The file name of a seed key: p2/20's encoding (lower-case ASCII, digits, `_` and `-` as they are). */
 export function encodedKey(key: string): string {
-  return key;
+  return `k~${key}`;
 }
 
 export interface SeedFile {
-  /** `seed/<collection>/<encoded-key>.json`, relative to the output directory. */
+  /** `seed/<collection>/k~<encoded-key>.json`, relative to the output directory. */
   file: string;
   content: Record<string, unknown>;
 }

@@ -1216,11 +1216,10 @@ impl ValidatorHook for Rules {
                     for (i, t) in transitions.iter().enumerate() {
                         let pointer = |member: &str| format!("transitions/{i}/{member}");
                         if calculation && (
-                            t.get("approvalOnly").and_then(Value::as_bool) == Some(true)
-                            || t.get("effectiveDate").and_then(Value::as_str).is_some_and(|need| need != "NONE" && need != "none")
+                            t.get("effectiveDate").and_then(Value::as_str).is_some_and(|need| need != "NONE" && need != "none")
                         ) {
                             errors.push(at(&pointer("name"), "lifecycleEngineStage",
-                                "Calculation review transitions accept guards, permissions and reasons"));
+                                "Calculation review transitions do not take an effective date"));
                         }
                         let tname = t.get("name").and_then(Value::as_str).unwrap_or_default();
                         if !seen_names.insert(tname.to_owned()) {
@@ -1236,6 +1235,13 @@ impl ValidatorHook for Rules {
                             .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
                             .unwrap_or_default();
                         let to = t.get("to").and_then(Value::as_str).unwrap_or_default().to_owned();
+                        if calculation && t.get("approvalOnly").and_then(Value::as_bool) == Some(true)
+                            && ((core_calculations::stages::engine_owned(&to) && to != "CLOSED")
+                                || from.iter().any(|stage| stage != "CALCULATED" && core_calculations::stages::engine_owned(stage)))
+                        {
+                            errors.push(at(&pointer("approvalOnly"), "lifecycleEngineStage",
+                                "Only transitions from CALCULATED or a tenant review stage can require approval"));
+                        }
                         if from.is_empty()
                             || from.iter().any(|f| !state_names.contains(f))
                             || !state_names.contains(&to)

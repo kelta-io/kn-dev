@@ -27,7 +27,8 @@ use crate::pinned::{Outcome, Pinned};
 use crate::submit::{lock_record, only};
 use crate::{
     APPROVAL_NOT_PENDING, ASSIGNMENTS, Approvals, REQUESTS, acting_user, apply_transition, apply_updates, assign,
-    caller, cancel_pending, conflict, ending, id_of, now, steps, system, text, user_collection, write_request,
+    caller, cancel_pending, conflict, ending, id_of, now, steps, system, tenant_tx, text, user_collection,
+    write_request,
 };
 
 /// What a decision may send.
@@ -135,6 +136,7 @@ impl AssignmentHooks {
             let reference = pinned.outcome_transitions.of(Outcome::Reject);
             pending.extend(
                 apply_transition(
+                    &self.0,
                     &context,
                     tx,
                     id,
@@ -163,9 +165,18 @@ impl AssignmentHooks {
         let collection = user_collection(&context, tx, name)
             .await?
             .ok_or_else(|| WriteError::Internal(format!("the collection {name} is gone")))?;
-        let record = store::find(tx, &collection, record_id, false)
-            .await?
-            .ok_or_else(|| WriteError::Internal("the record of a pending request is gone".into()))?;
+        let record = if name == "calculation-runs" {
+            self.0
+                .calculations
+                .as_ref()
+                .ok_or(WriteError::NotFound)?
+                .read(tenant_tx(tx)?, record_id)
+                .await?
+        } else {
+            store::find(tx, &collection, record_id, false)
+                .await?
+                .ok_or(WriteError::NotFound)?
+        };
         let submitter = id_of(&request, "submittedBy").unwrap_or(user);
         let next = usize::try_from(index).map_or(usize::MAX, |i| i.saturating_add(1));
         let started = steps::start(
@@ -204,6 +215,7 @@ impl AssignmentHooks {
                 let reference = pinned.outcome_transitions.of(Outcome::Approve);
                 pending.extend(
                     apply_transition(
+                        &self.0,
                         &context,
                         tx,
                         id,

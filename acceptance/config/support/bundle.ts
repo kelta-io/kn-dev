@@ -2,6 +2,7 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 import { admin, attributesOf, call, isRecord, show, type ApiResult, type Client } from './api';
 import { planOf, type TreeFile } from './tree';
+import { withCollectionPrefix } from '../../support/wire';
 
 export interface SeedRecord {
   readonly collection: string;
@@ -38,9 +39,9 @@ export async function sealedTree(
   fields: readonly string[] = ['title'],
   selfLookup?: string,
 ): Promise<TreeFile[]> {
-  const created = await call(request, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: name } },
-  });
+  const created = await withCollectionPrefix(name, (idPrefix) => call(request, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: name, idPrefix } },
+  }));
   expect(created.status, show(created)).toBe(201);
   const id = String((created.body.data as { id?: unknown }).id);
   for (const field of fields) {

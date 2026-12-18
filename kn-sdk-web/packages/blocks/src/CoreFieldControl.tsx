@@ -13,6 +13,7 @@ import {
   useT,
 } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { DefinedValuesControl } from './defined/DefinedValues.tsx';
 import { AMOUNT, type ControlParts, type ControlValue, CURRENCY, type CurrencyRow, isControlParts } from './fields.ts';
 import { MoneyInputs } from './MoneyInputs.tsx';
 import { documentOf, isEmptyDocument } from './richText.ts';
@@ -66,6 +67,17 @@ interface ControlProps {
 
 function Control({ aria, control, onChange, dispatch }: ControlProps): ReactNode {
   const { field, renderer, disabled } = control;
+  if (control.definedLoading === true) return <Skeleton id={aria.id} className="h-10 w-full" />;
+  if (control.definedValues !== undefined) {
+    return (
+      <div id={aria.id}>
+        <DefinedValuesControl
+          model={control.definedValues}
+          dispatch={(_name, payload) => dispatch('definedChange', { field, ...payload as object })}
+        />
+      </div>
+    );
+  }
   const value = control.value as ControlValue;
   const testId = `field-${field}`;
   const text = typeof value === 'string' ? value : '';

@@ -12,6 +12,7 @@
 
 pub(crate) mod acting;
 pub mod action_engine;
+pub(crate) mod approvals;
 pub(crate) mod audit;
 pub(crate) mod chunk;
 pub(crate) mod create;

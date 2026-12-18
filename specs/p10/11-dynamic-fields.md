@@ -1,6 +1,6 @@
 # P10.11 — Schema-driven dynamic fields: fields defined as data, validated and rendered from a definition
 
-> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules, the type and `behavior`, migration 0330, the two collections with the seal and publish (R1-R7), the write stage and per-key gates (R11-R26), reads omitting unreadable keys (R25, R32), the `_publish` and `_defined-fields` routes (R6, R35), the six audit events (R29), search text (R33), filter and sort on declared keys with the kn-db expression-index op (R34), pin dependants and the field delete guard (R16, R41), the `defined-fields.*` settings, the re-validation run with its stored failures (`defined-value-revalidation-results`, migration 0390, the `REVALIDATION` history source) and `onPublish` (R39, R40, simplified: see Implementation outcomes), the `kn.defined-values` control in its editable and read-only state modes (R36: kn-ui-core, `@kn/blocks`, the view app) and `kelta config seed pull` (R8, the export half). Not built: the control's form-field mode, the seed install of published sets (R38) and the queued job form of the re-validation. Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
+> **Status:** 🟡 Partly built (2026-12-16). Built: the pure rules, the type and `behavior`, migration 0330, the two collections with the seal and publish (R1-R7), the write stage and per-key gates (R11-R26), reads omitting unreadable keys (R25, R32), the `_publish` and `_defined-fields` routes (R6, R35), the six audit events (R29), search text (R33), filter and sort on declared keys with the kn-db expression-index op (R34), pin dependants and the field delete guard (R16, R41), the `defined-fields.*` settings, the re-validation run with its stored failures (`defined-value-revalidation-results`, migration 0390, the `REVALIDATION` history source) and `onPublish` (R39, R40), the `kn.defined-values` control in view state and generic record forms (R36), and the definition-set seed export and install (R8, R38). Draft of 2026-12-15 otherwise. Security slice: it adds a per-key read and write gate to
 > record values and a validator in the write pipeline (`kn-core/crates/core-authz/`,
 > `core-query/src/{grammar,engine}.rs`, `core-metadata/src/store.rs`) and a DDL operation in
 > `kn-sdk-rust/crates/kn-db/src/ddl.rs` (`.github/security-paths.yaml`). Craig reviews the spec;
@@ -316,26 +316,13 @@ only, declared filter keys):
   sealing a protected field. Updates open the previous encrypted value inside that stage to
   preserve the pin and unreadable keys. Response projection applies the key permissions after
   opening the field. The hook and formula paths receive only their admitted inputs.
-- **R39 / R40 (re-validation, simplified).** `POST /{slug}/api/defined-value-revalidations`
-  (`kn-core::defined_fields::revalidate`) is one bounded synchronous run, not a queued job: attributes
-  `collection`, `field`, `dryRun` (default `true`), `after`; up to `defined-fields.revalidate.batch`
-  records in id order, each in a savepoint of the call's transaction as the caller, with
-  `Request::revalidating()` making the write stage re-resolve and re-pin. A record already on its resolved
-  set is rolled back (`meta.unchanged`); a pass is kept; a failure is rolled back and listed in
-  `meta.failures` (50 at most); `meta.next` is the cursor. A dry run rolls everything back. Not built: the
-  `defined-value-revalidation-results` log collection (failures are returned, not stored), the job-queue
-  resource and resume, the `revalidation` history source, and the per-record node transaction (the run uses the
-  caller's bound node). `onPublish` runs one real bounded run after the publish route's write has committed
-  (`revalidate::after_publish`), not from the outbox event; a failure there is logged.
-- **R39 (stored failures, built 2026-12-16).** A real run writes one row of `defined-value-revalidation-results`
-  (migration 0390: `run` is the request id, `recordCollection`, `record`, `field`, `fromSet`, `errors` in the
-  write's error shape; `toSet` is not filled, the stage's refusal names no set) per failed record, after the
-  record's savepoint rolled back, in the call's transaction at the record's own node (`org_node_id` read with the
-  id). A dry run stores nothing. The collection is a read-only log (`readOnly`, `403 READ_ONLY_COLLECTION`),
-  node-scoped like its records. A re-pin is `ChangeSource::Revalidation` (`REVALIDATION` in `changeSource`, the
-  caller's bindings and rules still run), set by `Request::revalidating`. Still not built: the job-queue resource
-  and its resume, and the per-record `TenantTx` at each record's node (the run uses the caller's bound node).
-- **R40.** `onPublish` is tested end to end (`records_it::defined_fields::on_publish_revalidates_the_records`).
+- **R39 / R40.** Revalidation returns `202` with a progress URL. A job processes one bounded page,
+  rechecks the actor's current grants, commits the stored counts and advances the cursor with the page's
+  writes. A preview rolls back the page's writes and still records the job's counts. Real runs record a
+  failed row after rolling back that row's savepoint and keep the previous definition pin. Publishing
+  with `onPublish` enqueues the job in the publish transaction, including writes through seed installs.
+  The job runs at the submitting assignment; the log rows retain their record's node. The failure log
+  still leaves `toSet` empty because a validation refusal does not return the candidate set id.
 - **R34 (index on an existing field).** Adding a `filterKeys` entry to an existing field creates its expression
   index by reconcile: `core_storage::reconcile::tests::a_filter_key_added_to_an_existing_field_creates_its_index`.
 - **R35 (`select[<key>]`).** The family is tested in kn-jsonapi
@@ -351,18 +338,17 @@ only, declared filter keys):
   is not a dependency of the wasm core (p2/46 R48 keeps the rules in one core, which for this control means one
   copy in kn-ui-core, tested against the same cases as the server's). Tests:
   `defined_values::tests::{render_tree_per_type_group_order, conditions_hide_drop_and_require,
-  rules_are_checked_per_type}`, `DefinedValues.test.tsx`. Not built: the form-field mode (a `field` prop inside
-  `kn.record-form`, which asks the resolution route by the record's selector fields and re-asks on a change) and
-  the read-only display of a record page; both need a read the form owns.
+  rules_are_checked_per_type}`, `DefinedValues.test.tsx`. The generic form reads the pinned set when editing
+  unchanged selectors and resolves the current set when a selector changes. It sends the dynamic values
+  without the pin. The generic record detail's display is a separate surface.
 - **R8 (`kelta config seed pull`, built 2026-12-16).** `kelta config seed pull <collection> [--filter n=v]
   [--out dir]` (kn-cli, read-only, never overwrites) writes the published and retired rows of
-  `field-definition-sets` and their items as `seed/<collection>/<key>.json` (`{key, attributes, relationships}`).
+  `field-definition-sets` and their items as `seed/<collection>/k~<key>.json` (`{key, attributes, relationships}`).
   A seed key is `[a-z0-9][a-z0-9_-]*` (p2/36 R13), so the spec's `<field>/<selector-hash>/<version>` is
   `<collection>-<field>-<selector-hash>-v<version>` with an upper-case letter written `_x` and `_` written `__`;
   an item's key is `<set key>-<item key>`. The set's `field` relationship names the `fields` row as
   `<collection>.<field>`. Test: `kn-cli/src/commands/config/seed.test.ts`.
-- **R38 (not built).** Installing such a seed needs the seed path to create a set as a draft, its items, then
-  publish it (the set's own hook refuses a set created as `published`, R6), and a seed key for a `fields` row.
-  Open: the bundle's seed record has no way to say "publish after the items"; the recommendation is a seed
-  attribute `meta.after: {status: published}` for a collection that declares a publish step, which needs p2/36's
-  agreement. Until then a pulled seed documents the definitions but does not install them.
+- **R38.** Bundle planning resolves a set's field by its config natural key. During the seed
+  transaction the installer creates draft sets and their items, then publishes through the record
+  pipeline. A refusal rolls back the seed transaction. Reapplying a bundle keeps previously
+  recorded seed rows.

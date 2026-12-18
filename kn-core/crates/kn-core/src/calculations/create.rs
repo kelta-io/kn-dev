@@ -172,7 +172,11 @@ pub(crate) async fn create(
     };
     let id = Uuid::now_v7();
     // R13: a CALCULATED version that is not closed is superseded by a new one.
-    if let Some(previous) = previous {
+    if let Some(previous) = previous
+        && let Some(before) = store::lock_run(tx, previous).await.map_err(internal)?
+        && before.status == "CALCULATED"
+        && before.mode == "CALCULATE"
+    {
         sqlx::query(
             "UPDATE calculation_run SET status = 'CANCELLED', reason = 'SUPERSEDED', finished_at = now(), \
              updated_at = now() WHERE tenant_id = $1 AND id = $2 AND status = 'CALCULATED' AND mode = 'CALCULATE'",
@@ -182,6 +186,9 @@ pub(crate) async fn create(
         .execute(tx.conn())
         .await
         .map_err(internal)?;
+        super::audit::engine_stage(state, tx, &before, "CANCELLED")
+            .await
+            .map_err(|error| ApiError::internal(&error))?;
     }
     store::insert_run(
         tx,
@@ -214,10 +221,21 @@ pub(crate) async fn create(
         )
         .await
         .map_err(|e| ApiError::internal(&format!("enqueue the plan job: {e}")))?;
-    store::get_run(tx, id)
+    let run = store::get_run(tx, id)
         .await
         .map_err(internal)?
-        .ok_or_else(|| ApiError::internal(&"the run just created is gone"))
+        .ok_or_else(|| ApiError::internal(&"the run just created is gone"))?;
+    super::audit::stage(
+        &state.emitter,
+        tx,
+        &run,
+        (None, "QUEUED"),
+        creator.user,
+        &id.to_string(),
+        None,
+    )
+    .await?;
+    Ok(run)
 }
 
 /// R11: a later version may pin a completed run's snapshot for the same kind and key.

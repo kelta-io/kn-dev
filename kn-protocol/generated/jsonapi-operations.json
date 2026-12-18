@@ -3430,13 +3430,30 @@
       "families": [],
       "familyParameters": [],
       "parameters": [],
-      "success": 201,
+      "success": 202,
       "file": "openapi/core/defined-fields.yaml",
-      "noLocation": "A run is not stored; its answer is the counts, and its id has no GET or list.",
       "agent": {
         "expose": "never",
         "reason": "refused",
         "detail": "Kn-dev spec p10/11 R39: it rewrites many records' pins, so a person starts it."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/defined-value-revalidations/{id}",
+      "operationId": "getDefinedValueRevalidation",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/defined-fields.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "The requesting user reads revalidation results."
       }
     },
     {

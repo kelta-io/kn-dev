@@ -68,18 +68,78 @@ pub const MAX_FIELD_UPDATES: &str = "approvals.max-field-updates";
 /// `approvals.comment-max-length` (C1).
 pub const COMMENT_MAX_LENGTH: &str = "approvals.comment-max-length";
 
+/// The host-owned calculation lifecycle. The approval engine owns the approval request and
+/// assignment locks; the host owns authorizing and writing the calculation's stage.
+pub trait CalculationStages: Send + Sync {
+    /// Select and lock an owned run for submission. Host permission checks still apply.
+    fn submit<'a>(
+        &'a self,
+        tx: &'a mut kn_db::TenantTx<'_>,
+        writer: &'a core_authz::approvals::Writer,
+        record: Uuid,
+    ) -> futures::future::BoxFuture<'a, Result<Record, WriteError>>;
+
+    /// The run's current attributes for the conditions of a subsequent approval step.
+    fn read<'a>(
+        &'a self,
+        tx: &'a mut kn_db::TenantTx<'_>,
+        record: Uuid,
+    ) -> futures::future::BoxFuture<'a, Result<Record, WriteError>>;
+
+    /// Fire the recorded outcome against the locked run.
+    fn fire<'a>(
+        &'a self,
+        context: &'a HookContext<'_>,
+        tx: &'a mut kn_db::TenantTx<'_>,
+        target: &'a Collection,
+        outcome: CalculationOutcome<'a>,
+    ) -> futures::future::BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>>;
+}
+
+/// The attribution and input of a calculation stage transition fired by an approval.
+pub struct CalculationOutcome<'a> {
+    /// The approval request's id.
+    pub request: Uuid,
+    /// The deciding user.
+    pub user: Option<Uuid>,
+    /// The target run.
+    pub record: Uuid,
+    /// The lifecycle transition pinned by the process.
+    pub reference: &'a pinned::TransitionRef,
+    /// The user's decision comment.
+    pub comment: Option<&'a str>,
+}
+
 /// What every approvals hook holds: the authority that decides the caller's access and the
 /// settings the limits and formula options come from.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Approvals {
     pub(crate) authority: Authority,
     pub(crate) settings: Settings,
+    calculations: Option<Arc<dyn CalculationStages>>,
 }
 
 impl Approvals {
     /// The engine over `authority`, with the limits of `settings`.
     pub fn new(authority: Authority, settings: Settings) -> Arc<Self> {
-        Arc::new(Self { authority, settings })
+        Arc::new(Self {
+            authority,
+            settings,
+            calculations: None,
+        })
+    }
+
+    /// The engine with support for approval-driven calculation stages.
+    pub fn with_calculations(
+        authority: Authority,
+        settings: Settings,
+        calculations: Arc<dyn CalculationStages>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            authority,
+            settings,
+            calculations: Some(calculations),
+        })
     }
 
     /// A limit setting of the write's tenant, else the platform's.
@@ -190,6 +250,11 @@ pub(crate) async fn user_collection(
     tx: &mut Tx<'_, '_>,
     name: &str,
 ) -> Result<Option<Collection>, WriteError> {
+    if name == "calculation-runs" {
+        let mut collection = system(context, name)?.clone();
+        collection.lifecycles = core_storage::definition::stored_lifecycles(tenant_tx(tx)?, name).await?;
+        return Ok(Some(collection));
+    }
     let Some(user) = core_storage::definition::load_by_name(tenant_tx(tx)?, name, false).await? else {
         return Ok(None);
     };
@@ -384,6 +449,7 @@ pub(crate) async fn apply_updates(
 /// TRANSITION_NOT_ALLOWED`, `422 TRANSITION_GUARD_FAILED`, ...) and the action writes nothing.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn apply_transition(
+    approvals: &Approvals,
     context: &HookContext<'_>,
     tx: &mut Tx<'_, '_>,
     request: Uuid,
@@ -399,6 +465,23 @@ pub(crate) async fn apply_transition(
     let Some(target) = user_collection(context, tx, collection).await? else {
         return Err(WriteError::Internal(format!("the collection {collection} is gone")));
     };
+    if collection == "calculation-runs" {
+        let adapter = approvals.calculations.as_ref().ok_or(WriteError::NotFound)?;
+        return adapter
+            .fire(
+                context,
+                tenant_tx(tx)?,
+                &target,
+                CalculationOutcome {
+                    request,
+                    user,
+                    record,
+                    reference,
+                    comment,
+                },
+            )
+            .await;
+    }
     let mut firing = core_metadata::lifecycles::Firing {
         lifecycle: Some(reference.lifecycle.clone()),
         transition: reference.transition.clone(),

@@ -15,6 +15,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::response::Response;
 use core_api::{Gate, RecordsState};
+use core_authz::RecordGate;
 use core_settings::api::RequestHead;
 use kn_service::{RequestId, Routes};
 use serde_json::json;
@@ -40,8 +41,21 @@ where
 {
     routes
         .post_api(PUBLISH_PATH, &core_api::routes::NONE, publish::<G>)
-        .post_api(REVALIDATE_PATH, &core_api::routes::NONE, revalidate::create::<G>)
         .get_api(RESOLVE_PATH, &RESOLVE, resolve::resolve::<G>)
+}
+
+pub(crate) fn add_jobs<S>(routes: Routes<S>) -> Routes<S>
+where
+    S: Clone + Send + Sync + 'static,
+    RecordsState<RecordGate>: axum::extract::FromRef<S>,
+{
+    routes
+        .post_api(REVALIDATE_PATH, &core_api::routes::NONE, revalidate::create)
+        .get_api(
+            "/{slug}/api/defined-value-revalidations/{id}",
+            &core_api::routes::NONE,
+            revalidate::show,
+        )
 }
 
 /// `POST …/{id}/_publish` (R6): the write `status: published` of the set, as the caller, through
@@ -58,19 +72,12 @@ pub(crate) async fn publish<G: Gate>(
         "id": id,
         "attributes": {"status": "published"},
     }});
-    let rid = request_id.clone();
-    let after = (state.clone(), head.clone(), id.clone());
-    let response = core_api::records::update::<G>(
+    core_api::records::update::<G>(
         State(state),
         request_id,
         head,
         Path((slug, core_metadata::defined_sets::SETS.to_owned(), id)),
         Bytes::from(body.to_string()),
     )
-    .await;
-    // R40: a field that revalidates `onPublish` moves its records once the publish has committed.
-    if response.status().is_success() {
-        revalidate::after_publish(&after.0, &after.1, rid.as_str(), &after.2).await;
-    }
-    response
+    .await
 }

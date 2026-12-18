@@ -50,6 +50,7 @@ use crate::fields::{
 };
 use crate::io::{Io, Job, REQUEST_TIMEOUT_MS, Reply, StepOutcome};
 use crate::json::{object, str_of};
+use crate::models::defined_values;
 use crate::models::record_detail::{collection_of, record_of, references_of, schema_types};
 use crate::models::record_list::{error_of, link, read_reference_targets, route_name};
 use crate::models::record_write::{self, SaveError};
@@ -73,6 +74,7 @@ pub(crate) const FIELD_CONTROLS: [&str; 6] = [
 const RECORD_STEP: &str = "record";
 const SAVE_STEP: &str = "save";
 const SEARCH_STEP: &str = "search:";
+const DEFINITION_STEP: &str = "defined:";
 const LOOKUP_STEP: &str = "lookup:";
 /// Kn-dev spec p9/13 R14: a field's named choices list, read once per form.
 const CHOICES_STEP: &str = "choices:";
@@ -150,6 +152,7 @@ pub(crate) fn start(
         "lookups",
         "deriveWaiting",
         "labels",
+        "definitions",
     ] {
         controller.set_local(io, node, name, Value::Null);
     }
@@ -384,6 +387,11 @@ fn reset_values(
                 companion_values(&field, companions_of(&field, &types), &Value::Null),
             ),
         };
+        let value = if str_of(&field, "type") == Some("DEFINED_VALUES") && value.is_object() {
+            object([("values", value["values"].clone())])
+        } else {
+            value
+        };
         values.insert(
             name,
             to_control_value(renderer, &value, &companions, env.time_zone),
@@ -413,6 +421,137 @@ fn reset_values(
     }
     refresh_applicability(controller, io, env, node, props);
     read_labels(controller, io, env, node, props, false);
+    read_definitions(controller, io, env, node, props, &schema, &types);
+}
+
+fn defined_input(value: Option<&Value>) -> Map<String, Value> {
+    value
+        .and_then(Value::as_str)
+        .and_then(|value| serde_json::from_str::<Value>(value).ok())
+        .and_then(|mut value| value["values"].take().as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn read_definitions(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    schema: &Value,
+    types: &FieldTypes,
+) {
+    let Some(collection) = collection_of(props) else {
+        return;
+    };
+    let record = record_of(controller, node);
+    let values = local_object(controller, node, "values");
+    let mut definitions = local_object(controller, node, "definitions");
+    for field in fields_of(schema) {
+        let name = name_of(field);
+        let config = &schema["schema"]["properties"][name]["x-kn-defined-values"];
+        let Some(select) = config["select"].as_object() else {
+            continue;
+        };
+        if !values.contains_key(name) {
+            continue;
+        }
+        let pin = record
+            .as_ref()
+            .and_then(|row| field_value(row, name))
+            .and_then(|v| str_of(v, "set"));
+        let selection = |source: &str| {
+            let source_field = field_named(schema, source)?;
+            let current = values.get(source)?;
+            let Converted::Ok { value, .. } = from_control_value(
+                env,
+                source_field,
+                renderer_of(source_field, types),
+                current,
+                storage_of(source_field, types),
+            ) else {
+                return None;
+            };
+            match value {
+                Value::String(text) if !text.is_empty() => Some(text),
+                Value::Bool(_) | Value::Number(_) => Some(value.to_string()),
+                _ => None,
+            }
+        };
+        let unchanged = |source: &str| {
+            let Some(field) = field_named(schema, source) else {
+                return true;
+            };
+            let old = record
+                .as_ref()
+                .and_then(|record| field_value(record, source))
+                .unwrap_or(&Value::Null);
+            let old = to_control_value(renderer_of(field, types), old, &Map::new(), env.time_zone);
+            values.get(source).is_none_or(|current| *current == old)
+        };
+        let as_of = str_of(config, "asOf");
+        let keep_pin =
+            select.values().filter_map(Value::as_str).all(unchanged) && as_of.is_none_or(unchanged);
+        let (path, query) = if let Some(pin) = pin.filter(|_| keep_pin) {
+            (
+                format!("/api/field-definition-sets/{}", encode_component(pin)),
+                vec![("include".to_owned(), "items".to_owned())],
+            )
+        } else {
+            let mut query: Vec<_> = select
+                .iter()
+                .filter_map(|(key, source)| {
+                    Some((
+                        format!("select[{key}]"),
+                        selection(source.as_str()?)?.to_owned(),
+                    ))
+                })
+                .collect();
+            if let Some(date) = as_of.and_then(selection) {
+                query.push(("asOf".to_owned(), date.chars().take(10).collect()));
+            }
+            let org_node = record
+                .as_ref()
+                .and_then(|record| field_value(record, "orgNode"))
+                .and_then(Value::as_str);
+            if let Some(org_node) = org_node {
+                query.push(("orgNode".to_owned(), org_node.to_owned()));
+            }
+            (
+                format!(
+                    "/api/{}/_defined-fields/{}",
+                    encode_component(collection),
+                    encode_component(name)
+                ),
+                query,
+            )
+        };
+        let wanted = serde_json::json!([path, query]);
+        if definitions
+            .get(name)
+            .is_some_and(|old| old["wanted"] == wanted)
+        {
+            continue;
+        }
+        let step = format!("{DEFINITION_STEP}{name}");
+        controller.block_cancel(io, node, &step);
+        let sent = controller.block_http(
+            io,
+            node,
+            &step,
+            Request::get(path, query, REQUEST_TIMEOUT_MS),
+        );
+        definitions.insert(
+            name.to_owned(),
+            object([
+                ("wanted", wanted),
+                ("reselect", Value::Bool(pin.is_some() && !keep_pin)),
+                ("pending", Value::Bool(sent)),
+                ("document", Value::Null),
+            ]),
+        );
+    }
+    controller.set_local(io, node, "definitions", Value::Object(definitions));
 }
 
 pub(crate) fn answered(
@@ -472,6 +611,36 @@ pub(crate) fn answered(
                 read_reference_targets(controller, io, node, &fields, &page);
             }
             crate::models::signature::context_ready(controller, io, env, node);
+        }
+        _ if step.starts_with(DEFINITION_STEP) => {
+            let field = &step[DEFINITION_STEP.len()..];
+            let mut definitions = local_object(controller, node, "definitions");
+            let Some(definition) = definitions.get_mut(field) else {
+                return;
+            };
+            definition["pending"] = Value::Bool(false);
+            if let Some(document) = reply.ok_body() {
+                definition["document"] = document.clone();
+                if definition["reselect"] == Value::Bool(true)
+                    && let Some(items) = defined_values::items_of(document)
+                {
+                    let values = local_object(controller, node, "values");
+                    let before = defined_input(values.get(field));
+                    let cleaned = defined_values::applying(&items, &before);
+                    if cleaned != before {
+                        change(
+                            controller,
+                            io,
+                            env,
+                            node,
+                            &props,
+                            field,
+                            Value::from(serde_json::json!({"values": cleaned}).to_string()),
+                        );
+                    }
+                }
+            }
+            controller.set_local(io, node, "definitions", Value::Object(definitions));
         }
         SAVE_STEP => save_answered(controller, io, env, node, &props, reply),
         _ if step.starts_with(LABEL_STEP) => label_answered(controller, io, node, step, reply),
@@ -1723,6 +1892,29 @@ pub(crate) fn submit(
             errors.insert(name_of(field).to_owned(), error_entry("client", text));
         }
     }
+    let definitions = local_object(controller, node, "definitions");
+    let mut waiting = false;
+    for field in &fields {
+        let name = name_of(field);
+        let Some(definition) = definitions.get(name) else {
+            continue;
+        };
+        waiting |= definition["pending"] == Value::Bool(true);
+        if let Some(items) = defined_values::items_of(&definition["document"])
+            && let Some((key, substitutions)) =
+                defined_values::check(&items, &defined_input(values.get(name)))
+                    .values()
+                    .next()
+        {
+            errors.insert(
+                name.to_owned(),
+                error_entry("client", message(env, key, substitutions)),
+            );
+        }
+    }
+    if waiting {
+        return Some(StepOutcome::Stop);
+    }
     let invalid = !errors.is_empty();
     controller.set_local(io, node, "errors", Value::Object(errors));
     if invalid {
@@ -2128,6 +2320,7 @@ fn change(
     // R17: every change may move a field in or out of applying.
     refresh_applicability(controller, io, env, node, props);
     read_labels(controller, io, env, node, props, true);
+    read_definitions(controller, io, env, node, props, &schema, &types);
     // After a submit (or a wizard step's check) a change checks its field again
     // (`reValidateMode: onChange`).
     if controller
@@ -2293,6 +2486,28 @@ pub(crate) fn event(
         .and_then(Value::as_str)
         .map(str::to_owned);
     match name {
+        "definedChange" => {
+            if let (Some(field), Some(key)) = (field, str_of(payload, "key")) {
+                let definitions = local_object(controller, node, "definitions");
+                let values = local_object(controller, node, "values");
+                let mut selected = defined_input(values.get(&field));
+                if let Some(items) = definitions
+                    .get(&field)
+                    .and_then(|definition| defined_values::items_of(&definition["document"]))
+                    && defined_values::replace(&items, &mut selected, key, payload.get("value"))
+                {
+                    change(
+                        controller,
+                        io,
+                        env,
+                        node,
+                        props,
+                        &field,
+                        Value::from(serde_json::json!({"values": selected}).to_string()),
+                    );
+                }
+            }
+        }
         "change" => {
             if let Some(field) = field {
                 let value = payload.get("value").cloned().unwrap_or(Value::Null);
@@ -2343,7 +2558,7 @@ pub(crate) fn control_event(
     let Some(form) = controller.ancestor(node, &[KEY]) else {
         return false;
     };
-    if !matches!(name, "change" | "search") {
+    if !matches!(name, "change" | "search" | "definedChange") {
         return false;
     }
     let Some(field) = props.get("field").and_then(Value::as_str) else {
@@ -2749,7 +2964,7 @@ fn control_model(
     let value = values.get(name).cloned().unwrap_or(Value::Null);
     let stored = stored_label(controller, form, field, &value)
         .or_else(|| known_label(controller, form, name, &value));
-    let model = control_of(
+    let mut model = control_of(
         controller,
         env,
         form,
@@ -2763,6 +2978,28 @@ fn control_model(
             stored_label: stored.clone(),
         },
     );
+    if str_of(field, "type") == Some("DEFINED_VALUES") {
+        let definitions = local_object(controller, form, "definitions");
+        let definition = definitions.get(name);
+        let pending =
+            definition.is_some_and(|definition| definition["pending"] == Value::Bool(true));
+        let show_errors = controller
+            .local(form, "submits")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            > 0;
+        if !pending {
+            model["definedValues"] = defined_values::render(
+                env,
+                definition.map(|definition| &definition["document"]),
+                &defined_input(Some(&value)),
+                &field_label(field),
+                (show_errors, controller.block_busy(form, SAVE_STEP), false),
+            );
+        } else {
+            model["definedLoading"] = Value::Bool(true);
+        }
+    }
     key_control(controller, env, form, field, &value, stored, model)
 }
 

@@ -355,8 +355,29 @@ pub(crate) fn model(controller: &Controller, props: &Map<String, Value>, env: &E
     let Some(state) = text_prop(props, "state").filter(|s| !s.is_empty()) else {
         return invalid("state");
     };
-    let definition = props.get("definition").unwrap_or(&Value::Null);
-    if definition.is_null() {
+    let values = values_now(controller, &state);
+    let label = text_prop(props, "label").unwrap_or_default();
+    let show_errors = props.get("showErrors") == Some(&Value::Bool(true));
+    let read_only = props.get("readOnly") == Some(&Value::Bool(true));
+    let disabled = props.get("disabled") == Some(&Value::Bool(true));
+    render(
+        env,
+        props.get("definition"),
+        &values,
+        &label,
+        (show_errors, disabled, read_only),
+    )
+}
+
+/// The shared render model for a view or record-form field.
+pub(crate) fn render(
+    env: &Env<'_>,
+    definition: Option<&Value>,
+    values: &Map<String, Value>,
+    label: &str,
+    (show_errors, disabled, read_only): (bool, bool, bool),
+) -> Value {
+    let Some(definition) = definition.filter(|definition| !definition.is_null()) else {
         return object([
             ("status", Value::from("noSet")),
             (
@@ -364,27 +385,32 @@ pub(crate) fn model(controller: &Controller, props: &Map<String, Value>, env: &E
                 Value::from(message(env, "kn.defined-values.no-set", &[])),
             ),
         ]);
-    }
-    let Some(items) = items_of(definition) else {
-        return invalid("definition");
     };
-    let values = values_now(controller, &state);
-    let errors = if props.get("showErrors") == Some(&Value::Bool(true)) {
-        check(&items, &values)
+    let Some(items) = items_of(definition) else {
+        return object([
+            ("status", Value::from("invalid")),
+            ("prop", Value::from("definition")),
+            (
+                "errorText",
+                Value::from(message(env, "kn.defined-values.invalid-node", &[])),
+            ),
+        ]);
+    };
+    let errors = if show_errors {
+        check(&items, values)
     } else {
         BTreeMap::new()
     };
-    let read_only = props.get("readOnly") == Some(&Value::Bool(true));
-    let disabled = props.get("disabled") == Some(&Value::Bool(true)) || read_only;
+    let disabled = disabled || read_only;
     let mut groups: Vec<(Option<String>, Vec<Value>)> = Vec::new();
-    for item in items.iter().filter(|item| item.visible(&values)) {
+    for item in items.iter().filter(|item| item.visible(values)) {
         let value = values.get(&item.key).cloned().unwrap_or(Value::Null);
         let shown = object([
             ("key", Value::from(item.key.as_str())),
             ("label", Value::from(item.label.as_str())),
             ("control", Value::from(item.control())),
             ("type", Value::from(item.type_key.as_str())),
-            ("required", Value::Bool(item.is_required(&values))),
+            ("required", Value::Bool(item.is_required(values))),
             ("help", item.help.clone().map_or(Value::Null, Value::from)),
             ("value", value),
             (
@@ -415,10 +441,7 @@ pub(crate) fn model(controller: &Controller, props: &Map<String, Value>, env: &E
     }
     object([
         ("status", Value::from("ready")),
-        (
-            "label",
-            Value::from(text_prop(props, "label").unwrap_or_default()),
-        ),
+        ("label", Value::from(label)),
         ("disabled", Value::Bool(disabled)),
         ("readOnly", Value::Bool(read_only)),
         (
@@ -468,11 +491,26 @@ pub(crate) fn event(
     ) else {
         return true;
     };
-    if !items.iter().any(|item| item.key == key) {
-        return true;
-    }
     let mut values = values_now(controller, &state);
-    match payload.get("value") {
+    if replace(&items, &mut values, key, payload.get("value")) {
+        controller.write_state(io, &state, Value::Object(values));
+    }
+    true
+}
+
+pub(crate) fn replace(
+    items: &[Item],
+    values: &mut Map<String, Value>,
+    key: &str,
+    value: Option<&Value>,
+) -> bool {
+    if !items
+        .iter()
+        .any(|item| item.key == key && item.visible(values))
+    {
+        return false;
+    }
+    match value {
         None | Some(Value::Null) => {
             values.remove(key);
         }
@@ -483,8 +521,7 @@ pub(crate) fn event(
             values.insert(key.to_owned(), value.clone());
         }
     }
-    let written = applying(&items, &values);
-    controller.write_state(io, &state, Value::Object(written));
+    *values = applying(items, values);
     true
 }
 
