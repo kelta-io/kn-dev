@@ -207,7 +207,7 @@ For Craig. Each has my recommendation.
 | R14 | `calculation-runs.spec.ts › a module upgrade during a run does not change its digest`; `records_it::calculations::engine_digest_is_recorded_per_subject` | black-box; kn-core DB |
 | R15, R16 | `records_it::calculations::create_enqueues_one_plan_job_in_the_runs_transaction`, `…::planning_resumes_after_a_crash`; `calculation-runs.spec.ts › the subjects route pages by cursor` | kn-core DB; black-box |
 | R17 | `records_it::calculations::a_run_keeps_at_most_max_parallel_chunks_on_the_queue`, `…::each_chunk_enqueues_the_next` | kn-core DB |
-| R18 | `records_it::calculations::chunk_writes_outputs_and_subject_rows_in_one_transaction`, `…::function_runs_outside_a_transaction`, `…::a_cancel_discards_the_in_flight_chunk` | kn-core DB |
+| R18 | `authz_it::calculations::a_refused_group_check_rolls_back_just_its_subject`; the remaining work is coverage of the function outside a transaction and the cancellation race | kn-core DB |
 | R19 | `calculation-runs.spec.ts › a worker killed between commit and job deletion leaves one result per subject`; `records_it::calculations::repeat_chunk_is_a_no_op` | black-box; kn-core DB |
 | R20 | `calculation-runs.spec.ts › retrying failed subjects recomputes only them, from the same stored inputs` | black-box |
 | R21 | `calculation-runs.spec.ts › cancel stops the run, final and closed runs refuse` | black-box |

@@ -30,7 +30,12 @@ impl Engine for Doubling {
             }
             let points = doc["subject"]["points"].as_i64().unwrap_or(0);
             let extra = i64::from(FLIP.load(std::sync::atomic::Ordering::SeqCst));
-            Verdict::Ok(json!({"outputs": {"score": [{"points": points * 2 + extra}]}}))
+            let mut outputs = json!({"score": [{"points": points * 2 + extra}]});
+            if doc["subject"]["title"] == "unbalanced" {
+                outputs["entry"] = json!([{"title": "Unbalanced entry", "account": "cash",
+                    "amount": {"amount": "1.00", "currency": "USD"}, "effectiveOn": "2026-12-01"}]);
+            }
+            Verdict::Ok(json!({"outputs": outputs}))
         })
     }
 }
@@ -250,6 +255,73 @@ async fn calculation_output_can_suppress_record_events(pool: PgPoolOptions, conn
     })
     .await
     .expect("an output with events enabled is published");
+}
+
+/// R18: the ledger group check rejects a subject's unbalanced output and rolls back its other
+/// output. A different subject still commits in the same chunk.
+#[sqlx::test(migrations = false)]
+async fn a_refused_group_check_rolls_back_just_its_subject(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 1).await;
+    let mut books = definition(
+        "books",
+        json!([
+            {"name": "title", "type": "STRING"},
+            {"name": "account", "type": "STRING", "required": true},
+            {"name": "amount", "type": "MONEY", "required": true, "money": {"currency": {"mode": "variable"}}},
+            {"name": "effectiveOn", "type": "DATE", "required": true},
+            {"name": "run", "type": "LOOKUP", "reference": {"collection": RUNS}},
+            {"name": "person", "type": "LOOKUP", "reference": {"collection": "people"}}
+        ]),
+    );
+    books["data"]["attributes"]["ledger"] =
+        json!({"account": "account", "amount": "amount", "effectiveDate": "effectiveOn", "dimensions": []});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(books),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .post(&h.b, h.b.admin, "people", json!({"title": "unbalanced", "points": 99}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE calculation_kind SET outputs = outputs || $2 WHERE tenant_id = $1 AND key = 'doubling'")
+        .bind(h.b.uuid())
+        .bind(json!([{"key": "entry", "collection": "books", "runField": "run", "subjectField": "person"}]))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (status, body) = create_run(
+        &h,
+        "subject-check",
+        json!({"failurePolicy": {"mode": "tolerate", "count": 1}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let run = resource_id(&body);
+    let row = settled(&h, &run, "CALCULATED").await;
+    assert_eq!(row["subjectsSucceeded"], 1, "{row}");
+    assert_eq!(row["subjectsFailed"], 1, "{row}");
+    assert_eq!(row["resultRecords"], 1, "{row}");
+    let cause: String =
+        sqlx::query_scalar("SELECT error_cause FROM calculation_subject WHERE tenant_id = $1 AND status = 'FAILED'")
+            .bind(h.b.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(cause, "LEDGER_UNBALANCED");
+    let (status, scores) = h.get(&api_path(&h.b, "scores"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{scores}");
+    let scores = scores["data"].as_array().unwrap();
+    assert_eq!(scores.len(), 1);
+    assert_eq!(scores[0]["attributes"]["points"], 2);
 }
 
 async fn patch_status(h: &Harness, id: &str, status: &str) -> (StatusCode, Value) {
