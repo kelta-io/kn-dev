@@ -653,6 +653,34 @@ describe('RecordList with views', () => {
     await waitFor(() => expect(screen.queryByTestId('calendar-day-2026-01-31')).not.toBeInTheDocument());
   });
 
+  it('opens a saved calendar when a scoped employee cannot read the field type catalog', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 0, 15, 12));
+    const viewId = id(906);
+    const server = dealsServer({
+      intercept: (request) =>
+        request.path === '/api/field-types'
+          ? errorResponse(403, 'ORG_NODE_NOT_ENFORCED', 'Field types require a root assignment')
+          : undefined,
+      listViews: {
+        shared: [
+          listView(viewId, 'deals', {
+            name: 'calendar',
+            displayName: 'Calendar',
+            columns: ['title'],
+            mode: 'calendar',
+            modeConfig: { calendar: { dateField: 'dueAt' } },
+          }),
+        ],
+      },
+    });
+    renderBlock(<RecordList collection="deals" routes={ROUTES} views />, { server, query: { view: viewId } });
+    const calendar = await screen.findByTestId('calendar-grid');
+    expect(calendar).toHaveTextContent('Alpha');
+    expect(lastList(server).get('filter[dueAt][gte]')).toMatch(/Z$/);
+    expect(server.requests.filter((request) => request.path === '/api/field-types')).toHaveLength(1);
+  });
+
   it('shows an https image and a placeholder for anything else', async () => {
     const server = dealsServer();
     renderBlock(<RecordList collection="deals" routes={ROUTES} views />, { server, query: { mode: 'gallery' } });

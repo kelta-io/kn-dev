@@ -177,7 +177,7 @@ export function RecordListViews({
   const t = useT();
   const client = useApi();
   const { navigation, permissions, settings, userId, orgNodeId } = useBlocks();
-  const { rendererOf } = useRenderers();
+  const { calendarRendererOf, rendererOf } = useRenderers();
   const { toolbar } = useRecordPage();
   const views = useListViews(collection, true);
   const { choices, choose } = useModeChoices(settings);
@@ -284,7 +284,10 @@ export function RecordListViews({
 
   // The mode and the field it needs.
   const candidates = (mode: Exclude<ListMode, 'table'>): CollectionSchemaField[] =>
-    readable.filter((field) => NEEDS[mode].includes(rendererOf(field)) && !field.computed);
+    readable.filter((field) => {
+      const renderer = mode === 'calendar' ? calendarRendererOf(field) : rendererOf(field);
+      return NEEDS[mode].includes(renderer) && !field.computed;
+    });
   const configured = (mode: Exclude<ListMode, 'table'>, config: ModeConfig): string | undefined =>
     mode === 'kanban'
       ? config.kanban?.laneField
@@ -525,7 +528,7 @@ export function RecordListViews({
           collection={collection}
           schema={schema}
           dateField={modeField}
-          zoned={rendererOf(modeField) === 'datetime'}
+          zoned={calendarRendererOf(modeField) === 'datetime'}
           criteria={criteria}
           sort={querySort}
           pageSize={limit}

@@ -18,6 +18,7 @@ import {
 import { useApi } from './context.tsx';
 import type { FieldTypesAttributes } from './generated/core.ts';
 import type { ApiClient, ApiResponse } from './http/client.ts';
+import { ApiError } from './http/errors.ts';
 import type { JsonApiDocument, JsonApiListDocument, RecordWrite } from './jsonapi.ts';
 import { fetchAllByKey } from './pages.ts';
 import { type CollectionQuery, query as queryParams } from './query.ts';
@@ -259,7 +260,14 @@ export function useFieldTypes(
     enabled: options.enabled ?? true,
     queryKey: recordKeys.fieldTypes(client.slug),
     queryFn: async ({ signal }) => {
-      const rows = await fetchAllByKey(client, '/api/field-types', 'key', [], { signal });
+      const rows = await fetchAllByKey(client, '/api/field-types', 'key', [], { signal }).catch((error: unknown) => {
+        // The workspace schema remains readable with a non-root assignment. Treat its
+        // unavailable renderer catalog as empty so remounts use the cached result.
+        if (error instanceof ApiError && error.status === 403 && error.code === 'ORG_NODE_NOT_ENFORCED') {
+          return [];
+        }
+        throw error;
+      });
       const entries = new Map<string, FieldTypeEntry>();
       for (const row of rows) {
         const a = row.attributes;
