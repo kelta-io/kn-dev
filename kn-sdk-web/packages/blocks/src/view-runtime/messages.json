@@ -284,6 +284,7 @@
   "blocks.image.zoom": "View {alt} full size",
   "blocks.intervalTree.empty": "Nothing to show",
   "blocks.intervalTree.failed": "These rows could not be loaded",
+  "blocks.intervalTree.shift": "Shift",
   "blocks.kanban.failed": "{name} could not be moved",
   "blocks.kanban.move": "Move {name} to…",
   "blocks.kanban.stale": "{name} was changed by someone else, so it was not moved",

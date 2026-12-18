@@ -1,6 +1,6 @@
 import type { RenderModelIntervalTree } from '@kn/protocol';
 import { ErrorMessage, Skeleton, useT } from '@kn/ui';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { RowPath } from '../data-table/format.ts';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 
@@ -57,6 +57,96 @@ export function IntervalTreeNode({
   }
   const selectable = model.selectable === true;
   const ticks = model.ticks ?? [];
+  if (rows.some((row) => row.startText !== undefined)) {
+    return (
+      <div className="min-w-0 max-w-full overflow-x-auto rounded-lg border border-border">
+        <div data-testid={testId} className="min-w-[36rem] bg-surface text-sm">
+          <div
+            data-testid={`${testId}-axis`}
+            className="grid grid-cols-[12rem_minmax(0,1fr)] items-center border-b border-border bg-muted px-4 py-3 font-medium"
+          >
+            <span>{t('blocks.intervalTree.shift')}</span>
+            <div className="relative h-5 text-muted-fg text-xs">
+              {ticks.map((tick, index) => (
+                <span
+                  key={tick.at}
+                  className="absolute whitespace-nowrap"
+                  style={{
+                    left: `${(index * 100) / (ticks.length - 1)}%`,
+                    transform:
+                      index === 0 ? undefined : index === ticks.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)',
+                  }}
+                >
+                  {tick.text}
+                </span>
+              ))}
+            </div>
+          </div>
+          <ul aria-label={typeof props.title === 'string' ? props.title : undefined} className="m-0 list-none p-0">
+            {rows.map((row, index) => {
+              const hours = [row.startText, row.endText].filter(Boolean).join(' – ');
+              const label = [row.group, row.label, row.detail, hours, row.flag].filter(Boolean).join(', ');
+              const content = (
+                <>
+                  <span className="min-w-0 py-2.5 pr-3">
+                    <span className="block break-words font-semibold">{row.detail ?? row.label}</span>
+                    {row.detail === undefined ? null : <span className="block text-muted-fg text-xs">{row.label}</span>}
+                    <span className="block text-muted-fg text-xs sm:hidden">{hours}</span>
+                    {row.flag === undefined ? null : (
+                      <span className="block text-xs font-medium text-warning">{row.flag}</span>
+                    )}
+                  </span>
+                  <span aria-hidden className="relative h-full min-h-12 border-r border-border">
+                    {[0, 25, 50, 75].map((tick) => (
+                      <span
+                        key={tick}
+                        className="absolute inset-y-0 border-l border-border"
+                        style={{ left: `${tick}%` }}
+                      />
+                    ))}
+                    <span
+                      data-testid={`${testId}-bar`}
+                      className={`absolute top-1/2 min-w-px -translate-y-1/2 overflow-hidden rounded-md border px-0 py-1.5 text-center text-xs font-semibold ${row.flag === undefined ? 'border-primary/25 bg-primary/15 text-fg' : 'border-warning/40 bg-warning/15 text-fg'}`}
+                      style={{ left: `${row.left}%`, width: `${row.width}%` }}
+                    >
+                      <span className="block truncate px-1">{hours}</span>
+                    </span>
+                  </span>
+                </>
+              );
+              const rowStyle =
+                'grid w-full grid-cols-[12rem_minmax(0,1fr)] items-center border-b border-border px-4 text-left';
+              return (
+                <Fragment key={row.key}>
+                  {row.group !== undefined && row.group !== rows[index - 1]?.group ? (
+                    <li className="border-b border-border bg-muted px-4 py-2 font-semibold">{row.group}</li>
+                  ) : null}
+                  <li data-testid={`${testId}-row`}>
+                    {selectable ? (
+                      <button
+                        type="button"
+                        aria-label={label}
+                        aria-pressed={row.selected}
+                        onClick={() => dispatch('selectRow', { key: row.key })}
+                        className={`${rowStyle} hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 ${row.selected ? 'bg-primary/10' : ''}`}
+                      >
+                        {content}
+                      </button>
+                    ) : (
+                      <div className={rowStyle}>
+                        <span className="sr-only">{label}</span>
+                        {content}
+                      </div>
+                    )}
+                  </li>
+                </Fragment>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
+    );
+  }
   const last = ticks.length - 1;
   return (
     <div data-testid={testId} className="flex flex-col gap-1 text-sm">
