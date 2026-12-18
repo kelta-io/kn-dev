@@ -2126,6 +2126,11 @@ export type RenderModelIntervalTree = {
     durationText: string;
     left: number;
     width: number;
+    group?: string;
+    detail?: string;
+    flag?: string;
+    startText?: string;
+    endText?: string;
     selected: boolean;
   }[];
   span?: number;

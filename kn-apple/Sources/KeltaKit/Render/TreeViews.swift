@@ -454,29 +454,42 @@ struct IntervalTreeNode: View {
             .accessibilityHidden(true)
             ForEach(rows.indices, id: \.self) { index in
                 let row = rows[index]
+                let group = row["group"]?.string
+                let hours = [row["startText"]?.string, row["endText"]?.string].compactMap { $0 }.joined(separator: " – ")
+                let detail = row["detail"]?.string
+                let flag = row["flag"]?.string
+                if let group, index == 0 || group != rows[index - 1]["group"]?.string {
+                    Text(group).font(.headline).padding(.top, 8).accessibilityAddTraits(.isHeader)
+                }
                 Button { session.dispatch(node.id, "selectRow", ["key": row["key"] ?? .null]) } label: {
                     GeometryReader { proxy in
                         let bar = proxy.size.width * 0.6
                         HStack(spacing: 0) {
-                            Text(row["label"]?.string ?? "").lineLimit(1)
-                                .padding(.leading, CGFloat(row["depth"]?.number ?? 0) * 12)
-                                .frame(width: proxy.size.width * 0.4, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(detail ?? row["label"]?.string ?? "").lineLimit(1)
+                                if detail != nil { Text(row["label"]?.string ?? "").font(.caption).lineLimit(1) }
+                                if !hours.isEmpty { Text(hours).font(.caption).lineLimit(1) }
+                                if let flag { Text(flag).font(.caption).foregroundStyle(.orange).lineLimit(1) }
+                            }
+                            .padding(.leading, CGFloat(row["depth"]?.number ?? 0) * 12)
+                            .frame(width: proxy.size.width * 0.4, alignment: .leading)
                             ZStack(alignment: .leading) {
                                 Color.clear
-                                RoundedRectangle(cornerRadius: 2).fill(Color.accentColor)
+                                RoundedRectangle(cornerRadius: 2).fill(flag == nil ? Color.accentColor : .orange)
                                     .frame(width: max(1, bar * CGFloat(row["width"]?.number ?? 0) / 100), height: 12)
                                     .offset(x: bar * CGFloat(row["left"]?.number ?? 0) / 100)
                             }
                             .frame(width: bar)
                         }
                     }
-                    .frame(height: 22)
+                    .frame(height: hours.isEmpty ? 22 : (flag == nil ? 62 : 80))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!selectable)
                 .background(row["selected"]?.bool == true ? Color.accentColor.opacity(0.12) : .clear)
-                .accessibilityLabel("\(row["label"]?.string ?? ""), \(row["durationText"]?.string ?? "")")
+                .accessibilityLabel([group, detail, row["label"]?.string, hours.isEmpty ? row["durationText"]?.string : hours, flag]
+                    .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityAddTraits(row["selected"]?.bool == true ? .isSelected : [])
                 .accessibilityIdentifier("\(testId)-row")
             }

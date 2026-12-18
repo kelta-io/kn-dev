@@ -23,6 +23,11 @@
           "durationText": { "type": "string" },
           "left": { "type": "number", "minimum": 0, "maximum": 100 },
           "width": { "type": "number", "minimum": 0, "maximum": 100 },
+          "group": { "type": "string" },
+          "detail": { "type": "string" },
+          "flag": { "type": "string" },
+          "startText": { "type": "string" },
+          "endText": { "type": "string" },
           "selected": { "type": "boolean" }
         }
       }
