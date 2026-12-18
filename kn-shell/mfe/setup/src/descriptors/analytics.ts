@@ -1,7 +1,6 @@
-import type { SetupDescriptor } from './types.ts';
+import type { ComponentDescriptor } from '@kn/sdk';
 
-export const analyticsGrantsDescriptor: SetupDescriptor = {
-  authorPermission: 'MANAGE_TENANTS',
+export const analyticsGrantsDescriptor: ComponentDescriptor = {
   key: 'kn.analytics-grants',
   displayName: 'Analytics grants',
   description: 'Lists the platform’s recorded database grants for published analytics schemas.',

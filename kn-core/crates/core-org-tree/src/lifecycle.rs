@@ -260,8 +260,8 @@ pub const BLOCKING: [(&str, &str); 5] = [
     ),
 ];
 
-/// R46, R52: the tables with an `org_node_id` column the purge keeps, each with its reason.
-pub const KEPT: [(&str, &str); 8] = [
+/// R46, R52: the relations with an `org_node_id` column the purge leaves alone.
+pub const KEPT: [(&str, &str); 9] = [
     (
         "defined_value_revalidation_page_record",
         "internal receipts end with their queue entry; a page still running outside S needs them to resume or finish",
@@ -277,6 +277,10 @@ pub const KEPT: [(&str, &str); 8] = [
     (
         "analytics_key",
         "the analytics layer's tenant-level row, held at the root, which a purge never removes (p10/17)",
+    ),
+    (
+        "analytics_column_catalog",
+        "a read-only projection of analytics_schema_applied with no rows of its own (p10/17 R43)",
     ),
     (
         "analytics_schema_applied",

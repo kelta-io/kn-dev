@@ -4072,7 +4072,6 @@
             ],
             "pattern": "table"
           },
-          "authorPermission": "MANAGE_TENANTS",
           "bundle": "setup",
           "category": "setup",
           "codeExport": null,
