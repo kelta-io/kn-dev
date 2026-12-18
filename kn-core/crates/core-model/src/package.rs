@@ -563,6 +563,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/analytics-schemas.json"),
     ),
     (
+        "collections/analytics-columns.json",
+        include_str!("../../../metadata/system/collections/analytics-columns.json"),
+    ),
+    (
+        "collections/analytics-schema-changes.json",
+        include_str!("../../../metadata/system/collections/analytics-schema-changes.json"),
+    ),
+    (
         "collections/calendars.json",
         include_str!("../../../metadata/system/collections/calendars.json"),
     ),

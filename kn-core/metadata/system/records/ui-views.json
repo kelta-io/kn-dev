@@ -6799,48 +6799,198 @@
         "nodes": [
           {
             "kind": "component",
-            "id": "declarations",
-            "type": "kn.record-list",
-            "componentVersion": "1.7.0",
+            "id": "analytics-tabs",
+            "type": "kn.setup-tabs",
+            "componentVersion": "1.0.0",
             "props": {
-              "collection": "analytics-schemas",
-              "routes": {
-                "list": "core.analytics",
-                "detail": "core.analytics.edit",
-                "new": "core.analytics.new",
-                "edit": "core.analytics.edit"
-              },
-              "columnLayout": [
+              "label": "Analytics extraction",
+              "tabs": [
                 {
-                  "field": "name"
+                  "label": "Declarations",
+                  "value": "declarations"
                 },
                 {
-                  "field": "version"
+                  "label": "Columns",
+                  "value": "columns"
                 },
                 {
-                  "field": "displayName"
-                },
-                {
-                  "field": "status"
-                },
-                {
-                  "field": "drift"
-                },
-                {
-                  "field": "lastChangeAt"
-                },
-                {
-                  "field": "sunsetAt"
-                },
-                {
-                  "field": "updatedAt"
+                  "label": "Schema changes",
+                  "value": "changes"
                 }
-              ],
-              "defaultSort": "name",
-              "rowActions": [
-                "edit"
               ]
             },
+            "slots": {
+              "tab1": [
+                {
+                  "kind": "component",
+                  "id": "declarations",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "analytics-schemas",
+                    "routes": {
+                      "list": "core.analytics",
+                      "detail": "core.analytics.edit",
+                      "new": "core.analytics.new",
+                      "edit": "core.analytics.edit"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "name"
+                      },
+                      {
+                        "field": "version"
+                      },
+                      {
+                        "field": "displayName"
+                      },
+                      {
+                        "field": "status"
+                      },
+                      {
+                        "field": "drift"
+                      },
+                      {
+                        "field": "lastChangeAt"
+                      },
+                      {
+                        "field": "sunsetAt"
+                      },
+                      {
+                        "field": "updatedAt"
+                      }
+                    ],
+                    "defaultSort": "name",
+                    "rowActions": [
+                      "edit"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab2": [
+                {
+                  "kind": "component",
+                  "id": "columns",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "analytics-columns",
+                    "routes": {
+                      "list": "core.analytics"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "declaration",
+                        "label": "Declaration"
+                      },
+                      {
+                        "field": "version",
+                        "label": "Version"
+                      },
+                      {
+                        "field": "viewName",
+                        "label": "View"
+                      },
+                      {
+                        "field": "columnName",
+                        "label": "Column"
+                      },
+                      {
+                        "field": "dataType",
+                        "label": "Data type"
+                      },
+                      {
+                        "field": "classification",
+                        "label": "Classification"
+                      },
+                      {
+                        "field": "redaction",
+                        "label": "Redaction"
+                      },
+                      {
+                        "field": "description",
+                        "label": "Description"
+                      }
+                    ],
+                    "defaultSort": "declaration",
+                    "rowActions": []
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab3": [
+                {
+                  "kind": "component",
+                  "id": "changes",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.7.0",
+                  "props": {
+                    "collection": "analytics-schema-changes",
+                    "routes": {
+                      "list": "core.analytics"
+                    },
+                    "columnLayout": [
+                      {
+                        "field": "at",
+                        "label": "Changed at"
+                      },
+                      {
+                        "field": "schemaName",
+                        "label": "Published schema"
+                      },
+                      {
+                        "field": "kind",
+                        "label": "Change"
+                      },
+                      {
+                        "field": "viewName",
+                        "label": "View"
+                      },
+                      {
+                        "field": "columnName",
+                        "label": "Column"
+                      },
+                      {
+                        "field": "detail",
+                        "label": "Details"
+                      }
+                    ],
+                    "defaultSort": "-at",
+                    "rowActions": []
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.analytics-grants",
+      "area": "setup",
+      "displayName": "Analytics grants",
+      "description": "Database roles granted access to published analytics schemas.",
+      "active": true,
+      "published": true,
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "analytics-grants",
+            "type": "kn.analytics-grants",
+            "componentVersion": "1.0.0",
+            "props": {},
             "slots": {},
             "events": {}
           }

@@ -250,6 +250,9 @@ pub(crate) async fn user_collection(
     tx: &mut Tx<'_, '_>,
     name: &str,
 ) -> Result<Option<Collection>, WriteError> {
+    if name == "llm-calls" {
+        return system(context, name).map(|collection| Some(collection.clone()));
+    }
     if name == "calculation-runs" {
         let mut collection = system(context, name)?.clone();
         collection.lifecycles = core_storage::definition::stored_lifecycles(tenant_tx(tx)?, name).await?;

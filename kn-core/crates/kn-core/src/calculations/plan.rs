@@ -9,7 +9,7 @@ use core_api::error::ApiError;
 use core_api::records::{CalculationCall, ToolOperation};
 use core_calculations::hash;
 use futures::future::BoxFuture;
-use kn_db::TenantTx;
+use kn_db::{NodeBinding, TenantTx};
 use kn_jobs::{GiveUp, Handler, Job, NewJob, Outcome};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -189,13 +189,18 @@ impl PlanHandler {
         let limits = CalcSettings::of(records.settings(), job.tenant.id()).await;
         // 1. The run's row: only a run still to plan is planned.
         let (run, kind) = {
-            let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
+            // Admission is tenant-wide. Only the run at the queued job's verified node can
+            // transition here. The planner reads subjects and writes inputs at that node.
+            let mut tx = db
+                .begin_tenant(&job.tenant, NodeBinding::root("kn-core:calculations/admission"))
+                .await?;
+            store::lock_admission(&mut tx).await?;
             let Some(run) = store::lock_run(&mut tx, run_id).await? else {
                 job.complete(&mut tx).await?;
                 tx.commit().await?;
                 return Ok(Outcome::Done);
             };
-            if !matches!(run.status.as_str(), "QUEUED" | "PLANNING") {
+            if run.org_node_id != job.context().node() || !matches!(run.status.as_str(), "QUEUED" | "PLANNING") {
                 job.complete(&mut tx).await?;
                 tx.commit().await?;
                 return Ok(Outcome::Done);

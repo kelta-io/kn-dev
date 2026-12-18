@@ -69,9 +69,38 @@ pub trait Tool: Send + Sync {
         &'a self,
         call: ToolCall<'a>,
         _deferrals: u32,
-    ) -> BoxFuture<'a, Result<ApiAnswer, FlowError>> {
-        Box::pin(async move { self.call(call).await.map(ApiAnswer::Output) })
+    ) -> BoxFuture<'a, Result<ToolAnswer, FlowError>> {
+        Box::pin(async move { self.call(call).await.map(ToolAnswer::Output) })
     }
+
+    /// Reads a durable wait target under the original run's tenant and node.
+    fn settled<'a, 'db>(
+        &'a self,
+        _tx: &'a mut TenantTx<'db>,
+        _target: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Result<Value, FlowError>>, sqlx::Error>> {
+        Box::pin(async {
+            Ok(Some(Err(FlowError::new(
+                crate::errors::TASK_FAILED,
+                "This tool cannot resume a wait",
+            ))))
+        })
+    }
+}
+
+/// An inline core tool's result, budget deferral or durable wait.
+pub enum ToolAnswer {
+    /// The result to return to the flow.
+    Output(Value),
+    /// Delay to the next budget window without spending an attempt.
+    Deferred(std::time::Duration),
+    /// Poll a stored target without holding a worker between checks.
+    Waiting {
+        /// The target the tool already committed.
+        target: Uuid,
+        /// The review deadline, bounded by the flow run's own deadline.
+        deadline: jiff::Timestamp,
+    },
 }
 
 /// The engine of one `flow-tools` key whose work joins its step's transaction.

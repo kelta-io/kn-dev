@@ -321,6 +321,10 @@ impl Authority {
         if principal.status != "ACTIVE" || !principal.has("API_ACCESS") {
             return Ok(false);
         }
+        if collection.name() == "llm-calls" {
+            // The assignment itself grants the narrowly scoped proposal read (p10/12 R27).
+            return Ok(true);
+        }
         let read = self
             .0
             .row_decision(

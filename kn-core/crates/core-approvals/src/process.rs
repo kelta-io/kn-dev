@@ -144,6 +144,18 @@ impl ProcessHooks {
                 Err(_) => return Ok(errors),
             },
         };
+        if name == "llm-calls"
+            && after
+                .get("fieldUpdates")
+                .and_then(Value::as_object)
+                .is_some_and(|updates| !updates.is_empty())
+        {
+            errors.push(FieldError::new(
+                "fieldUpdates",
+                "immutable",
+                "An LLM review cannot edit the proposed answer",
+            ));
+        }
         let max_steps = self.0.limit(tenant, MAX_STEPS, 20).await;
         let max_approvers = self.0.limit(tenant, MAX_APPROVERS, 10).await;
         let max_updates = self.0.limit(tenant, MAX_FIELD_UPDATES, 50).await;

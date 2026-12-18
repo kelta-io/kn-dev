@@ -2343,6 +2343,44 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves to the pagination controls when more grants exist.",
+            "keys": "Tab"
+          }
+        ],
+        "pattern": "table"
+      },
+      "authorPermission": "MANAGE_TENANTS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Lists the platform’s recorded database grants for published analytics schemas.",
+      "displayName": "Analytics grants",
+      "events": [],
+      "icon": "database",
+      "key": "kn.analytics-grants",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "authoring",
+      "testIds": {
+        "parts": [],
+        "root": "analytics-grants"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves through the filters, rows and their actions.",
             "keys": "Tab"
           }

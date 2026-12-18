@@ -35,7 +35,7 @@ use crate::module_tasks;
 use crate::store::{self, Child, End, NewRun, Parked, Position, Run, Step};
 use crate::tools::{
     ApiAnswer, ApiCall, ApiEntry, ConnectorAnswer, ConnectorEntry, ConnectorTool, ModuleAnswer, ModuleEntry,
-    ModuleTool, StepTool, Tool, ToolCall, Tools,
+    ModuleTool, StepTool, Tool, ToolAnswer, ToolCall, Tools,
 };
 use crate::{INVOKE, RunLimits, STEP_KIND};
 
@@ -1271,7 +1271,7 @@ impl Inner {
         };
         if let Some(target) = call.tool.wait_for(&answer.output) {
             tx.release_savepoint(savepoint).await?;
-            self.park_step_wait(&mut tx, &ctx, target).await?;
+            self.park_step_wait(&mut tx, &ctx, target, None).await?;
             return self.done_with(job, tx, answer.pending).await;
         }
         let action = interpret::complete(&ctx.state, &ctx.raw, answer.output, &ctx.limits.state);
@@ -1287,9 +1287,15 @@ impl Inner {
         self.done_with(job, tx, pending).await
     }
 
-    async fn park_step_wait(&self, tx: &mut TenantTx<'_>, ctx: &Ctx, target: Uuid) -> Result<(), JobError> {
+    async fn park_step_wait(
+        &self,
+        tx: &mut TenantTx<'_>,
+        ctx: &Ctx,
+        target: Uuid,
+        deadline: Option<Timestamp>,
+    ) -> Result<(), JobError> {
         let wait = Uuid::now_v7();
-        let awaiting = json!({"id": wait, "kind": "step-tool", "sequence": ctx.sequence, "target": target});
+        let awaiting = json!({"id": wait, "kind": "step-tool", "sequence": ctx.sequence, "target": target, "toolDeadline": deadline.map(|at| at.to_string())});
         let waiting = json!({"state": ctx.name, "step": ctx.step_id});
         store::park(
             tx,
@@ -1325,18 +1331,23 @@ impl Inner {
         let Some((wait, target)) = uuid_at(awaiting, "id").zip(uuid_at(awaiting, "target")) else {
             return Ok(());
         };
+        let deadline = awaiting
+            .get("toolDeadline")
+            .and_then(Value::as_str)
+            .and_then(|text| text.parse::<Timestamp>().ok());
         let sequence = awaited_sequence(&run);
         let Some(ctx) = self.ctx(tx, run, sequence, limits).await? else {
             return Ok(());
         };
-        let tool = ctx
-            .state
-            .get("tool")
-            .and_then(Value::as_str)
-            .and_then(|key| self.tools.get_step(key));
-        let settled = match tool {
-            Some(tool) => tool.settled(tx, target).await?,
-            None => Some(Err(FlowError::new(
+        let key = ctx.state.get("tool").and_then(Value::as_str).unwrap_or_default();
+        let settled = match (deadline, self.tools.get(key), self.tools.get_step(key)) {
+            (Some(at), _, _) if at <= Timestamp::now() => Some(Err(FlowError::new(
+                errors::TIMEOUT,
+                "the task's review deadline passed",
+            ))),
+            (Some(_), Some(tool), _) => tool.settled(tx, target).await?,
+            (None, _, Some(tool)) => tool.settled(tx, target).await?,
+            _ => Some(Err(FlowError::new(
                 errors::TASK_FAILED,
                 "The waiting tool is unavailable",
             ))),
@@ -1417,6 +1428,7 @@ impl Inner {
         let module = matches!(call.tool, Called::Module(..));
         // Kn-dev specs p6/10 C13 and p10/12 R24: a call deferred by the tenant's budget.
         let mut deferred: Option<Duration> = None;
+        let mut tool_wait = None;
         // Kn-dev spec p10/16 R26: the request the step waits for, and its wait's timeout.
         let mut awaiting: Option<(String, Option<u64>)> = None;
         // `Ok(None)` is a module's `202`: the step waits for its task.
@@ -1426,9 +1438,13 @@ impl Inner {
                 match tokio::time::timeout_at(until, tool.call_with_deferrals(tool_call, previous)).await {
                     Err(_) => Err(timed_out()),
                     Ok(Err(error)) => Err(error),
-                    Ok(Ok(ApiAnswer::Output(output))) => Ok(Some(output)),
-                    Ok(Ok(ApiAnswer::Deferred(after))) => {
+                    Ok(Ok(ToolAnswer::Output(output))) => Ok(Some(output)),
+                    Ok(Ok(ToolAnswer::Deferred(after))) => {
                         deferred = Some(after);
+                        Ok(None)
+                    }
+                    Ok(Ok(ToolAnswer::Waiting { target, deadline })) => {
+                        tool_wait = Some((target, deadline));
                         Ok(None)
                     }
                 }
@@ -1495,6 +1511,10 @@ impl Inner {
         }
         let sequence = run.step_count;
         if let Some(ctx) = self.ctx(&mut tx, run, sequence, limits).await? {
+            if let Some((target, deadline)) = tool_wait {
+                self.park_step_wait(&mut tx, &ctx, target, Some(deadline)).await?;
+                return self.done(job, tx).await;
+            }
             if let Some((request, timeout_seconds)) = awaiting {
                 // R26: the wait takes a result delivered before it started, at once.
                 let wait = Wait::Signal {

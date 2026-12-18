@@ -1,0 +1,61 @@
+{
+  "name": "analytics-schema-changes",
+  "displayName": "Analytics schema changes",
+  "description": "The schema-change notices published to analytics readers (p10/17 R33 and R43).",
+  "table": "analytics_schema_change",
+  "idPrefix": "ach",
+  "kind": "log",
+  "readOnly": true,
+  "readPermission": [
+    "VIEW_ANALYTICS"
+  ],
+  "treeScope": "node",
+  "treeReads": "down",
+  "agent": {
+    "read": false,
+    "write": "never",
+    "reason": "refused",
+    "detail": "This catalog serves the tenant analytics setup views (p10/17 R43)."
+  },
+  "fields": [
+    {
+      "name": "orgNode",
+      "column": "org_node_id",
+      "type": "LOOKUP",
+      "reference": {
+        "collection": "org-nodes",
+        "relationshipName": "Org Node"
+      }
+    },
+    {
+      "name": "schemaName",
+      "type": "STRING",
+      "column": "schema_name"
+    },
+    {
+      "name": "at",
+      "type": "DATETIME",
+      "column": "at"
+    },
+    {
+      "name": "kind",
+      "type": "STRING",
+      "column": "kind"
+    },
+    {
+      "name": "viewName",
+      "type": "STRING",
+      "column": "view_name"
+    },
+    {
+      "name": "columnName",
+      "type": "STRING",
+      "column": "column_name"
+    },
+    {
+      "name": "detail",
+      "type": "STRING",
+      "column": "detail"
+    }
+  ]
+}

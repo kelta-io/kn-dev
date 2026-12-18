@@ -6,6 +6,16 @@
       "treeScope": "root"
     },
     {
+      "name": "analytics-columns",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
+      "name": "analytics-schema-changes",
+      "treeReads": "down",
+      "treeScope": "node"
+    },
+    {
       "name": "analytics-schemas",
       "treeReads": null,
       "treeScope": "root"

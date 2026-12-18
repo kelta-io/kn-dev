@@ -33,6 +33,7 @@ use futures::future::BoxFuture;
 use kn_settings::Settings;
 use serde_json::{Value, json};
 
+use crate::actor::Actor;
 use crate::error::{FieldError, WriteError};
 use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use crate::message_templates;
@@ -587,12 +588,34 @@ impl Rules {
     }
 
     /// Kn-dev spec p10/12 R9: a literal prompt of an `llm.complete` task names a version that
-    /// exists and is not retired, read in the save's transaction.
+    /// exists and is not retired, read in the save's transaction. The selected version can
+    /// require the task to name a review (p10/12 R28).
     async fn prompts(
         context: &HookContext<'_>,
         tx: &mut Tx<'_, '_>,
         definition: &Value,
     ) -> Result<Vec<Problem>, WriteError> {
+        const PROCESSES: &str = "approval-processes";
+        if let Some(processes) = context.registry.get(PROCESSES) {
+            for (pointer, process) in crate::llm::literal_reviews(definition) {
+                let may_read = !matches!(context.actor, Actor::User { .. })
+                    || context
+                        .admissions
+                        .is_some_and(|admission| admission.can_read_fields(PROCESSES, &["name", "collection"]));
+                let valid = may_read
+                    && store::find_by(tx, processes, "name", &json!(process))
+                        .await?
+                        .iter()
+                        .any(|row| text(row, "collection") == Some("llm-calls"));
+                if !valid {
+                    return Err(WriteError::field(FieldError::new(
+                        &format!("definition{pointer}"),
+                        crate::guards::references::REFERENCE,
+                        "The review process must name llm-calls",
+                    )));
+                }
+            }
+        }
         let literal = crate::llm::literal_prompts(definition);
         let Some(catalog) = context.registry.get(crate::llm::PROMPTS) else {
             return Ok(Vec::new());
@@ -600,14 +623,26 @@ impl Rules {
         let mut problems = Vec::new();
         for prompt in literal {
             let rows = store::find_by(tx, catalog, "name", &json!(prompt.name)).await?;
-            let usable = rows.iter().any(|row| {
-                text(row, "status") != Some("RETIRED")
-                    && prompt
-                        .version
-                        .is_none_or(|v| row.get("version").and_then(Value::as_i64) == Some(v))
-                    && (prompt.version.is_some() || text(row, "status") == Some("PUBLISHED"))
-            });
-            if !usable {
+            let usable = rows
+                .iter()
+                .filter(|row| {
+                    text(row, "status") != Some("RETIRED")
+                        && prompt.version.map_or_else(
+                            || text(row, "status") == Some("PUBLISHED"),
+                            |version| row.get("version").and_then(Value::as_i64) == Some(version),
+                        )
+                })
+                .max_by_key(|row| row.get("version").and_then(Value::as_i64));
+            if let Some(row) = usable {
+                if !prompt.has_review && row.get("reviewRequired").and_then(Value::as_bool) == Some(true) {
+                    problems.push(Problem {
+                        code: core_flows::FLOW_DEFINITION_INVALID,
+                        pointer: prompt.pointer,
+                        message: format!("Prompt '{}' requires human review", prompt.name),
+                        meta: [("reason".to_owned(), json!("reviewRequired"))].into_iter().collect(),
+                    });
+                }
+            } else {
                 problems.push(Problem {
                     code: "promptUnknown",
                     pointer: prompt.pointer,
@@ -818,7 +853,7 @@ impl ValidatorHook for Rules {
                 reads.extend(StoredRead::each(
                     trigger,
                     crate::llm::PROMPTS,
-                    &["name", "version", "status"],
+                    &["name", "version", "status", "reviewRequired"],
                 ));
                 reads
             })

@@ -283,6 +283,15 @@ pub(crate) async fn active_runs(tx: &mut TenantTx<'_>, except: Uuid) -> Result<i
     .await
 }
 
+/// Serializes the tenant's `QUEUED` → `PLANNING` admission across plan workers and nodes.
+pub(crate) async fn lock_admission(tx: &mut TenantTx<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || '/calculation-admission', 0))")
+        .bind(tx.tenant().as_uuid().to_string())
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
 /// Whole seconds until the queue deadline, rounded up so a deferred job cannot wake early.
 pub(crate) async fn queue_seconds_left(tx: &mut TenantTx<'_>, id: Uuid, seconds: u64) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(

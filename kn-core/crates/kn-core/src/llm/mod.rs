@@ -6,16 +6,17 @@
 //! committed `STARTED` before the provider is asked ([`calls::Calls::started`]) and settled
 //! after. The credential is opened only through `flows.llm` (R12). It reads no record (R11).
 //!
-//! An exhausted call window defers the step without spending an attempt (R24). The review gate
-//! (R27, R28) and the per-node model remain open.
+//! An exhausted call window defers the step without spending an attempt (R24). A reviewed
+//! answer parks the step on its approval request (R27, R28).
 
 pub mod calls;
 pub mod retention;
+mod review;
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use core_flow_runs::tools::{ApiAnswer, Tool, ToolCall};
+use core_flow_runs::tools::{Tool, ToolAnswer, ToolCall};
 use core_flows::errors::{self, FlowError};
 use core_llm::{cost, errors as names, output, protocols, request as hashing, template};
 use futures::FutureExt as _;
@@ -64,6 +65,7 @@ struct Prompt {
     user: String,
     variables: Option<Value>,
     schema: Option<Value>,
+    review_required: bool,
     model: Option<String>,
     parameters: Option<Value>,
 }
@@ -115,7 +117,7 @@ impl Complete {
     async fn prompt(tx: &mut TenantTx<'_>, name: &str, version: Option<i64>) -> Result<Option<Prompt>, sqlx::Error> {
         let tenant = tx.tenant().as_uuid();
         let row = sqlx::query(
-            "SELECT name, version, status, system, user_template, variables, output_schema, model, parameters \
+            "SELECT name, version, status, system, user_template, variables, output_schema, model, parameters, review_required \
              FROM llm_prompt WHERE tenant_id = $1 AND name = $2 \
              AND ($3::int IS NULL OR version = $3) AND ($3::int IS NOT NULL OR status = 'PUBLISHED') \
              ORDER BY version DESC LIMIT 1",
@@ -133,6 +135,7 @@ impl Complete {
             user: r.get("user_template"),
             variables: r.get("variables"),
             schema: r.get("output_schema"),
+            review_required: r.get("review_required"),
             model: r.get("model"),
             parameters: r.get("parameters"),
         }))
@@ -221,7 +224,7 @@ impl Complete {
         Ok(Some(Duration::from_secs_f64((WINDOW_SECONDS - elapsed).max(1.0))))
     }
 
-    async fn run(&self, call: ToolCall<'_>, deferrals: u32) -> Result<ApiAnswer, FlowError> {
+    async fn run(&self, call: ToolCall<'_>, deferrals: u32) -> Result<ToolAnswer, FlowError> {
         let platform = self.settings.platform();
         let view = self
             .settings
@@ -259,6 +262,10 @@ impl Complete {
         if prompt.status == "RETIRED" {
             return Err(error("Llm.PromptRetired", "the prompt version is retired"));
         }
+        let review = review::Review::read(params)?;
+        if prompt.review_required && review.is_none() {
+            return Err(error("Llm.ReviewRequired", "the prompt requires human review"));
+        }
         let model_name = params
             .get("model")
             .and_then(Value::as_str)
@@ -293,7 +300,7 @@ impl Complete {
             if u64::from(deferrals) >= view.u64_or("llm.max-deferrals", 10) {
                 return Err(error("Llm.BudgetExceeded", "rate"));
             }
-            return Ok(ApiAnswer::Deferred(after));
+            return Ok(ToolAnswer::Deferred(after));
         }
         tx.commit().await.map_err(internal)?;
 
@@ -489,12 +496,18 @@ impl Complete {
             }
             match output::check(&text, &schema, 10_000) {
                 Ok(value) => {
+                    if let Some(review) = review {
+                        settled["output"] = json!({"value": value});
+                        return self
+                            .request_review(&call, binding, &who, row, review, facts(settled))
+                            .await;
+                    }
                     settled["status"] = json!("SUCCEEDED");
                     self.calls
                         .settle(call.tenant, binding, &who, row, facts(settled))
                         .await
                         .map_err(internal)?;
-                    return Ok(ApiAnswer::Output(json!({
+                    return Ok(ToolAnswer::Output(json!({
                         "output": value,
                         "call": row,
                         "promptVersion": prompt.version,
@@ -674,8 +687,9 @@ impl Tool for Complete {
     fn call<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Value, FlowError>> {
         async move {
             match self.run(call, 0).await? {
-                ApiAnswer::Output(value) => Ok(value),
-                ApiAnswer::Deferred(after) => Err(error("Llm.BudgetExceeded", "rate").retry_after(after)),
+                ToolAnswer::Output(value) => Ok(value),
+                ToolAnswer::Deferred(after) => Err(error("Llm.BudgetExceeded", "rate").retry_after(after)),
+                ToolAnswer::Waiting { .. } => Err(error(errors::TASK_FAILED, "the review needs a durable flow run")),
             }
         }
         .boxed()
@@ -685,8 +699,16 @@ impl Tool for Complete {
         &'a self,
         call: ToolCall<'a>,
         deferrals: u32,
-    ) -> BoxFuture<'a, Result<ApiAnswer, FlowError>> {
+    ) -> BoxFuture<'a, Result<ToolAnswer, FlowError>> {
         self.run(call, deferrals).boxed()
+    }
+
+    fn settled<'a, 'db>(
+        &'a self,
+        tx: &'a mut TenantTx<'db>,
+        target: uuid::Uuid,
+    ) -> BoxFuture<'a, Result<Option<Result<Value, FlowError>>, sqlx::Error>> {
+        self.review_decision(tx, target).boxed()
     }
 }
 
@@ -719,10 +741,21 @@ impl Tool for Slot {
         &'a self,
         call: ToolCall<'a>,
         deferrals: u32,
-    ) -> BoxFuture<'a, Result<ApiAnswer, FlowError>> {
+    ) -> BoxFuture<'a, Result<ToolAnswer, FlowError>> {
         match self.0.get() {
             Some(tool) => tool.call_with_deferrals(call, deferrals),
             None => async { Err(FlowError::new(errors::TASK_FAILED, "the LLM step is not wired")) }.boxed(),
+        }
+    }
+
+    fn settled<'a, 'db>(
+        &'a self,
+        tx: &'a mut TenantTx<'db>,
+        target: uuid::Uuid,
+    ) -> BoxFuture<'a, Result<Option<Result<Value, FlowError>>, sqlx::Error>> {
+        match self.0.get() {
+            Some(tool) => tool.settled(tx, target),
+            None => Box::pin(async { Ok(Some(Err(error(errors::TASK_FAILED, "the LLM tool is unavailable")))) }),
         }
     }
 }

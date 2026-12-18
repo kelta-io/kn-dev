@@ -934,6 +934,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p10/12: the retention sweep of the call and recording tables of a model
             // run; it deletes by age and answers no record field.
             "kn-core/src/llm/retention.rs",
+            // Kn-dev spec p10/12 R27: the flow worker reads its admitted model result and the
+            // attached approval decision for the pending step.
+            "kn-core/src/llm/review.rs",
             // Kn-dev spec p9/02 C8: migrate reads each tenant's users without a root assignment
             // and its unbound PATs; it serves no record field.
             "kn-core/src/migrate/org_tree.rs",

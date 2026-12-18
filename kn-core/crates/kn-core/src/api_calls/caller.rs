@@ -578,10 +578,11 @@ impl Prepared {
     }
 }
 
-/// The vendor's `Retry-After` in seconds (spec p10/16 R33): an integer; an HTTP date is not read.
+/// The vendor's `Retry-After` in seconds (spec p10/16 R33), from a delay or an HTTP date.
 fn retry_after_of(answer: &kn_egress::Response) -> Option<Duration> {
     let value = answer.headers.get(http::header::RETRY_AFTER)?.to_str().ok()?;
-    value.trim().parse::<u64>().ok().map(Duration::from_secs)
+    core_connectors::limits::retry_after_seconds(value.trim(), jiff::Timestamp::now().as_second())
+        .map(Duration::from_secs)
 }
 
 fn material_is_api_key(material: &Material) -> bool {

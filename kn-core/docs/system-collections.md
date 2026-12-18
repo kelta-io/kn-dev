@@ -63,6 +63,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`erasure-tombstones`](#erasure-tombstones) | `record_tombstone` | core package | `log` |
 | [`seal-rules`](#seal-rules) | `seal_rule` | core package | `config` |
 | [`analytics-schemas`](#analytics-schemas) | `analytics_schema` | core package | `config` |
+| [`analytics-columns`](#analytics-columns) | `analytics_column_catalog` | core package | `log` |
+| [`analytics-schema-changes`](#analytics-schema-changes) | `analytics_schema_change` | core package | `log` |
 | [`calendars`](#calendars) | `calendar` | core package | `data` |
 | [`calendar-rules`](#calendar-rules) | `calendar_rule` | core package | `data` |
 | [`calendar-days`](#calendar-days) | `calendar_day` | core package | `data` |
@@ -1464,6 +1466,49 @@ Immutable: `name`, `version`.
 | `policy` | `JSON` | `policy` | default `{}` | {pii: exclude\|allow, sensitive: exclude\|allow, allowJson, filterExitMarkers} (R9). |
 | `drift` | `STRING` | `drift` | required, default `"NONE"`, pattern `^(NONE\|MISSING_VIEW\|DEFINITION_CHANGED\|ORPHAN_OBJECT\|BLOCKED_COLUMN)$` | NONE, MISSING_VIEW, DEFINITION_CHANGED, ORPHAN_OBJECT or BLOCKED_COLUMN (R36). Set by the platform. |
 | `lastChangeAt` | `DATETIME` | `last_change_at` |  | When the newest change of the declaration's tables was written: the freshness of its views (R35). Set by the health job; empty before its first run or while the tables are empty. |
+
+## `analytics-columns`
+
+The published column contracts of analytics declarations (p10/17 R19 and R43).
+
+Analytics columns · table `analytics_column_catalog` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  |  |
+| `declaration` | `STRING` | `declaration` |  |  |
+| `version` | `INTEGER` | `version` |  |  |
+| `viewName` | `STRING` | `view_name` |  |  |
+| `columnName` | `STRING` | `column_name` |  |  |
+| `ordinal` | `INTEGER` | `ordinal` |  |  |
+| `dataType` | `STRING` | `data_type` |  |  |
+| `classification` | `STRING` | `classification` |  |  |
+| `redaction` | `STRING` | `redaction` |  |  |
+| `description` | `STRING` | `description` |  |  |
+
+## `analytics-schema-changes`
+
+The schema-change notices published to analytics readers (p10/17 R33 and R43).
+
+Analytics schema changes · table `analytics_schema_change` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  |  |
+| `schemaName` | `STRING` | `schema_name` |  |  |
+| `at` | `DATETIME` | `at` |  |  |
+| `kind` | `STRING` | `kind` |  |  |
+| `viewName` | `STRING` | `view_name` |  |  |
+| `columnName` | `STRING` | `column_name` |  |  |
+| `detail` | `STRING` | `detail` |  |  |
 
 ## `calendars`
 

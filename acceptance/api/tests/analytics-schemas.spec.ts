@@ -1,7 +1,7 @@
 /** P10.17 analytics extraction (specs/p10/17-analytics-extraction.md, R1-R11, R15, R19, R26-R32). */
 import { expect, test } from '@playwright/test';
-import { uniqueName } from '../support/collections';
-import { call, errorsOf, resourceOf, type ApiResult, type Client } from '../support/tenancy';
+import { createUserCollection, uniqueName } from '../support/collections';
+import { call, errorsOf, member, platform, resourceOf, resourcesOf, type ApiResult, type Client } from '../support/tenancy';
 import { tenantA } from '../support/collections';
 import { forSlice } from '../support/slices';
 
@@ -81,22 +81,11 @@ test.describe('P10.17 analytics schemas', forSlice('p10/17'), () => {
   });
 
   async function collectionWith(request: Request): Promise<string> {
-    const collection = uniqueName('an').replace(/_/g, '-').toLowerCase();
-    const made = await call(request, tenantA, 'POST', '/api/collections', {
-      data: {
-        type: 'collections',
-        attributes: {
-          name: collection,
-          displayName: collection,
-          fields: [
-            { name: 'title', type: 'STRING' },
-            { name: 'size', type: 'INTEGER' },
-          ],
-        },
-      },
-    });
-    expect(made.status, JSON.stringify(made.body)).toBe(201);
-    return collection;
+    const collection = await createUserCollection(request, tenantA, [
+      { name: 'title', type: 'STRING' },
+      { name: 'size', type: 'INTEGER' },
+    ], { name: uniqueName('an').replace(/_/g, '-').toLowerCase() });
+    return collection.name;
   }
 
   function views(collection: string, fields: string[]): unknown {
@@ -182,6 +171,73 @@ test.describe('P10.17 analytics schemas', forSlice('p10/17'), () => {
     if (row) {
       expect(row.attributes?.path).toBe('/analytics');
       expect(row.attributes?.setupCategory).toBe('dataModel');
+    }
+  });
+
+  test('R43 the seeded column and schema-change tabs read the applied contract and its notices', async ({ request }) => {
+    test.skip(process.env.ANALYTICS_ACCEPTANCE_LIVE !== '1', 'needs the isolated stack with analytics.enabled');
+    const collection = await collectionWith(request);
+    const name = uniqueName('d').replace(/_/g, '').toLowerCase().slice(0, 20);
+    const first = await post(request, tenantA, declaration(name, 1, views(collection, ['title'])));
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    const id = resourceOf(first).id;
+    created.push(id);
+    const patch = await call(request, tenantA, 'PATCH', `/api/analytics-schemas/${id}`, {
+      data: { type: 'analytics-schemas', id, attributes: { views: views(collection, ['title', 'size']) } },
+    });
+    expect(patch.status, JSON.stringify(patch.body)).toBe(200);
+
+    const columnsPath = `/api/analytics-columns?filter[declaration][eq]=${name}`;
+    const changesPath = `/api/analytics-schema-changes?filter[kind][eq]=column_added&filter[columnName][eq]=size`;
+    const columns = await call(request, tenantA, 'GET', columnsPath);
+    expect(columns.status, JSON.stringify(columns.body)).toBe(200);
+    expect(resourcesOf(columns).map((row) => row.attributes)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ declaration: name, version: 1, viewName: 'rows', columnName: 'size', classification: 'none', redaction: 'none' }),
+    ]));
+    const changes = await call(request, tenantA, 'GET', changesPath);
+    expect(changes.status, JSON.stringify(changes.body)).toBe(200);
+    expect(resourcesOf(changes).map((row) => row.attributes)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ schemaName: expect.stringContaining(`__${name}_v1`), kind: 'column_added', viewName: 'rows', columnName: 'size' }),
+    ]));
+    if (member !== null) {
+      expect((await call(request, member, 'GET', columnsPath)).status).toBe(403);
+      expect((await call(request, member, 'GET', changesPath)).status).toBe(403);
+    }
+
+    const viewsReply = await call(request, tenantA, 'GET', '/api/ui-views?filter[name][eq]=core.analytics');
+    expect(viewsReply.status, JSON.stringify(viewsReply.body)).toBe(200);
+    const [page] = resourcesOf(viewsReply);
+    expect(page?.attributes.definition).toEqual(expect.objectContaining({ nodes: [expect.objectContaining({
+      type: 'kn.setup-tabs', slots: expect.objectContaining({
+        tab2: [expect.objectContaining({ props: expect.objectContaining({ collection: 'analytics-columns' }) })],
+        tab3: [expect.objectContaining({ props: expect.objectContaining({ collection: 'analytics-schema-changes' }) })],
+      }),
+    })] }));
+
+    if (platform !== null) {
+      const grantRoute = await call(request, platform, 'GET', '/api/ui-routes?filter[name][eq]=core.analytics-grants');
+      expect(grantRoute.status, JSON.stringify(grantRoute.body)).toBe(200);
+      expect(resourcesOf(grantRoute)[0]?.attributes).toMatchObject({ path: '/analytics/grants', permissions: ['MANAGE_TENANTS'] });
+      const role = process.env.ANALYTICS_ACCEPTANCE_ROLE;
+      const tenant = process.env.ANALYTICS_ACCEPTANCE_TENANT;
+      if (role && tenant) {
+        const path = '/api/admin/analytics-grants';
+        const grant = await call(request, platform, 'POST', path, { data: {
+          type: 'analytics-grants', attributes: { tenant, role, declarations: [name] },
+        } });
+        expect(grant.status, JSON.stringify(grant.body)).toBe(201);
+        const grantId = resourceOf(grant).id;
+        try {
+          const grants = await call(request, platform, 'GET', `${path}?filter[role][eq]=${role}`);
+          expect(grants.status, JSON.stringify(grants.body)).toBe(200);
+          expect(resourcesOf(grants)).toEqual([expect.objectContaining({ id: grantId,
+            attributes: expect.objectContaining({ tenant, role, declarations: [name], state: 'GRANTED' }),
+          })]);
+          if (member !== null) expect((await call(request, member, 'GET', path)).status).toBe(403);
+        } finally {
+          expect((await call(request, platform, 'DELETE', `${path}/${grantId}`)).status).toBe(204);
+        }
+      }
     }
   });
 });

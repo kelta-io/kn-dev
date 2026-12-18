@@ -36,6 +36,11 @@ threads-required = "num-test-threads"
 filter = 'package(kn-core) & (test(=settings::it::cold_load_p99) | test(=settings::it::two_instances_see_write_within_budget))'
 threads-required = "num-test-threads"
 
+# This test also checks an absolute one-second read budget during repeated rebuilds.
+[[profile.default.overrides]]
+filter = 'package(kn-core) & test(=authz_it::lifecycle_builds::a_backstop_reload_under_steady_reads_answers_no_503_and_no_stall)'
+threads-required = "num-test-threads"
+
 [[profile.default.overrides]]
 filter = 'package(kn-core) & test(=authz_it::recovery::admin_reset_recreates_every_deleted_setup_row)'
 threads-required = "num-test-threads"

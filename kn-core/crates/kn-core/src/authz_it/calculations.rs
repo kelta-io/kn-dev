@@ -466,6 +466,54 @@ async fn cancellation_discards_in_flight_results_and_an_expired_plan_stays_expir
     assert_eq!(scores["data"], json!([]), "{scores}");
 }
 
+/// R17: the queue admits only the configured chunk window and replaces a finished chunk.
+#[sqlx::test(migrations = false)]
+async fn calculation_chunks_refill_the_bounded_queue(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let engine = Arc::new(WaitingEngine {
+        entered: Default::default(),
+        release: Default::default(),
+    });
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(WaitingEngines(engine.clone())));
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[
+            ("calc.chunk-size", "1"),
+            ("calc.max-parallel-chunks", "1"),
+            ("calc.subject-timeout-ms", "25000"),
+        ],
+    )
+    .await;
+    setup(&h, 3).await;
+
+    let (status, body) = create_run(&h, "chunk-window", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let run = crate::testing::parse_any(&id)
+        .expect("calculation run wire id")
+        .to_string();
+    let mut db = h.tdb.admin().await;
+    for expected in 0..3 {
+        tokio::time::timeout(Duration::from_secs(15), engine.entered.notified())
+            .await
+            .expect("the next chunk reached the engine");
+        let chunks: Vec<i64> = sqlx::query_scalar(
+            "SELECT (payload->>'chunk')::bigint FROM job_queue WHERE tenant_id = $1 \
+             AND kind = 'core.calculation.chunk' AND payload->>'run' = $2",
+        )
+        .bind(h.b.uuid())
+        .bind(&run)
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+        assert_eq!(chunks, [expected]);
+        engine.release.notify_one();
+    }
+    let result = settled(&h, &id, "CALCULATED").await;
+    assert_eq!(result["chunksDone"], 3, "{result}");
+    assert_eq!(result["subjectsSucceeded"], 3, "{result}");
+}
+
 /// R15: a new version replaces a run still `CALCULATED`: the old one is cancelled as superseded.
 #[sqlx::test(migrations = false)]
 async fn a_new_version_supersedes_a_calculated_run(pool: PgPoolOptions, connect: PgConnectOptions) {

@@ -4293,6 +4293,24 @@
       "detail": "A catalog the core package and the module host seed; no tenant caller writes it."
     },
     {
+      "name": "analytics-columns",
+      "kind": "log",
+      "readOnly": true,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "This catalog serves the tenant analytics setup views (p10/17 R43)."
+    },
+    {
+      "name": "analytics-schema-changes",
+      "kind": "log",
+      "readOnly": true,
+      "read": false,
+      "write": "never",
+      "reason": "refused",
+      "detail": "This catalog serves the tenant analytics setup views (p10/17 R43)."
+    },
+    {
       "name": "analytics-schemas",
       "kind": "config",
       "readOnly": false,

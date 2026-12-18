@@ -2307,6 +2307,25 @@
       "setupCategory": "dataModel"
     },
     {
+      "name": "core.analytics-grants",
+      "area": "setup",
+      "path": "/analytics/grants",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.analytics-grants"
+      },
+      "title": "Analytics grants",
+      "description": "Database roles granted access to published analytics schemas",
+      "permissions": [
+        "MANAGE_TENANTS"
+      ],
+      "enabled": true,
+      "setupCategory": "administration",
+      "sortOrder": 76,
+      "icon": "database"
+    },
+    {
       "name": "core.analytics.new",
       "path": "/analytics/new",
       "area": "setup",

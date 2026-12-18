@@ -22,18 +22,24 @@ import {
   admin,
   call,
   create,
+  dropScratch,
+  scratchCollection,
   resourceOf,
   resourcesOf,
   show,
   uniqueName,
   until,
+  update,
   type ApiResult,
   type Client,
   type Resource,
+  type Scratch,
 } from './api';
 import { callDefinition, createApi, deleteApi, deleteEgressHost } from './apis';
 import { createCredential, deleteCredential } from './vault';
-import { createFlow, deleteFlow, finishedRun, launched, outputOf, errorNameOf, runSteps } from './flows';
+import { createFlow, deleteFlow, finishedRun, outputOf, errorNameOf, runSteps } from './flows';
+import { grantProfile } from './bulk';
+import { registerSecret } from './run-secrets';
 
 function optional(name: string): string | null {
   const value = process.env[name];
@@ -121,7 +127,14 @@ export function vendorOperations(): Record<string, unknown>[] {
       parameters: { path: { type: 'object', required: ['ref'], properties: { ref: { type: 'string' } } } },
       response: { schema: json },
     },
-    { key: 'limited', displayName: 'Rate limited', method: 'GET', path: '/rate-limited', response: { schema: json } },
+    {
+      key: 'limited',
+      displayName: 'Rate limited',
+      method: 'GET',
+      path: '/rate-limited',
+      parameters: { query: { type: 'object', properties: { retryAfter: { type: 'integer' } } } },
+      response: { schema: json },
+    },
   ];
 }
 
@@ -186,19 +199,73 @@ export async function deleteConnector(request: APIRequestContext, client: Client
 
 export const connectorTool = (connector: string, operation: string): string => `connector.${connector}.${operation}`;
 
-/** A one-task flow calling `tool`, launched by `client`; the final run. */
+interface ConnectorCaller {
+  readonly id: string;
+  readonly profile: string;
+  readonly client: Client;
+  readonly collection: Scratch;
+  readonly record: string;
+}
+
+export async function connectorCaller(request: APIRequestContext, client: Client): Promise<ConnectorCaller> {
+  const profile = uniqueName('Vendor caller');
+  const made = await create(request, client, '/api/profiles', 'profiles', { name: profile });
+  expect(made.status, show(made)).toBe(201);
+  const profileId = resourceOf(made).id;
+  const relationships = { profileId: { data: { type: 'profiles', id: profileId } } };
+  for (const permissionName of ['API_ACCESS', 'CALL_CONNECTORS']) {
+    const grant = await create(request, client, '/api/profile-system-permissions', 'profile-system-permissions', {
+      permissionName,
+    }, relationships);
+    expect(grant.status, show(grant)).toBe(201);
+  }
+  const caller = await create(request, client, '/api/users', 'users', {
+    email: `${uniqueName('acc-vendor-caller').replace(/_/g, '-')}@example.test`, userType: 'INTERNAL', status: 'ACTIVE',
+  }, relationships);
+  expect(caller.status, show(caller)).toBe(201);
+  const id = resourceOf(caller).id;
+  const minted = await create(request, client, `/api/admin/users/${id}/tokens`, 'personal-access-tokens', {
+    name: uniqueName('acc-connector-caller'), expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+  });
+  expect(minted.status, 'mint the connector caller a PAT').toBe(201);
+  const actor = { label: 'connector caller', base: client.base, token: registerSecret(String(resourceOf(minted).attributes.token)) };
+  const collection = await scratchCollection(request, client, [{ name: 'title', type: 'STRING' }]);
+  await grantProfile(request, client, profileId, collection, { canRead: true }, actor);
+  const madeRecord = await create(request, client, `/api/${collection.name}`, collection.name, { title: 'Vendor call fixture' });
+  expect(madeRecord.status, show(madeRecord)).toBe(201);
+  return { id, profile, client: actor, collection, record: resourceOf(madeRecord).id };
+}
+
+export async function retireConnectorCaller(request: APIRequestContext, client: Client, caller: ConnectorCaller | null) {
+  if (caller === null) return;
+  await update(request, client, `/api/users/${caller.id}`, 'users', caller.id, { status: 'INACTIVE' });
+  await dropScratch(request, client, caller.collection);
+}
+
+/** The admin authors the flow. Its authorized launcher runs it about the test record. */
 export async function runTool(
   request: APIRequestContext,
   client: Client,
+  caller: ConnectorCaller,
   tool: string,
   parameters: Record<string, unknown>,
   task: Record<string, unknown> = {},
 ): Promise<Resource> {
-  const flow = await createFlow(request, client, { definition: callDefinition(tool, parameters, task) });
+  const flow = await createFlow(request, client, {
+    trigger: { type: 'manual', config: {
+      collection: caller.collection.name, launchers: { profiles: [caller.profile], recordAccess: 'read' },
+    } },
+    definition: callDefinition(tool, parameters, task),
+  });
   try {
-    const id = await launched(request, client, flow.id, {});
-    return await finishedRun(request, client, id);
+    const started = await create(request, caller.client, '/api/flow-runs', 'flow-runs', { input: {} }, {
+      flow: { data: { type: 'flows', id: flow.id } },
+      record: { data: { type: caller.collection.name, id: caller.record } },
+    });
+    expect(started.status, show(started)).toBe(201);
+    return await finishedRun(request, client, resourceOf(started).id);
   } finally {
+    await update(request, client, `/api/flows/${flow.id}`, 'flows', flow.id, { active: false });
     await deleteFlow(request, client, flow.id);
   }
 }
@@ -230,6 +297,7 @@ export async function awaitRequest(
     RUN_WAIT_MS,
   );
   expect(rows.length, `no request of ${connector}`).toBeGreaterThan(0);
+  expect(accept(rows[0]), `request of ${connector} ended in ${String(rows[0].attributes.status)}`).toBe(true);
   return rows[0];
 }
 

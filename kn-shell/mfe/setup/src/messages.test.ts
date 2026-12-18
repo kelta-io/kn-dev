@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createTranslate } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../../../src/i18n/messages.ts';
+import { GRANT_HEADERS } from './blocks/config/AnalyticsGrants.tsx';
 import { PUSH_CODES, pushCodeSegment } from './blocks/config/configGit.ts';
 import {
   BLOCK_TYPES,
@@ -37,6 +38,7 @@ function sourceFiles(dir: string): string[] {
 
 /** Keys built from a template: every value the code can pass. */
 const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
+  'core.analyticsGrants.': GRANT_HEADERS,
   'core.audit.': [
     'changedAt',
     'type',

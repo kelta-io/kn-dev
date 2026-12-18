@@ -25,7 +25,7 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 
 ## What a non-root binding reaches today
 
-77 `reach` operations (on collections whose `treeScope` is not `root`: 28 of 116 system collections, and every user collection), 59 `self` operations and 45 `subtree-admin` operations.
+77 `reach` operations (on collections whose `treeScope` is not `root`: 30 of 118 system collections, and every user collection), 59 `self` operations and 45 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -897,6 +897,8 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | Collection | treeScope | treeReads |
 |---|---|---|
 | activity-sources | root |  |
+| analytics-columns | node | down |
+| analytics-schema-changes | node | down |
 | analytics-schemas | root |  |
 | apis | root |  |
 | approval-assignments | node | down |

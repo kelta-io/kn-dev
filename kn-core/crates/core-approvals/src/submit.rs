@@ -165,7 +165,7 @@ impl RequestHooks {
             return Err(required("record", "a submit names its record's collection"));
         };
         // (1) The record's gate as the caller, which locks the record (C7: the record first).
-        let collection = if name == "calculation-runs" {
+        let collection = if matches!(name.as_str(), "calculation-runs" | "llm-calls") {
             user_collection(&context, tx, &name)
                 .await?
                 .ok_or(WriteError::NotFound)?
@@ -188,6 +188,17 @@ impl RequestHooks {
                 .ok_or(WriteError::NotFound)?
                 .submit(tenant_tx(tx)?, &writer, record_id)
                 .await?
+        } else if name == "llm-calls" {
+            let record = store::find(tx, &collection, record_id, true)
+                .await?
+                .ok_or(WriteError::NotFound)?;
+            if text(&record, "status") != Some("PENDING_REVIEW")
+                || id_of(&record, "actor") != Some(user)
+                || id_of(&record, "review").is_some()
+            {
+                return Err(WriteError::NotFound);
+            }
+            record
         } else {
             self.0
                 .authority

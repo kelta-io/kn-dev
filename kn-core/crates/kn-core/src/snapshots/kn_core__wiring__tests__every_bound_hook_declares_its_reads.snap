@@ -1254,6 +1254,7 @@ flows on AnyCreate: flows.runAs
 flows on AnyCreate: flows.signals
 flows on AnyCreate: flows.trigger
 flows on AnyCreate: llm-prompts.name
+flows on AnyCreate: llm-prompts.reviewRequired
 flows on AnyCreate: llm-prompts.status
 flows on AnyCreate: llm-prompts.version
 flows on AnyCreate: message-templates.key
@@ -1296,6 +1297,7 @@ flows on AnyUpdate: flows.runAs
 flows on AnyUpdate: flows.signals
 flows on AnyUpdate: flows.trigger
 flows on AnyUpdate: llm-prompts.name
+flows on AnyUpdate: llm-prompts.reviewRequired
 flows on AnyUpdate: llm-prompts.status
 flows on AnyUpdate: llm-prompts.version
 flows on AnyUpdate: message-templates.key
