@@ -106,8 +106,8 @@ export function DataTableNode({
   const width = columns.length + (hasActions ? 1 : 0);
   const { paging, confirm } = ready;
   return (
-    <div data-testid={testId} className="flex flex-col gap-2 overflow-x-auto">
-      <table aria-label={label} className="w-full border-collapse text-sm">
+    <div data-testid={testId} className="flex min-w-0 flex-col gap-2 overflow-x-auto">
+      <table aria-label={label} className="w-full border-collapse text-sm [overflow-wrap:anywhere]">
         <thead>
           <tr>
             {columns.map((column, index) => (
@@ -115,13 +115,13 @@ export function DataTableNode({
                 // biome-ignore lint/suspicious/noArrayIndexKey: columns are a fixed list of the definition
                 key={index}
                 scope="col"
-                className="border-border border-b px-3 py-2 text-left font-medium text-muted-fg"
+                className="border-border border-b px-2 py-2 sm:px-3 text-left font-medium text-muted-fg"
               >
                 {column.label}
               </th>
             ))}
             {hasActions ? (
-              <th scope="col" className="border-border border-b px-3 py-2">
+              <th scope="col" className="border-border border-b px-2 py-2 sm:px-3">
                 <span className="sr-only">{t('blocks.dataTable.actions')}</span>
               </th>
             ) : null}
@@ -146,7 +146,7 @@ export function DataTableNode({
                 >
                   {row.cells.map((cell, at) => (
                     // biome-ignore lint/suspicious/noArrayIndexKey: cells follow the fixed columns of the definition
-                    <td key={at} className="border-border border-b px-3 py-2">
+                    <td key={at} className="border-border border-b px-2 py-2 sm:px-3">
                       {at === 0 && ready.selectable && key !== null ? (
                         <button
                           type="button"
@@ -165,7 +165,7 @@ export function DataTableNode({
                     </td>
                   ))}
                   {hasActions ? (
-                    <td className="border-border border-b px-3 py-2">
+                    <td className="border-border border-b px-2 py-2 sm:px-3">
                       <div className="flex flex-wrap justify-end gap-2">
                         {key === null
                           ? null
