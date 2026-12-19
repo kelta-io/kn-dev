@@ -61,18 +61,25 @@ semantics; do not bake database identity into portable bytes. Missing/deferred d
 are explicit requirements, not silently copied unedited package rows. External requirements
 must pass the same current metadata disclosure rules.
 
-Item paths: `<type>/k~<encoded-key>.json`. Encoding preserves lowercaseASCII/digits/underscore/
-hyphen, percent-encodes every other UTF8 byte (including uppercase, dot, slash and percent)
-as uppercase `%HH`, without Unicode normalization. Encode one Unicode scalar to UTF8 bytes
-then concatenate the byte tokens; never decode a percent sign a second time. Greedily group
-whole one-character or three-character `%HH` tokens into maximal chunks of≤180 ASCII bytes.
-One chunk uses the short path above. Multiple chunks use
-`<type>/k~<chunk1>/k~<chunk2>/.../k~<chunkN>/item.json`: **every directory chunk** has the prefix,
-so a later chunk equal to `con`, `aux` or `lpt1` is never a Windows device alias. Decode by
-concatenating ordered chunk payloads then percent-decoding once; no hashed item key substitutes.
-Reject any noncanonical alternative spelling, malformed UTF8 or split escape atom. Type
-directory names must also pass the format's portable reserved-name validation; test every
-registered type. Overlay leaf uses `environments/e~<encoded-label>.json` for the same alias
+Item paths: `<type>/k~<readable-key>.json` for a payload of at most180 ASCII bytes.
+ASCII letters, digits, underscore, hyphen and dot stay literal; other UTF8 bytes use uppercase
+`%HH`, without Unicode normalization. For keys containing uppercase ASCII letters, append `~`
+and a lowercase hexadecimal bitmap without leading zeroes. Bit0 represents the first ASCII
+letter, bit1 the second, and so on; punctuation and non-ASCII bytes have no bit. This preserves
+readable case while distinguishing case-only keys even on case-insensitive filesystems.
+For example `ARRAY` becomes `k~ARRAY~1f.json` and `acceptedAt` becomes
+`k~acceptedAt~100.json`.
+
+If the readable payload exceeds180 bytes, use the original encoding (only lowercase ASCII,
+digits, underscore and hyphen literal, all other UTF8 bytes uppercase `%HH`). Greedily group
+whole one-character or three-character tokens into maximal chunks of≤180 ASCII bytes.
+One chunk uses `<type>/k~<chunk>.json`. Multiple chunks use
+`<type>/k~<chunk1>/k~<chunk2>/.../k~<chunkN>/item.json`: every directory chunk has the prefix,
+so a later chunk equal to `con`, `aux` or `lpt1` is never a Windows device alias. Readers also
+accept original encoded paths for existing exports and checkouts. Decode exactly once and
+verify the path is a canonical readable or original spelling for the resulting key. Reject
+malformed UTF8, split escapes and duplicate logical items. No hashed item key substitutes.
+Type directory names must pass the format's portable reserved-name validation. Overlay leaf uses `environments/e~<encoded-label>.json` for the same alias
 reason. Proposed format bounds:≤8192 path bytes and64 key chunks; an unrepresentable selection
 fails as a whole before output, not truncation/hash substitution. Independent review must prove
 all currently registered natural-key domains fit these bounds and define the error for future

@@ -1,10 +1,9 @@
 //! Portable paths (spec p2/20 → Proposed version 1 tree; annex §4).
 //!
-//! An item is `<type>/k~<key>.json`, or `<type>/k~<chunk>/…/k~<chunk>/item.json` when its encoded
-//! key needs more than one 180-byte chunk. The key encoding keeps lower-case ASCII, digits, `_`
-//! and `-` and writes every other UTF-8 byte as upper-case `%HH`, with no Unicode normalization.
-//! Every chunk is prefixed, so no chunk is a Windows device alias, and a key is never hashed or
-//! truncated. Two different keys never share a path, even after case folding.
+//! Short item paths keep ASCII letters, digits, dots, underscores and hyphens legible. A suffix
+//! records the uppercase-letter positions, making case-only key differences safe on every
+//! filesystem. Other bytes use `%HH`. Long keys retain the original chunked encoding, and readers
+//! accept the original short paths too. Every component is prefixed to avoid device aliases.
 
 use crate::TreeError;
 use crate::digest;
@@ -101,8 +100,53 @@ fn chunks(key: &str) -> Vec<String> {
     chunks
 }
 
-/// The path of item `(kind, key)`.
+/// When it fits in one component, preserve the key's spelling and append an uppercase-position
+/// bitmap only for keys with uppercase ASCII. The least significant bit represents the first
+/// ASCII letter (punctuation and non-ASCII bytes do not participate).
+fn readable(key: &str) -> String {
+    let mut name = String::new();
+    let mut case = Vec::<u8>::new();
+    let mut letters = 0;
+    for byte in key.bytes() {
+        if byte.is_ascii_alphabetic() {
+            if letters % 4 == 0 {
+                case.push(0);
+            }
+            if byte.is_ascii_uppercase() {
+                case[letters / 4] |= 1 << (letters % 4);
+            }
+            letters += 1;
+        }
+        if literal(byte) || byte.is_ascii_uppercase() || byte == b'.' {
+            name.push(char::from(byte));
+        } else {
+            name.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    if let Some(last) = case.iter().rposition(|digit| *digit != 0) {
+        name.push('~');
+        for digit in case[..=last].iter().rev() {
+            name.push_str(&format!("{digit:x}"));
+        }
+    }
+    name
+}
+
+/// The path of item `(kind, key)`. Keep short keys readable; use the original codec for long keys.
 pub fn item(kind: &str, key: &str) -> Result<String, TreeError> {
+    check_type(kind)?;
+    if key.is_empty() {
+        return Err(TreeError::Path("an item key is empty"));
+    }
+    let name = readable(key);
+    if name.len() <= CHUNK_BYTES {
+        return Ok(format!("{kind}/{KEY_PREFIX}{name}.json"));
+    }
+    legacy_item(kind, key)
+}
+
+/// Original version-one paths remain valid for existing checkouts and sealed exports.
+fn legacy_item(kind: &str, key: &str) -> Result<String, TreeError> {
     check_type(kind)?;
     if key.is_empty() {
         return Err(TreeError::Path("an item key is empty"));
@@ -124,7 +168,7 @@ pub fn item(kind: &str, key: &str) -> Result<String, TreeError> {
     Ok(path)
 }
 
-/// The `(type, key)` of item path `path`: the one spelling [`item`] writes, nothing else.
+/// The `(type, key)` of a canonical readable or original item path.
 pub fn parse_item(path: &str) -> Result<(String, String), TreeError> {
     let refused = || TreeError::Path("not a canonical item path");
     let (kind, rest) = path.split_once('/').ok_or_else(refused)?;
@@ -140,8 +184,9 @@ pub fn parse_item(path: &str) -> Result<(String, String), TreeError> {
             .ok_or_else(refused)?
             .to_owned(),
     };
-    let key = decode(&encoded).ok_or_else(refused)?;
-    if item(kind, &key)? == path {
+    let payload = encoded.split_once('~').map_or(encoded.as_str(), |(name, _)| name);
+    let key = decode(payload).ok_or_else(refused)?;
+    if item(kind, &key)? == path || legacy_item(kind, &key)? == path {
         Ok((kind.to_owned(), key))
     } else {
         Err(refused())

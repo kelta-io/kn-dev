@@ -89,6 +89,22 @@ fn refused(tree: &Tree, change: impl FnOnce(&mut Vec<TreeFile>, &mut Manifest)) 
     verify(&files, &digest).unwrap_err()
 }
 
+#[test]
+fn old_sealed_exports_still_verify() {
+    let mut input = item(json!({"value": "same"}), &[], &[]);
+    input.key = "Example".into();
+    let tree = tree_of(vec![input], "stage");
+    let current = core_config_tree::path::item("widgets", "Example").unwrap();
+    let legacy = "widgets/k~%45xample.json";
+    let (files, digest) = tamper(&tree, |files, manifest| {
+        files.iter_mut().find(|f| f.path == current).unwrap().path = legacy.into();
+        manifest.files.iter_mut().find(|f| f.path == current).unwrap().path = legacy.into();
+        manifest.items[0].file = legacy.into();
+    });
+    let verified = verify(&files, &digest).unwrap();
+    assert_eq!(verified.items, verify(&tree.files, &tree.digest).unwrap().items);
+}
+
 /// Every published overlay vector: the exact base and entries, then hydrate equality.
 #[test]
 fn overlay_roundtrip() {

@@ -16,7 +16,36 @@ fn published_paths() {
         let (kind, key) = (case["type"].as_str().unwrap(), case["key"].as_str().unwrap());
         let expected = case["path"].as_str().unwrap();
         assert_eq!(item(kind, key).unwrap(), expected);
+        let old = case["legacyPath"].as_str().unwrap_or(expected);
+        assert_eq!(legacy_item(kind, key).unwrap(), old);
+        assert_eq!(parse_item(old).unwrap(), (kind.to_owned(), key.to_owned()));
         assert_eq!(parse_item(expected).unwrap(), (kind.to_owned(), key.to_owned()));
+    }
+}
+
+#[test]
+fn readable_paths_and_legacy_paths_round_trip() {
+    for (key, expected) in [
+        ("agreements.company", "k~agreements.company.json"),
+        ("ARRAY", "k~ARRAY~1f.json"),
+        ("acceptedAt", "k~acceptedAt~100.json"),
+        ("a:B", "k~a%3AB~2.json"),
+        ("%2E", "k~%252E~1.json"),
+        ("..", "k~...json"),
+        ("con", "k~con.json"),
+    ] {
+        let expected = format!("fields/{expected}");
+        assert_eq!(item("fields", key).unwrap(), expected);
+        let id = ("fields".to_owned(), key.to_owned());
+        assert_eq!(parse_item(&expected).unwrap(), id);
+        assert_eq!(parse_item(&legacy_item("fields", key).unwrap()).unwrap(), id);
+    }
+    for invalid in [
+        "fields/k~ARRAY.json",
+        "fields/k~ARRAY~1e.json",
+        "fields/k~array~1f.json",
+    ] {
+        assert!(parse_item(invalid).is_err());
     }
 }
 
@@ -45,7 +74,9 @@ fn the_longest_profile_key_is_reversible() {
 /// Keys that differ only by case, composition or a double escape keep distinct paths.
 #[test]
 fn no_collisions() {
-    let keys = ["a", "A", "é", "e\u{301}", "%41", "%2541", "a.b", "a%2Eb"];
+    let keys = [
+        "a", "A", "ab", "Ab", "aB", "AB", "é", "e\u{301}", "%41", "%2541", "a.b", "a%2Eb",
+    ];
     let paths: std::collections::BTreeSet<String> = keys
         .iter()
         .map(|k| item("t", k).unwrap().to_ascii_lowercase())

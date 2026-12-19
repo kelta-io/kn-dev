@@ -286,7 +286,11 @@ fn sealed(
         }
     }
     check_items(&items, types, platform, snapshot, &mut |node| {
-        file_index(received, &node.kind, &node.key)
+        manifest
+            .items
+            .iter()
+            .find(|item| item.kind == node.kind && item.key == node.key)
+            .map_or(0, |item| file_index(received, &item.file))
     })?;
     Ok(Desired {
         items,
@@ -302,12 +306,11 @@ fn sealed(
     })
 }
 
-fn file_index(received: &Received, kind: &str, key: &str) -> usize {
-    let wanted = path::item(kind, key).unwrap_or_default();
+fn file_index(received: &Received, path: &str) -> usize {
     received
         .files
         .iter()
-        .find(|(_, f)| f.path == wanted)
+        .find(|(_, f)| f.path == path)
         .map_or(0, |(index, _)| *index)
 }
 
@@ -387,7 +390,9 @@ fn authored(
                 Ok((kind, key)) => match serde_json::from_str::<Value>(&file.content) {
                     Ok(Value::Object(content)) => {
                         let node = NodeId::new(&kind, &key);
-                        indexes.insert(node.clone(), *index);
+                        if indexes.insert(node.clone(), *index).is_some() {
+                            problems.push(file_problem(*index, "an item key is duplicated"));
+                        }
                         items.insert(node, content);
                     }
                     _ => problems.push(file_problem(*index, "an item file is not a JSON object")),
