@@ -19,6 +19,14 @@
 /compose/vendor-stand-in/ @cklinker
 # spec p10/16: the connector test overlay: puts the vendor stand-in on the stack's network under the host its CA vouches for (R36)
 /compose/overlays/connectors.yaml @cklinker
+# spec p10/12: the LLM provider fixture and its test-only CA exercise the approved HTTPS egress path (R38)
+/compose/llm-stand-in/ @cklinker
+# spec p10/12: the test-only overlay supplies the LLM provider hostname on the stack network (R38)
+/compose/overlays/llm.yaml @cklinker
+# spec p10/17: test-only PostgreSQL replication and monitor roles used to exercise replica health (R34)
+/compose/analytics-replica/ @cklinker
+# spec p10/17: test-only standby and role configuration (R34)
+/compose/overlays/analytics-replica.yaml @cklinker
 # spec p4/15: core's CA bundle in the Phase 4 test stacks decides what their outbound TLS accepts
 /compose/test-ca-bundle.test-only.pem @cklinker
 # spec p4/15: the module fixture's certificates decide what the Phase 4 test stacks' outbound TLS accepts

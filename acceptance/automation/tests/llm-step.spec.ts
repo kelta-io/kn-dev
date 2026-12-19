@@ -1,51 +1,203 @@
-/**
- * P10.12 the LLM step (spec: kn-dev/specs/p10/12-llm-step.md, §6).
- *
- * Kelta Next only. Black-box through `/api/llm-models`, `/api/llm-prompts` and `/api/llm-calls`.
- * Status: written with the slice, not run on a stack yet; the stand-in model host of the test
- * stack (R38) is not built, so no case here makes a model call. The in-process proofs of the
- * tool are kn-core `records_it::llm::*` (not yet written, spec §9).
- * Environment: support/api.ts.
- */
-import { expect, test } from '@playwright/test';
+/** P10.12 via the public flow and record APIs. Provider cases use compose/overlays/llm.yaml. */
+import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { admin, call, expectError, show } from '../support/api';
+import { admin, call, create, expectError, need, platformAdmin, resourceOf, resourcesOf, show, uniqueName } from '../support/api';
+import { snapshotTenantSetting, writeProtectedTenantSetting } from '../support/documents';
+import { createFlow, deleteFlow, finishedRun, launched, outputOf } from '../support/flows';
 import { forSlice } from '../support/slices';
+import { createCredential } from '../support/vault';
+import { registerSecret } from '../support/run-secrets';
+
+const host = 'llm.stand-in.test';
+const providerAdmin = process.env.LLM_STAND_IN_ADMIN;
+
+async function publishedPrompt(request: APIRequestContext, name: string, reviewRequired = false) {
+  const created = await create(request, admin, '/api/llm-prompts', 'llm-prompts', {
+    name, version: 1, status: 'DRAFT', user: 'Answer [acc:{{tag}}]', reviewRequired,
+    variables: { type: 'object', required: ['tag'], properties: { tag: { type: 'string' } } },
+    outputSchema: { type: 'object', required: ['answer'], properties: { answer: { type: 'string' } } },
+  });
+  expect(created.status, show(created)).toBe(201);
+  const id = resourceOf(created).id;
+  const published = await call(request, admin, 'PATCH', `/api/llm-prompts/${id}`, {
+    data: { type: 'llm-prompts', id, attributes: { status: 'PUBLISHED' } },
+  });
+  expect(published.status, show(published)).toBe(200);
+  return id;
+}
+
+// As in the platform-module suite, install the distribution's native MCP module through
+// the public planning API before invoking the supported run_flow tool.
+async function ensureMcp(request: APIRequestContext) {
+  const installed = await call(request, admin, 'GET', '/api/tenant-modules?filter[moduleId]=kn-mcp');
+  expect(installed.status, show(installed)).toBe(200);
+  if (resourcesOf(installed).some((item) => item.attributes.moduleId === 'kn-mcp')) return;
+  const versions = await call(request, admin, 'GET', '/api/module-versions?filter[moduleId]=kn-mcp');
+  expect(versions.status, show(versions)).toBe(200);
+  const version = resourcesOf(versions).find((item) => item.attributes.moduleId === 'kn-mcp');
+  expect(version).toBeDefined();
+  const relationship = { moduleVersion: { data: { type: 'module-versions', id: version!.id } } };
+  const plan = await create(request, admin, '/api/tenant-module-plans', 'tenant-module-plans', { operation: 'install' }, relationship);
+  expect(plan.status, show(plan)).toBe(200);
+  const applied = await create(request, admin, '/api/tenant-module-applies', 'tenant-module-applies',
+    { operation: 'install', planDigest: resourceOf(plan).id, allowDestructive: false }, relationship);
+  expect(applied.status, show(applied)).toBe(201);
+}
+
+async function mcp(request: APIRequestContext, method: string, params?: Record<string, unknown>) {
+  const response = await request.post(`${admin.base}/modules/kn-mcp`, {
+    headers: {
+      Authorization: `Bearer ${registerSecret(admin.token!)}`,
+      Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': '2025-11-25',
+    },
+    data: { jsonrpc: '2.0', id: 1, method, ...(params && { params }) },
+  });
+  expect(response.status(), await response.text()).toBe(200);
+  const data = (await response.text()).split(/\r?\n/).find((line) => line.startsWith('data:'));
+  expect(data).toBeDefined();
+  const message = JSON.parse(data!.slice(5));
+  expect(message.error).toBeUndefined();
+  return message.result;
+}
 
 test.describe('P10.12 the LLM step', forSlice('p10/12'), () => {
   test('the call log is read-only', async ({ request }) => {
     const list = await call(request, admin, 'GET', '/api/llm-calls');
     expect(list.status, show(list)).toBe(200);
-    const write = await call(request, admin, 'POST', '/api/llm-calls', {
-      data: { type: 'llm-calls', attributes: { status: 'SUCCEEDED', attempt: 1 } },
-    });
+    const write = await create(request, admin, '/api/llm-calls', 'llm-calls', { status: 'SUCCEEDED', attempt: 1 });
     expect([403, 405], show(write)).toContain(write.status);
   });
 
   test('a model whose host is not approved is refused', async ({ request }) => {
-    const result = await call(request, admin, 'POST', '/api/llm-models', {
-      data: {
-        type: 'llm-models',
-        attributes: {
-          name: 'unapproved',
-          displayName: 'Unapproved',
-          protocol: 'messages',
-          baseUrl: 'https://not-approved.invalid',
-          model: 'any',
-          credential: 'none',
-        },
-      },
+    const result = await create(request, admin, '/api/llm-models', 'llm-models', {
+      name: uniqueName('unapproved').replace('_', '-'), displayName: 'Unapproved', protocol: 'messages',
+      baseUrl: 'https://not-approved.invalid', model: 'any', credential: 'none',
     });
     expectError(result, 400, 'egressHostNotApproved');
   });
 
   test('a published prompt version cannot be edited', async ({ request }) => {
-    const created = await call(request, admin, 'POST', '/api/llm-prompts', {
-      data: {
-        type: 'llm-prompts',
-        attributes: { name: 'immutable-check', user: 'Say {{word}}', variables: { type: 'object', properties: { word: { type: 'string' } } }, outputSchema: { type: 'object' } },
-      },
+    const id = await publishedPrompt(request, uniqueName('acc-immutable').replace('_', '-'));
+    const edit = await call(request, admin, 'PATCH', `/api/llm-prompts/${id}`, {
+      data: { type: 'llm-prompts', id, attributes: { user: 'Changed' } },
     });
-    test.skip(created.status !== 201, 'needs a model to publish against');
+    expectError(edit, 400, 'immutable', '/data/attributes/user');
+    const current = await call(request, admin, 'GET', `/api/llm-prompts/${id}`);
+    expect(current.status, show(current)).toBe(200);
+    expect(resourceOf(current).attributes).toMatchObject({ user: 'Answer [acc:{{tag}}]', version: 1, status: 'PUBLISHED' });
+  });
+
+  test('R10, R17, R30 and R38 both protocols make an HTTPS call, then replay without egress', async ({ request }) => {
+    test.skip(!providerAdmin, 'needs the LLM test overlay and LLM_STAND_IN_ADMIN');
+    test.setTimeout(120_000);
+    const operator = need(platformAdmin, 'needs a platform session to change the tenant LLM settings');
+    const restoreEnabled = await snapshotTenantSetting(request, operator, 'llm.enabled');
+    const restoreReplay = await snapshotTenantSetting(request, operator, 'llm.replay.mode');
+    const restoreBudget = await snapshotTenantSetting(request, operator, 'llm.max-calls-per-minute');
+    const restoreQuota = await snapshotTenantSetting(request, operator, 'quota.llm-tokens-per-month');
+    const prefix = uniqueName('llm').replace('_', '-');
+    const origin = `https://${host}`;
+    const credentialSecret = registerSecret(`${prefix}-test`);
+    const flowIds: string[] = [];
+    const tags: string[] = [];
+    try {
+      const existing = await call(request, admin, 'GET', `/api/egress-hosts?filter[host][eq]=${host}`);
+      expect(existing.status, show(existing)).toBe(200);
+      if (resourcesOf(existing).length === 0) {
+        const allowed = await create(request, admin, '/api/egress-hosts', 'egress-hosts', { host, description: 'LLM acceptance fixture' });
+        expect(allowed.status, show(allowed)).toBe(201);
+      }
+      await createCredential(request, admin, {
+        name: prefix, credentialType: 'bearer-token', properties: { baseUrl: origin }, secret: { token: credentialSecret },
+      });
+      await publishedPrompt(request, prefix);
+      await writeProtectedTenantSetting(request, operator, 'llm.enabled', true);
+      await writeProtectedTenantSetting(request, operator, 'llm.replay.mode', 'record');
+      for (const protocol of ['chat-completions', 'messages']) {
+        const tag = `${prefix}-${protocol}`;
+        tags.push(tag);
+        const control = `${providerAdmin}/_admin/cases/${tag}`;
+        expect((await request.put(control, { data: { output: { answer: protocol }, usage: { input: 3, output: 2 } } })).status()).toBe(200);
+        const model = await create(request, admin, '/api/llm-models', 'llm-models', {
+          name: tag, displayName: tag, protocol, baseUrl: origin, model: 'test-provider', credential: prefix,
+          pricing: { currency: 'USD', inputPerMillionTokens: '1.00', outputPerMillionTokens: '2.00' },
+        });
+        expect(model.status, show(model)).toBe(201);
+        const flow = await createFlow(request, admin, {
+          name: tag, displayName: tag, trigger: { type: 'manual', config: {} }, active: true,
+          definition: { startAt: 'Call', states: { Call: {
+            type: 'task', tool: 'llm.complete', parameters: { prompt: { name: prefix }, model: tag, variables: { tag }, ...(protocol === 'messages' ? { replay: false } : {}) },
+            resultPath: '$.result', end: true,
+          } } },
+        });
+        flowIds.push(flow.id);
+        const run = await finishedRun(request, admin, await launched(request, admin, flow.id, {}));
+        expect(run.attributes.status, JSON.stringify(run.attributes.error)).toBe('SUCCEEDED');
+        expect(outputOf(run)).toMatchObject({ result: { output: { answer: protocol }, replayed: false, cost: { amount: '0.000007', currency: 'USD' } } });
+        const observed = await request.get(control);
+        expect(observed.status()).toBe(200);
+        const { requests } = await observed.json();
+        expect(requests).toHaveLength(1);
+        expect(requests[0]).toMatchObject({
+          path: protocol === 'messages' ? '/v1/messages' : '/v1/chat/completions',
+          headers: { authorization: `Bearer ${credentialSecret}` },
+          body: { model: 'test-provider' },
+        });
+      }
+      await writeProtectedTenantSetting(request, operator, 'llm.max-calls-per-minute', 1);
+      await writeProtectedTenantSetting(request, operator, 'quota.llm-tokens-per-month', 0);
+      await writeProtectedTenantSetting(request, operator, 'llm.replay.mode', 'replay');
+      for (const [index, flow] of flowIds.entries()) {
+        const run = await finishedRun(request, admin, await launched(request, admin, flow, {}));
+        expect(run.attributes.status, JSON.stringify(run.attributes.error)).toBe('SUCCEEDED');
+        expect(outputOf(run)).toMatchObject({ result: { output: { answer: index === 0 ? 'chat-completions' : 'messages' }, replayed: true, cost: { amount: '0.000000', currency: 'USD' } } });
+        const observed = await request.get(`${providerAdmin}/_admin/cases/${tags[index]}`);
+        expect((await observed.json()).requests).toHaveLength(1);
+      }
+      const calls = await call(request, admin, 'GET', `/api/llm-calls?filter[status][eq]=REPLAYED&filter[promptName][eq]=${prefix}`);
+      expect(calls.status, show(calls)).toBe(200);
+      expect(resourcesOf(calls)).toHaveLength(2);
+      for (const call of resourcesOf(calls)) {
+        expect(call.attributes).toMatchObject({ status: 'REPLAYED', replayed: true, cost: '0.000000' });
+      }
+      // A missing recording is a refusal even when the task explicitly asks to go live.
+      const missTag = `${prefix}-miss`;
+      tags.push(missTag);
+      const missingControl = `${providerAdmin}/_admin/cases/${missTag}`;
+      expect((await request.put(missingControl, { data: { output: { answer: 'must never be called' } } })).status()).toBe(200);
+      const missing = await createFlow(request, admin, {
+        name: missTag, displayName: missTag,
+        definition: { startAt: 'Call', states: { Call: {
+          type: 'task', tool: 'llm.complete', parameters: { prompt: { name: prefix }, model: tags[0], variables: { tag: missTag }, replay: false },
+          end: true,
+        } } },
+      });
+      flowIds.push(missing.id);
+      const failed = await finishedRun(request, admin, await launched(request, admin, missing.id, {}));
+      expect(failed.attributes.status).toBe('FAILED');
+      expect(failed.attributes.error).toMatchObject({ name: 'Llm.ReplayMiss' });
+      expect((await (await request.get(missingControl)).json()).requests).toHaveLength(0);
+
+      await test.step('R33-R34 an agent can launch a replay flow but has no direct LLM tool', async () => {
+        await ensureMcp(request);
+        const catalog = await mcp(request, 'tools/list');
+        expect(catalog.tools.map((tool: { name: string }) => tool.name)).toContain('run_flow');
+        expect(catalog.tools.map((tool: { name: string }) => tool.name)).not.toContain('llm.complete');
+        const result = await mcp(request, 'tools/call', { name: 'run_flow', arguments: { flow: tags[0], input: {}, waitSeconds: 25 } });
+        expect(result.isError).not.toBe(true);
+        expect(result.structuredContent.data.attributes).toMatchObject({
+          status: 'SUCCEEDED', output: { result: { output: { answer: 'chat-completions' }, replayed: true } },
+        });
+        expect((await (await request.get(`${providerAdmin}/_admin/cases/${tags[0]}`)).json()).requests).toHaveLength(1);
+      });
+    } finally {
+      for (const id of flowIds) await deleteFlow(request, admin, id);
+      for (const tag of tags) await request.delete(`${providerAdmin}/_admin/cases/${tag}`);
+      await restoreQuota();
+      await restoreBudget();
+      await restoreReplay();
+      await restoreEnabled();
+    }
   });
 });

@@ -2582,7 +2582,7 @@
           },
           "replay": {
             "type": "boolean",
-            "description": "`false` forces a live call whatever `llm.replay.mode` says (R30)."
+            "description": "`false` forces a live call in record mode only. Tenant replay mode always refuses live egress (R30)."
           }
         }
       },

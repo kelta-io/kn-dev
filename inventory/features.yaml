@@ -9096,9 +9096,10 @@
     - "kn-dev:acceptance/automation/tests/calculation-runs.spec.ts"
     - "kn-core:authz_it::calculations::cancellation_discards_in_flight_results_and_an_expired_plan_stays_expired"
     - "kn-core:authz_it::calculations::calculation_chunks_refill_the_bounded_queue"
+    - "kn-core:authz_it::calculations::a_calculation_backlog_does_not_starve_another_tenants_flow"
     - "kn-core:authz_it::calculations::an_output_collection_refuses_every_writer_but_a_run"
     - "kn-core:authz_it::module_installs::wasm::a_wasm_calculator_of_an_installed_module_computes_a_run"
-  notes: "Built: run engine, routes, VERIFY, purge, retention, quota, tenant stages and the durable flow wait, WASM and pure-action engines, bounded chunk refilling, tenant-wide admission, queue expiry and cancellation. See spec section 9 for remaining coverage."
+  notes: "Built: run engine, routes, VERIFY, purge, retention, quota, tenant stages and the durable flow wait, WASM and pure-action engines, bounded chunk refilling, tenant-wide admission, queue expiry, cancellation and cross-tenant worker fairness. See spec section 9 for remaining coverage."
 
 - id: core.calculations.kinds
   name: "Calculation runs (kinds)"
@@ -10132,6 +10133,8 @@
   tests:
     - "core-analytics:metrics::tests::no_tenant_view_or_column_label"
     - "kn-core:records_it::analytics::health_publishes_lag_freshness_and_drift"
+    - "kn-dev:acceptance/automation/tests/analytics-replica.spec.ts"
+    - "kn-dev:acceptance/automation/tests/analytics-events.spec.ts"
     - "kn-core:records_it::analytics::catalog_self_check_fails_on_a_planted_cross_tenant_view"
   notes: |
     Built: the health job (drift detect and repair, freshness, replica lag, catalog self-check), reconcile, the metrics. Deferred: the kn-observability dashboard row (its views are tenant-scoped; these metrics are platform-wide, spec p10/17 §9).
@@ -10153,7 +10156,9 @@
     - "kn-core:authz_it::llm::a_call_answers_and_is_recorded"
     - "kn-core:authz_it::llm::a_reviewed_answer_waits_for_the_approver"
     - "kn-core:authz_it::llm::a_prompt_can_require_review_before_a_model_is_called"
-  notes: "Built: tool, call rows, validation, cost, quota reservation, durable deferral and human review, record and replay, audit events and retention. Open work includes agent parity, org-tree views and the stand-in host. See spec section 9."
+    - "kn-dev:acceptance/automation/tests/llm-step.spec.ts"
+    - "kn-core:authz_it::llm::a_child_node_owns_its_call_and_siblings_cannot_read_it"
+  notes: "Built: tool, call rows, validation, cost, quota reservation, durable deferral and human review, record and replay, audit events and retention. The follow-up adds provider fixture coverage and enforces zero-cost, no-egress replay. See spec section 9 for remaining work."
 
 - id: core.flows.llm-models
   name: "LLM step (models)"

@@ -74,6 +74,9 @@
 #                    apis.call.private-hosts (an api-backed connector's calls), so a tenant that
 #                    approves the host reaches the stand-in. Any phase.
 #
+#   KN_LLM_STAND_IN 1 on the LLM provider test overlay (p10/12 R38): add its host to both
+#                    net.egress.allowed-hosts and apis.call.private-hosts.
+#
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
 
@@ -421,6 +424,12 @@ fi
 if [[ "${KN_CONNECTORS:-}" == 1 ]]; then
   allow_egress vendor.stand-in.test:443
   add_to_list apis.call.private-hosts vendor.stand-in.test:443
+fi
+
+# The private provider is enabled only on stacks that opt in to the LLM test overlay.
+if [[ "${KN_LLM_STAND_IN:-}" == 1 ]]; then
+  allow_egress llm.stand-in.test:443
+  add_to_list apis.call.private-hosts llm.stand-in.test:443
 fi
 
 # 4. kn-identity has the redirect once its authorize endpoint redirects instead of the 400 page.

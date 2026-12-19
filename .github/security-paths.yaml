@@ -30,6 +30,18 @@ paths:
   - path: /compose/overlays/connectors.yaml
     spec: p10/16
     reason: "the connector test overlay: puts the vendor stand-in on the stack's network under the host its CA vouches for (R36)"
+  - path: /compose/llm-stand-in/
+    spec: p10/12
+    reason: "the LLM provider fixture and its test-only CA exercise the approved HTTPS egress path (R38)"
+  - path: /compose/overlays/llm.yaml
+    spec: p10/12
+    reason: "the test-only overlay supplies the LLM provider hostname on the stack network (R38)"
+  - path: /compose/analytics-replica/
+    spec: p10/17
+    reason: "test-only PostgreSQL replication and monitor roles used to exercise replica health (R34)"
+  - path: /compose/overlays/analytics-replica.yaml
+    spec: p10/17
+    reason: "test-only standby and role configuration (R34)"
   - path: /compose/test-ca-bundle.test-only.pem
     spec: p4/15
     reason: "core's CA bundle in the Phase 4 test stacks decides what their outbound TLS accepts"

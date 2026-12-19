@@ -514,6 +514,95 @@ async fn calculation_chunks_refill_the_bounded_queue(pool: PgPoolOptions, connec
     assert_eq!(result["subjectsSucceeded"], 3, "{result}");
 }
 
+/// R27: a tenant with leased calculation work and more subjects still pending does not
+/// block a flow from reaching a worker under a different tenant's context.
+#[sqlx::test(migrations = false)]
+async fn a_calculation_backlog_does_not_starve_another_tenants_flow(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let engine = Arc::new(WaitingEngine {
+        entered: Default::default(),
+        release: Default::default(),
+    });
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(WaitingEngines(engine.clone())));
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[
+            ("jobs.workers", "2"),
+            ("jobs.max-concurrent-per-tenant", "1"),
+            ("calc.chunk-size", "1"),
+            ("calc.max-parallel-chunks", "2"),
+            ("calc.subject-timeout-ms", "25000"),
+        ],
+    )
+    .await;
+    setup(&h, 4).await;
+    let (status, flow) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            "flows",
+            json!({
+                "name": "quiet-tenant", "displayName": "Quiet tenant", "active": true,
+                "trigger": {"type": "manual", "config": {}},
+                "definition": {"startAt": "Done", "states": {"Done": {"type": "succeed"}}}
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{flow}");
+
+    let (status, busy) = create_run(&h, "busy-tenant", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{busy}");
+    let busy = resource_id(&busy);
+    tokio::time::timeout(Duration::from_secs(15), engine.entered.notified())
+        .await
+        .expect("the first chunk holds a worker");
+    let (status, quiet) = h
+        .call(
+            Method::POST,
+            &api_path(&h.a, "flow-runs"),
+            &h.a,
+            Some(h.a.admin),
+            Some(json!({"data": {"type": "flow-runs", "attributes": {"input": {}},
+            "relationships": {"flow": {"data": {"type": "flows", "id": resource_id(&flow)}}}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{quiet}");
+    let quiet_path = api_path(&h.a, &format!("flow-runs/{}", resource_id(&quiet)));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let (status, row) = h.get(&quiet_path, &h.a, h.a.admin).await;
+            assert_eq!(status, StatusCode::OK, "{row}");
+            match attributes(&row)["status"].as_str() {
+                Some("SUCCEEDED") => break,
+                Some("QUEUED" | "RUNNING" | "WAITING") => tokio::time::sleep(Duration::from_millis(50)).await,
+                _ => panic!("quiet tenant's flow ended unsuccessfully: {row}"),
+            }
+        }
+    })
+    .await
+    .expect("the quiet tenant's flow finishes while the calculator is blocked");
+    let row = run_row(&h, &busy).await;
+    assert_eq!(row["status"], "CALCULATING", "{row}");
+    assert_eq!(row["subjectsSucceeded"], 0, "{row}");
+    assert_eq!(row["chunksTotal"], 4, "{row}");
+    let run = crate::testing::parse_any(&busy)
+        .expect("calculation run wire id")
+        .to_string();
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(lease) FROM job_queue WHERE tenant_id = $1 \
+         AND kind = 'core.calculation.chunk' AND payload->>'run' = $2",
+    )
+    .bind(h.b.uuid())
+    .bind(run)
+    .fetch_one(&mut h.tdb.admin().await)
+    .await
+    .unwrap();
+    assert_eq!(counts, (2, 1), "the busy tenant has one leased chunk and one waiting");
+    let (status, body) = patch_status(&h, &busy, "CANCELLED").await;
+    engine.release.notify_one();
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 /// R15: a new version replaces a run still `CALCULATED`: the old one is cancelled as superseded.
 #[sqlx::test(migrations = false)]
 async fn a_new_version_supersedes_a_calculated_run(pool: PgPoolOptions, connect: PgConnectOptions) {

@@ -1,0 +1,4 @@
+# The build context of compose/llm-stand-in/Dockerfile is the repo root (spec ops/monorepo D10): admit this directory only.
+*
+!compose/llm-stand-in/server.mjs
+!compose/llm-stand-in/certs/*.pem

@@ -238,6 +238,9 @@ mod tests {
                 "calendar-days",
                 "period-schedules",
                 "cutoff-rules",
+                // Spec p10/12 R36: model/prompt configuration is shared, and root-written.
+                "llm-models",
+                "llm-prompts",
                 "notification-destinations",
                 "notification-preferences",
                 "notifications"

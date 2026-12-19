@@ -1,0 +1,24 @@
+# Test-only LLM provider for p10/12 R38. Layer after p4.test.yaml.
+# KN_LLM_STAND_IN=1 scripts/stack-origin.sh allowlists the provider on this test stack.
+x-kn-phase: 10
+services:
+  llm-stand-in:
+    build:
+      context: .
+      dockerfile: compose/llm-stand-in/Dockerfile
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    ports:
+      - 127.0.0.1:${KN_DEV_LLM_STAND_IN_PORT:-8032}:8080
+    networks:
+      default:
+        aliases: [llm.stand-in.test]
+    healthcheck:
+      test: [CMD, wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8080/_admin/health]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  kn:
+    depends_on:
+      llm-stand-in:
+        condition: service_healthy

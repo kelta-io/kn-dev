@@ -19,7 +19,8 @@
 > the tombstone prune dry-run until armed, and the seeded list, new and edit pages (R43).
 > R43 also has the column table, schema-change list and platform grants page. Remaining work
 > includes the kn-observability dashboard row, `external_tenant_records_unmanaged_grants` (waits for
-> p8/01), the `acceptance/analytics/` suite and the replica overlay, and the R42 DB test. See
+> p8/01), remaining extraction cases and the R42 DB test. A test-only streaming replica overlay and
+> live health acceptance case cover R34. See
 > Implementation outcomes. It changes `kn-sdk-rust/crates/kn-db/src/ddl.rs`
 > and `migrate.rs` (the DDL session and the role contract: `.github/security-paths.yaml`, spec p9/03),
 > adds a database role and grants that expose tenant data outside the application, touches field
@@ -247,8 +248,8 @@ For Craig. Each has my recommendation.
 | R30 | `analytics-schemas.spec.ts › retire before the sunset date is 409`; `› two active versions coexist`; `extract.spec.ts › retire drops the schema and its grants` | black-box; `acceptance/analytics` |
 | R31 | `extract.spec.ts › a field reclassified to pii nulls its column in the same write and the declaration is blocked` | `acceptance/analytics` |
 | R32 | `analytics-schemas.spec.ts › a failed apply rolls the declaration back`; `core_storage::reconcile::tests::analytics_views_are_recreated_and_orphans_reported`; `core_config::plan::tests::analytics_ddl_lines` | black-box; kn-core unit |
-| R33 | `extract.spec.ts › _schema_changes shows an added column and a deprecation`; `analytics-schemas.spec.ts › the change event reaches a flow trigger` | `acceptance/analytics`; black-box |
-| R34, R35, R36, R37 | `kn_core::analytics_it::health_publishes_lag_freshness_and_drift`; `core_analytics::metrics::tests::no_tenant_view_or_column_label` | DB; unit |
+| R33 | `analytics-schemas.spec.ts` covers the applied schema change; `analytics-events.spec.ts › R33 adding a published column dispatches a value-free event to a flow` | black-box |
+| R34, R35, R36, R37 | `analytics-replica.spec.ts` (the real standby); `kn_core::records_it::analytics::health_publishes_lag_freshness_and_drift`; `core_analytics::metrics::tests::no_tenant_view_or_column_label` | live stack; DB; unit |
 | R38 | `kn_core::analytics_it::catalog_self_check_fails_on_a_planted_cross_tenant_view`; `kn_db::testing::tests::check_catalog_accepts_published_schemas_as_an_exception` | DB; kn-sdk-rust |
 | R39 | `acceptance/analytics` runs the same suite against a streaming replica of the test cluster in the split stack; `kn_core::analytics_it::external_tenant_records_unmanaged_grants` | `acceptance/analytics`; DB |
 | R40, R41 | `kn_core::analytics_it::apply_names_only_its_tenant`; `analytics-schemas.spec.ts › applies, grants and unsafe-role findings are audited` | DB; black-box |
@@ -422,3 +423,12 @@ route handler, the jobs (`analytics.index`, `.health`, `.tombstone.prune`), audi
   `acceptance/api` afterEach now deprecates a declaration it cannot delete, but quota
   `quota.analytics-schemas` (10) still counts deprecated ones until retired.
 
+
+
+### Follow-up after #1101
+
+The opt-in `compose/overlays/analytics-replica.yaml` provisions a real PostgreSQL 15 standby
+from a fresh primary using streaming replication. The health job connects with a dedicated
+read-only monitor role. `acceptance/automation/tests/analytics-replica.spec.ts` pauses replay,
+observes a platform lag event with the configured threshold, resumes replay and proves catch-up. `analytics-events.spec.ts` creates an active event-triggered flow,
+adds a published column and verifies the exact value-free notice reaches a completed run (R33).

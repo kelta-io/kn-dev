@@ -246,8 +246,8 @@ export async function scratchCollection(
   client: Client,
   fields: readonly ScratchField[],
   recordAccess?: RecordAccess,
+  name = uniqueName('acc_p3'),
 ): Promise<Scratch> {
-  const name = uniqueName('acc_p3');
   const created = await withCollectionPrefix(name, (idPrefix) =>
     create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}`, idPrefix }),
   );
