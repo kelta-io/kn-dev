@@ -278,7 +278,7 @@ and API private-host settings, and tenants still approve the host individually. 
 guard takes precedence over the task flag, uses neither live budget nor quota, records the
 `REPLAYED` status and returns zero cost. The input/output schema is published in
 `schemas/flows/llm-tool-io.v1.schema.json`. The generic collection routes retain their existing agent
-contract. Models and prompts use root-write scope so child assignments can read configuration while writes stay at the root (R36). The launchable-flow projection now hands MCP the underlying typed flow ID, so the standard run_flow path can launch a replay flow. Dedicated resource OpenAPI documents live under `kn-protocol/openapi/collections/llm-*.yaml`.
+contract. Models and prompts use root-write scope so child assignments can read configuration while writes stay at the root (R36). Migration 0425 installs the restrictive root-write policies for both tables, including existing tenants; the catalog, policy and child-node tests verify the contract. The launchable-flow projection now hands MCP the underlying typed flow ID, so the standard run_flow path can launch a replay flow. Dedicated resource OpenAPI documents live under `kn-protocol/openapi/collections/llm-*.yaml`.
 They describe the concrete CRUD paths of the generic record entry, including caller, agent,
 node scope, resource type and wire ID. The lint validates the projections without duplicating
 routed operations, conformance rows or agent tools. The protocol test checks the declared
