@@ -52,6 +52,7 @@ pub(crate) struct Run {
     pub(crate) subjects_missing: i32,
     pub(crate) chunks_total: i32,
     pub(crate) chunks_done: i32,
+    pub(crate) chunk_generation: i64,
     pub(crate) result_records: i32,
     pub(crate) error_code: Option<String>,
     pub(crate) reason: Option<String>,
@@ -85,7 +86,7 @@ macro_rules! run_columns {
     () => {
         "id, org_node_id, kind, key, version, mode, to_char(as_of, 'YYYY-MM-DD') AS as_of, params, subjects, \
          failure_policy, status, review_stage, snapshot_id, engine, subjects_total, subjects_skipped, subjects_succeeded, \
-         subjects_failed, subjects_matched, subjects_differ, subjects_missing, chunks_total, chunks_done, \
+         subjects_failed, subjects_matched, subjects_differ, subjects_missing, chunks_total, chunks_done, chunk_generation, \
          result_records, error_code, reason, owner_id, supersedes_id, verifies_id"
     };
 }
@@ -115,6 +116,7 @@ fn run(row: &sqlx::postgres::PgRow) -> Result<Run, sqlx::Error> {
         subjects_missing: row.try_get("subjects_missing")?,
         chunks_total: row.try_get("chunks_total")?,
         chunks_done: row.try_get("chunks_done")?,
+        chunk_generation: row.try_get("chunk_generation")?,
         result_records: row.try_get("result_records")?,
         error_code: row.try_get("error_code")?,
         reason: row.try_get("reason")?,
@@ -419,6 +421,17 @@ pub(crate) async fn planned_so_far(tx: &mut TenantTx<'_>, run: Uuid) -> Result<(
     .await
 }
 
+/// Subjects whose frozen input already committed during planning.
+pub(crate) async fn planned_subjects(tx: &mut TenantTx<'_>, run: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT subject_id FROM calculation_subject WHERE tenant_id = $1 AND run_id = $2 ORDER BY ordinal",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(run)
+    .fetch_all(tx.conn())
+    .await
+}
+
 /// `CALCULATING` (or `CALCULATED` when nothing is to compute) with the planned counts.
 pub(crate) async fn finish_planning(
     tx: &mut TenantTx<'_>,
@@ -718,8 +731,11 @@ pub(crate) async fn retry_failed(
     .await?
     .rows_affected();
     let reset = i64::try_from(reset).unwrap_or(i64::MAX);
+    if reset == 0 {
+        return Ok(0);
+    }
     sqlx::query(
-        "UPDATE calculation_run SET subjects_failed = GREATEST(subjects_failed - $3, 0), chunks_done = 0, \
+        "UPDATE calculation_run SET subjects_failed = GREATEST(subjects_failed - $3, 0), chunks_done = 0, chunk_generation = chunk_generation + 1, \
          status = 'CALCULATING', calculated_at = NULL, error_code = NULL, finished_at = NULL, updated_at = now() \
          WHERE tenant_id = $1 AND id = $2",
     )

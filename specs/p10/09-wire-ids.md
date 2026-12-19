@@ -243,3 +243,11 @@ READMEs; `kn-mcp/CLAUDE.md`; `.claude/docs/acceptance.md` (the `wire` helper); t
 text (R27); `inventory/features.yaml` (`core.api.wire-ids`, `core.protocol.id-register`);
 `specs/p10/README.md` index; this status line. A **security PR** (R6's scan and the core-query paths),
 so it waits for Craig's review.
+
+
+### Follow-up after #1101
+
+The `launchable-flows` projection serves the same `flw_` id as the underlying flow, as required
+by p8/19 R14 and R16. Its self links and page cursors use that identity. The read endpoint also
+accepts its earlier raw UUID and reserved `lfl_` forms. This lets an MCP `run_flow` call pass the
+catalog id straight to the ordinary strict flow-run relationship API.

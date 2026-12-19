@@ -207,7 +207,7 @@ For Craig. Each has my recommendation.
 | R14 | `calculation-runs.spec.ts › a module upgrade during a run does not change its digest`; `records_it::calculations::engine_digest_is_recorded_per_subject` | black-box; kn-core DB |
 | R15, R16 | `records_it::calculations::create_enqueues_one_plan_job_in_the_runs_transaction`, `…::planning_resumes_after_a_crash`; `calculation-runs.spec.ts › the subjects route pages by cursor` | kn-core DB; black-box |
 | R17 | `authz_it::calculations::calculation_chunks_refill_the_bounded_queue` | kn-core DB |
-| R18 | `authz_it::calculations::a_refused_group_check_rolls_back_just_its_subject`; the remaining work is coverage of the function outside a transaction and the cancellation race | kn-core DB |
+| R18 | `authz_it::calculations::a_refused_group_check_rolls_back_just_its_subject`; cancellation during the external engine call is covered by R21 | kn-core DB |
 | R19 | `calculation-runs.spec.ts › a worker killed between commit and job deletion leaves one result per subject`; `records_it::calculations::repeat_chunk_is_a_no_op` | black-box; kn-core DB |
 | R20 | `calculation-runs.spec.ts › retrying failed subjects recomputes only them, from the same stored inputs` | black-box |
 | R21 | `authz_it::calculations::cancellation_discards_in_flight_results_and_an_expired_plan_stays_expired`; `calculation-runs.spec.ts › VERIFY replays stored inputs with the recorded engine and writes no result records` covers the closed-run refusal | kn-core DB; black-box |
@@ -216,7 +216,7 @@ For Craig. Each has my recommendation.
 | R24 | `calculation-runs.spec.ts › the first failed subject ends a default run; tolerate N lets N fail and a larger run fails TOO_MANY_FAILURES` | black-box |
 | R25 | `calculation-runs.spec.ts › close needs every subject done; a closed run takes no writes and its snapshot cannot be deleted` | black-box |
 | R26 | `authz_it::calculations::cancellation_discards_in_flight_results_and_an_expired_plan_stays_expired` covers the active-run cap and expired admission; `calculation-runs.spec.ts › a tenant can lower calc.chunk-size and cannot raise it above the tier`; `core_settings::seed::tests::calc_settings_are_at_most_inherited` | kn-core DB; black-box; kn-core unit |
-| R27 | `records_it::calculations::a_big_run_does_not_starve_another_tenants_job`, `…::active_runs_per_tenant_queue_the_rest` | kn-core DB |
+| R27 | `authz_it::calculations::a_calculation_backlog_does_not_starve_another_tenants_flow`; R26 covers the cap | kn-core DB |
 | R28 | `calculation-runs.spec.ts › a run past quota.calculation-subjects-per-month fails before computing` | black-box |
 | R29 | `calculation-runs.spec.ts › a failed run is purged with its results; a closed run is not deletable`; `records_it::calculations::retention_never_touches_a_closed_run` | black-box; kn-core DB |
 | R30 | `calculation-runs.spec.ts › verify matches a closed run exactly and writes nothing; a changed engine digest is refused; a non-deterministic stand-in fails NON_DETERMINISTIC` | black-box |
@@ -292,7 +292,20 @@ Built, in `feature/p10-all`:
 
 Deferred, with the reason:
 
-- Inputs still use the run owner's grants. The install service principal's grants remain open.
+- Module-owned kinds resolve subjects under the run owner (R7) and assemble the frozen input under
+  the enabled install’s consented service principal (R9). Core-owned test kinds use the owner.
+  The configuration snapshot and result attribution remain the owner’s.
 - **Native calculators and native pure actions**. WASM engine versions can be reopened after upgrade.
 - **Wasm artifacts:** the probe guests and the vendored stub are unchanged; no guest or WIT file changed, so none was rebuilt.
-- The remaining DB tests of the test map (chunk failure windows and fair-share), the remaining cases in `calculation-runs.spec.ts`, and the tests of the flow tools. The open questions of section 5 keep their recommendations.
+- Further cases in `calculation-runs.spec.ts` and the original test map remain open. The open questions of section 5 keep their recommendations.
+
+
+### Follow-up in #1106
+
+R9 uses the install principal’s profile for subject and named input values, with the run’s
+node-bound transaction. The named inputs also honor sparse `fields`. R16 resumes from the
+persisted subject identities, saves contiguous ordinals and serializes each planning batch
+against the run row. R19 and R20 have live worker tests for reclaiming a lease after a committed
+sub-batch, retrying from frozen input after the live subject changes, and a no-op retry.
+A restarted chunk walk increments a durable generation on the run. Existing queued jobs use
+generation zero. Stale jobs cannot settle results, increment counters or fail the new walk.

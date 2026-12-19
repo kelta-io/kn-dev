@@ -876,6 +876,8 @@ mod tests {
                 "notification",
                 "notification_destination",
                 "notification_preference",
+                "llm_model",
+                "llm_prompt",
             ]
             .into_iter()
             .flat_map(|table| {

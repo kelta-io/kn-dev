@@ -22,4 +22,13 @@ test('R43 the analytics tabs and platform grants page render through the seeded 
   expect((await response).status()).toBe(200);
   await expect(page.getByTestId('analytics-grants')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Analytics grants' })).toBeVisible();
+  if (process.env.ANALYTICS_DASHBOARD_LIVE === '1') {
+    const health = page.waitForResponse((reply) => new URL(reply.url()).pathname.endsWith('/modules/kn-observability/analytics/health'));
+    await page.goto(tenantPath('/m/kn-observability/analytics'));
+    expect((await health).status()).toBe(200);
+    await expect(page.getByRole('heading', { name: 'Platform analytics health' })).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Analytics extraction metrics' })).toBeVisible();
+    await expect(page.getByText('Replica replay lag', { exact: true })).toBeVisible();
+    await expect(page.getByText('Unsafe role checks', { exact: true })).toBeVisible();
+  }
 });

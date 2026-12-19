@@ -26,6 +26,7 @@
     "write": "plan",
     "detail": "Config type: the config tools' rules apply (kn-dev spec p10/12 R34)."
   },
+  "treeScope": "root-write",
   "fields": [
     {
       "name": "name",

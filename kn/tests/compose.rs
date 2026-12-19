@@ -68,6 +68,7 @@ const KEYCLOAK: &str = "keycloak";
 /// that runs it.
 const CLIENT_DOCS_FILE: &str = "compose/client-docs.yaml";
 const CLIENT_DOCS_CA: &str = "compose/client-docs/certs/ca.test-only.pem";
+const LLM_CA: &str = "compose/llm-stand-in/certs/ca.test-only.pem";
 const VENDOR_CA: &str = "compose/vendor-stand-in/certs/ca.test-only.pem";
 const CLIENT_DOCS: &str = "client-docs";
 const CLIENT_DOCS_HOST: &str = "client-docs.test";
@@ -1342,6 +1343,44 @@ fn compose_files() -> Vec<String> {
     names
 }
 
+/// P10.12 R38 and P10.17 R34: test fixtures are explicit opt-ins, with no published
+/// provider HTTPS or standby ports. The operator's monitor URL exists only on the replica overlay.
+#[test]
+fn phase_ten_llm_and_replica_fixtures_are_test_only() {
+    let llm = "compose/overlays/llm.yaml";
+    let replica = "compose/overlays/analytics-replica.yaml";
+    let provider = load(llm);
+    assert_eq!(
+        provider["services"]["llm-stand-in"]["networks"]["default"]["aliases"],
+        serde_json::json!(["llm.stand-in.test"])
+    );
+    let ports = provider["services"]["llm-stand-in"]["ports"].as_array().unwrap();
+    assert_eq!(ports.len(), 1);
+    assert!(ports[0].as_str().unwrap().starts_with("127.0.0.1:"));
+    assert!(ports[0].as_str().unwrap().ends_with(":8080"));
+    let standby = load(replica);
+    assert!(standby["services"]["postgres-analytics-replica"].get("ports").is_none());
+    let monitor = standby["services"]["kn"]["environment"]["KN_ANALYTICS_REPLICA_URL"]
+        .as_str()
+        .unwrap();
+    assert!(monitor.starts_with("postgres://kn_test_analytics_monitor:"));
+    assert!(monitor.contains("@postgres-analytics-replica:5432/"));
+    for name in compose_files() {
+        let file = load(&name);
+        if name != llm {
+            assert!(file["services"].get("llm-stand-in").is_none(), "{name}");
+            assert!(
+                !includes(&file).iter().any(|entry| entry.ends_with("llm.yaml")),
+                "{name}"
+            );
+        }
+        if name != replica {
+            assert!(file["services"].get("postgres-analytics-replica").is_none(), "{name}");
+            assert!(service_settings(&file, "KN_ANALYTICS_REPLICA_URL").is_empty(), "{name}");
+        }
+    }
+}
+
 /// Every in-tree image builds with the repo root as its context and names its Dockerfile (spec
 /// ops/monorepo D10): a directory context reads that directory's `Cargo.toml` as the workspace
 /// root, and the build fails with "failed to find a workspace root". A git context is a module's.
@@ -1698,15 +1737,16 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
     let keycloak = std::fs::read_to_string(root().join(KEYCLOAK_CA)).unwrap();
     let client_docs = std::fs::read_to_string(root().join(CLIENT_DOCS_CA)).unwrap();
     let vendor = std::fs::read_to_string(root().join(VENDOR_CA)).unwrap();
+    let llm = std::fs::read_to_string(root().join(LLM_CA)).unwrap();
     let bundle = std::fs::read_to_string(root().join(TEST_CA_BUNDLE)).unwrap();
     assert_eq!(
         bundle,
-        format!("{stand_in}{fixture}{relay}{sns}{keycloak}{client_docs}{vendor}"),
-        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, {SNS_CA}, {KEYCLOAK_CA}, {CLIENT_DOCS_CA}, then {VENDOR_CA} (compose/overlays/p4.test.yaml says how to rebuild it)"
+        format!("{stand_in}{fixture}{relay}{sns}{keycloak}{client_docs}{vendor}{llm}"),
+        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, {SNS_CA}, {KEYCLOAK_CA}, {CLIENT_DOCS_CA}, {VENDOR_CA}, then {LLM_CA} (compose/overlays/p4.test.yaml says how to rebuild it)"
     );
     assert_eq!(
         bundle.matches("-----BEGIN CERTIFICATE-----").count(),
-        7,
+        8,
         "{TEST_CA_BUNDLE}"
     );
     assert!(
@@ -1989,9 +2029,10 @@ fn phase_five_test_overlays_trust_the_bundle_and_include_keycloak() {
     let ca = std::fs::read_to_string(root().join(KEYCLOAK_CA)).unwrap();
     let client_docs = std::fs::read_to_string(root().join(CLIENT_DOCS_CA)).unwrap();
     let vendor = std::fs::read_to_string(root().join(VENDOR_CA)).unwrap();
+    let llm = std::fs::read_to_string(root().join(LLM_CA)).unwrap();
     assert!(
-        bundle.ends_with(&format!("{ca}{client_docs}{vendor}")),
-        "{TEST_CA_BUNDLE}: Keycloak's CA is the fifth, before the client document host's and the vendor stand-in's"
+        bundle.ends_with(&format!("{ca}{client_docs}{vendor}{llm}")),
+        "{TEST_CA_BUNDLE}: Keycloak's CA is the fifth, before the client document host's and the two Phase 10 stand-ins'"
     );
     assert!(!ca.contains("PRIVATE KEY"), "{KEYCLOAK_CA}: no CA key is committed");
     let dir = root().join("compose/keycloak/certs");

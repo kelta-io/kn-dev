@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/platform/analytics-grants.v1.schema.json",
   "title": "Analytics grant v1 (the analytics-grants platform resource)",
-  "description": "One grant of `/api/admin/analytics-grants` (kn-dev spec p10/17 R24, R25): which existing login role may read which tenant's published analytics schemas. A platform item in platform tables, written in a labelled `PlatformTx`, session-only, platform admin only. Creating a grant checks the login rules of R22 for `role`, then grants USAGE on each matching published schema and SELECT on its views in the tenant's DDL session; deleting revokes. `state` is GRANTED, UNMANAGED (the role's grants drifted from the platform's record) or EXPIRED.",
+  "description": "One grant of `/api/admin/analytics-grants` (kn-dev spec p10/17 R24, R25): which existing login role may read which tenant's published analytics schemas. A platform item in platform tables, written in a labelled `PlatformTx`, session-only, platform admin only. Creating a grant checks the login rules of R22 for `role`, then grants USAGE on each matching published schema and SELECT on its views in the tenant's DDL session; deleting revokes. `state` is GRANTED, UNMANAGED (a customer-managed role on an external database, with no platform GRANT or REVOKE) or EXPIRED.",
   "type": "object",
   "required": [
     "type",

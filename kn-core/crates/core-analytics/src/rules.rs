@@ -46,6 +46,8 @@ pub const APPLY: &str = "analytics-apply";
 pub const KEEP: &str = "analytics-schema-keep";
 /// The guard of fields and collections.
 pub const FIELD_GUARD: &str = "analytics-field-guard";
+/// Tightens the published projection when a field becomes classified (R31).
+pub const FIELD_RECLASSIFY: &str = "analytics-field-reclassify";
 /// The guard of org nodes.
 pub const NODE_GUARD: &str = "analytics-node-guard";
 
@@ -68,7 +70,8 @@ pub fn bind(builder: HooksBuilder, settings: &Settings, lock_timeout: Live<Durat
     let fields = Arc::new(FieldGuard);
     builder
         .validator(COLLECTION, RULES, rules.clone())
-        .effect(COLLECTION, APPLY, rules)
+        .effect(COLLECTION, APPLY, rules.clone())
+        .effect("fields", FIELD_RECLASSIFY, rules)
         .delete_guard(COLLECTION, KEEP, Arc::new(Keep))
         .delete_guard("fields", FIELD_GUARD, fields.clone())
         .delete_guard("collections", FIELD_GUARD, fields.clone())
@@ -311,9 +314,14 @@ async fn unreadable(
         .map_err(WriteError::Database)?;
         let closed: Vec<String> = sqlx::query_scalar(
             "SELECT c.name FROM platform_user u \
-         JOIN profile_object_permission o ON o.tenant_id = u.tenant_id AND o.profile_id = u.profile_id \
-         JOIN collection c ON c.tenant_id = o.tenant_id AND c.id = o.collection_id \
-         WHERE u.tenant_id = $1 AND u.id = $2 AND NOT coalesce(o.can_read, false) AND c.name = ANY($3)",
+         JOIN collection c ON c.tenant_id = u.tenant_id \
+         WHERE u.tenant_id = $1 AND u.id = $2 AND c.name = ANY($3) \
+         AND NOT EXISTS (SELECT 1 FROM profile_system_permission p \
+             WHERE p.tenant_id = u.tenant_id AND p.profile_id = u.profile_id \
+             AND p.permission_name IN ('VIEW_ALL_DATA', 'MODIFY_ALL_DATA')) \
+         AND NOT EXISTS (SELECT 1 FROM profile_object_permission o \
+             WHERE o.tenant_id = u.tenant_id AND o.profile_id = u.profile_id \
+             AND o.collection_id = c.id AND coalesce(o.can_read, false))",
         )
         .bind(tx.tenant().as_uuid())
         .bind(user)
@@ -412,6 +420,94 @@ impl Rules {
     }
 }
 
+impl Rules {
+    /// R31: the definition row has already been stored in this transaction. Load the new
+    /// classification and re-render every affected published declaration before committing it.
+    async fn reclassify(
+        &self,
+        context: &HookContext<'_>,
+        tx: &mut Tx<'_, '_>,
+        previous: Option<&Record>,
+        stored: &Record,
+    ) -> Result<Vec<PendingReceipt>, WriteError> {
+        let Some(before) = previous else { return Ok(Vec::new()) };
+        let class = text(stored, "classification");
+        let tightened =
+            class != text(before, "classification") && matches!(class, Some("pii" | "sensitive" | "secret"));
+        if !tightened {
+            return Ok(Vec::new());
+        }
+        let Some(owner) = text(stored, "collectionId").and_then(|id| Uuid::parse_str(id).ok()) else {
+            return Ok(Vec::new());
+        };
+        let Some(field) = text(stored, "name") else {
+            return Ok(Vec::new());
+        };
+        let items = {
+            let Some(tenant) = tenant_tx(tx) else {
+                return Ok(Vec::new());
+            };
+            let Some(collection) = collection_name(tenant, owner).await? else {
+                return Ok(Vec::new());
+            };
+            let found = dependants(tenant, &collection, Some(field)).await?;
+            if found.is_empty() {
+                return Ok(Vec::new());
+            }
+            apply::published_items(tenant)
+                .await?
+                .into_iter()
+                .filter(|item| {
+                    found
+                        .iter()
+                        .any(|d| d.name == item.name && u32::try_from(d.version).ok() == Some(item.version))
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut pending = Vec::new();
+        for item in items {
+            let (id, outcome) = {
+                let Some(tenant) = tenant_tx(tx) else {
+                    return Ok(Vec::new());
+                };
+                let id: Uuid =
+                    sqlx::query_scalar("SELECT id FROM analytics_schema WHERE name = $1 AND version = $2 FOR UPDATE")
+                        .bind(&item.name)
+                        .bind(i32::try_from(item.version).unwrap_or(i32::MAX))
+                        .fetch_one(tenant.conn())
+                        .await
+                        .map_err(WriteError::Database)?;
+                // A setting that disables new analytics declarations must never leave a previously
+                // granted view exposing newly classified data.
+                let mut limits = apply::limits(&self.settings, tenant.tenant()).await?;
+                if apply::previous_contract(tenant, &item.name, item.version)
+                    .await?
+                    .is_none()
+                {
+                    continue;
+                }
+                limits.enabled = true;
+                let outcome = apply::apply(
+                    tenant,
+                    context.registry,
+                    self.lock_timeout.get(),
+                    &limits,
+                    &item,
+                    Some(&item),
+                )
+                .await?;
+                (id, outcome)
+            };
+            let declaration = Record::from_iter([("id".to_owned(), json!(id))]);
+            pending.extend(
+                self.announce(context, tx, &declaration, Some(&item), &item, &outcome)
+                    .await?,
+            );
+        }
+        Ok(pending)
+    }
+}
+
 impl EffectHook for Rules {
     fn after_write<'a>(
         &'a self,
@@ -421,6 +517,9 @@ impl EffectHook for Rules {
         stored: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
         async move {
+            if context.collection.name() == "fields" {
+                return self.reclassify(&context, tx, previous, stored).await;
+            }
             let Some(item) = Item::of(stored) else {
                 return Ok(Vec::new());
             };

@@ -287,20 +287,23 @@ impl Complete {
         if u64::try_from(Self::tree_calls(&mut tx, call.root_run_id).await.map_err(internal)?).unwrap_or(0) >= max_run {
             return Err(error("Llm.LimitExceeded", "calls"));
         }
-        // R23: refused once the month's tokens are spent.
-        if self.meter.consume(&mut tx, TOKEN_QUOTA, 0).await.is_err() {
-            return Err(error("Llm.LimitExceeded", "tokens"));
-        }
-        // R24: the tenant's per-minute window.
-        if let Some(after) = Self::budget(&mut tx, view.u64_or("llm.max-calls-per-minute", 60))
-            .await
-            .map_err(internal)?
-        {
-            tx.commit().await.map_err(internal)?;
-            if u64::from(deferrals) >= view.u64_or("llm.max-deferrals", 10) {
-                return Err(error("Llm.BudgetExceeded", "rate"));
+        let mode = view.get::<String>(REPLAY_MODE).unwrap_or_else(|_| "off".to_owned());
+        if mode != "replay" {
+            // R23: refused once the month's tokens are spent.
+            if self.meter.consume(&mut tx, TOKEN_QUOTA, 0).await.is_err() {
+                return Err(error("Llm.LimitExceeded", "tokens"));
             }
-            return Ok(ToolAnswer::Deferred(after));
+            // R24: the tenant's per-minute window.
+            if let Some(after) = Self::budget(&mut tx, view.u64_or("llm.max-calls-per-minute", 60))
+                .await
+                .map_err(internal)?
+            {
+                tx.commit().await.map_err(internal)?;
+                if u64::from(deferrals) >= view.u64_or("llm.max-deferrals", 10) {
+                    return Err(error("Llm.BudgetExceeded", "rate"));
+                }
+                return Ok(ToolAnswer::Deferred(after));
+            }
         }
         tx.commit().await.map_err(internal)?;
 
@@ -360,8 +363,6 @@ impl Complete {
             call_id: call.step_id,
         };
         let repairs = view.u64_or("llm.max-repair-attempts", 1);
-        let mode = view.get::<String>(REPLAY_MODE).unwrap_or_else(|_| "off".to_owned());
-        let force_live = params.get("replay").and_then(Value::as_bool) == Some(false);
         let mut attempt = 1_i32;
         loop {
             let request_hash = hashing::hash(&model.protocol, &model.provider_model, &messages, &parameters, &schema);
@@ -412,7 +413,6 @@ impl Complete {
                     &schema,
                     &request_hash,
                     &mode,
-                    force_live,
                     &who,
                     &binding,
                     call.deadline,
@@ -441,17 +441,21 @@ impl Complete {
                 cost::estimate_tokens(system.len() + messages.iter().map(|m| m.1.len()).sum::<usize>())
             });
             let output_tokens = output_tokens.unwrap_or_else(|| cost::estimate_tokens(text.len()));
-            let amount = model
-                .pricing
-                .as_ref()
-                .and_then(|p| {
-                    let price = cost::Price::parse(
-                        p.get("inputPerMillionTokens").and_then(Value::as_str)?,
-                        p.get("outputPerMillionTokens").and_then(Value::as_str)?,
-                    )?;
-                    Some(cost::cost(&price, input_tokens, output_tokens).to_string())
-                })
-                .unwrap_or_else(|| "0.000000".to_owned());
+            let amount = if replayed {
+                "0.000000".to_owned()
+            } else {
+                model
+                    .pricing
+                    .as_ref()
+                    .and_then(|p| {
+                        let price = cost::Price::parse(
+                            p.get("inputPerMillionTokens").and_then(Value::as_str)?,
+                            p.get("outputPerMillionTokens").and_then(Value::as_str)?,
+                        )?;
+                        Some(cost::cost(&price, input_tokens, output_tokens).to_string())
+                    })
+                    .unwrap_or_else(|| "0.000000".to_owned())
+            };
             let currency = model
                 .pricing
                 .as_ref()
@@ -502,7 +506,7 @@ impl Complete {
                             .request_review(&call, binding, &who, row, review, facts(settled))
                             .await;
                     }
-                    settled["status"] = json!("SUCCEEDED");
+                    settled["status"] = json!(if replayed { "REPLAYED" } else { "SUCCEEDED" });
                     self.calls
                         .settle(call.tenant, binding, &who, row, facts(settled))
                         .await
@@ -549,12 +553,12 @@ impl Complete {
         schema: &Value,
         request_hash: &str,
         mode: &str,
-        force_live: bool,
         who: &Identity,
         binding: &NodeBinding,
         deadline: tokio::time::Instant,
     ) -> Result<(String, protocols::Finish, Option<u64>, Option<u64>, bool), FlowError> {
-        if mode == "replay" && !force_live {
+        // The tenant-wide replay guard takes precedence over the task's replay flag.
+        if mode == "replay" {
             let mut tx = self.db.begin_tenant(tenant, *binding).await.map_err(internal)?;
             let row = sqlx::query(
                 "SELECT response, usage, finish_reason FROM llm_recording WHERE tenant_id = $1 AND request_hash = $2",

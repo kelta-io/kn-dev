@@ -5159,6 +5159,18 @@
       "owner": "module:kn-observability",
       "base": "root",
       "tenant": true,
+      "pattern": "/modules/kn-observability/analytics/health",
+      "method": "GET",
+      "operationId": "platformAnalyticsHealth",
+      "file": "openapi/modules/kn-observability.yaml",
+      "tree": {
+        "scope": "root-only"
+      }
+    },
+    {
+      "owner": "module:kn-observability",
+      "base": "root",
+      "tenant": true,
       "pattern": "/modules/kn-observability/logs",
       "method": "GET",
       "operationId": "listLogs",

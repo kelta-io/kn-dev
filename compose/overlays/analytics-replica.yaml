@@ -1,0 +1,34 @@
+# Test-only PostgreSQL 15 streaming standby for p10/17 R34. Use a fresh Compose project.
+x-kn-phase: 10
+services:
+  postgres:
+    configs:
+      - source: analytics-replica-init-primary
+        target: /docker-entrypoint-initdb.d/20-analytics-replica.sh
+        mode: 0555
+  postgres-analytics-replica:
+    image: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+    entrypoint: [/bin/bash, /opt/analytics-replica/start-standby.sh]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    configs:
+      - source: analytics-replica-start-standby
+        target: /opt/analytics-replica/start-standby.sh
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'psql -U postgres -d postgres -Atqc "SELECT pg_is_in_recovery()" | grep -qx t']
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  kn:
+    environment:
+      KN_ANALYTICS_REPLICA_URL: postgres://kn_test_analytics_monitor:analytics-test-monitor@postgres-analytics-replica:5432/postgres
+    depends_on:
+      postgres-analytics-replica:
+        condition: service_healthy
+configs:
+  analytics-replica-init-primary:
+    file: ./compose/analytics-replica/init-primary.sh
+  analytics-replica-start-standby:
+    file: ./compose/analytics-replica/start-standby.sh

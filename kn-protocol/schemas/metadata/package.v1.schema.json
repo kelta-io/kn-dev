@@ -71743,6 +71743,7 @@
         "MANAGE_CREDENTIALS"
       ],
       "table": "llm_model",
+      "treeScope": "root-write",
       "writePermission": [
         "MANAGE_LLM_MODELS"
       ]
@@ -71869,6 +71870,7 @@
         "MANAGE_WORKFLOWS"
       ],
       "table": "llm_prompt",
+      "treeScope": "root-write",
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
@@ -78770,7 +78772,7 @@
                 "type": "object"
               },
               "replay": {
-                "description": "`false` forces a live call whatever `llm.replay.mode` says (R30).",
+                "description": "`false` forces a live call in record mode only. Tenant replay mode always refuses live egress (R30).",
                 "type": "boolean"
               },
               "review": {

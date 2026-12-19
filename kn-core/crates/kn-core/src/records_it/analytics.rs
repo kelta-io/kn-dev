@@ -507,3 +507,65 @@ async fn maintain_dry_runs_the_prune_until_armed(pool: PgPoolOptions, connect: P
     assert!(tombstones(&h, "gadgets").await.is_empty());
     h.stop().await;
 }
+
+/// R31: a classification change and the new view definition commit together. An existing
+/// reader sees NULL immediately, and the declaration records a value-free blocked notice.
+#[sqlx::test(migrations = false)]
+async fn reclassifying_a_published_field_nulls_the_live_view(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, ENABLED).await;
+    let collection = h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.create("gadgets", json!({"name":"private","size":1})).await;
+    let created = h
+        .create("analytics-schemas", declaration("shop", 1, gadget_views(json!([]))))
+        .await;
+    let schema = published(&h, "shop", 1);
+    assert_eq!(
+        rows(&h, &format!("SELECT size::text FROM {schema}.gadgets")).await,
+        vec![vec![Some("1".to_owned())]]
+    );
+    let (_, fields) = h
+        .call(
+            Method::GET,
+            &format!("fields?filter[collectionId][eq]={collection}&filter[name][eq]=size"),
+            None,
+        )
+        .await;
+    let field = fields["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|field| field["attributes"]["name"] == "size")
+        .unwrap();
+    let id = field["id"].as_str().unwrap();
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("fields/{id}"),
+            Some(json!({"data":{"type":"fields","id":id,"attributes":{"classification":"pii"}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        rows(&h, &format!("SELECT size::text FROM {schema}.gadgets")).await,
+        vec![vec![None]]
+    );
+    let (status, body) = h
+        .call(
+            Method::GET,
+            &format!("analytics-schemas/{}", created["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["drift"], "BLOCKED_COLUMN", "{body}");
+    let notice = rows(
+        &h,
+        &format!("SELECT kind, column_name FROM {schema}._schema_changes WHERE kind='blocked_column'"),
+    )
+    .await;
+    assert_eq!(
+        notice,
+        vec![vec![Some("blocked_column".to_owned()), Some("size".to_owned())]]
+    );
+    h.stop().await;
+}

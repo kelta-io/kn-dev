@@ -74,3 +74,24 @@ pub(crate) async fn permitted(
     Ok(gate.permission_result(&caller, API_ACCESS).unwrap_or(false)
         && gate.permission_result(&caller, permission).unwrap_or(false))
 }
+
+/// An installed module's root service identity for R9 reads. The caller still supplies the
+/// node-bound planning transaction, which limits record rows to the run's reach.
+pub(crate) async fn install_input_identity(
+    records: &RecordsState<RecordGate>,
+    job: &Job,
+    principal: Uuid,
+) -> Result<Acting, Unavailable> {
+    let identity = records
+        .gate()
+        .run_identity(job.tenant.id(), principal, None)
+        .ok_or(Unavailable::Gone)?;
+    match core_api::records::tool_ready(records, &identity).await {
+        Ok(ready) => {
+            let slug = identity.slug().to_owned();
+            Ok(Acting { identity, ready, slug })
+        }
+        Err(e) if busy(&e) => Err(Unavailable::Busy(e.code().to_owned())),
+        Err(_) => Err(Unavailable::Gone),
+    }
+}

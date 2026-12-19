@@ -1,6 +1,6 @@
 //! The queue kind `core.calculation.plan` (kn-dev spec p10/06 R11, R14, R16, R22, R26): one job per
 //! run. It captures the configuration pin first, resolves the subjects as the owner, then stores
-//! each subject's input document in batches, each batch in its own transaction, before the first
+//! each subject's input document as the install principal in batches, each batch in its own transaction, before the first
 //! result exists. A crash resumes: a stored pin is kept and planned subjects are not planned again.
 
 use std::sync::Arc;
@@ -106,7 +106,7 @@ pub(crate) fn filter_params(filter: &Map<String, Value>, subject: &Value, run: &
         .collect()
 }
 
-/// The reads of a run as its owner, through the record entry.
+/// The reads of a run through the record entry, at the run’s node.
 pub(crate) struct Reader<'a> {
     pub(crate) state: &'a Calculations,
     pub(crate) acting: &'a Acting,
@@ -352,10 +352,42 @@ impl PlanHandler {
         if u64::try_from(ids.len()).unwrap_or(u64::MAX) > limits.max_subjects {
             return Ok(Planning::Fail(codes::MAX_SUBJECTS));
         }
+        // R9: only the owner selects subjects. The module's consented service principal
+        // assembles the input documents, while the run's node stays bound by the transaction.
+        // Core-owned kinds have no install and retain the owner's identity.
+        let input_acting = match kind
+            .engine
+            .get("owner")
+            .and_then(Value::as_str)
+            .and_then(|owner| owner.strip_prefix("module:"))
+        {
+            Some(module) => {
+                let mut tx = db.begin_tenant_read(&job.tenant, job.binding()).await?;
+                let install = core_modules::installs::store::by_module(&mut tx, module, false).await?;
+                tx.commit().await?;
+                let Some(install) = install.filter(|install| install.enabled) else {
+                    return Ok(Planning::Fail(codes::ENGINE_UNAVAILABLE));
+                };
+                match acting::install_input_identity(records, job, install.principal_id).await {
+                    Ok(acting) => Some(acting),
+                    Err(Unavailable::Busy(code)) => return Ok(Planning::Done(Outcome::Retry(code))),
+                    Err(Unavailable::Gone) => return Ok(Planning::Fail(codes::ENGINE_UNAVAILABLE)),
+                }
+            }
+            None => None,
+        };
+        let input_reader = Reader {
+            state: &self.state,
+            acting: input_acting.as_ref().unwrap_or(&acting),
+            run: run.id,
+        };
         // R16: the stored inputs, a batch per transaction.
-        let (planned, mut bytes) = {
+        let (planned, mut bytes, frozen) = {
             let mut tx = db.begin_tenant_read(&job.tenant, job.binding()).await?;
-            store::planned_so_far(&mut tx, run.id).await?
+            let (planned, bytes) = store::planned_so_far(&mut tx, run.id).await?;
+            let frozen: std::collections::HashSet<_> =
+                store::planned_subjects(&mut tx, run.id).await?.into_iter().collect();
+            (planned, bytes, frozen)
         };
         let pinned = match run.snapshot_id {
             Some(id) => {
@@ -371,19 +403,36 @@ impl PlanHandler {
             None => Value::Null,
         };
         let batch = usize::try_from(limits.plan_batch_size).unwrap_or(2000);
-        let start = usize::try_from(planned).unwrap_or(0);
-        for (number, chunk) in ids.get(start..).unwrap_or_default().chunks(batch).enumerate() {
+        let mut next = i32::try_from(planned).unwrap_or(i32::MAX);
+        let remaining: Vec<_> = ids.iter().filter(|id| !frozen.contains(id)).collect();
+        for chunk in remaining.chunks(batch) {
             let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
+            let locked = store::lock_run(&mut tx, run.id).await?;
+            if locked.is_none_or(|row| row.status != "PLANNING") {
+                job.complete(&mut tx).await?;
+                tx.commit().await?;
+                return Ok(Planning::Done(Outcome::Done));
+            }
+            // Another lease may have committed a batch while this worker was resolving inputs.
+            // Retry from the committed subjects rather than let two batches reuse an ordinal.
+            if store::planned_so_far(&mut tx, run.id).await?.0 != i64::from(next) {
+                return Ok(Planning::Done(Outcome::Retry("planning-progress-changed".to_owned())));
+            }
             let mut rows = Vec::with_capacity(chunk.len());
-            for (offset, subject) in chunk.iter().enumerate() {
-                let ordinal = i32::try_from(start + number * batch + offset + 1).unwrap_or(i32::MAX);
-                let document = match self.document(&reader, &mut tx, &run, kind, *subject, &pinned).await {
+            for &subject in chunk {
+                let document = match self
+                    .document(&input_reader, &mut tx, &run, kind, *subject, &pinned)
+                    .await
+                {
                     Ok(Some(document)) => document,
                     // The subject vanished or became unreadable since the list: counted, not planned.
+                    Ok(None) if input_acting.is_some() => return Ok(Planning::Fail(codes::ENGINE_UNAVAILABLE)),
                     Ok(None) => continue,
                     Err(e) if busy(&e) => return Ok(Planning::Done(Outcome::Retry(e.code().to_owned()))),
                     Err(_) => return Ok(Planning::Fail(codes::OWNER_NOT_PERMITTED)),
                 };
+                next = next.saturating_add(1);
+                let ordinal = next;
                 let text = serde_json::to_vec(&document)?;
                 let size = i64::try_from(text.len()).unwrap_or(i64::MAX);
                 if u64::try_from(size).unwrap_or(u64::MAX) > limits.max_input_bytes {
@@ -468,7 +517,11 @@ impl PlanHandler {
                 .enqueue(
                     &mut tx,
                     job.context(),
-                    NewJob::new(CHUNK_KIND, json!({"run": run.id, "chunk": chunk})).with_policy(limits.chunk_policy()),
+                    NewJob::new(
+                        CHUNK_KIND,
+                        json!({"run": run.id, "chunk": chunk, "generation": run.chunk_generation}),
+                    )
+                    .with_policy(limits.chunk_policy()),
                 )
                 .await?;
         }
@@ -666,6 +719,10 @@ impl PlanHandler {
                     .clamp(1, 1000)
                     .to_string(),
             ));
+            if let Some(fields) = input.get("fields").and_then(Value::as_array) {
+                let names = fields.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(",");
+                params.push((format!("fields[{collection}]"), names));
+            }
             let rows: Vec<Value> = reader.list(tx, collection, params).await?.iter().map(flat).collect();
             inputs.insert(name.to_owned(), Value::Array(rows));
         }

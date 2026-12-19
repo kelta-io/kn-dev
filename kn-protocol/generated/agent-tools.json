@@ -3761,7 +3761,8 @@
           "description": "The last `id` of the previous page (`links.next` carries it).",
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^flw_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "flw"
           }
         },
         {
@@ -3800,7 +3801,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "format": "uuid"
+            "pattern": "^flw_[0-9A-Za-z]{22}$",
+            "x-kn-id-prefix": "flw"
           }
         },
         {

@@ -659,4 +659,22 @@ test('launchable flows: the read the confirmation and the agents use (kn-dev spe
   assert.deepEqual(Object.keys(schema.$defs.attributes.properties).sort(), ['collection', 'description', 'displayName', 'inputSchema', 'name'])
   assert.equal(schema.$defs.attributes.additionalProperties, false)
   assert.equal(schema.$defs.resource.additionalProperties, false)
+  assert.equal(schema.$defs.resource.properties.id['x-kn-id-prefix'], 'flw')
+  assert.match('flw_0000000000000000000001', new RegExp(schema.$defs.resource.properties.id.pattern))
+})
+
+
+test('llm.complete publishes the review and replay guard input/output contract', () => {
+  const schema = read('schemas/flows/llm-tool-io.v1.schema.json')
+  const catalog = JSON.parse(readFileSync(new URL('../../kn-core/metadata/system/records/flow-tools.json', import.meta.url), 'utf8'))
+  const tool = catalog.records.find((item) => item.key === 'llm.complete')
+  assert.deepEqual(schema.$defs.input, tool.inputSchema)
+  assert.deepEqual(schema.$defs.output, tool.outputSchema)
+  const input = ajv.compile(schema.$defs.input)
+  assert.ok(input({ prompt: { name: 'p' }, review: { process: 'review' }, replay: false }))
+  assert.ok(!input({ prompt: { name: 'p' }, review: { timeoutSeconds: 10 } }))
+  assert.match(schema.$defs.input.properties.replay.description, /Tenant replay mode always refuses live egress/)
+  const output = ajv.compile(schema.$defs.output)
+  assert.ok(output({ output: {}, call: 'call', promptVersion: 1, model: 'm', usage: {}, cost: {}, replayed: true }))
+  assert.ok(!output({ output: {}, call: 'call', promptVersion: 1, model: 'm', usage: {}, cost: {} }))
 })

@@ -780,6 +780,23 @@ KN_DOMAINS=1 ADMIN_PASSWORD=… scripts/stack-origin.sh
 curl -sf --cacert compose/pebble/pebble-minica-root.test-only.pem https://localhost:15000/roots/0 >/tmp/pebble-root.pem
 ```
 
+## Phase 10 LLM provider and analytics standby overlays
+
+Two opt-in test additions exercise the Phase 10 outbound and extraction contracts.
+
+- `compose/overlays/llm.yaml` runs `llm.stand-in.test:443` on the stack network. Layer it
+  after `compose/overlays/p4.test.yaml` so core trusts the eight-certificate test CA bundle;
+  the eighth CA names only the LLM stand-in. After claiming first access, run
+  `KN_LLM_STAND_IN=1 scripts/stack-origin.sh`. Point `LLM_STAND_IN_ADMIN` at
+  `http://127.0.0.1:${KN_DEV_LLM_STAND_IN_PORT:-8032}` for the automation suite's
+  `llm-step.spec.ts`. Supply the platform admin session variables as well as the tenant session.
+- `compose/overlays/analytics-replica.yaml` needs a fresh Compose project. The primary
+  initializes two fixture logins and a standby starts from a physical base backup, with no
+  host-published port. Set `ANALYTICS_REPLICA_COMPOSE_PROJECT` to the isolated project's name
+  and run the automation suite's `analytics-replica.spec.ts` and `analytics-events.spec.ts`
+  from a machine with access to that Docker project. The test pauses and resumes only the
+  fixture standby. The core monitor uses its read-only fixture login.
+
 ## Gate stacks (`compose/overlays/gate.yaml`, `compose/overlays/split.gate.yaml`)
 
 The gate (spec p1/12) runs each topology as dev stack + test override + gate override:

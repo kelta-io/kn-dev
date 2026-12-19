@@ -9096,9 +9096,14 @@
     - "kn-dev:acceptance/automation/tests/calculation-runs.spec.ts"
     - "kn-core:authz_it::calculations::cancellation_discards_in_flight_results_and_an_expired_plan_stays_expired"
     - "kn-core:authz_it::calculations::calculation_chunks_refill_the_bounded_queue"
+    - "kn-core:authz_it::calculations::a_calculation_backlog_does_not_starve_another_tenants_flow"
+    - "kn-core:authz_it::calculations::module_calculation_reads_as_the_consented_principal"
+    - "kn-core:authz_it::calculations::a_reclaimed_chunk_keeps_committed_results_exactly_once"
+    - "kn-core:authz_it::calculations::retrying_failed_subjects_reuses_their_frozen_input"
+    - "kn-core:authz_it::calculations::a_retry_during_calculation_fences_the_old_chunk_generation"
     - "kn-core:authz_it::calculations::an_output_collection_refuses_every_writer_but_a_run"
     - "kn-core:authz_it::module_installs::wasm::a_wasm_calculator_of_an_installed_module_computes_a_run"
-  notes: "Built: run engine, routes, VERIFY, purge, retention, quota, tenant stages and the durable flow wait, WASM and pure-action engines, bounded chunk refilling, tenant-wide admission, queue expiry and cancellation. See spec section 9 for remaining coverage."
+  notes: "Built: run engine, routes, VERIFY, purge, retention, quota, tenant stages and the durable flow wait, WASM and pure-action engines, bounded chunk refilling, tenant-wide admission, queue expiry, cancellation and cross-tenant worker fairness. See spec section 9 for remaining coverage."
 
 - id: core.calculations.kinds
   name: "Calculation runs (kinds)"
@@ -10083,6 +10088,8 @@
     - "kn-core:records_it::analytics::tombstone_is_written_in_the_delete_transaction"
     - "kn-core:records_it::analytics::large_table_index_is_built_by_the_job_and_declaration_is_applying"
     - "kn-core:records_it::analytics::apply_names_only_its_tenant"
+    - "kn-core:records_it::analytics::reclassifying_a_published_field_nulls_the_live_view"
+    - "kn-core:authz_it::analytics_publishing_a_pii_column_requires_field_read"
     - "kn-core:records_it::analytics::maintain_dry_runs_the_prune_until_armed"
     - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
     - "kn-dev:acceptance/ui/tests/admin/analytics-schemas.spec.ts"
@@ -10111,9 +10118,10 @@
     - "kn-db:tests::analytics::analytics_role_must_have_the_exact_flags"
     - "kn-db:tests::analytics::member_login_must_not_bypass_rls"
     - "kn-db:tests::analytics::published_views_are_read_only_and_tenant_scoped"
+    - "kn-dev:acceptance/automation/tests/analytics-extract.spec.ts"
     - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
   notes: |
-    Built: the role contract and provisioning, the grants route, its expiry job and live HTTP coverage for creating, listing and revoking a grant. The external-tenant UNMANAGED test remains open.
+    Built: the role contract and provisioning, the grants route, its expiry job and live HTTP coverage for creating, listing and revoking a grant. The UNMANAGED fixture exercises update, expiry and deletion without local role DDL. Automatic external-tenant placement remains dependent on p8/01.
 
 - id: analytics.extraction-health
   name: "Extraction health, drift and freshness"
@@ -10132,9 +10140,13 @@
   tests:
     - "core-analytics:metrics::tests::no_tenant_view_or_column_label"
     - "kn-core:records_it::analytics::health_publishes_lag_freshness_and_drift"
+    - "kn-dev:acceptance/automation/tests/analytics-replica.spec.ts"
+    - "kn-dev:acceptance/automation/tests/analytics-dashboard.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/analytics-schemas.spec.ts"
+    - "kn-dev:acceptance/automation/tests/analytics-events.spec.ts"
     - "kn-core:records_it::analytics::catalog_self_check_fails_on_a_planted_cross_tenant_view"
   notes: |
-    Built: the health job (drift detect and repair, freshness, replica lag, catalog self-check), reconcile, the metrics. Deferred: the kn-observability dashboard row (its views are tenant-scoped; these metrics are platform-wide, spec p10/17 §9).
+    Built: the health job (drift detect and repair, freshness, replica lag, catalog self-check), reconcile, the metrics. Built: platform-wide kn-observability analytics health page gated by MANAGE_TENANTS (slice p10/17 R37).
 
 - id: core.flows.llm-step
   name: "LLM step (llm.complete)"
@@ -10153,7 +10165,9 @@
     - "kn-core:authz_it::llm::a_call_answers_and_is_recorded"
     - "kn-core:authz_it::llm::a_reviewed_answer_waits_for_the_approver"
     - "kn-core:authz_it::llm::a_prompt_can_require_review_before_a_model_is_called"
-  notes: "Built: tool, call rows, validation, cost, quota reservation, durable deferral and human review, record and replay, audit events and retention. Open work includes agent parity, org-tree views and the stand-in host. See spec section 9."
+    - "kn-dev:acceptance/automation/tests/llm-step.spec.ts"
+    - "kn-core:authz_it::llm::a_child_node_owns_its_call_and_siblings_cannot_read_it"
+  notes: "Built: tool, call rows, validation, cost, quota reservation, durable deferral and human review, record and replay, audit events and retention. The follow-up adds provider fixture coverage and enforces zero-cost, no-egress replay. See spec section 9 for remaining work."
 
 - id: core.flows.llm-models
   name: "LLM step (models)"

@@ -20,12 +20,12 @@ Owners that enforce the reach themselves: `core`, `kn-identity`, `module:kn-file
 | kn-notify | 0 | 8 | 0 | 7 | 4 | 19 |
 | module:kn-files | 7 | 0 | 0 | 0 | 0 | 7 |
 | module:kn-mcp | 2 | 0 | 0 | 0 | 0 | 2 |
-| module:kn-observability | 0 | 0 | 0 | 8 | 0 | 8 |
-| **All** | **77** | **59** | **45** | **218** | **38** | **437** |
+| module:kn-observability | 0 | 0 | 0 | 9 | 0 | 9 |
+| **All** | **77** | **59** | **45** | **219** | **38** | **438** |
 
 ## What a non-root binding reaches today
 
-77 `reach` operations (on collections whose `treeScope` is not `root`: 30 of 118 system collections, and every user collection), 59 `self` operations and 45 `subtree-admin` operations.
+77 `reach` operations (on collections whose `treeScope` is not `root`: 32 of 118 system collections, and every user collection), 59 `self` operations and 45 `subtree-admin` operations.
 
 ## Pending, by slice
 
@@ -881,6 +881,7 @@ The operations each slice is to open. A slice that opens none of them retags eac
 
 | Method | Path | Operation | Scope | Until |
 |---|---|---|---|---|
+| GET | `/{slug}/modules/kn-observability/analytics/health` | platformAnalyticsHealth | root-only |  |
 | GET | `/{slug}/modules/kn-observability/logs` | listLogs | root-only |  |
 | GET | `/{slug}/modules/kn-observability/metrics/endpoints` | listMetricEndpoints | root-only |  |
 | GET | `/{slug}/modules/kn-observability/metrics/series` | listMetricSeries | root-only |  |
@@ -957,8 +958,8 @@ A `reach` records operation reaches a collection only when its `treeScope` is no
 | lifecycles | root |  |
 | list-views | root-write |  |
 | llm-calls | node | down |
-| llm-models | root |  |
-| llm-prompts | root |  |
+| llm-models | root-write |  |
+| llm-prompts | root-write |  |
 | llm-protocols | root |  |
 | llm-recordings | root |  |
 | member-quotas | root |  |

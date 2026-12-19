@@ -1,6 +1,6 @@
 # P10.12 — The LLM step: `llm.complete`, versioned models and prompts, validated output, cost records, budgets, review and replay
 
-> **Status:** 🟡 Partly built (2026-12-18): the review gate is built (R27-R28). Agent parity and OpenAPI documents (R34), org-tree views (R36) and the stand-in host (R38) remain open (§9). Originally ⚪ Draft (2026-12-15). Security slice: it opens a new outbound path that carries tenant data
+> **Status:** 🟡 Partly built (2026-12-18): the review gate is built (R27-R28). The dedicated provider fixture (R38), replay guard and flow tool schema (R30–R34) have follow-up coverage. See §9 for agent and org-tree coverage and remaining work. Originally ⚪ Draft (2026-12-15). Security slice: it opens a new outbound path that carries tenant data
 > to a third party (`kn-egress` and a vault read capability, `core-vault/`), adds a platform writer
 > (`core-metadata/src/actor.rs`) and a flow tool in `core-flow-runs`. Craig reviews the spec; the
 > reviewer bot reviews it too. It also **reopens a product decision**: kn-ai was dropped on 2026-11-17 (ROADMAP,
@@ -228,13 +228,13 @@ For Craig. Each has my recommendation.
 | R26 | `core_settings::seed::tests::llm_settings_and_quotas` | kn-core unit |
 | R27, R28 | `authz_it::llm::{a_reviewed_answer_waits_for_the_approver, a_prompt_can_require_review_before_a_model_is_called}` | live PostgreSQL, NATS, flow workers and HTTPS model |
 | R29 | `llm-step.spec.ts › a low-confidence answer is routed to review by a choice state` | black-box |
-| R30, R31, R32 | `llm-step.spec.ts › record then replay returns the same output with no egress and no cost; a miss is Llm.ReplayMiss and never calls out`; `core_llm::replay::tests::request_hash_vectors` (shared file) | black-box; kn-core unit |
-| R33, R34 | `jsonapi-lint` and the agent check (p8/04) over the new operations; `acceptance/mcp` run_flow case with an llm flow in replay mode | kn-protocol check; black-box |
+| R30, R31, R32 | `llm-step.spec.ts › R10, R17, R30 and R38 both protocols make an HTTPS call, then replay without egress`; `core_llm::replay::tests::request_hash_vectors` (shared file) | black-box; kn-core unit |
+| R33, R34 | `jsonapi-lint` and the generic collection agent check (p8/04); the `llm.complete` contract test in `flow-contract.test.mjs`; `llm-step.spec.ts` exercises MCP `run_flow` in replay mode | kn-protocol check; black-box |
 | R35 | `llm-step.spec.ts › another tenant's calls, recordings and prompts are invisible; a recording is not served across tenants` | black-box (`TENANT_B_*`) |
-| R36 | `llm-step.spec.ts › a run below the root writes its call at its node` | black-box (p9 stack) |
+| R36 | `authz_it::llm::a_child_node_owns_its_call_and_siblings_cannot_read_it` | live core, PostgreSQL, NATS and HTTPS |
 | R37 | `core_llm::tests::the_tool_reads_no_record` (scan: the tool crate imports no record gate) | kn-core unit |
 | R39 | `acceptance/metadata-contract` seeded-view check picks the three views up by rule | black-box |
-| R38 | the stand-in's own `compose` test (`kn/tests/compose.rs`: not on dev stacks) | kn-dev |
+| R38 | `phase_ten_llm_and_replica_fixtures_are_test_only` and `compose/llm-stand-in/test/stand-in.test.mjs`, plus the live provider acceptance case | kn-dev; black-box |
 | C2–C5, C8 | `errors.yaml` check; `core_authz::capabilities::tests::flows_llm_opens_only_the_models_credential`; `core_metadata::actor::tests::llm_writer_is_scan_pinned` | kn-protocol, kn-core |
 
 Every rule in §2 and every change in §3 has a test above before the slice is built.
@@ -271,8 +271,19 @@ adds a vault capability, a platform writer and an outbound path, so it waits for
 
 **Review (R27-R28).** A successful checked answer with `review` submits the configured approval for the call in the same transaction as `PENDING_REVIEW`. The flow waits durably. Approval returns the proposed value, rejection raises `Llm.Rejected`, and expiry raises `States.Timeout`. The flow validator and runtime enforce `reviewRequired` for the applicable prompt version. Pending reviewers can read the proposal, prompt version and model.
 
-**Not built.** The OpenAPI documents and the agent parity of R34 beyond the generic record routes (`llm-tool-io.v1.schema.json`, `x-kn-agent` entries); R36 org-tree views of calls; R38 the stand-in model host `llm.stand-in.test`, its compose overlay and second SAN (a second SAN needs a new test CA, which changes every test stack's CA bundle: not done without a way to run the stacks here; the DB tests use an in-process HTTPS model instead).
+**Follow-up.** The test-only overlay `compose/overlays/llm.yaml` runs a dedicated HTTPS provider at
+`llm.stand-in.test` with its own name-constrained test CA. This preserves the existing stand-in's trust
+chain. The platform explicitly approves the host for the fixture through both the general egress
+and API private-host settings, and tenants still approve the host individually. The replay mode
+guard takes precedence over the task flag, uses neither live budget nor quota, records the
+`REPLAYED` status and returns zero cost. The input/output schema is published in
+`schemas/flows/llm-tool-io.v1.schema.json`. The generic collection routes retain their existing agent
+contract. Models and prompts use root-write scope so child assignments can read configuration while writes stay at the root (R36). Migration 0425 installs the restrictive root-write policies for both tables, including existing tenants; the catalog, policy and child-node tests verify the contract. The launchable-flow projection now hands MCP the underlying typed flow ID, so the standard run_flow path can launch a replay flow. Dedicated resource OpenAPI documents live under `kn-protocol/openapi/collections/llm-*.yaml`.
+They describe the concrete CRUD paths of the generic record entry, including caller, agent,
+node scope, resource type and wire ID. The lint validates the projections without duplicating
+routed operations, conformance rows or agent tools. The protocol test checks the declared
+agent and read-only policies against the seeded collection definitions.
 
-**Tests.** `core_llm::*::tests` (8), `core_metadata::llm::{tests, size_tests, literal_tests}`, `core_metadata::actor::tests::llm_writer_is_scan_pinned`, `core_settings::seed::tests::llm_settings_and_quotas`, `core_vault::capabilities::tests::flows_llm_opens_only_the_models_credential`; DB tests `authz_it::llm::*` (a call answered and recorded with its cost, the tenant switch, an unapproved host, an invalid answer and its repair, the per-run limit, `llm-model.changed`, PAT consent, the in-use guards, the flow-save check, retention), which run a real flow through the process's job workers against a local HTTPS model. Running them found and fixed two defects: the cost read `inputPerMillion` where the contract says `inputPerMillionTokens`, and the p10/06 DB tests (never run before the harness booted) found a calculation sampling that never took ordinal 1 and a test collection without its display field. The black-box spec `llm-step.spec.ts` stays a skeleton (it needs the stand-in).
+**Tests.** `core_llm::*::tests` (8), `core_metadata::llm::{tests, size_tests, literal_tests}`, `core_metadata::actor::tests::llm_writer_is_scan_pinned`, `core_settings::seed::tests::llm_settings_and_quotas`, `core_vault::capabilities::tests::flows_llm_opens_only_the_models_credential`; DB tests `authz_it::llm::*` (a call answered and recorded with its cost, the tenant switch, an unapproved host, an invalid answer and its repair, the per-run limit, `llm-model.changed`, PAT consent, the in-use guards, the flow-save check, retention), which run a real flow through the process's job workers against a local HTTPS model. Running them found and fixed two defects: the cost read `inputPerMillion` where the contract says `inputPerMillionTokens`, and the p10/06 DB tests (never run before the harness booted) found a calculation sampling that never took ordinal 1 and a test collection without its display field. The black-box spec `llm-step.spec.ts` exercises both protocols, immutable prompts, zero-cost replay under exhausted budgets, and the no-egress miss, including a task with the live-call flag. The provider-refusals case in the same suite covers R12, R13, R14, R16, R19, R21 and R35, including one charged repair, the provider errors and Catch, echoed-secret redaction, disabled-tenant refusal, hash-only recording, content-free audit and cross-tenant call and prompt reads.
 
 **Wasm artifacts:** none rebuilt; no guest, WIT or engine file changed.

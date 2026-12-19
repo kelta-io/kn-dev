@@ -1243,7 +1243,7 @@ async fn a_wasm_calculator_of_an_installed_module_computes_a_run(pool: PgPoolOpt
         code: component,
         calculator: Some("statement"),
         capabilities: Vec::new(),
-        objects: Vec::new(),
+        // The calculator reads its input subjects as the module's consented principal.
         ..Module::stub("calc-mod", "people")
     };
     f.install_wasm(&module).await;

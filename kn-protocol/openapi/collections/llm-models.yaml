@@ -1,0 +1,312 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next LLM models
+  version: 1.0.0
+  description: "A named model endpoint the LLM step may call (kn-dev spec p10/12 R1): protocol, base URL on an approved
+    host, the provider's model id, the bound credential, defaults, limits and price. A model is a place tenant data can
+    go, so writing one needs MANAGE_LLM_MODELS and a PAT needs session consent (R2). Model creation and endpoint changes
+    require MANAGE_LLM_MODELS, approved HTTPS egress, a bound credential, and session consent for PATs. Agents draft a
+    config plan. The paths project the generic record entry (../core/records.yaml)."
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/llm-models:
+    get:
+      operationId: llmModelsList
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: read
+        gate:
+          collection: llm-models
+          action: read
+      x-kn-tree:
+        scope: reach
+      summary: List llm-models.
+      parameters:
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+        - $ref: ../core/records.yaml#/components/parameters/pageAfter
+        - $ref: ../core/records.yaml#/components/parameters/sort
+        - $ref: ../core/records.yaml#/components/parameters/filterOperator
+        - $ref: ../core/records.yaml#/components/parameters/filterEquals
+        - $ref: ../core/records.yaml#/components/parameters/fieldsByType
+        - $ref: ../core/records.yaml#/components/parameters/include
+      responses:
+        "200":
+          description: A page of records.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: &a1
+                          $ref: "#/components/schemas/Resource"
+        "400": &a2
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401": &a3
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403": &a4
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404": &a5
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406": &a6
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409": &a7
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415": &a8
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503": &a9
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: llmModelsCreate
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: plan
+        gate:
+          collection: llm-models
+          action: create
+      x-kn-tree:
+        scope: root-only
+      summary: Create a llm-models resource.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: object
+                  required:
+                    - type
+                    - attributes
+                  properties:
+                    type:
+                      const: llm-models
+                    attributes:
+                      type: object
+                      properties: &a11
+                        name:
+                          description: The natural key. Immutable.
+                          type:
+                            - string
+                            - "null"
+                        displayName:
+                          description: The label.
+                          type:
+                            - string
+                            - "null"
+                        description:
+                          description: What the model is for.
+                          type:
+                            - string
+                            - "null"
+                        protocol:
+                          description: A key of the llm-protocols catalog (R3).
+                          type:
+                            - string
+                            - "null"
+                        baseUrl:
+                          description: An absolute https URL without userinfo, query or fragment; its host:port is an approved host
+                            (egressHostNotApproved).
+                          type:
+                            - string
+                            - "null"
+                        model:
+                          description: The provider's model id.
+                          type:
+                            - string
+                            - "null"
+                        credential:
+                          description: The tenant credential (api-key or bearer-token) bound to baseUrl (credentialBindingMismatch).
+                          type:
+                            - string
+                            - "null"
+                        defaults:
+                          description: "{temperature 0-2 (default 0), maxOutputTokens, topP?}."
+                        limits:
+                          description: "{maxInputBytes, maxOutputTokens}."
+                        pricing:
+                          description: "{inputPerMillionTokens, outputPerMillionTokens (decimal strings), currency (ISO 4217)}."
+                        timeoutSeconds:
+                          description: A call's timeout when the task sets none; at most llm.call.max-timeout-seconds.
+                          type:
+                            - integer
+                            - "null"
+                        active:
+                          description: An inactive model is refused by new calls.
+                          type:
+                            - boolean
+                            - "null"
+      responses:
+        "201":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+  /api/llm-models/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: &a10
+          type: string
+          pattern: ^lmo_[0-9A-Za-z]{22}$
+          x-kn-id-prefix: lmo
+    get:
+      operationId: llmModelsGet
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: read
+        gate:
+          collection: llm-models
+          action: read
+      x-kn-tree:
+        scope: reach
+      summary: Read one llm-models resource.
+      parameters:
+        - $ref: ../core/records.yaml#/components/parameters/fieldsByType
+        - $ref: ../core/records.yaml#/components/parameters/include
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+    patch:
+      operationId: llmModelsPatch
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: plan
+        gate:
+          collection: llm-models
+          action: edit
+      x-kn-tree:
+        scope: root-only
+      summary: Update an editable llm-models resource.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: object
+                  required:
+                    - type
+                    - id
+                    - attributes
+                  properties:
+                    type:
+                      const: llm-models
+                    id: *a10
+                    attributes:
+                      type: object
+                      properties: *a11
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+    delete:
+      operationId: llmModelsDelete
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: plan
+        gate:
+          collection: llm-models
+          action: delete
+      x-kn-tree:
+        scope: root-only
+      summary: Delete an eligible llm-models resource.
+      responses:
+        "204":
+          $ref: ../common/jsonapi.yaml#/components/responses/Deleted
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Resource:
+      type: object
+      required:
+        - type
+        - id
+      properties:
+        type:
+          const: llm-models
+        id: *a10
+        attributes:
+          type: object
+          properties: *a11

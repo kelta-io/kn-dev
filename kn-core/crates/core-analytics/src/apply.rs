@@ -231,7 +231,7 @@ pub struct GrantRow {
 pub async fn grants(tx: &mut TenantTx<'_>) -> Result<Vec<GrantRow>, WriteError> {
     let rows: Vec<(String, Vec<String>, Option<Uuid>)> = sqlx::query_as(
         "SELECT role, declarations, org_node FROM kn_analytics_grants() \
-         WHERE state <> 'EXPIRED' AND (expires_at IS NULL OR expires_at > now()) ORDER BY id",
+         WHERE state = 'GRANTED' AND (expires_at IS NULL OR expires_at > now()) ORDER BY id",
     )
     .fetch_all(tx.conn())
     .await

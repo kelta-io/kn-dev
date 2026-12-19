@@ -374,7 +374,7 @@ fn fields_of(value: &str, parameter: &str) -> Result<Vec<String>, ApiError> {
     Ok(names)
 }
 
-fn list_query(query: &QueryParams) -> Result<ListQuery, ApiError> {
+fn list_query(query: &QueryParams, flow_id: impl Fn(&str) -> Option<Uuid>) -> Result<ListQuery, ApiError> {
     let mut parsed = ListQuery {
         name: None,
         sort: Sort::Name,
@@ -408,7 +408,7 @@ fn list_query(query: &QueryParams) -> Result<ListQuery, ApiError> {
                     .ok_or_else(|| invalid(name, "page[size] is an integer from 1 to 200"))?;
             }
             "page[after]" => {
-                parsed.after = Some(Uuid::parse_str(value).map_err(|_| invalid(name, "page[after] is a flow id"))?);
+                parsed.after = Some(flow_id(value).ok_or_else(|| invalid(name, "page[after] is a flow id"))?);
             }
             "fields[launchable-flows]" => parsed.fields = Some(fields_of(value, name)?),
             _ => return Err(invalid(name, "This parameter is not supported here")),
@@ -429,8 +429,7 @@ fn one_query(query: &QueryParams) -> Result<Option<Vec<String>>, ApiError> {
 }
 
 /// R14's resource of `flow`: five attributes, `links.self`, nothing else.
-fn resource(flow: &FlowRow, links: &LinkBuilder, fields: Option<&[String]>) -> Value {
-    let id = flow.id.to_string();
+fn resource(flow: &FlowRow, id: &str, links: &LinkBuilder, fields: Option<&[String]>) -> Value {
     let mut attributes = Map::new();
     let wanted = |name: &str| fields.is_none_or(|fields| fields.iter().any(|f| f == name));
     if wanted("name") {
@@ -461,7 +460,7 @@ fn resource(flow: &FlowRow, links: &LinkBuilder, fields: Option<&[String]>) -> V
         "type": LAUNCHABLE_FLOWS,
         "id": id,
         "attributes": attributes,
-        "links": {"self": links.path(&["launchable-flows", &id])},
+        "links": {"self": links.path(&["launchable-flows", id])},
     })
 }
 
@@ -494,7 +493,7 @@ async fn list_flows(
     slug: &str,
     query: &QueryParams,
 ) -> Result<Response, ApiError> {
-    let parsed = list_query(query)?;
+    let parsed = list_query(query, |id| launchable_id(state, id))?;
     let (caller, reach) = open(state, head).await?;
     let mut tx = state
         .db
@@ -543,7 +542,10 @@ async fn list_flows(
     let page: Vec<&FlowRow> = rows.iter().skip(start).take(parsed.size).collect();
     let more = rows.len() > start + page.len();
     let fields = parsed.fields.as_deref();
-    let data: Vec<Value> = page.iter().map(|flow| resource(flow, &links, fields)).collect();
+    let data: Vec<Value> = page
+        .iter()
+        .map(|flow| resource(flow, &state.pipeline.wire_id("flows", flow.id), &links, fields))
+        .collect();
     let base = links.path(&["launchable-flows"]);
     let mut kept = Vec::new();
     if let Some(name) = &parsed.name {
@@ -564,7 +566,7 @@ async fn list_flows(
         (true, Some(last)) => {
             let mut parts = kept.clone();
             parts.push(format!("page[size]={}", parsed.size));
-            parts.push(format!("page[after]={}", last.id));
+            parts.push(format!("page[after]={}", state.pipeline.wire_id("flows", last.id)));
             Value::String(format!("{base}?{}", parts.join("&")))
         }
         _ => Value::Null,
@@ -589,6 +591,16 @@ pub(crate) async fn one(
     answer(one_flow(&state, &head, &slug, &id, &query).await)
 }
 
+// R14's projection carries the same id as the underlying flow, so its clients can launch
+// it directly. Keep accepting the previous projection prefix and bare id on these reads.
+fn launchable_id(state: &AuthzState, text: &str) -> Option<Uuid> {
+    state
+        .pipeline
+        .stored_id("flows", text)
+        .or_else(|| state.pipeline.stored_id(LAUNCHABLE_FLOWS, text))
+        .or_else(|| Uuid::try_parse(text).ok())
+}
+
 async fn one_flow(
     state: &AuthzState,
     head: &RequestHead,
@@ -598,11 +610,7 @@ async fn one_flow(
 ) -> Result<Response, ApiError> {
     let fields = one_query(query)?;
     let (caller, reach) = open(state, head).await?;
-    let id = state
-        .pipeline
-        .stored_id(LAUNCHABLE_FLOWS, id)
-        .or_else(|| Uuid::try_parse(id).ok())
-        .ok_or_else(not_found)?;
+    let id = launchable_id(state, id).ok_or_else(not_found)?;
     let mut tx = state
         .db
         .begin_tenant(
@@ -621,7 +629,8 @@ async fn one_flow(
         .filter(|flow| launchable(&reach, flow).is_some())
         .ok_or_else(not_found)?;
     let links = LinkBuilder::new(slug);
-    let body = json!({"data": resource(&flow, &links, fields.as_deref()), "links": {"self": links.path(&["launchable-flows", &flow.id.to_string()])}});
+    let id = state.pipeline.wire_id("flows", flow.id);
+    let body = json!({"data": resource(&flow, &id, &links, fields.as_deref()), "links": {"self": links.path(&["launchable-flows", &id])}});
     Ok(document(StatusCode::OK, body))
 }
 
@@ -688,12 +697,15 @@ mod tests {
             )
             .unwrap()
         };
-        let parsed = list_query(&query(&[
-            ("filter[name][eq]", "send-quote"),
-            ("sort", "-displayName"),
-            ("page[size]", "2"),
-            ("fields[launchable-flows]", "name,inputSchema"),
-        ]))
+        let parsed = list_query(
+            &query(&[
+                ("filter[name][eq]", "send-quote"),
+                ("sort", "-displayName"),
+                ("page[size]", "2"),
+                ("fields[launchable-flows]", "name,inputSchema"),
+            ]),
+            |id| Uuid::try_parse(id).ok(),
+        )
         .unwrap();
         assert_eq!(parsed.name.as_deref(), Some("send-quote"));
         assert_eq!(
@@ -708,7 +720,7 @@ mod tests {
             ("fields[launchable-flows]", "definition"),
             ("include", "versions"),
         ] {
-            let error = list_query(&query(&[refused])).unwrap_err();
+            let error = list_query(&query(&[refused]), |id| Uuid::try_parse(id).ok()).unwrap_err();
             assert_eq!(error.status(), StatusCode::BAD_REQUEST, "{refused:?}");
         }
         assert!(one_query(&query(&[("sort", "name")])).is_err());

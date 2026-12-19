@@ -162,6 +162,100 @@ pub(crate) mod bodies {
         assert!(!a.to_string().contains("secret-model-key"));
     }
 
+    /// R35-R36: a real job executes in a child assignment. The root and origin can read
+    /// its call, while the sibling and a different tenant cannot.
+    pub(crate) async fn a_child_node_owns_its_call_and_siblings_cannot_read_it(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        use kn_service::assertion::Binding;
+
+        let f = fixture(pool, connect, &[]).await;
+        let t = f.tenant();
+        let prompt = publish(&f, "p", json!({})).await;
+        let flow = flow(&f, "node-ask", params()).await;
+        let north = f.h.region_node(t, "North").await;
+        let south = f.h.region_node(t, "South").await;
+        let actor = f.h.user(t, "node-llm@example.com", "Standard User").await;
+        let profile = f.h.profile(t, "System Administrator").await;
+        let mut bindings = Vec::new();
+        for node in [north, south] {
+            let (status, row) = f.h.assign(t, t.admin, actor, node, profile).await;
+            assert_eq!(status, StatusCode::CREATED, "{row}");
+            bindings.push(Binding {
+                node,
+                assignment: crate::testing::parse_any(&resource_id(&row)).unwrap(),
+            });
+        }
+        f.api
+            .answer("/v1/chat/completions", answer(r#"{"a":"node answer"}"#, 2, 3));
+        let (status, launch) =
+            f.h.call_bound(
+                bindings[0],
+                Method::POST,
+                &api_path(t, "flow-runs"),
+                t,
+                actor,
+                Some(json!({"data": {"type": "flow-runs", "attributes": {"input": {}},
+                "relationships": {"flow": {"data": {"type": "flows", "id": flow}}}}})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{launch}");
+        let run = f.ended(&resource_id(&launch)).await;
+        assert_eq!(run["status"], "SUCCEEDED", "{run}");
+        let calls = rows(&f).await;
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        let row = &calls[0];
+        let node = row["relationships"]["orgNode"]["data"]["id"].as_str().unwrap();
+        assert_eq!(crate::testing::parse_any(node).unwrap(), north, "{row}");
+        let path = api_path(t, &format!("{CALLS}/{}", row["id"].as_str().unwrap()));
+        let (visible, body) = f.h.call_bound(bindings[0], Method::GET, &path, t, actor, None).await;
+        assert_eq!(visible, StatusCode::OK, "{body}");
+        let (hidden, body) = f.h.call_bound(bindings[1], Method::GET, &path, t, actor, None).await;
+        assert_eq!(hidden, StatusCode::NOT_FOUND, "{body}");
+        for binding in &bindings {
+            let (status, body) =
+                f.h.call_bound(
+                    *binding,
+                    Method::GET,
+                    &api_path(t, &format!("{PROMPTS}/{prompt}")),
+                    t,
+                    actor,
+                    None,
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let (status, models) =
+                f.h.call_bound(
+                    *binding,
+                    Method::GET,
+                    &api_path(t, "llm-models?filter[name]=m"),
+                    t,
+                    actor,
+                    None,
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{models}");
+            let models = models["data"].as_array().unwrap();
+            assert_eq!(models.len(), 1);
+            let model = models[0]["id"].as_str().unwrap();
+            let (status, write) = f.h.call_bound(
+                *binding, Method::PATCH, &api_path(t, &format!("{MODELS}/{model}")), t, actor,
+                Some(json!({"data": {"type": MODELS, "id": model, "attributes": {"displayName": "Changed below the root"}}})),
+            ).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{write}");
+        }
+        let other = &f.h.b;
+        let (hidden, body) =
+            f.h.get(
+                &api_path(other, &format!("{CALLS}/{}", row["id"].as_str().unwrap())),
+                other,
+                other.admin,
+            )
+            .await;
+        assert_eq!(hidden, StatusCode::NOT_FOUND, "{body}");
+    }
+
     /// R22: the tenant switch is off by default.
     pub(crate) async fn a_tenant_without_the_switch_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
         let f = Fixture::new(pool, connect, &[]).await;
@@ -503,6 +597,7 @@ macro_rules! cases {
 
 cases!(
     a_call_answers_and_is_recorded,
+    a_child_node_owns_its_call_and_siblings_cannot_read_it,
     the_call_budget_defers_without_an_attempt,
     a_tenant_without_the_switch_is_refused,
     an_unapproved_host_is_blocked,

@@ -178,6 +178,7 @@ fields validator reference-guard
 fields effect user-definitions
 fields effect rollups
 fields effect auto-number
+fields effect analytics-field-reclassify
 fields delete-guard calculation-kind-rules
 fields delete-guard system-definition-guard
 fields delete-guard reference-guard

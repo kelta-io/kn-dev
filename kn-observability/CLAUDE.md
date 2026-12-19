@@ -9,14 +9,14 @@ logs) and [slice 18](../specs/p5/18-metrics-dashboards.md) (metrics and dashboar
 numbers are marked `18 Cn` below).
 
 kn-observability is the tenant's request log, request detail, log viewer, metrics and dashboards:
-a **native platform distribution module** (spec C9) built on `kn-module`. Core calls its eight
+a **native platform distribution module** (spec C9) built on `kn-module`. Core calls its nine
 routes at its native address for every tenant (C20); it reads the platform's trace store (Tempo),
 log store (Loki) and metrics store (Prometheus/Mimir, the span metrics Tempo's generator writes
 over the edge's entry spans, 18 C2) and adds the tenant matcher itself. It calls no platform API
-and holds no tenant data. Its eight routes declare `delegatedCallers` (kn-dev spec p8/06 R7), so kn-mcp
+and holds no tenant data. Its eight tenant routes declare `delegatedCallers` (kn-dev spec p8/06 R7), so kn-mcp
 reads them for an admin with a delegated token: core's step (5) decides `KN_OBSERVABILITY__READ` on
 both sides, and kn-observability, which decides nothing per user, needs no code for it. Its pages are data: the package's views (catalog parts over
-module-route sources, kn-dev spec p4/16 C10), with no UI code.
+module-route sources, kn-dev spec p4/16 C10), with no UI code. The ninth route, analytics-dashboard, requires the platform MANAGE_TENANTS grant and returns only fixed platform aggregates (p10/17 R37). Its adapter rejects unexpected metric identifiers and any additional labels. A platform-wide 15-second cache bounds the backend requests.
 
 **Security paths** (rule 10, spec C30): `crates/kn-observability/src/query/`, `src/query.rs`,
 `src/scope.rs` and `src/backends/credential.rs`; for span metrics also kn-dev

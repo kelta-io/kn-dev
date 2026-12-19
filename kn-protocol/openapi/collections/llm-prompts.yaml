@@ -1,0 +1,311 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next LLM prompts
+  version: 1.0.0
+  description: "A prompt as immutable numbered versions (kn-dev spec p10/12 R4, R5): system text, a user template over
+    declared variables, and the output schema the answer is validated against. A published version never changes.
+    Version is allocated when omitted. Only drafts can be edited or deleted. Publishing validates the template, output
+    schema and model. Published versions can be retired. Agents draft a config plan. The paths project the generic
+    record entry (../core/records.yaml)."
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/llm-prompts:
+    get:
+      operationId: llmPromptsList
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: read
+        gate:
+          collection: llm-prompts
+          action: read
+      x-kn-tree:
+        scope: reach
+      summary: List llm-prompts.
+      parameters:
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+        - $ref: ../core/records.yaml#/components/parameters/pageAfter
+        - $ref: ../core/records.yaml#/components/parameters/sort
+        - $ref: ../core/records.yaml#/components/parameters/filterOperator
+        - $ref: ../core/records.yaml#/components/parameters/filterEquals
+        - $ref: ../core/records.yaml#/components/parameters/fieldsByType
+        - $ref: ../core/records.yaml#/components/parameters/include
+      responses:
+        "200":
+          description: A page of records.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: &a1
+                          $ref: "#/components/schemas/Resource"
+        "400": &a2
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401": &a3
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403": &a4
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404": &a5
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406": &a6
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409": &a7
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415": &a8
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503": &a9
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: llmPromptsCreate
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: plan
+        gate:
+          collection: llm-prompts
+          action: create
+      x-kn-tree:
+        scope: root-only
+      summary: Create a llm-prompts resource.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: object
+                  required:
+                    - type
+                    - attributes
+                  properties:
+                    type:
+                      const: llm-prompts
+                    attributes:
+                      type: object
+                      properties: &a11
+                        name:
+                          description: The prompt's name. Immutable.
+                          type:
+                            - string
+                            - "null"
+                        version:
+                          description: The version, 1 or more; a POST without it takes max + 1 of the name (R4). Immutable.
+                          type:
+                            - integer
+                            - "null"
+                        description:
+                          description: What the prompt does.
+                          type:
+                            - string
+                            - "null"
+                        status:
+                          description: DRAFT, PUBLISHED or RETIRED (R5).
+                          type:
+                            - string
+                            - "null"
+                        system:
+                          description: "The static system text: no variable (systemNotTemplated, R7)."
+                          type:
+                            - string
+                            - "null"
+                        user:
+                          description: "The user template: {{name}} substitution only (R6)."
+                          type:
+                            - string
+                            - "null"
+                        variables:
+                          description: JSON Schema object of the variables the template may use.
+                        outputSchema:
+                          description: JSON Schema of the answer, object at the root; required to publish (R8).
+                        model:
+                          description: The default model (an llm-models name).
+                          type:
+                            - string
+                            - "null"
+                        parameters:
+                          description: "{temperature, maxOutputTokens} overrides."
+                        reviewRequired:
+                          description: A step that names this prompt must set a review (R28).
+                          type:
+                            - boolean
+                            - "null"
+                        changeNote:
+                          description: Why this version exists.
+                          type:
+                            - string
+                            - "null"
+      responses:
+        "201":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+  /api/llm-prompts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: &a10
+          type: string
+          pattern: ^lpr_[0-9A-Za-z]{22}$
+          x-kn-id-prefix: lpr
+    get:
+      operationId: llmPromptsGet
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: read
+        gate:
+          collection: llm-prompts
+          action: read
+      x-kn-tree:
+        scope: reach
+      summary: Read one llm-prompts resource.
+      parameters:
+        - $ref: ../core/records.yaml#/components/parameters/fieldsByType
+        - $ref: ../core/records.yaml#/components/parameters/include
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+    patch:
+      operationId: llmPromptsPatch
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: plan
+        gate:
+          collection: llm-prompts
+          action: edit
+      x-kn-tree:
+        scope: root-only
+      summary: Update an editable llm-prompts resource.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: object
+                  required:
+                    - type
+                    - id
+                    - attributes
+                  properties:
+                    type:
+                      const: llm-prompts
+                    id: *a10
+                    attributes:
+                      type: object
+                      properties: *a11
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+    delete:
+      operationId: llmPromptsDelete
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: plan
+        gate:
+          collection: llm-prompts
+          action: delete
+      x-kn-tree:
+        scope: root-only
+      summary: Delete an eligible llm-prompts resource.
+      responses:
+        "204":
+          $ref: ../common/jsonapi.yaml#/components/responses/Deleted
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Resource:
+      type: object
+      required:
+        - type
+        - id
+      properties:
+        type:
+          const: llm-prompts
+        id: *a10
+        attributes:
+          type: object
+          properties: *a11

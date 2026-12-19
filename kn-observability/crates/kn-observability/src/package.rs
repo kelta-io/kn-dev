@@ -144,7 +144,8 @@ mod tests {
                 "logs",
                 "metrics-summary",
                 "metrics-series",
-                "metrics-endpoints"
+                "metrics-endpoints",
+                "analytics-dashboard"
             ]
         );
         // Kn-dev spec p4/16 C9, C10: the version ships no UI code.

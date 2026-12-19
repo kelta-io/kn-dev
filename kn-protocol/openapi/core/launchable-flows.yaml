@@ -57,7 +57,7 @@ paths:
           in: query
           required: false
           description: The last `id` of the previous page (`links.next` carries it).
-          schema: { type: string, format: uuid }
+          schema: { type: string, pattern: "^flw_[0-9A-Za-z]{22}$", x-kn-id-prefix: flw }
         - name: fields[launchable-flows]
           in: query
           required: false
@@ -96,7 +96,7 @@ paths:
         - name: id
           in: path
           required: true
-          schema: { type: string, format: uuid }
+          schema: { type: string, pattern: "^flw_[0-9A-Za-z]{22}$", x-kn-id-prefix: flw }
         - name: fields[launchable-flows]
           in: query
           required: false

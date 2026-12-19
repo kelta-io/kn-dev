@@ -117,16 +117,35 @@ impl Maintain {
             .begin_platform("analytics: grant expiry")
             .await
             .map_err(|e| transient(&e))?;
-        let lapsed: Vec<(Uuid, String, Vec<String>, Option<Uuid>)> = sqlx::query_as(
-            "UPDATE analytics_grant SET state = 'EXPIRED', updated_at = clock_timestamp() \
-             WHERE tenant = $1 AND state <> 'EXPIRED' AND expires_at <= now() RETURNING id, role, declarations, org_node",
+        // Revoke the managed privileges before marking the row expired. A failed tenant DDL
+        // transaction leaves the grant eligible for the next maintenance run. Customer-managed
+        // grants expire as records without any platform GRANT or REVOKE.
+        type LapsedGrant = (Uuid, String, Vec<String>, Option<Uuid>, String);
+        let lapsed: Vec<LapsedGrant> = sqlx::query_as(
+            "SELECT id, role, declarations, org_node, state FROM analytics_grant \
+             WHERE tenant = $1 AND state <> 'EXPIRED' AND expires_at <= now() ORDER BY id FOR UPDATE",
         )
         .bind(tenant.id().as_uuid())
         .fetch_all(platform.conn())
         .await
         .map_err(|e| transient(&e))?;
         let mut platform_pending = Vec::new();
-        for (id, role, declarations, org_node) in &lapsed {
+        for (id, role, declarations, org_node, state) in lapsed {
+            if state == "GRANTED" {
+                let mut tx = self.db.begin_tenant(tenant, label).await.map_err(|e| transient(&e))?;
+                let grant = GrantRow {
+                    role: role.clone(),
+                    declarations,
+                    org_node,
+                };
+                apply::ungrant(&mut tx, lock, &grant).await.map_err(|e| transient(&e))?;
+                tx.commit().await.map_err(|e| transient(&e))?;
+            }
+            sqlx::query("UPDATE analytics_grant SET state = 'EXPIRED', updated_at = clock_timestamp() WHERE id = $1")
+                .bind(id)
+                .execute(platform.conn())
+                .await
+                .map_err(|e| transient(&e))?;
             let event = AuditEvent::builder("analytics-grant.expired")
                 .actor(AuditActor::system())
                 .target(Some(kn_audit::Target::new(
@@ -137,31 +156,18 @@ impl Maintain {
                 .details(&json!({"role": role, "tenantId": tenant.id().to_string()}))
                 .build_platform()
                 .map_err(|e| transient(&e))?;
-            let _ = (declarations, org_node);
             platform_pending.push(
                 kn_audit::enqueue_platform(queue, &mut platform, event)
                     .await
                     .map_err(|e| transient(&e))?,
             );
+            expired += 1;
         }
         self.emitter
             .outbox()
             .commit_platform(platform, platform_pending)
             .await
             .map_err(|e| transient(&e))?;
-        if !lapsed.is_empty() {
-            let mut tx = self.db.begin_tenant(tenant, label).await.map_err(|e| transient(&e))?;
-            for (_, role, declarations, org_node) in lapsed {
-                let grant = GrantRow {
-                    role,
-                    declarations,
-                    org_node,
-                };
-                apply::ungrant(&mut tx, lock, &grant).await.map_err(|e| transient(&e))?;
-                expired += 1;
-            }
-            tx.commit().await.map_err(|e| transient(&e))?;
-        }
         let _ = &self.registry;
 
         // Prune tombstones: counted only, until the scheduled job's `armed` parameter is true

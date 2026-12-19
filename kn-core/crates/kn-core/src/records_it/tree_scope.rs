@@ -49,6 +49,7 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
         // system collection stores the `treeReads` its package declares.
         let expected = match name.as_str() {
             // Kn-dev spec p9/13 R3: hierarchies too.
+            // Kn-dev spec p10/12 R36: LLM configuration is root-write and readable by child assignments.
             // Kn-dev spec p10/20, p10/03, p10/13: the calendar, currency and notification collections.
             "list-views"
             | "ui-hierarchies"
@@ -58,6 +59,8 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
             | "currencies"
             | "cutoff-rules"
             | "fx-rates"
+            | "llm-models"
+            | "llm-prompts"
             | "notification-destinations"
             | "notification-preferences"
             | "notifications"

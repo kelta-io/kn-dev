@@ -31,6 +31,8 @@ pub const METRICS_SUMMARY: &str = "metrics-summary";
 pub const METRICS_SERIES: &str = "metrics-series";
 /// See [`REQUESTS`].
 pub const METRICS_ENDPOINTS: &str = "metrics-endpoints";
+/// Platform-only aggregated analytics extraction health.
+pub const ANALYTICS_DASHBOARD: &str = "analytics-dashboard";
 /// `GET /requests/{traceId}/spans`: the trace's spans as resources (kn-dev spec p4/16 C10).
 pub const REQUEST_SPANS: &str = "request-spans";
 /// `GET /requests/{traceId}/spans/{spanId}`: one span with its attributes (p4/16 C10).
@@ -49,11 +51,11 @@ impl Api {
         Self { query, settings }
     }
 
-    /// The eight routes, registered on `builder`.
+    /// The module routes, registered on `builder`.
     pub fn register(self, builder: kn_module::Builder) -> kn_module::Builder {
         let (requests, request, logs) = (self.clone(), self.clone(), self.clone());
         let (summary, series, endpoints) = (self.clone(), self.clone(), self.clone());
-        let (spans, span) = (self.clone(), self);
+        let (spans, span, analytics) = (self.clone(), self.clone(), self);
         builder
             .route(REQUESTS, move |call| {
                 let api = requests.clone();
@@ -83,10 +85,60 @@ impl Api {
                 let api = spans.clone();
                 async move { api.request_spans(call).await }
             })
+            .route(ANALYTICS_DASHBOARD, move |call| {
+                let api = analytics.clone();
+                async move { api.analytics_dashboard(call).await }
+            })
             .route(REQUEST_SPAN, move |call| {
                 let api = span.clone();
                 async move { api.request_span(call).await }
             })
+    }
+
+    async fn analytics_dashboard(&self, call: RouteCall) -> RouteAnswer {
+        // Core and edge both require MANAGE_TENANTS for this signed route. A delegated or
+        // anonymous call must never be accepted by the module even if misrouted.
+        if call.caller().is_none_or(|caller| caller.via.is_some()) {
+            return answer(
+                StatusCode::FORBIDDEN,
+                ErrorObject::new(
+                    StatusCode::FORBIDDEN,
+                    "FORBIDDEN",
+                    "A platform administrator is required.",
+                ),
+            );
+        }
+        if let Some((name, _)) = call.query_pairs().first() {
+            return answer(
+                StatusCode::BAD_REQUEST,
+                ErrorObject::new(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_QUERY",
+                    "The analytics dashboard has no query parameters.",
+                )
+                .with_source(Source::Parameter(name.clone())),
+            );
+        }
+        match self.query.analytics_dashboard().await {
+            Ok(rows) => {
+                let data = rows
+                    .into_iter()
+                    .filter_map(|row| {
+                        Resource::new("analytics-health", row.id)
+                            .attributes(Map::from_iter([
+                                ("label".to_owned(), json!(row.label)),
+                                ("value".to_owned(), json!(row.value)),
+                                ("unit".to_owned(), json!(row.unit)),
+                                ("window".to_owned(), json!(row.window)),
+                            ]))
+                            .build()
+                            .ok()
+                    })
+                    .collect();
+                rendered(Document::collection(data).render(StatusCode::OK))
+            }
+            Err(error) => query_error(&error),
+        }
     }
 
     async fn metric_summary(&self, call: RouteCall) -> RouteAnswer {
