@@ -12,7 +12,7 @@ test.describe('P10.17 platform analytics dashboard', forSlice('p10/17'), () => {
   test('R37 only the platform grant reads the fixed platform analytics metrics', async ({ request }) => {
     test.skip(!process.env.ANALYTICS_DASHBOARD_LIVE, 'needs the configured observability metrics backend');
     const operator = need(platformAdmin, 'needs a platform administrator');
-    test.setTimeout(150_000);
+    test.setTimeout(210_000);
     const restore = await setPlatformSetting(request, operator, 'analytics.enabled', true);
     let rows: ReturnType<typeof resourcesOf> = [];
     try {
@@ -41,11 +41,16 @@ test.describe('P10.17 platform analytics dashboard', forSlice('p10/17'), () => {
     expect(route.status, show(route)).toBe(200);
     expect(resourcesOf(route)[0]?.attributes.permissions).toEqual(['MANAGE_TENANTS']);
     const ordinary = need(tenantB, 'needs an ordinary tenant administrator to prove the platform grant boundary');
+    // A newly provisioned tenant may take a short time to reach the edge tenant cache.
+    let ordinaryRoutes: ReturnType<typeof resourcesOf> = [];
+    await expect.poll(async () => {
+      const result = await call(request, ordinary, 'GET', '/api/ui-routes?filter[name][eq]=kn-observability.analytics');
+      if (result.status === 200) ordinaryRoutes = resourcesOf(result);
+      return result.status;
+    }, { timeout: 60_000, intervals: [1000, 3000, 5000] }).toBe(200);
+    // The route metadata may be visible to a tenant's setup admin, but the resource still requires the platform grant.
+    expect(ordinaryRoutes.every(row => Array.isArray(row.attributes.permissions) && row.attributes.permissions.includes('MANAGE_TENANTS'))).toBe(true);
     const denied = await call(request, ordinary, 'GET', PATH);
     expect(denied.status, show(denied)).toBe(403);
-    const hidden = await call(request, ordinary, 'GET', '/api/ui-routes?filter[name][eq]=kn-observability.analytics');
-    expect(hidden.status, show(hidden)).toBe(200);
-    // The route metadata may be visible to a tenant's setup admin, but the resource still requires the platform grant.
-    expect(resourcesOf(hidden).every(row => Array.isArray(row.attributes.permissions) && row.attributes.permissions.includes('MANAGE_TENANTS'))).toBe(true);
   });
 });

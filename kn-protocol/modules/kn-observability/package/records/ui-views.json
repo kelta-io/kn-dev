@@ -2774,8 +2774,7 @@
             "type": "kn.page-header",
             "componentVersion": "1.1.0",
             "props": {
-              "title": "Platform analytics health",
-              "description": "Replica lag, extraction freshness, declaration drift and reader safety."
+              "title": "Platform analytics health"
             },
             "slots": {},
             "events": {}

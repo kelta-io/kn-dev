@@ -341,10 +341,14 @@ test.describe('P10.12 the LLM step', forSlice('p10/12'), () => {
       const calls = await call(request, admin, 'GET', `/api/llm-calls?filter[promptName][eq]=${prefix}`);
       expect(calls.status, show(calls)).toBe(200);
       const rows = resourcesOf(calls);
-      const invalidRows = rows.filter(row => row.attributes.status === 'INVALID_OUTPUT');
+      expect(rows).toHaveLength(7);
+      const invalidRows = rows.filter(row => row.attributes.status === 'FAILED' && row.attributes.errorName === 'Llm.OutputInvalid');
       expect(invalidRows).toHaveLength(2);
       expect(invalidRows.every(row => Number(row.attributes.cost) > 0)).toBe(true);
+      expect(new Set(invalidRows.map(row => row.attributes.requestHash)).size).toBe(2);
+      for (const row of invalidRows) expect(row.attributes.responseHash).toMatch(/^[a-f0-9]{64}$/);
       for (const row of rows) {
+        expect(row.attributes.requestHash).toMatch(/^[a-f0-9]{64}$/);
         expect(row.attributes.input ?? null).toBeNull();
         expect(row.attributes.output ?? null).toBeNull();
       }
