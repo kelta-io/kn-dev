@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 
 import { admin, call, need, platformAdmin, resourceOf, resourcesOf, show } from '../support/api';
 import { forSlice } from '../support/slices';
-import { setPlatformSetting } from '../support/analytics';
+import { setPlatformSetting } from '../support/platform-settings';
 import { finishedJobRun, runNow } from '../support/flows';
 
 const exec = promisify(execFile);

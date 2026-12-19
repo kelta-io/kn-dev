@@ -1,4 +1,4 @@
-/** Isolated analytics acceptance settings, restored after each case. */
+/** Isolated-stack acceptance platform settings, restored after each case. */
 import { expect, type APIRequestContext } from '@playwright/test';
 import { call, create, resourceOf, resourcesOf, show, type Client } from './api';
 

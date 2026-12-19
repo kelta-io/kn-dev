@@ -1,7 +1,7 @@
 /** P10.17 R33: configuration changes dispatch the documented event to real flow workers. */
 import { expect, test } from '@playwright/test';
 import { admin, call, create, dropScratch, isRecord, need, platformAdmin, resourceOf, resourcesOf, scratchCollection, show, uniqueName, until } from '../support/api';
-import { setPlatformSetting } from '../support/analytics';
+import { setPlatformSetting } from '../support/platform-settings';
 import { createFlow, deleteFlow, finishedRun } from '../support/flows';
 import { forSlice } from '../support/slices';
 

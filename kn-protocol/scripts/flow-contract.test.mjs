@@ -659,6 +659,8 @@ test('launchable flows: the read the confirmation and the agents use (kn-dev spe
   assert.deepEqual(Object.keys(schema.$defs.attributes.properties).sort(), ['collection', 'description', 'displayName', 'inputSchema', 'name'])
   assert.equal(schema.$defs.attributes.additionalProperties, false)
   assert.equal(schema.$defs.resource.additionalProperties, false)
+  assert.equal(schema.$defs.resource.properties.id['x-kn-id-prefix'], 'flw')
+  assert.match('flw_0000000000000000000001', new RegExp(schema.$defs.resource.properties.id.pattern))
 })
 
 

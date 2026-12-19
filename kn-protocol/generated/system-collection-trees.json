@@ -308,12 +308,12 @@
     {
       "name": "llm-models",
       "treeReads": null,
-      "treeScope": "root"
+      "treeScope": "root-write"
     },
     {
       "name": "llm-prompts",
       "treeReads": null,
-      "treeScope": "root"
+      "treeScope": "root-write"
     },
     {
       "name": "llm-protocols",

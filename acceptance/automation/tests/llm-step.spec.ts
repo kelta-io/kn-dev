@@ -7,6 +7,7 @@ import { createFlow, deleteFlow, finishedRun, launched, outputOf } from '../supp
 import { forSlice } from '../support/slices';
 import { createCredential } from '../support/vault';
 import { registerSecret } from '../support/run-secrets';
+import { setPlatformSetting } from '../support/platform-settings';
 
 const host = 'llm.stand-in.test';
 const providerAdmin = process.env.LLM_STAND_IN_ADMIN;
@@ -94,7 +95,7 @@ test.describe('P10.12 the LLM step', forSlice('p10/12'), () => {
     const operator = need(platformAdmin, 'needs a platform session to change the tenant LLM settings');
     const restoreEnabled = await snapshotTenantSetting(request, operator, 'llm.enabled');
     const restoreReplay = await snapshotTenantSetting(request, operator, 'llm.replay.mode');
-    const restoreBudget = await snapshotTenantSetting(request, operator, 'llm.max-calls-per-minute');
+    let restoreBudget: (() => Promise<void>) | undefined;
     const restoreQuota = await snapshotTenantSetting(request, operator, 'quota.llm-tokens-per-month');
     const prefix = uniqueName('llm').replace('_', '-');
     const origin = `https://${host}`;
@@ -145,7 +146,7 @@ test.describe('P10.12 the LLM step', forSlice('p10/12'), () => {
           body: { model: 'test-provider' },
         });
       }
-      await writeProtectedTenantSetting(request, operator, 'llm.max-calls-per-minute', 1);
+      restoreBudget = await setPlatformSetting(request, operator, 'llm.max-calls-per-minute', 1);
       await writeProtectedTenantSetting(request, operator, 'quota.llm-tokens-per-month', 0);
       await writeProtectedTenantSetting(request, operator, 'llm.replay.mode', 'replay');
       for (const [index, flow] of flowIds.entries()) {
@@ -184,18 +185,40 @@ test.describe('P10.12 the LLM step', forSlice('p10/12'), () => {
         const catalog = await mcp(request, 'tools/list');
         expect(catalog.tools.map((tool: { name: string }) => tool.name)).toContain('run_flow');
         expect(catalog.tools.map((tool: { name: string }) => tool.name)).not.toContain('llm.complete');
+        const launchable = await call(request, admin, 'GET', `/api/launchable-flows?filter[name][eq]=${tags[0]}`);
+        expect(launchable.status, show(launchable)).toBe(200);
+        expect(resourcesOf(launchable)[0].id).toBe(flowIds[0]);
+        const projection = await call(request, admin, 'GET', `/api/launchable-flows/${flowIds[0]}`);
+        expect(projection.status, show(projection)).toBe(200);
+        expect(resourceOf(projection)).toEqual(resourcesOf(launchable)[0]);
+
+        const firstPage = await call(request, admin, 'GET', '/api/launchable-flows?sort=name&page[size]=1');
+        expect(firstPage.status, show(firstPage)).toBe(200);
+        const first = resourcesOf(firstPage)[0];
+        expect(first.id).toMatch(/^flw_/);
+        expect(firstPage.body.links).toMatchObject({ next: expect.stringContaining(`page[after]=${first.id}`) });
+        const secondPage = await call(request, admin, 'GET', `/api/launchable-flows?sort=name&page[size]=1&page[after]=${first.id}`);
+        expect(secondPage.status, show(secondPage)).toBe(200);
+        expect(resourcesOf(secondPage)[0].id).not.toBe(first.id);
+
         const result = await mcp(request, 'tools/call', { name: 'run_flow', arguments: { flow: tags[0], input: {}, waitSeconds: 25 } });
-        expect(result.isError).not.toBe(true);
+        expect(result.isError, JSON.stringify(result.structuredContent)).not.toBe(true);
         expect(result.structuredContent.data.attributes).toMatchObject({
           status: 'SUCCEEDED', output: { result: { output: { answer: 'chat-completions' }, replayed: true } },
         });
+        const runs = await mcp(request, 'tools/call', { name: 'list_flow_runs', arguments: { flow: tags[0] } });
+        expect(runs.isError, JSON.stringify(runs.structuredContent)).not.toBe(true);
+        expect(runs.structuredContent.data).toEqual(expect.arrayContaining([
+          expect.objectContaining({ id: result.structuredContent.data.id }),
+        ]));
+
         expect((await (await request.get(`${providerAdmin}/_admin/cases/${tags[0]}`)).json()).requests).toHaveLength(1);
       });
     } finally {
       for (const id of flowIds) await deleteFlow(request, admin, id);
       for (const tag of tags) await request.delete(`${providerAdmin}/_admin/cases/${tag}`);
       await restoreQuota();
-      await restoreBudget();
+      if (restoreBudget) await restoreBudget();
       await restoreReplay();
       await restoreEnabled();
     }
