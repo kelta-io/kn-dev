@@ -33,6 +33,44 @@ servers:
 security:
   - bearer: []
 paths:
+  /analytics/health:
+    get:
+      operationId: platformAnalyticsHealth
+      x-kn-agent: {expose: never, reason: platform}
+      x-kn-caller: platform
+      x-kn-tree: {scope: root-only}
+      summary: Platform analytics extraction metrics.
+      description: Requires the platform grant MANAGE_TENANTS. Returns a fixed set of aggregates across all declarations, with missing samples represented as null. No arbitrary query, tenant selector, or dimension is accepted. Counter values cover the preceding 24 hours.
+      responses:
+        '200':
+          description: Platform analytics health indicators.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: object
+                          required: [type, id, attributes]
+                          properties:
+                            type: {const: analytics-health}
+                            id: {type: string}
+                            attributes:
+                              type: object
+                              required: [label, value, unit, window]
+                              properties:
+                                label: {type: string}
+                                value: {type: [number, 'null'], minimum: 0}
+                                unit: {type: string}
+                                window: {type: string}
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '424': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
   /requests:
     get:
       operationId: listRequests

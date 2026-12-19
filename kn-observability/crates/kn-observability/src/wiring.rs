@@ -47,7 +47,7 @@ pub const REQUEST_SPANS_PATH: &str = "/modules/kn-observability/routes/requests/
 pub const REQUEST_SPAN_PATH: &str =
     "/modules/kn-observability/routes/requests/{trace}/spans/{span}";
 /// Every route of the module's package (`module-routes.json`), as the listener mounts it.
-pub const ROUTE_PATHS: [&str; 8] = [
+pub const ROUTE_PATHS: [&str; 9] = [
     REQUESTS_PATH,
     REQUEST_PATH,
     REQUEST_SPANS_PATH,
@@ -56,6 +56,7 @@ pub const ROUTE_PATHS: [&str; 8] = [
     METRICS_SUMMARY_PATH,
     METRICS_SERIES_PATH,
     METRICS_ENDPOINTS_PATH,
+    "/modules/kn-observability/routes/analytics/health",
 ];
 /// The module protocol's health call (spec p4/04 C30).
 pub const HEALTH_PATH: &str = "/modules/kn-observability/health";

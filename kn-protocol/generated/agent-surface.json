@@ -3997,6 +3997,15 @@
       "area": "modules/kn-observability",
       "server": "/{tenantSlug}/modules/kn-observability",
       "method": "GET",
+      "path": "/analytics/health",
+      "operationId": "platformAnalyticsHealth",
+      "expose": "never",
+      "reason": "platform"
+    },
+    {
+      "area": "modules/kn-observability",
+      "server": "/{tenantSlug}/modules/kn-observability",
+      "method": "GET",
       "path": "/logs",
       "operationId": "listLogs",
       "expose": "tool",

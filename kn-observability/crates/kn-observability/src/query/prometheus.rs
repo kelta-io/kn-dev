@@ -9,6 +9,8 @@
 //!   time on this replica, ranges aligned, answers cached 15 s per tenant and rendered query.
 //! - Before a route's queries, the calls counter and the latency histogram must be known to the
 //!   store (C22), so a misnamed metric or a generator writing elsewhere is `424`, never zeros.
+pub mod analytics;
+
 use super::render::promql::{self, Filters, Function, Label, Quantile, Status};
 use super::{
     Backend, Counts, EndpointFilter, EndpointRow, EndpointsAnswer, Http, LatencyMs, METHODS,
@@ -82,6 +84,7 @@ pub struct Metrics {
     slots: Mutex<HashMap<String, (usize, Arc<Semaphore>)>>,
     cache: Mutex<HashMap<String, Cached>>,
     known: Mutex<HashMap<String, Instant>>,
+    pub(super) dashboard: analytics::Dashboard,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

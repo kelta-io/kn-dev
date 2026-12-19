@@ -4921,6 +4921,18 @@
     {
       "server": "/{tenantSlug}/modules/kn-observability",
       "method": "GET",
+      "path": "/analytics/health",
+      "operationId": "platformAnalyticsHealth",
+      "caller": "platform",
+      "file": "openapi/modules/kn-observability.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "platform"
+      }
+    },
+    {
+      "server": "/{tenantSlug}/modules/kn-observability",
+      "method": "GET",
       "path": "/logs",
       "operationId": "listLogs",
       "caller": "admin",

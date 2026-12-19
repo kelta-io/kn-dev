@@ -2,7 +2,7 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { createHash } from 'node:crypto';
 
-import { admin, call, create, expectError, need, platformAdmin, resourceOf, resourcesOf, show, uniqueName } from '../support/api';
+import { admin, call, create, expectError, need, platformAdmin, resourceOf, resourcesOf, show, tenantB, uniqueName, until } from '../support/api';
 import { snapshotTenantSetting, writeProtectedTenantSetting } from '../support/documents';
 import { createFlow, deleteFlow, finishedRun, launched, outputOf } from '../support/flows';
 import { forSlice } from '../support/slices';
@@ -276,6 +276,102 @@ test.describe('P10.12 the LLM step', forSlice('p10/12'), () => {
       await restoreQuota();
       if (restoreBudget) await restoreBudget();
       await restoreReplay();
+      await restoreEnabled();
+    }
+  });
+
+  test('R12 R13 R14 R16 R19 R21 provider refusals, repair, redaction and the value-free audit are observable', async ({ request }) => {
+    test.skip(!providerAdmin, 'needs the dedicated HTTPS LLM provider overlay');
+    test.setTimeout(120_000);
+    const operator = need(platformAdmin, 'needs a platform session');
+    const restoreEnabled = await snapshotTenantSetting(request, operator, 'llm.enabled');
+    const restoreMode = await snapshotTenantSetting(request, operator, 'llm.replay.mode');
+    const restoreContent = await snapshotTenantSetting(request, operator, 'llm.calls.record-content');
+    const prefix = uniqueName('llm-fail').replace(/_/g, '-');
+    const credential = registerSecret(`${prefix}-credential`);
+    const flows: string[] = [];
+    const tags: string[] = [];
+    try {
+      const existing = await call(request, admin, 'GET', `/api/egress-hosts?filter[host][eq]=${host}`);
+      expect(existing.status, show(existing)).toBe(200);
+      if (!resourcesOf(existing).length) {
+        const allowed = await create(request, admin, '/api/egress-hosts', 'egress-hosts', { host, description: 'LLM acceptance fixture' });
+        expect(allowed.status, show(allowed)).toBe(201);
+      }
+      await createCredential(request, admin, { name: prefix, credentialType: 'bearer-token', properties: { baseUrl: `https://${host}` }, secret: { token: credential } });
+      const prompt = await publishedPrompt(request, prefix);
+      const model = await create(request, admin, '/api/llm-models', 'llm-models', { name: prefix, displayName: prefix, protocol: 'chat-completions', baseUrl: `https://${host}`, model: 'fixture', credential: prefix, pricing: { currency: 'USD', inputPerMillionTokens: '1', outputPerMillionTokens: '2' } });
+      expect(model.status, show(model)).toBe(201);
+      await writeProtectedTenantSetting(request, operator, 'llm.enabled', true);
+      await writeProtectedTenantSetting(request, operator, 'llm.replay.mode', 'off');
+      await writeProtectedTenantSetting(request, operator, 'llm.calls.record-content', 'none');
+      async function runCase(label: string, fixture: Record<string, unknown>, caught?: string) {
+        const tag = `${prefix}-${label}`;
+        tags.push(tag);
+        const control = `${providerAdmin}/_admin/cases/${tag}`;
+        expect((await request.put(control, { data: fixture })).status()).toBe(200);
+        const task = { type: 'task', tool: 'llm.complete', parameters: { prompt: { name: prefix }, model: prefix, variables: { tag } }, resultPath: '$.result', end: true,
+          ...(caught && { catch: [{ errorEquals: [caught], resultPath: '$.failure', next: 'Caught' }] }) };
+        const flow = await createFlow(request, admin, { name: tag, displayName: tag, definition: { startAt: 'Call', states: { Call: task, ...(caught && { Caught: { type: 'succeed' } }) } } });
+        flows.push(flow.id);
+        const run = await finishedRun(request, admin, await launched(request, admin, flow.id, {}));
+        const observed = await request.get(control);
+        expect(observed.status()).toBe(200);
+        return { run, requests: (await observed.json()).requests };
+      }
+      const invalid = await runCase('invalid', { output: { answer: 42 }, usage: { input: 3, output: 2 } });
+      expect(invalid.run.attributes.status).toBe('FAILED');
+      expect(invalid.run.attributes.error).toMatchObject({ name: 'Llm.OutputInvalid', cause: expect.stringContaining('/answer') });
+      expect(invalid.requests).toHaveLength(2);
+      expect(JSON.stringify(invalid.run.attributes.error)).not.toContain('42');
+      for (const [status, name] of [[301, 'Llm.Unavailable'], [429, 'Llm.RateLimited'], [401, 'Llm.Refused'], [503, 'Llm.Unavailable']] as const) {
+        const refused = await runCase(`status-${status}`, { status }, name);
+        expect(refused.run.attributes.status).toBe('SUCCEEDED');
+        expect(outputOf(refused.run).failure).toMatchObject({ name });
+        expect(refused.requests).toHaveLength(1);
+      }
+      const echoed = await runCase('echo', { echoAuthorization: true });
+      expect(echoed.run.attributes.status).toBe('SUCCEEDED');
+      expect(JSON.stringify(outputOf(echoed.run))).not.toContain(credential);
+      await writeProtectedTenantSetting(request, operator, 'llm.enabled', false);
+      const disabled = await runCase('disabled', { output: { answer: 'never' } });
+      expect(disabled.run.attributes.status).toBe('FAILED');
+      expect(disabled.run.attributes.error).toMatchObject({ name: 'Llm.Disabled' });
+      expect(disabled.requests).toHaveLength(0);
+      const calls = await call(request, admin, 'GET', `/api/llm-calls?filter[promptName][eq]=${prefix}`);
+      expect(calls.status, show(calls)).toBe(200);
+      const rows = resourcesOf(calls);
+      const invalidRows = rows.filter(row => row.attributes.status === 'INVALID_OUTPUT');
+      expect(invalidRows).toHaveLength(2);
+      expect(invalidRows.every(row => Number(row.attributes.cost) > 0)).toBe(true);
+      for (const row of rows) {
+        expect(row.attributes.input ?? null).toBeNull();
+        expect(row.attributes.output ?? null).toBeNull();
+      }
+      const audit = await until(async () => {
+        const reply = await call(request, admin, 'GET', '/api/audit-events?filter[eventType][eq]=llm.call&sort=-occurredAt&page[size]=100');
+        expect(reply.status, show(reply)).toBe(200);
+        return resourcesOf(reply).filter(row => (row.attributes.details as {promptName?: string})?.promptName === prefix);
+      }, rows => rows.length >= 7, 30_000);
+      for (const event of audit) {
+        expect(event.attributes.details).not.toHaveProperty('input');
+        expect(event.attributes.details).not.toHaveProperty('output');
+        expect(JSON.stringify(event.attributes.details)).not.toContain(credential);
+      }
+      if (tenantB) {
+        const otherPrompt = await call(request, tenantB, 'GET', `/api/llm-prompts/${prompt}`);
+        expect(otherPrompt.status, show(otherPrompt)).toBe(404);
+        const otherCall = await call(request, tenantB, 'GET', `/api/llm-calls/${rows[0].id}`);
+        expect(otherCall.status, show(otherCall)).toBe(404);
+        const otherList = await call(request, tenantB, 'GET', `/api/llm-calls?filter[promptName][eq]=${prefix}`);
+        expect(otherList.status, show(otherList)).toBe(200);
+        expect(resourcesOf(otherList)).toHaveLength(0);
+      }
+    } finally {
+      for (const id of flows) await deleteFlow(request, admin, id);
+      for (const tag of tags) await request.delete(`${providerAdmin}/_admin/cases/${tag}`);
+      await restoreContent();
+      await restoreMode();
       await restoreEnabled();
     }
   });

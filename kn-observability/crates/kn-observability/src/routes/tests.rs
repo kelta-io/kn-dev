@@ -227,6 +227,15 @@ fn row(i: i128) -> RequestRow {
 }
 
 impl TelemetryQuery for Fixed {
+    fn analytics_dashboard(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<crate::query::prometheus::analytics::AnalyticsMetric>, QueryError>>
+    {
+        Box::pin(std::future::ready(match &self.fail {
+            Some(error) => Err(error.clone()),
+            None => Ok(vec![]),
+        }))
+    }
     fn requests<'a>(
         &'a self,
         scope: &'a TenantScope,

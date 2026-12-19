@@ -90,6 +90,7 @@ mod tests {
             "metrics-summary",
             "metrics-series",
             "metrics-endpoints",
+            "analytics-dashboard",
         ] {
             builder = builder.route(key, handler.clone());
         }

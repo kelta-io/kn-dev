@@ -252,6 +252,11 @@ async fn tenant_scope(state: &VaultState, tenant: Uuid) -> Result<kn_db::TenantS
 
 /// Renders (or revokes) the privileges of `row` in its tenant's DDL session.
 async fn render(state: &VaultState, row: &Row, grant: bool) -> Result<(), ApiError> {
+    // R39: customer-managed grants are declarations only. Their role may not exist on the
+    // platform cluster and the platform must never issue DDL against a role of the same name.
+    if row.7 != "GRANTED" {
+        return Ok(());
+    }
     let scope = tenant_scope(state, row.1).await?;
     let mut tx = state
         .db

@@ -446,5 +446,11 @@ that a writer with `MANAGE_ANALYTICS` and a hidden PII field cannot publish it. 
 column remains permissible. Retire before sunset is refused. An expired declaration drops
 its view schema on the standby.
 
-The external-database grant state depends on p8/01's external data plane, which is still a
-reviewed spec. The platform-wide dashboard remains the separate product decision noted above.
+The external-database placement and automatic UNMANAGED grant creation depend on p8/01's external
+data plane, which is still a reviewed spec. The R39 fixture seeds the unmanaged state and verifies
+that updates, expiry and deletion leave even a same-name local database role untouched.
+
+The platform-wide analytics health dashboard (R37) is a kn-observability page gated by the platform
+MANAGE_TENANTS grant. A fixed aggregate query returns only the thirteen named metrics, without tenant
+labels. Missing samples are null. The live API test is analytics-dashboard.spec.ts and the seeded
+page is tested in acceptance/ui/tests/admin/analytics-schemas.spec.ts.

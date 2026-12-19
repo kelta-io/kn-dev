@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import { admin, call, create, dropScratch, need, platformAdmin, resourceOf, resourcesOf, scratchCollection, show, uniqueName } from '../support/api';
 import { forSlice } from '../support/slices';
 import { setPlatformSetting } from '../support/platform-settings';
+import { finishedJobRun, runNow } from '../support/flows';
 
 const exec = promisify(execFile);
 const project = process.env.ANALYTICS_REPLICA_COMPOSE_PROJECT;
@@ -158,6 +159,67 @@ test.describe('P10.17 analytics extraction', forSlice('p10/17'), () => {
       if (declarationId) await call(request, admin, 'PATCH', `/api/analytics-schemas/${declarationId}`, { data: { type: 'analytics-schemas', id: declarationId, attributes: { status: 'deprecated', sunsetAt: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10) } } });
       for (const node of nodes) await call(request, admin, 'DELETE', `/api/org-nodes/${node}`);
       if (typeId) await call(request, admin, 'DELETE', `/api/org-node-types/${typeId}`);
+      await sql(false, `DROP ROLE IF EXISTS ${role}`);
+      await dropScratch(request, admin, scratch);
+      await restore();
+    }
+  });
+
+  test('R39 an unmanaged grant remains a record without issuing platform role DDL', async ({ request }) => {
+    test.skip(!project, 'needs an isolated analytics stack to seed the external placement grant intent');
+    expect(project).toMatch(/^[a-z0-9][a-z0-9_-]*$/);
+    test.setTimeout(90_000);
+    const operator = need(platformAdmin, 'needs an authenticated platform admin session');
+    const restore = await setPlatformSetting(request, operator, 'analytics.enabled', true);
+    const role = uniqueName('customer_reader').replace(/[^a-z0-9_]/g, '').slice(0, 40);
+    const name = uniqueName('externalgrant').replace(/[^a-z0-9]/g, '').slice(0, 32);
+    const scratch = await scratchCollection(request, admin, [{ name: 'title', type: 'STRING' }], undefined, uniqueName('an').replace(/_/g, '-'));
+    let declarationId: string | undefined;
+    let grantId: string | undefined;
+    try {
+      const tenant = await sql(false, `SELECT id FROM tenant WHERE slug = 'dev'`);
+      expect(tenant).toMatch(/^[0-9a-f-]{36}$/);
+      // p8/01 placement is not implemented yet. Seed the state that external provisioning will
+      // produce; test the existing live grant lifecycle without pretending the tenant is external.
+      grantId = await sql(false, `INSERT INTO analytics_grant (id, tenant, role, declarations, state) VALUES (gen_random_uuid(), '${tenant}', '${role}', ARRAY['${name}'], 'UNMANAGED') RETURNING id`);
+      expect(grantId).toMatch(/^[0-9a-f-]{36}$/);
+      const grant = await call(request, operator, 'GET', `${grants}/${grantId}`);
+      expect(grant.status, show(grant)).toBe(200);
+      expect(resourceOf(grant).attributes).toMatchObject({ role, state: 'UNMANAGED' });
+      // There is deliberately no local login with this customer role name. Applying a declaration
+      // would fail if it attempted a GRANT against the local cluster.
+      const declaration = await create(request, admin, '/api/analytics-schemas', 'analytics-schemas', { name, displayName: name, version: 1, policy: {}, views: [{ name: 'rows', collection: scratch.name, description: 'Customer-owned extraction grant', columns: [{ field: 'title', description: 'Title' }] }] });
+      expect(declaration.status, show(declaration)).toBe(201);
+      declarationId = resourceOf(declaration).id;
+      const schema = await sql(false, `SELECT nspname FROM pg_namespace WHERE nspname LIKE 'an_%__${name}_v1'`);
+      expect(schema).toMatch(/^an_[a-z0-9_]+$/);
+      // A same-name, unrelated local login must keep its preexisting privileges when a customer
+      // grant changes or lapses.
+      await sql(false, `CREATE ROLE ${role} LOGIN; GRANT USAGE ON SCHEMA ${schema} TO ${role}`);
+      const update = await call(request, operator, 'PATCH', `${grants}/${grantId}`, { data: { type: 'analytics-grants', id: grantId, attributes: { declarations: [], expiresAt: new Date(Date.now() - 60000).toISOString() } } });
+      expect(update.status, show(update)).toBe(200);
+      expect(resourceOf(update).attributes.state).toBe('UNMANAGED');
+      const listed = await call(request, admin, 'GET', '/api/scheduled-jobs?filter[jobType]=core.analytics.maintain');
+      expect(listed.status, show(listed)).toBe(200);
+      const job = resourcesOf(listed)[0];
+      expect(job).toBeDefined();
+      const queued = await runNow(request, admin, job.id);
+      expect(queued.status, show(queued)).toBe(201);
+      const finished = await finishedJobRun(request, admin, resourceOf(queued).id);
+      expect(finished.attributes.status).toBe('SUCCEEDED');
+      const expired = await call(request, operator, 'GET', `${grants}/${grantId}`);
+      expect(expired.status, show(expired)).toBe(200);
+      expect(resourceOf(expired).attributes.state).toBe('EXPIRED');
+      expect(await sql(false, `SELECT has_schema_privilege('${role}', '${schema}', 'USAGE')`)).toBe('t');
+      const removed = await call(request, operator, 'DELETE', `${grants}/${grantId}`);
+      expect(removed.status, show(removed)).toBe(204);
+      grantId = undefined;
+      expect(await sql(false, `SELECT has_schema_privilege('${role}', '${schema}', 'USAGE')`)).toBe('t');
+      await sql(false, `REVOKE USAGE ON SCHEMA ${schema} FROM ${role}`);
+    } finally {
+      if (grantId) await call(request, operator, 'DELETE', `${grants}/${grantId}`);
+      if (declarationId) await call(request, admin, 'PATCH', `/api/analytics-schemas/${declarationId}`, { data: { type: 'analytics-schemas', id: declarationId, attributes: { status: 'deprecated', sunsetAt: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10) } } });
+      await sql(false, `DROP OWNED BY ${role}`).catch(() => '');
       await sql(false, `DROP ROLE IF EXISTS ${role}`);
       await dropScratch(request, admin, scratch);
       await restore();

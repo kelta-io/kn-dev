@@ -10121,7 +10121,7 @@
     - "kn-dev:acceptance/automation/tests/analytics-extract.spec.ts"
     - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
   notes: |
-    Built: the role contract and provisioning, the grants route, its expiry job and live HTTP coverage for creating, listing and revoking a grant. The external-tenant UNMANAGED test remains open.
+    Built: the role contract and provisioning, the grants route, its expiry job and live HTTP coverage for creating, listing and revoking a grant. The UNMANAGED fixture exercises update, expiry and deletion without local role DDL. Automatic external-tenant placement remains dependent on p8/01.
 
 - id: analytics.extraction-health
   name: "Extraction health, drift and freshness"
@@ -10141,10 +10141,12 @@
     - "core-analytics:metrics::tests::no_tenant_view_or_column_label"
     - "kn-core:records_it::analytics::health_publishes_lag_freshness_and_drift"
     - "kn-dev:acceptance/automation/tests/analytics-replica.spec.ts"
+    - "kn-dev:acceptance/automation/tests/analytics-dashboard.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/analytics-schemas.spec.ts"
     - "kn-dev:acceptance/automation/tests/analytics-events.spec.ts"
     - "kn-core:records_it::analytics::catalog_self_check_fails_on_a_planted_cross_tenant_view"
   notes: |
-    Built: the health job (drift detect and repair, freshness, replica lag, catalog self-check), reconcile, the metrics. Deferred: the kn-observability dashboard row (its views are tenant-scoped; these metrics are platform-wide, spec p10/17 §9).
+    Built: the health job (drift detect and repair, freshness, replica lag, catalog self-check), reconcile, the metrics. Built: platform-wide kn-observability analytics health page gated by MANAGE_TENANTS (slice p10/17 R37).
 
 - id: core.flows.llm-step
   name: "LLM step (llm.complete)"

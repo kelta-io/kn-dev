@@ -1,7 +1,7 @@
 //! The telemetry query port (kn-dev spec p5/17 C12, C15, C17; p5/18 C3). **Security path**
 //! (rule 10).
 //!
-//! Every method takes a [`TenantScope`]; the filters are typed values the routes parsed, never
+//! Tenant telemetry methods take a [`TenantScope`]; the filters are typed values the routes parsed, never
 //! query text. The Tempo ([`tempo`]), Loki ([`loki`]) and Prometheus ([`prometheus`]) adapters
 //! render their queries with
 //! [`render`], check every answer row against the scope again, and reach the backends through
@@ -674,6 +674,11 @@ pub trait TelemetryQuery: Send + Sync {
         filter: &'a SeriesFilter,
     ) -> BoxFuture<'a, Result<SeriesAnswer, QueryError>>;
 
+    /// Fixed platform analytics aggregates, only called by the platform-grant route.
+    fn analytics_dashboard(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<prometheus::analytics::AnalyticsMetric>, QueryError>>;
+
     /// The tenant's endpoints with requests in the range.
     fn metric_endpoints<'a>(
         &'a self,
@@ -968,6 +973,16 @@ impl TelemetryQuery for Backends {
             self.metrics
                 .series(&self.http, &target, &values, scope, filter)
                 .await
+        })
+    }
+
+    fn analytics_dashboard(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<prometheus::analytics::AnalyticsMetric>, QueryError>> {
+        Box::pin(async move {
+            let values = self.values();
+            let target = self.target(Backend::Metrics, &values).await?;
+            self.metrics.dashboard.read(&self.http, &target).await
         })
     }
 
