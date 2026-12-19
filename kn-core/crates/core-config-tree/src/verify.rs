@@ -107,7 +107,7 @@ fn check_manifest(manifest: &Manifest) -> Result<(), TreeError> {
         if !manifest.types.contains_key(&item.kind) {
             return refuse("an item has no type record");
         }
-        if path::item(&item.kind, &item.key)? != item.file {
+        if path::parse_item(&item.file)? != (item.kind.clone(), item.key.clone()) {
             return refuse("an item file is not its canonical path");
         }
     }

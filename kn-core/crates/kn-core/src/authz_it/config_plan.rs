@@ -190,9 +190,10 @@ async fn an_authored_copy_plans_nothing_then_one_edit_applies(pool: PgPoolOption
     assert_eq!(status, StatusCode::OK, "{plan}");
     assert_eq!(plan["data"]["attributes"]["steps"], json!([]), "{plan}");
 
-    tree.edit("profiles/k~%50lan%20%46ixture.json", |p| {
-        p["description"] = json!("after")
-    });
+    tree.edit(
+        &core_config_tree::path::item("profiles", "Plan Fixture").unwrap(),
+        |p| p["description"] = json!("after"),
+    );
     let (status, plan) = h.plan(&h.a, h.a.admin, &tree, json!({})).await;
     assert_eq!(status, StatusCode::OK, "{plan}");
     let steps = plan["data"]["attributes"]["steps"].as_array().unwrap();

@@ -56,6 +56,20 @@ fn sidecar_path() -> String {
     path::sidecar("global-picklists", "colours", POINTER, "md").unwrap()
 }
 
+#[test]
+fn legacy_and_readable_paths_cannot_duplicate_an_item() {
+    let world = World::new();
+    let value = json!({"name": "Example"});
+    let old = file("profiles/k~%45xample.json", &value);
+    let readable = item("profiles", "Example", &value);
+    assert!(hydrate_in(&world, vec![old.clone()], &NoPlatformRows).is_ok());
+    assert!(hydrate_in(&world, vec![readable.clone()], &NoPlatformRows).is_ok());
+    assert!(matches!(
+        hydrate_in(&world, vec![old, readable], &NoPlatformRows),
+        Err(PlanError::TreeInvalid(_))
+    ));
+}
+
 /// R5: a `$knFile` marker takes the text of its derived path, and the file must be that path,
 /// must exist and must be used.
 #[test]

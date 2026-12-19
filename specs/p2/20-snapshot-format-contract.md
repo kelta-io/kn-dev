@@ -202,7 +202,8 @@ closure-change refusals before any publication; no partial successful tree or tr
 
 ## 4. Full paths, annotations and exact inventory
 
-The180-byte token-aligned chunk encoding stays unchanged. Proposed relative format path cap
+Short item paths now prefer the readable spelling defined in p2/20. The original 180-byte
+token-aligned chunk encoding remains the fallback and is accepted on read. Relative format path cap
 becomes8192 ASCII bytes with64 chunks, not the former unproved4096. Type names must match the
 registered portable lowercase type grammar, at most63 ASCII bytes; reserved device aliases
 are refused. Environment label is exactly `^[a-z][a-z0-9-]{0,62}$` (max63), and remains prefixed
