@@ -520,13 +520,13 @@ async fn reclassifying_a_published_field_nulls_the_live_view(pool: PgPoolOptions
         .await;
     let schema = published(&h, "shop", 1);
     assert_eq!(
-        rows(&h, &format!("SELECT name FROM {schema}.gadgets")).await,
-        vec![vec![Some("private".to_owned())]]
+        rows(&h, &format!("SELECT size::text FROM {schema}.gadgets")).await,
+        vec![vec![Some("1".to_owned())]]
     );
     let (_, fields) = h
         .call(
             Method::GET,
-            &format!("fields?filter[collectionId][eq]={collection}&filter[name][eq]=name"),
+            &format!("fields?filter[collectionId][eq]={collection}&filter[name][eq]=size"),
             None,
         )
         .await;
@@ -534,7 +534,7 @@ async fn reclassifying_a_published_field_nulls_the_live_view(pool: PgPoolOptions
         .as_array()
         .unwrap()
         .iter()
-        .find(|field| field["attributes"]["name"] == "name")
+        .find(|field| field["attributes"]["name"] == "size")
         .unwrap();
     let id = field["id"].as_str().unwrap();
     let (status, body) = h
@@ -546,7 +546,7 @@ async fn reclassifying_a_published_field_nulls_the_live_view(pool: PgPoolOptions
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
-        rows(&h, &format!("SELECT name FROM {schema}.gadgets")).await,
+        rows(&h, &format!("SELECT size::text FROM {schema}.gadgets")).await,
         vec![vec![None]]
     );
     let (status, body) = h
@@ -565,7 +565,7 @@ async fn reclassifying_a_published_field_nulls_the_live_view(pool: PgPoolOptions
     .await;
     assert_eq!(
         notice,
-        vec![vec![Some("blocked_column".to_owned()), Some("name".to_owned())]]
+        vec![vec![Some("blocked_column".to_owned()), Some("size".to_owned())]]
     );
     h.stop().await;
 }
