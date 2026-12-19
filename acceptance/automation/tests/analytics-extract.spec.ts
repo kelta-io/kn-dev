@@ -100,7 +100,7 @@ test.describe('P10.17 analytics extraction', forSlice('p10/17'), () => {
     }
   });
 
-  test('R14 R25 a node grant exposes only its subtree and does not grant the tenant-wide schema', async ({ request }) => {
+  test('R14 R24 R25 a node grant exposes only its subtree and expires on the standby', async ({ request }) => {
     test.skip(!project, 'needs the analytics streaming replica overlay');
     expect(project).toMatch(/^[a-z0-9][a-z0-9_-]*$/);
     test.setTimeout(120_000);
@@ -149,10 +149,23 @@ test.describe('P10.17 analytics extraction', forSlice('p10/17'), () => {
       await expect.poll(() => sql(true, `SELECT title FROM ${scoped}.rows ORDER BY title`, role).catch(() => ''), { timeout: 20_000 }).toBe('owned');
       expect(await sql(true, `SELECT has_schema_privilege(current_user, '${schema}', 'USAGE')`, role)).toBe('f');
       await expect(sql(true, `SELECT * FROM ${schema}.rows`, role)).rejects.toThrow(/permission denied/);
+      // Move the expiry clock past this grant in the isolated database so the scheduled job,
+      // rather than the PATCH or DELETE route, must remove its managed privileges.
+      expect(grantId).toMatch(/^[0-9a-f-]{36}$/);
+      await sql(false, `UPDATE analytics_grant SET expires_at = clock_timestamp() - interval '1 second' WHERE id = '${grantId}'`);
+      expect(await sql(true, `SELECT has_schema_privilege(current_user, '${scoped}', 'USAGE')`, role)).toBe('t');
+      const jobs = await call(request, admin, 'GET', '/api/scheduled-jobs?filter[jobType]=core.analytics.maintain');
+      expect(jobs.status, show(jobs)).toBe(200);
+      const queued = await runNow(request, admin, resourcesOf(jobs)[0].id);
+      expect(queued.status, show(queued)).toBe(201);
+      expect((await finishedJobRun(request, admin, resourceOf(queued).id)).attributes.status).toBe('SUCCEEDED');
+      const expired = await call(request, operator, 'GET', `${grants}/${grantId}`);
+      expect(expired.status, show(expired)).toBe(200);
+      expect(resourceOf(expired).attributes.state).toBe('EXPIRED');
+      await expect.poll(() => sql(true, `SELECT count(*) FROM pg_namespace WHERE nspname = '${scoped}'`), { timeout: 20_000 }).toBe('0');
       const removed = await call(request, operator, 'DELETE', `${grants}/${grantId}`);
       expect(removed.status, show(removed)).toBe(204);
       grantId = undefined;
-      await expect.poll(() => sql(true, `SELECT count(*) FROM pg_namespace WHERE nspname = '${scoped}'`), { timeout: 20_000 }).toBe('0');
     } finally {
       if (grantId) await call(request, operator, 'DELETE', `${grants}/${grantId}`);
       for (const record of records) await call(request, admin, 'DELETE', `/api/${scratch.name}/${record}`);
