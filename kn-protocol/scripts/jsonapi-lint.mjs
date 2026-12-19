@@ -161,6 +161,8 @@ export function permissionNames() {
   return names
 }
 
+// Collection-specific documentation projects the generic records route; it adds no routed operation.
+const COLLECTION_DOCS = /^openapi\/collections\/[a-z0-9-]+\.yaml$/
 const RECORDS_FILES = /^openapi\/core\/records\.yaml$/
 const CONFIG_FILES = /^openapi\/core\/(config[a-z-]*|collections)\.yaml$/
 
@@ -187,7 +189,7 @@ export function agentProblems({ file, method, path, op, areas = securityAreas(),
       }
     }
   }
-  if (tag.expose === 'records' && !RECORDS_FILES.test(file)) problems.push('x-kn-agent expose records is only for openapi/core/records.yaml (the generic record tools)')
+  if (tag.expose === 'records' && !RECORDS_FILES.test(file) && !COLLECTION_DOCS.test(file)) problems.push('x-kn-agent expose records is only for openapi/core/records.yaml and its collection documentation')
   if (tag.expose === 'config' && !CONFIG_FILES.test(file)) problems.push('x-kn-agent expose config is only for openapi/core/config*.yaml and collections.yaml (the config tools)')
   if (tag.destructive !== undefined && tag.tier !== 'write') problems.push(`x-kn-agent destructive is only for tier write, got ${tag.tier}`)
   if (tag.toolset !== undefined && !sets.includes(tag.toolset)) problems.push(`x-kn-agent toolset ${tag.toolset} is not in ${TOOLSETS} (${sets.join(', ')})`)
@@ -265,7 +267,7 @@ export const treeState = () => JSON.parse(readFileSync(join(root, TREE_STATE), '
 
 /** Whether the rule `tree` covers the operations of `file` (spec p9/04 R1). */
 export const treeInScope = (file) =>
-  /^openapi\/(core|identity|notify|modules)\//.test(file) && file !== 'openapi/identity/internal.yaml'
+  /^openapi\/(core|identity|notify|modules|collections)\//.test(file) && file !== 'openapi/identity/internal.yaml'
 
 /**
  * The owner of a file's operations, as the edge's route registry names it (spec p9/04 R6):
@@ -273,7 +275,7 @@ export const treeInScope = (file) =>
  * handler) or `module:<id>`.
  */
 export function treeOwner(file) {
-  if (file === REALTIME || file.startsWith('openapi/core/')) return 'core'
+  if (file === REALTIME || file.startsWith('openapi/core/') || COLLECTION_DOCS.test(file)) return 'core'
   if (file.startsWith('openapi/identity/')) return 'kn-identity'
   if (file.startsWith('openapi/notify/')) return 'kn-notify'
   if (file === 'openapi/modules/oauth-protected-resource.yaml') return 'kn-edge'
@@ -412,6 +414,7 @@ export function lintDocument({ file, doc }) {
   const agentOperations = []
   const treeOperations = []
   const server = doc.servers?.[0]?.url ?? '{issuer}'
+  const collectionDoc = COLLECTION_DOCS.test(file)
   const tree = treeInScope(file)
   const owner = tree ? treeOwner(file) : null
   const state = tree ? treeState() : null
@@ -430,7 +433,7 @@ export function lintDocument({ file, doc }) {
       if (tree) {
         // Every in-scope operation states how the org tree applies (spec p9/04 R1).
         for (const problem of treeProblems({ owner, op, state })) fail('tree', problem)
-        treeOperations.push(
+        if (!collectionDoc) treeOperations.push(
           treeEntry({ owner, server, path, method: method.toUpperCase(), operationId: op.operationId, file, tree: op['x-kn-tree'] }),
         )
       }
@@ -530,8 +533,17 @@ export function lintDocument({ file, doc }) {
       for (const problem of agentProblems({ file, method, path, op, areas, sets, permissions })) fail('agent', problem)
       if (op['x-kn-agent']?.tier === 'plan') for (const problem of planSecretProblems({ file, op, deref, members })) fail('agent', problem)
       entry.agent = op['x-kn-agent']
-      operations.push(entry)
-      agentOperations.push(agentEntry(entry))
+      if (collectionDoc) {
+        // The concrete paths are documentation projections of the generic record entry.
+        // Only the generic route appears in routing, agent and conformance catalogs.
+        const match = /^\/api\/([a-z0-9-]+)(?:\/\{id\})?$/.exec(path)
+        if (!match || !['get', 'post', 'patch', 'delete'].includes(method)) fail('collection', 'expected a concrete generic CRUD path')
+        if (!['records', 'never'].includes(entry.agent?.expose)) fail('collection', 'collection docs must use the generic record agent surface')
+        if (entry.agent?.expose === 'records' && entry.agent.gate?.collection !== match?.[1]) fail('collection', 'the agent gate must name the documented collection')
+      } else {
+        operations.push(entry)
+        agentOperations.push(agentEntry(entry))
+      }
     }
   }
   return { failures, operations, agentOperations, treeOperations }

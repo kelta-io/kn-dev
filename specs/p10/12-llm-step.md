@@ -278,7 +278,11 @@ and API private-host settings, and tenants still approve the host individually. 
 guard takes precedence over the task flag, uses neither live budget nor quota, records the
 `REPLAYED` status and returns zero cost. The input/output schema is published in
 `schemas/flows/llm-tool-io.v1.schema.json`. The generic collection routes retain their existing agent
-contract. Models and prompts use root-write scope so child assignments can read configuration while writes stay at the root (R36). The launchable-flow projection now hands MCP the underlying typed flow ID, so the standard run_flow path can launch a replay flow. Dedicated per-resource OpenAPI documents remain open.
+contract. Models and prompts use root-write scope so child assignments can read configuration while writes stay at the root (R36). The launchable-flow projection now hands MCP the underlying typed flow ID, so the standard run_flow path can launch a replay flow. Dedicated resource OpenAPI documents live under `kn-protocol/openapi/collections/llm-*.yaml`.
+They describe the concrete CRUD paths of the generic record entry, including caller, agent,
+node scope, resource type and wire ID. The lint validates the projections without duplicating
+routed operations, conformance rows or agent tools. The protocol test checks the declared
+agent and read-only policies against the seeded collection definitions.
 
 **Tests.** `core_llm::*::tests` (8), `core_metadata::llm::{tests, size_tests, literal_tests}`, `core_metadata::actor::tests::llm_writer_is_scan_pinned`, `core_settings::seed::tests::llm_settings_and_quotas`, `core_vault::capabilities::tests::flows_llm_opens_only_the_models_credential`; DB tests `authz_it::llm::*` (a call answered and recorded with its cost, the tenant switch, an unapproved host, an invalid answer and its repair, the per-run limit, `llm-model.changed`, PAT consent, the in-use guards, the flow-save check, retention), which run a real flow through the process's job workers against a local HTTPS model. Running them found and fixed two defects: the cost read `inputPerMillion` where the contract says `inputPerMillionTokens`, and the p10/06 DB tests (never run before the harness booted) found a calculation sampling that never took ordinal 1 and a test collection without its display field. The black-box spec `llm-step.spec.ts` exercises both protocols, immutable prompts, zero-cost replay under exhausted budgets, and the no-egress miss, including a task with the live-call flag.
 

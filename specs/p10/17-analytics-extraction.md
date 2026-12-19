@@ -432,3 +432,19 @@ from a fresh primary using streaming replication. The health job connects with a
 read-only monitor role. `acceptance/automation/tests/analytics-replica.spec.ts` pauses replay,
 observes a platform lag event with the configured threshold, resumes replay and proves catch-up. `analytics-events.spec.ts` creates an active event-triggered flow,
 adds a published column and verifies the exact value-free notice reaches a completed run (R33).
+
+
+### Extraction and grants follow-up in #1106
+
+`acceptance/automation/tests/analytics-extract.spec.ts` provisions a restricted database login,
+creates the declaration and grant through the public API, then extracts create, update and
+hard-delete tombstones from the physical standby. It checks metadata, denied base-table
+access, denied writes and role elevation, and privilege revocation after grant deletion.
+The R31 field-write effect re-renders affected declarations within the classification write;
+the live test checks the blocked column and replica output. A node-scoped login sees its subtree and has no access to the tenant-wide schema. An R42 authorization test checks
+that a writer with `MANAGE_ANALYTICS` and a hidden PII field cannot publish it. A null-redacted
+column remains permissible. Retire before sunset is refused. An expired declaration drops
+its view schema on the standby.
+
+The external-database grant state depends on p8/01's external data plane, which is still a
+reviewed spec. The platform-wide dashboard remains the separate product decision noted above.

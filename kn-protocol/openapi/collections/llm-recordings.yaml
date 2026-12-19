@@ -1,0 +1,301 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next LLM recordings
+  version: 1.0.0
+  description: A stored model answer keyed by request hash, replayed in tests without any call (kn-dev spec p10/12 R30,
+    R31). Created by the engine in record mode and by an admin import; deletable. Holds model answers, so it has the
+    retention and field-security posture of llm-calls. Keyed by canonical request hash. An authorized administrator can
+    import or delete a recording. Agents may read recordings through the generic record tools. Replay runs do not call
+    the provider. The paths project the generic record entry (../core/records.yaml).
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/llm-recordings:
+    get:
+      operationId: llmRecordingsList
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: read
+        gate:
+          collection: llm-recordings
+          action: read
+      x-kn-tree:
+        scope: root-only
+      summary: List llm-recordings.
+      parameters:
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+        - $ref: ../core/records.yaml#/components/parameters/pageAfter
+        - $ref: ../core/records.yaml#/components/parameters/sort
+        - $ref: ../core/records.yaml#/components/parameters/filterOperator
+        - $ref: ../core/records.yaml#/components/parameters/filterEquals
+        - $ref: ../core/records.yaml#/components/parameters/fieldsByType
+        - $ref: ../core/records.yaml#/components/parameters/include
+      responses:
+        "200":
+          description: A page of records.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: &a1
+                          $ref: "#/components/schemas/Resource"
+        "400": &a2
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401": &a3
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403": &a4
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404": &a5
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406": &a6
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409": &a7
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415": &a8
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503": &a9
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: llmRecordingsCreate
+      x-kn-caller: member
+      x-kn-agent:
+        expose: never
+        reason: platform
+        detail: Only the engine or an authorized human administrator imports recordings.
+      x-kn-tree:
+        scope: root-only
+      summary: Create a llm-recordings resource.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: object
+                  required:
+                    - type
+                    - attributes
+                  properties:
+                    type:
+                      const: llm-recordings
+                    attributes:
+                      type: object
+                      properties: &a11
+                        requestHash:
+                          description: The canonical request hash (R32).
+                          type:
+                            - string
+                            - "null"
+                        protocol:
+                          description: The protocol key.
+                          type:
+                            - string
+                            - "null"
+                        providerModel:
+                          description: The provider's model id.
+                          type:
+                            - string
+                            - "null"
+                        promptName:
+                          description: The prompt's name.
+                          type:
+                            - string
+                            - "null"
+                        promptVersion:
+                          description: The prompt version.
+                          type:
+                            - integer
+                            - "null"
+                        response:
+                          description: The protocol-normalized answer text.
+                          type:
+                            - string
+                            - "null"
+                        usage:
+                          description: "{inputTokens, outputTokens, estimated}."
+                        finishReason:
+                          description: stop, length, content-filter or other.
+                          type:
+                            - string
+                            - "null"
+                        source:
+                          description: RECORDED or IMPORTED.
+                          type:
+                            - string
+                            - "null"
+                        recordedAt:
+                          description: When it was recorded or imported.
+                          type:
+                            - string
+                            - "null"
+      responses:
+        "201":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+  /api/llm-recordings/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: &a10
+          type: string
+          pattern: ^lre_[0-9A-Za-z]{22}$
+          x-kn-id-prefix: lre
+    get:
+      operationId: llmRecordingsGet
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: read
+        gate:
+          collection: llm-recordings
+          action: read
+      x-kn-tree:
+        scope: root-only
+      summary: Read one llm-recordings resource.
+      parameters:
+        - $ref: ../core/records.yaml#/components/parameters/fieldsByType
+        - $ref: ../core/records.yaml#/components/parameters/include
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+    patch:
+      operationId: llmRecordingsPatch
+      x-kn-caller: member
+      x-kn-agent:
+        expose: never
+        reason: platform
+        detail: Only the engine or an authorized human administrator imports recordings.
+      x-kn-tree:
+        scope: root-only
+      summary: Update an editable llm-recordings resource.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required:
+                - data
+              properties:
+                data:
+                  type: object
+                  required:
+                    - type
+                    - id
+                    - attributes
+                  properties:
+                    type:
+                      const: llm-recordings
+                    id: *a10
+                    attributes:
+                      type: object
+                      properties: *a11
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+    delete:
+      operationId: llmRecordingsDelete
+      x-kn-caller: member
+      x-kn-agent:
+        expose: never
+        reason: platform
+        detail: Only the engine or an authorized human administrator imports recordings.
+      x-kn-tree:
+        scope: root-only
+      summary: Delete an eligible llm-recordings resource.
+      responses:
+        "204":
+          $ref: ../common/jsonapi.yaml#/components/responses/Deleted
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Resource:
+      type: object
+      required:
+        - type
+        - id
+      properties:
+        type:
+          const: llm-recordings
+        id: *a10
+        attributes:
+          type: object
+          properties: *a11

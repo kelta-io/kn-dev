@@ -910,8 +910,11 @@ pub(crate) async fn retries(
                     .enqueue(
                         &mut opened.tx,
                         &context,
-                        NewJob::new(CHUNK_KIND, json!({"run": run.id, "chunk": chunk}))
-                            .with_policy(limits.chunk_policy()),
+                        NewJob::new(
+                            CHUNK_KIND,
+                            json!({"run": run.id, "chunk": chunk, "generation": run.chunk_generation + 1}),
+                        )
+                        .with_policy(limits.chunk_policy()),
                     )
                     .await
                     .map_err(|e| ApiError::internal(&e))?;

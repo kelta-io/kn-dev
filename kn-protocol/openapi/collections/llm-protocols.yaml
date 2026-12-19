@@ -1,0 +1,161 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next LLM protocols
+  version: 1.0.0
+  description: "The wire shapes the LLM step speaks (kn-dev spec p10/12 R3): read-only to tenants, seeded by core's
+    package; each entry joins an adapter in core-llm. Read-only core catalog of the two supported protocol shapes. The
+    paths project the generic record entry (../core/records.yaml)."
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/llm-protocols:
+    get:
+      operationId: llmProtocolsList
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: read
+        gate:
+          collection: llm-protocols
+          action: read
+      x-kn-tree:
+        scope: root-only
+      summary: List llm-protocols.
+      parameters:
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+        - $ref: ../core/records.yaml#/components/parameters/pageAfter
+        - $ref: ../core/records.yaml#/components/parameters/sort
+        - $ref: ../core/records.yaml#/components/parameters/filterOperator
+        - $ref: ../core/records.yaml#/components/parameters/filterEquals
+        - $ref: ../core/records.yaml#/components/parameters/fieldsByType
+        - $ref: ../core/records.yaml#/components/parameters/include
+      responses:
+        "200":
+          description: A page of records.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: &a1
+                          $ref: "#/components/schemas/Resource"
+        "400": &a2
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401": &a3
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403": &a4
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404": &a5
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406": &a6
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409": &a7
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415": &a8
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503": &a9
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/llm-protocols/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: &a10
+          type: string
+          pattern: ^llp_[0-9A-Za-z]{22}$
+          x-kn-id-prefix: llp
+    get:
+      operationId: llmProtocolsGet
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: read
+        gate:
+          collection: llm-protocols
+          action: read
+      x-kn-tree:
+        scope: root-only
+      summary: Read one llm-protocols resource.
+      parameters:
+        - $ref: ../core/records.yaml#/components/parameters/fieldsByType
+        - $ref: ../core/records.yaml#/components/parameters/include
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Resource:
+      type: object
+      required:
+        - type
+        - id
+      properties:
+        type:
+          const: llm-protocols
+        id: *a10
+        attributes:
+          type: object
+          properties:
+            key:
+              description: The protocol key.
+              type:
+                - string
+                - "null"
+            displayName:
+              description: The label.
+              type:
+                - string
+                - "null"
+            description:
+              description: What the shape is.
+              type:
+                - string
+                - "null"
+            request:
+              description: JSON Schema of the provider's request body as the adapter writes it.
+            response:
+              description: JSON Schema of the provider's answer as the adapter reads it.
+            supportsOutputSchema:
+              description: The adapter passes the output schema natively.
+              type:
+                - boolean
+                - "null"
+            finishReasons:
+              description: The map from the provider's names to stop, length, content-filter, other.
+            usage:
+              description: Where the token counts are.
+            since:
+              description: The first platform version.
+              type:
+                - string
+                - "null"

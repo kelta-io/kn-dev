@@ -38,10 +38,11 @@ impl ChunkHandler {
     }
 }
 
-fn payload(job: &Job) -> Option<(Uuid, i64)> {
+fn payload(job: &Job) -> Option<(Uuid, i64, i64)> {
     Some((
         job.payload.get("run")?.as_str()?.parse().ok()?,
         job.payload.get("chunk")?.as_i64()?,
+        job.payload.get("generation").and_then(Value::as_i64).unwrap_or(0),
     ))
 }
 
@@ -154,6 +155,7 @@ impl ChunkHandler {
         let mut pending = Vec::new();
         if let Some(row) = store::lock_run(&mut tx, run).await?
             && row.status == "CALCULATING"
+            && payload(job).is_some_and(|(_, _, generation)| generation == row.chunk_generation)
         {
             store::end_run(&mut tx, run, "FAILED", code).await?;
             super::audit::engine_stage(&self.state, &mut tx, &row, "FAILED").await?;
@@ -171,7 +173,7 @@ impl ChunkHandler {
     async fn attempt(&self, job: &Job) -> Result<Outcome, BoxError> {
         let records = &self.state.records;
         let db = records.db();
-        let Some((run_id, chunk)) = payload(job) else {
+        let Some((run_id, chunk, generation)) = payload(job) else {
             let mut tx = db.begin_tenant(&job.tenant, job.binding()).await?;
             job.complete(&mut tx).await?;
             tx.commit().await?;
@@ -185,7 +187,7 @@ impl ChunkHandler {
                 drop(tx);
                 return self.finish(job).await;
             };
-            if run.status != "CALCULATING" {
+            if run.status != "CALCULATING" || run.chunk_generation != generation {
                 drop(tx);
                 return self.finish(job).await;
             }
@@ -341,7 +343,7 @@ impl ChunkHandler {
             tx.commit().await?;
             return Ok(Flush::Discarded);
         };
-        if locked.status != "CALCULATING" {
+        if locked.status != "CALCULATING" || locked.chunk_generation != run.chunk_generation {
             job.complete(&mut tx).await?;
             tx.commit().await?;
             return Ok(Flush::Discarded);
@@ -510,8 +512,11 @@ impl ChunkHandler {
                     .enqueue(
                         &mut tx,
                         job.context(),
-                        NewJob::new(CHUNK_KIND, json!({"run": run.id, "chunk": next}))
-                            .with_policy(limits.chunk_policy()),
+                        NewJob::new(
+                            CHUNK_KIND,
+                            json!({"run": run.id, "chunk": next, "generation": run.chunk_generation}),
+                        )
+                        .with_policy(limits.chunk_policy()),
                     )
                     .await?;
             }
@@ -621,11 +626,14 @@ impl Handler for ChunkHandler {
                 GiveUp::Abandoned => "ABANDONED",
                 GiveUp::ContextEnded(_) => "ORG_CONTEXT_ENDED",
             };
-            let Some((run, _)) = payload(job) else { return Ok(()) };
+            let Some((run, _, generation)) = payload(job) else {
+                return Ok(());
+            };
             let invalid =
                 |e: &dyn std::fmt::Display| kn_jobs::JobError::Invalid(format!("calculation chunk give-up: {e}"));
             if let Some(row) = store::lock_run(tx, run).await.map_err(|e| invalid(&e))?
                 && row.status == "CALCULATING"
+                && row.chunk_generation == generation
             {
                 store::end_run(tx, run, "FAILED", code).await.map_err(|e| invalid(&e))?;
                 super::audit::engine_stage(&self.state, tx, &row, "FAILED")

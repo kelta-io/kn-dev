@@ -1,0 +1,357 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next LLM calls
+  version: 1.0.0
+  description: "One row per model call (kn-dev spec p10/12 R17): tokens, cost, latency, status, prompt version and model.
+    Written only by the LLM step as PlatformWriter::LLM_CALLS; read with MANAGE_WORKFLOWS (its content may hold what
+    field security hides elsewhere). This log is read-only. Call content follows recording and review retention
+    settings. A review participant may read the proposal; all access respects node reach. The paths project the generic
+    record entry (../core/records.yaml)."
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/llm-calls:
+    get:
+      operationId: llmCallsList
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: read
+        gate:
+          collection: llm-calls
+          action: read
+      x-kn-tree:
+        scope: reach
+      summary: List llm-calls.
+      parameters:
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+        - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+        - $ref: ../core/records.yaml#/components/parameters/pageAfter
+        - $ref: ../core/records.yaml#/components/parameters/sort
+        - $ref: ../core/records.yaml#/components/parameters/filterOperator
+        - $ref: ../core/records.yaml#/components/parameters/filterEquals
+        - $ref: ../core/records.yaml#/components/parameters/fieldsByType
+        - $ref: ../core/records.yaml#/components/parameters/include
+      responses:
+        "200":
+          description: A page of records.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: &a1
+                          $ref: "#/components/schemas/Resource"
+        "400": &a2
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "401": &a3
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "403": &a4
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "404": &a5
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "406": &a6
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        "409": &a7
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        "415": &a8
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        "503": &a9
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/llm-calls/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: &a10
+          type: string
+          pattern: ^lca_[0-9A-Za-z]{22}$
+          x-kn-id-prefix: lca
+    get:
+      operationId: llmCallsGet
+      x-kn-caller: member
+      x-kn-agent:
+        expose: records
+        tier: read
+        gate:
+          collection: llm-calls
+          action: read
+      x-kn-tree:
+        scope: reach
+      summary: Read one llm-calls resource.
+      parameters:
+        - $ref: ../core/records.yaml#/components/parameters/fieldsByType
+        - $ref: ../core/records.yaml#/components/parameters/include
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                  - type: object
+                    properties:
+                      data: *a1
+        "400": *a2
+        "401": *a3
+        "403": *a4
+        "404": *a5
+        "406": *a6
+        "409": *a7
+        "415": *a8
+        "503": *a9
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Resource:
+      type: object
+      required:
+        - type
+        - id
+      properties:
+        type:
+          const: llm-calls
+        id: *a10
+        attributes:
+          type: object
+          properties:
+            status:
+              description: STARTED, SUCCEEDED, FAILED, INVALID_OUTPUT, BLOCKED, REPLAYED, PENDING_REVIEW, APPROVED or REJECTED.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            attempt:
+              description: 1, then 2 for a repair attempt.
+              type:
+                - integer
+                - "null"
+              readOnly: true
+            promptName:
+              description: The prompt's name.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            promptVersion:
+              description: The version the call resolved (R9).
+              type:
+                - integer
+                - "null"
+              readOnly: true
+            model:
+              description: The model's name.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            providerModel:
+              description: The provider's model id at call time.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            protocol:
+              description: The protocol key.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            requestHash:
+              description: The canonical request hash (R32).
+              type:
+                - string
+                - "null"
+              readOnly: true
+            responseHash:
+              description: SHA-256 of the answer's text.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            inputTokens:
+              description: The provider's input tokens or the estimate.
+              type:
+                - integer
+                - "null"
+              readOnly: true
+            outputTokens:
+              description: The provider's output tokens or the estimate.
+              type:
+                - integer
+                - "null"
+              readOnly: true
+            usageEstimated:
+              description: Whether the tokens are ceil(bytes/4).
+              type:
+                - boolean
+                - "null"
+              readOnly: true
+            cost:
+              description: A decimal string, six places, at the model's price at call time (R18).
+              type:
+                - string
+                - "null"
+              readOnly: true
+            currency:
+              description: ISO 4217.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            latencyMs:
+              description: Provider latency.
+              type:
+                - integer
+                - "null"
+              readOnly: true
+            finishReason:
+              description: stop, length, content-filter or other.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            errorName:
+              description: The Llm.* error name of a failed call.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            errorCode:
+              description: The cause code, never a value.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            providerRequestId:
+              description: The provider's request id header.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            replayed:
+              description: Served from a recording (R30).
+              type:
+                - boolean
+                - "null"
+              readOnly: true
+            queuedAt:
+              description: When the call was started.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            finishedAt:
+              description: When it ended.
+              type:
+                - string
+                - "null"
+              readOnly: true
+            input:
+              description: The rendered messages, under llm.calls.record-content full (R19).
+              readOnly: true
+            output:
+              description: The validated answer, under record-content output or full, or a reviewed call.
+              readOnly: true
+            step:
+              description: The flow state name.
+              type:
+                - string
+                - "null"
+              readOnly: true
+        relationships:
+          type: object
+          properties:
+            orgNode:
+              description: The org node the run was created at.
+              type: object
+              properties:
+                data:
+                  oneOf:
+                    - type: "null"
+                    - type: object
+                      required:
+                        - type
+                        - id
+                      properties:
+                        type:
+                          const: org-nodes
+                        id:
+                          type: string
+            run:
+              description: The flow run.
+              type: object
+              properties:
+                data:
+                  oneOf:
+                    - type: "null"
+                    - type: object
+                      required:
+                        - type
+                        - id
+                      properties:
+                        type:
+                          const: flow-runs
+                        id:
+                          type: string
+            flow:
+              description: The flow.
+              type: object
+              properties:
+                data:
+                  oneOf:
+                    - type: "null"
+                    - type: object
+                      required:
+                        - type
+                        - id
+                      properties:
+                        type:
+                          const: flows
+                        id:
+                          type: string
+            actor:
+              description: The run's actor.
+              type: object
+              properties:
+                data:
+                  oneOf:
+                    - type: "null"
+                    - type: object
+                      required:
+                        - type
+                        - id
+                      properties:
+                        type:
+                          const: users
+                        id:
+                          type: string
+            review:
+              description: The approval request of a reviewed call (R27).
+              type: object
+              properties:
+                data:
+                  oneOf:
+                    - type: "null"
+                    - type: object
+                      required:
+                        - type
+                        - id
+                      properties:
+                        type:
+                          const: approval-requests
+                        id:
+                          type: string

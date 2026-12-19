@@ -861,3 +861,296 @@ async fn a_run_over_the_subject_quota_fails(pool: PgPoolOptions, connect: PgConn
     assert_eq!(row["status"], json!("FAILED"), "{row}");
     assert_eq!(row["errorCode"], json!("QUOTA_EXCEEDED"), "{row}");
 }
+
+/// R9: install consent, rather than the run owner's unrestricted access, decides the
+/// subject values supplied to the engine. The real installed principal's profile hides points.
+#[sqlx::test(migrations = false)]
+async fn module_calculation_reads_as_the_consented_principal(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use super::module_installs::{Fixture, Version};
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let fixture = Fixture::new(pool, connect, &[]).await;
+    let h = &fixture.h;
+    setup(h, 1).await;
+    let version = fixture
+        .stored(&Version {
+            id: "acc-calculator-consent",
+            version: "1.0.0",
+            files: vec![],
+            permissions: json!({"system": [], "objects": [{"collection": "people", "actions": ["read"]}],
+            "fields": [{"collection": "people", "field": "points", "visibility": "HIDDEN"}]}),
+        })
+        .await;
+    let (installed, _) = fixture.install(&version).await;
+    assert_eq!(fixture.settled(installed).await.status, "active");
+    let mut db = h.tdb.admin().await;
+    sqlx::query(
+        "UPDATE calculation_kind SET owner = 'module:acc-calculator-consent' WHERE tenant_id = $1 AND key = 'doubling'",
+    )
+    .bind(h.b.uuid())
+    .execute(&mut db)
+    .await
+    .unwrap();
+    let (status, body) = create_run(h, "module-consent", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let row = settled(h, &id, "CALCULATED").await;
+    assert_eq!(row["subjectsSucceeded"], 1, "{row}");
+    let stored: Value = sqlx::query_scalar("SELECT document FROM calculation_subject_input WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(stored["subject"]["title"], "p0");
+    assert!(stored["subject"].get("points").is_none(), "{stored}");
+    let (_, scores) = h.get(&api_path(&h.b, "scores"), &h.b, h.b.admin).await;
+    assert_eq!(scores["data"][0]["attributes"]["points"], 0, "{scores}");
+}
+
+/// R20: a retry without failed subjects is a no-op. It must not leave the completed
+/// run in CALCULATING with no queued jobs to move it forward.
+#[sqlx::test(migrations = false)]
+async fn retry_with_no_failed_subjects_preserves_the_completed_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 1).await;
+    let (status, body) = create_run(&h, "retry-no-op", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let before = settled(&h, &id, "CALCULATED").await;
+    let (status, response) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            &format!("{RUNS}/{id}/subject-retries"),
+            json!({"status": "FAILED"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{response}");
+    assert_eq!(run_row(&h, &id).await, before);
+}
+
+/// R19: the worker loses its job lease after committing the first result batch. A new real
+/// worker claims the expired job while the original is blocked in the second transaction.
+/// Once released, the original's completion rolls back and its replacement resumes safely.
+#[sqlx::test(migrations = false)]
+async fn a_reclaimed_chunk_keeps_committed_results_exactly_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(Fake));
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[("calc.chunk-size", "11"), ("calc.max-rows-per-commit", "10")],
+    )
+    .await;
+    setup(&h, 11).await;
+    let mut blocker = h.tdb.admin().await;
+    sqlx::query("SELECT pg_advisory_lock(10980619)")
+        .execute(&mut blocker)
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE FUNCTION block_second_calculation_subject() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN\n       IF NEW.ordinal = 11 AND NEW.status = 'SUCCEEDED' THEN PERFORM pg_advisory_xact_lock(10980619); END IF; RETURN NEW; END $$;\n       CREATE TRIGGER block_second_subject BEFORE UPDATE ON calculation_subject FOR EACH ROW EXECUTE FUNCTION block_second_calculation_subject()").execute(&mut blocker).await.unwrap();
+    let (status, body) = create_run(&h, "lease-recovery", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let run = crate::testing::parse_any(&id).unwrap();
+    let mut db = h.tdb.admin().await;
+    let lease: Uuid = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let lease: Option<Uuid> = sqlx::query_scalar("SELECT j.lease FROM job_queue j JOIN calculation_subject s ON s.tenant_id = j.tenant_id AND s.run_id::text = j.payload->>'run' WHERE j.tenant_id = $1 AND j.kind = 'core.calculation.chunk' AND s.run_id = $2 AND s.ordinal = 10 AND s.status = 'SUCCEEDED' AND j.lease IS NOT NULL")
+                .bind(h.b.uuid()).bind(run).fetch_optional(&mut db).await.unwrap();
+            if let Some(lease) = lease { break lease; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("first sub-batch committed before the second is released");
+    sqlx::query("UPDATE job_queue SET leased_until = now() - interval '1 second' WHERE tenant_id = $1 AND kind = 'core.calculation.chunk' AND payload->>'run' = $2")
+        .bind(h.b.uuid()).bind(run.to_string()).execute(&mut db).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let current: Option<Uuid> = sqlx::query_scalar("SELECT lease FROM job_queue WHERE tenant_id = $1 AND kind = 'core.calculation.chunk' AND payload->>'run' = $2 AND lease IS NOT NULL")
+                .bind(h.b.uuid()).bind(run.to_string()).fetch_optional(&mut db).await.unwrap();
+            if current.is_some_and(|current| current != lease) { break; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("a replacement worker reclaimed the expired job");
+    sqlx::query("SELECT pg_advisory_unlock(10980619)")
+        .execute(&mut blocker)
+        .await
+        .unwrap();
+    let result = settled(&h, &id, "CALCULATED").await;
+    assert_eq!(result["subjectsSucceeded"], 11, "{result}");
+    assert_eq!(result["chunksDone"], 1, "{result}");
+    assert_eq!(result["resultRecords"], 11, "{result}");
+    let (_, scores) = h.get(&api_path(&h.b, "scores"), &h.b, h.b.admin).await;
+    assert_eq!(scores["data"].as_array().unwrap().len(), 11, "{scores}");
+}
+
+struct RetryEngine(std::sync::atomic::AtomicBool);
+impl Engine for RetryEngine {
+    fn digest(&self) -> String {
+        Doubling.digest()
+    }
+    fn calculate<'a>(&'a self, input: &'a str, _: Duration) -> Pin<Box<dyn Future<Output = Verdict> + Send + 'a>> {
+        Box::pin(async move {
+            let doc: Value = serde_json::from_str(input).unwrap();
+            if doc["subject"]["points"] == 2 && !self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                return Verdict::Failed("temporary engine refusal".to_owned());
+            }
+            Verdict::Ok(json!({"outputs":{"score":[{"points":doc["subject"]["points"].as_i64().unwrap()*2}]}}))
+        })
+    }
+}
+struct RetryEngines(Arc<RetryEngine>);
+impl Engines for RetryEngines {
+    fn engine<'a>(
+        &'a self,
+        _: kn_db::TenantId,
+        _: &'a Value,
+        _: Option<&'a Value>,
+    ) -> Pin<Box<dyn Future<Output = Option<Arc<dyn Engine>>> + Send + 'a>> {
+        Box::pin(async { Some(self.0.clone() as Arc<dyn Engine>) })
+    }
+}
+
+/// R20: even after the live source changes, only the failed ordinal is calculated again,
+/// from the stored document and digest, and its succeeded peer keeps its original result.
+#[sqlx::test(migrations = false)]
+async fn retrying_failed_subjects_reuses_their_frozen_input(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let engine = Arc::new(RetryEngine(std::sync::atomic::AtomicBool::new(false)));
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(RetryEngines(engine.clone())));
+    let h = Harness::new(pool, connect).await;
+    setup(&h, 2).await;
+    let (status, body) = create_run(
+        &h,
+        "retry-stored",
+        json!({"failurePolicy":{"mode":"tolerate","count":1}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let row = settled(&h, &id, "CALCULATED").await;
+    assert_eq!(row["subjectsSucceeded"], 1, "{row}");
+    assert_eq!(row["subjectsFailed"], 1, "{row}");
+    let (_, people) = h
+        .get(&api_path(&h.b, "people?filter[points][eq]=2"), &h.b, h.b.admin)
+        .await;
+    let subject = people["data"][0]["id"].as_str().unwrap();
+    let (status, body) = h.patch(&h.b, h.b.admin, "people", subject, json!({"points": 99})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    engine.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (status, response) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            &format!("{RUNS}/{id}/subject-retries"),
+            json!({"status":"FAILED"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{response}");
+    let row = settled(&h, &id, "CALCULATED").await;
+    assert_eq!(row["subjectsSucceeded"], 2, "{row}");
+    assert_eq!(row["subjectsFailed"], 0, "{row}");
+    let (_, scores) = h.get(&api_path(&h.b, "scores?sort=points"), &h.b, h.b.admin).await;
+    let points: Vec<_> = scores["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["attributes"]["points"].as_i64().unwrap())
+        .collect();
+    assert_eq!(points, [2, 4]);
+    let mut db = h.tdb.admin().await;
+    let attempts: Vec<i32> =
+        sqlx::query_scalar("SELECT attempts FROM calculation_subject WHERE tenant_id = $1 ORDER BY ordinal")
+            .bind(h.b.uuid())
+            .fetch_all(&mut db)
+            .await
+            .unwrap();
+    assert_eq!(attempts, [1, 2]);
+}
+
+struct ActiveRetryEngine {
+    retry: std::sync::atomic::AtomicBool,
+    second_entered: tokio::sync::Notify,
+    second_release: tokio::sync::Notify,
+}
+impl Engine for ActiveRetryEngine {
+    fn digest(&self) -> String {
+        Doubling.digest()
+    }
+    fn calculate<'a>(&'a self, input: &'a str, _: Duration) -> Pin<Box<dyn Future<Output = Verdict> + Send + 'a>> {
+        Box::pin(async move {
+            let doc: Value = serde_json::from_str(input).unwrap();
+            let points = doc["subject"]["points"].as_i64().unwrap();
+            if !self.retry.load(std::sync::atomic::Ordering::SeqCst) {
+                if points == 1 {
+                    return Verdict::Failed("temporary failure".to_owned());
+                }
+                self.second_entered.notify_one();
+                self.second_release.notified().await;
+            }
+            Verdict::Ok(json!({"outputs":{"score":[{"points":points*2}]}}))
+        })
+    }
+}
+struct ActiveRetryEngines(Arc<ActiveRetryEngine>);
+impl Engines for ActiveRetryEngines {
+    fn engine<'a>(
+        &'a self,
+        _: kn_db::TenantId,
+        _: &'a Value,
+        _: Option<&'a Value>,
+    ) -> Pin<Box<dyn Future<Output = Option<Arc<dyn Engine>>> + Send + 'a>> {
+        Box::pin(async { Some(self.0.clone() as Arc<dyn Engine>) })
+    }
+}
+
+/// R20: a retry during CALCULATING supersedes the earlier chunk walk. Its in-flight chunk
+/// must not advance the new generation's counters or enqueue another copy of its successor.
+#[sqlx::test(migrations = false)]
+async fn a_retry_during_calculation_fences_the_old_chunk_generation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let engine = Arc::new(ActiveRetryEngine {
+        retry: Default::default(),
+        second_entered: Default::default(),
+        second_release: Default::default(),
+    });
+    *TEST_ENGINES.lock().unwrap() = Some(Arc::new(ActiveRetryEngines(engine.clone())));
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[
+            ("calc.chunk-size", "1"),
+            ("calc.max-parallel-chunks", "1"),
+            ("calc.subject-timeout-ms", "25000"),
+        ],
+    )
+    .await;
+    setup(&h, 2).await;
+    let (status, body) = create_run(
+        &h,
+        "active-retry",
+        json!({"failurePolicy":{"mode":"tolerate","count":1}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    tokio::time::timeout(Duration::from_secs(20), engine.second_entered.notified())
+        .await
+        .expect("second chunk reached engine");
+    let before = run_row(&h, &id).await;
+    assert_eq!(before["status"], "CALCULATING", "{before}");
+    assert_eq!(before["subjectsFailed"], 1, "{before}");
+    engine.retry.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (status, response) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            &format!("{RUNS}/{id}/subject-retries"),
+            json!({"status":"FAILED"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{response}");
+    engine.second_release.notify_one();
+    let after = settled(&h, &id, "CALCULATED").await;
+    assert_eq!(after["subjectsSucceeded"], 2, "{after}");
+    assert_eq!(after["subjectsFailed"], 0, "{after}");
+    assert_eq!(after["chunksDone"], 2, "{after}");
+    assert_eq!(after["resultRecords"], 2, "{after}");
+}

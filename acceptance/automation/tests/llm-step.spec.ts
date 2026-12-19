@@ -1,5 +1,6 @@
 /** P10.12 via the public flow and record APIs. Provider cases use compose/overlays/llm.yaml. */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { createHash } from 'node:crypto';
 
 import { admin, call, create, expectError, need, platformAdmin, resourceOf, resourcesOf, show, uniqueName } from '../support/api';
 import { snapshotTenantSetting, writeProtectedTenantSetting } from '../support/documents';
@@ -63,6 +64,42 @@ async function mcp(request: APIRequestContext, method: string, params?: Record<s
 }
 
 test.describe('P10.12 the LLM step', forSlice('p10/12'), () => {
+  test('R3 the documented protocol catalog lists both shapes and serves typed resources', async ({ request }) => {
+    const listed = await call(request, admin, 'GET', '/api/llm-protocols');
+    expect(listed.status, show(listed)).toBe(200);
+    const protocols = resourcesOf(listed);
+    expect(protocols.map((protocol) => protocol.attributes.key).sort()).toEqual(['chat-completions', 'messages']);
+    for (const protocol of protocols) {
+      expect(protocol.id).toMatch(/^llp_[0-9A-Za-z]{22}$/);
+      const shown = await call(request, admin, 'GET', `/api/llm-protocols/${protocol.id}`);
+      expect(shown.status, show(shown)).toBe(200);
+      expect(resourceOf(shown)).toEqual(protocol);
+      expect(protocol.attributes.request).toMatchObject({ type: 'object' });
+      expect(protocol.attributes.response).toMatchObject({ type: 'object' });
+    }
+    const write = await call(request, admin, 'DELETE', `/api/llm-protocols/${protocols[0].id}`);
+    expect([403, 405], show(write)).toContain(write.status);
+
+    const hash = createHash('sha256').update(uniqueName('llm-recording')).digest('hex');
+    const imported = await create(request, admin, '/api/llm-recordings', 'llm-recordings', {
+      requestHash: hash, protocol: 'messages', providerModel: 'acceptance', response: '{"answer":"imported"}',
+    });
+    expect(imported.status, show(imported)).toBe(201);
+    const recordingId = resourceOf(imported).id;
+    expect(recordingId).toMatch(/^lre_[0-9A-Za-z]{22}$/);
+    try {
+      const read = await call(request, admin, 'GET', `/api/llm-recordings/${recordingId}`);
+      expect(read.status, show(read)).toBe(200);
+      expect(resourceOf(read).attributes).toMatchObject({ requestHash: hash, source: 'IMPORTED', response: '{"answer":"imported"}' });
+      const listedRecordings = await call(request, admin, 'GET', `/api/llm-recordings?filter[requestHash][eq]=${hash}`);
+      expect(listedRecordings.status, show(listedRecordings)).toBe(200);
+      expect(resourcesOf(listedRecordings).map((recording) => recording.id)).toEqual([recordingId]);
+    } finally {
+      const removed = await call(request, admin, 'DELETE', `/api/llm-recordings/${recordingId}`);
+      expect(removed.status, show(removed)).toBe(204);
+    }
+  });
+
   test('the call log is read-only', async ({ request }) => {
     const list = await call(request, admin, 'GET', '/api/llm-calls');
     expect(list.status, show(list)).toBe(200);
@@ -78,15 +115,25 @@ test.describe('P10.12 the LLM step', forSlice('p10/12'), () => {
     expectError(result, 400, 'egressHostNotApproved');
   });
 
-  test('a published prompt version cannot be edited', async ({ request }) => {
-    const id = await publishedPrompt(request, uniqueName('acc-immutable').replace('_', '-'));
+  test('R4 R5 versions are allocated and a published prompt version cannot be edited or deleted', async ({ request }) => {
+    const name = uniqueName('acc-immutable').replace('_', '-');
+    const id = await publishedPrompt(request, name);
     const edit = await call(request, admin, 'PATCH', `/api/llm-prompts/${id}`, {
       data: { type: 'llm-prompts', id, attributes: { user: 'Changed' } },
     });
     expectError(edit, 400, 'immutable', '/data/attributes/user');
+    expect(id).toMatch(/^lpr_[0-9A-Za-z]{22}$/);
     const current = await call(request, admin, 'GET', `/api/llm-prompts/${id}`);
     expect(current.status, show(current)).toBe(200);
     expect(resourceOf(current).attributes).toMatchObject({ user: 'Answer [acc:{{tag}}]', version: 1, status: 'PUBLISHED' });
+    const draft = await create(request, admin, '/api/llm-prompts', 'llm-prompts', { name, user: 'A second version' });
+    expect(draft.status, show(draft)).toBe(201);
+    expect(resourceOf(draft).attributes).toMatchObject({ version: 2, status: 'DRAFT' });
+    const removed = await call(request, admin, 'DELETE', `/api/llm-prompts/${resourceOf(draft).id}`);
+    expect(removed.status, show(removed)).toBe(204);
+    const kept = await call(request, admin, 'DELETE', `/api/llm-prompts/${id}`);
+    expectError(kept, 409, 'IN_USE');
+
   });
 
   test('R10, R17, R30 and R38 both protocols make an HTTPS call, then replay without egress', async ({ request }) => {
@@ -125,6 +172,11 @@ test.describe('P10.12 the LLM step', forSlice('p10/12'), () => {
           pricing: { currency: 'USD', inputPerMillionTokens: '1.00', outputPerMillionTokens: '2.00' },
         });
         expect(model.status, show(model)).toBe(201);
+        const modelId = resourceOf(model).id;
+        expect(modelId).toMatch(/^lmo_[0-9A-Za-z]{22}$/);
+        const readModel = await call(request, admin, 'GET', `/api/llm-models/${modelId}`);
+        expect(readModel.status, show(readModel)).toBe(200);
+        expect(resourceOf(readModel).attributes).toMatchObject({ name: tag, protocol, credential: prefix });
         const flow = await createFlow(request, admin, {
           name: tag, displayName: tag, trigger: { type: 'manual', config: {} }, active: true,
           definition: { startAt: 'Call', states: { Call: {
@@ -159,8 +211,12 @@ test.describe('P10.12 the LLM step', forSlice('p10/12'), () => {
       const calls = await call(request, admin, 'GET', `/api/llm-calls?filter[status][eq]=REPLAYED&filter[promptName][eq]=${prefix}`);
       expect(calls.status, show(calls)).toBe(200);
       expect(resourcesOf(calls)).toHaveLength(2);
-      for (const call of resourcesOf(calls)) {
-        expect(call.attributes).toMatchObject({ status: 'REPLAYED', replayed: true, cost: '0.000000' });
+      for (const logged of resourcesOf(calls)) {
+        expect(logged.id).toMatch(/^lca_[0-9A-Za-z]{22}$/);
+        expect(logged.attributes).toMatchObject({ status: 'REPLAYED', replayed: true, cost: '0.000000' });
+        const read = await call(request, admin, 'GET', `/api/llm-calls/${logged.id}`);
+        expect(read.status, show(read)).toBe(200);
+        expect(resourceOf(read)).toEqual(logged);
       }
       // A missing recording is a refusal even when the task explicitly asks to go live.
       const missTag = `${prefix}-miss`;

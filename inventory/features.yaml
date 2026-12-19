@@ -9097,6 +9097,10 @@
     - "kn-core:authz_it::calculations::cancellation_discards_in_flight_results_and_an_expired_plan_stays_expired"
     - "kn-core:authz_it::calculations::calculation_chunks_refill_the_bounded_queue"
     - "kn-core:authz_it::calculations::a_calculation_backlog_does_not_starve_another_tenants_flow"
+    - "kn-core:authz_it::calculations::module_calculation_reads_as_the_consented_principal"
+    - "kn-core:authz_it::calculations::a_reclaimed_chunk_keeps_committed_results_exactly_once"
+    - "kn-core:authz_it::calculations::retrying_failed_subjects_reuses_their_frozen_input"
+    - "kn-core:authz_it::calculations::a_retry_during_calculation_fences_the_old_chunk_generation"
     - "kn-core:authz_it::calculations::an_output_collection_refuses_every_writer_but_a_run"
     - "kn-core:authz_it::module_installs::wasm::a_wasm_calculator_of_an_installed_module_computes_a_run"
   notes: "Built: run engine, routes, VERIFY, purge, retention, quota, tenant stages and the durable flow wait, WASM and pure-action engines, bounded chunk refilling, tenant-wide admission, queue expiry, cancellation and cross-tenant worker fairness. See spec section 9 for remaining coverage."
@@ -10084,6 +10088,8 @@
     - "kn-core:records_it::analytics::tombstone_is_written_in_the_delete_transaction"
     - "kn-core:records_it::analytics::large_table_index_is_built_by_the_job_and_declaration_is_applying"
     - "kn-core:records_it::analytics::apply_names_only_its_tenant"
+    - "kn-core:records_it::analytics::reclassifying_a_published_field_nulls_the_live_view"
+    - "kn-core:authz_it::analytics_publishing_a_pii_column_requires_field_read"
     - "kn-core:records_it::analytics::maintain_dry_runs_the_prune_until_armed"
     - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
     - "kn-dev:acceptance/ui/tests/admin/analytics-schemas.spec.ts"
@@ -10112,6 +10118,7 @@
     - "kn-db:tests::analytics::analytics_role_must_have_the_exact_flags"
     - "kn-db:tests::analytics::member_login_must_not_bypass_rls"
     - "kn-db:tests::analytics::published_views_are_read_only_and_tenant_scoped"
+    - "kn-dev:acceptance/automation/tests/analytics-extract.spec.ts"
     - "kn-dev:acceptance/api/tests/analytics-schemas.spec.ts"
   notes: |
     Built: the role contract and provisioning, the grants route, its expiry job and live HTTP coverage for creating, listing and revoking a grant. The external-tenant UNMANAGED test remains open.

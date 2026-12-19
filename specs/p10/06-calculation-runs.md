@@ -292,7 +292,20 @@ Built, in `feature/p10-all`:
 
 Deferred, with the reason:
 
-- Inputs still use the run owner's grants. The install service principal's grants remain open.
+- Module-owned kinds resolve subjects under the run owner (R7) and assemble the frozen input under
+  the enabled install’s consented service principal (R9). Core-owned test kinds use the owner.
+  The configuration snapshot and result attribution remain the owner’s.
 - **Native calculators and native pure actions**. WASM engine versions can be reopened after upgrade.
 - **Wasm artifacts:** the probe guests and the vendored stub are unchanged; no guest or WIT file changed, so none was rebuilt.
-- The remaining DB tests of the test map (chunk failure windows), the remaining cases in `calculation-runs.spec.ts`, and the tests of the flow tools. The open questions of section 5 keep their recommendations.
+- Further cases in `calculation-runs.spec.ts` and the original test map remain open. The open questions of section 5 keep their recommendations.
+
+
+### Follow-up in #1106
+
+R9 uses the install principal’s profile for subject and named input values, with the run’s
+node-bound transaction. The named inputs also honor sparse `fields`. R16 resumes from the
+persisted subject identities, saves contiguous ordinals and serializes each planning batch
+against the run row. R19 and R20 have live worker tests for reclaiming a lease after a committed
+sub-batch, retrying from frozen input after the live subject changes, and a no-op retry.
+A restarted chunk walk increments a durable generation on the run. Existing queued jobs use
+generation zero. Stale jobs cannot settle results, increment counters or fail the new walk.

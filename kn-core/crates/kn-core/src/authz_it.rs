@@ -3423,3 +3423,71 @@ mod webhooks;
 async fn email_domains_are_root_only(pool: PgPoolOptions, connect: PgConnectOptions) {
     email_domains::email_domains_are_root_only(pool, connect).await;
 }
+
+/// P10/17 R42: a declaration author needs field read access even when both PII policy switches
+/// permit the column. The same author can publish a null-redacted column.
+#[sqlx::test(migrations = false)]
+async fn analytics_publishing_a_pii_column_requires_field_read(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[("analytics.enabled", "true"), ("analytics.pii.allowed", "true")],
+    )
+    .await;
+    let admin = h.b.admin;
+    let (status, body) = h.call(Method::POST, &definitions_path(&h.b, None), &h.b, Some(admin), Some(definition(
+        "extract-people", json!([{"name":"title","type":"STRING"}, {"name":"privateName","type":"STRING","classification":"pii"}])))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .post(&h.b, admin, "profiles", json!({"name":"Analytics Author"}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    for permission in ["API_ACCESS", "MANAGE_ANALYTICS", "VIEW_ANALYTICS"] {
+        let (status, body) = h
+            .post(
+                &h.b,
+                admin,
+                "profile-system-permissions",
+                json!({"profileId":profile,"permissionName":permission}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let collection = h.collection_id(&h.b, "extract-people").await;
+    let (status, body) = h
+        .post(
+            &h.b,
+            admin,
+            "profile-object-permissions",
+            json!({"profileId":profile,"collectionId":collection,"canRead":true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .get(&api_path(&h.b, "fields?filter[name][eq]=privateName"), &h.b, admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let field = body["data"][0]["id"].as_str().unwrap();
+    let (status, body) = h
+        .post(
+            &h.b,
+            admin,
+            "profile-field-permissions",
+            json!({"profileId":profile,"fieldId":field,"visibility":"HIDDEN"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let author = h.user(&h.b, "analytics-author@example.test", "Analytics Author").await;
+    let mut declaration = json!({"name":"extraction","version":1,"policy":{"pii":"allow"},"views":[{"name":"people","collection":"extract-people","description":"People","columns":[{"field":"privateName","name":"private_name","description":"Private name"}]}]});
+    let (status, body) = h.post(&h.b, author, "analytics-schemas", declaration.clone()).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "columnNotReadable"),
+        "{body}"
+    );
+    assert_eq!(body["errors"][0]["meta"]["column"], "private_name", "{body}");
+    declaration["views"][0]["columns"][0]["redaction"] = json!("null");
+    let (status, body) = h.post(&h.b, author, "analytics-schemas", declaration).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}

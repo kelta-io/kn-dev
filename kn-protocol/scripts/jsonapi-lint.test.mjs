@@ -4,6 +4,8 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { parse } from 'yaml'
 import { AGENT_OUT, OUT, TREE_OUT, agentProblems, classifyParameter, lintDocument, lintRealtime, lintRepo, outputs, staleOutputs, treeProblems, treeState } from './jsonapi-lint.mjs'
 
 const FILE = 'openapi/core/lint-test.yaml'
@@ -12,7 +14,7 @@ const json = (schema) => ({ content: { 'application/vnd.api+json': { schema } } 
 const error = { description: 'Error', ...json({ $ref: `${DOC}/errorDocument` }) }
 
 /** A conforming create; `change` edits a deep copy. */
-function document(change = () => {}) {
+function document(change = () => {}, file = FILE) {
   const doc = {
     openapi: '3.1.0',
     info: { title: 'test', version: '1.0.0' },
@@ -68,7 +70,7 @@ function document(change = () => {}) {
     },
   }
   change(doc)
-  return lintDocument({ file: FILE, doc })
+  return lintDocument({ file, doc })
 }
 
 const rules = (result) => result.failures.map((f) => /\[([a-z-]+)\]/.exec(f)?.[1])
@@ -438,3 +440,41 @@ test('jsonapi-lint › the tree operations carry owner, base, tenant and pattern
   const files = outputs(lintRepo())
   assert.deepEqual(staleOutputs(lintRepo(), (p) => (p === TREE_OUT ? '{}' : files.get(p))), ['generated/tree-operations.json'])
 })
+
+test('documented record collections validate their concrete agent gate without adding router operations', () => {
+  const file = 'openapi/collections/widgets.yaml';
+  const projected = (collection) => document((doc) => {
+    delete doc.paths['/api/widgets'].post;
+    delete doc.paths['/api/widgets/{id}'];
+    doc.paths['/api/widgets'].get['x-kn-agent'] = { expose: 'records', tier: 'read', gate: { collection, action: 'read' } };
+  }, file);
+  const checked = projected('widgets');
+  assert.deepEqual(checked.failures, []);
+  assert.deepEqual(checked.operations, []);
+  assert.deepEqual(checked.agentOperations, []);
+  assert.deepEqual(checked.treeOperations, []);
+  assert.match(projected('other').failures.join(), /gate must name the documented collection/);
+});
+
+
+test('LLM collection documents match the seeded resource and agent policies', () => {
+  for (const name of ['llm-models', 'llm-prompts', 'llm-calls', 'llm-recordings', 'llm-protocols']) {
+    const metadata = JSON.parse(readFileSync(`../kn-core/metadata/system/collections/${name}.json`, 'utf8'));
+    const doc = parse(readFileSync(`openapi/collections/${name}.yaml`, 'utf8'));
+    const list = doc.paths[`/api/${name}`];
+    const item = doc.paths[`/api/${name}/{id}`];
+    assert.equal(doc.components.schemas.Resource.properties.type.const, name);
+    assert.equal(item.parameters[0].schema['x-kn-id-prefix'], metadata.idPrefix);
+    for (const operation of [list.get, item.get]) assert.equal(operation['x-kn-agent'].gate.collection, name);
+    if (metadata.readOnly) {
+      assert.equal(list.post, undefined);
+      assert.equal(item.patch, undefined);
+      assert.equal(item.delete, undefined);
+    } else {
+      assert.ok(list.post && item.patch && item.delete);
+      for (const operation of [list.post, item.patch, item.delete]) {
+        assert.equal(metadata.agent.write, operation['x-kn-agent'].tier ?? operation['x-kn-agent'].expose);
+      }
+    }
+  }
+});
