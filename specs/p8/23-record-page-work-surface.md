@@ -30,7 +30,7 @@ what the code says about each:
 | O4 | A curated review page says "Coverage review needed: approved time off overlaps this shift", and offers no way to resolve it. Its **Publish** button also shows on a shift already Published. | Views can run flows and module actions (`kn.button` → `invoke`, p8/19) but a button's visibility is a node rule (p2/29), not a per-record action list, so the default page cannot offer one and a button cannot hide itself by the record's status without a bespoke view. | Worth fixing by data, not by this tenant's view. |
 | O5 | Activity reads "Some activity could not be loaded." | The timeline's `email-messages` source sends `filter[record]=abi_…`. kn-notify's admission accepts only a UUID there (`email_log.rs:138`, `Uuid::parse_str`), so it answers `400`. p2/30 still says record ids are UUIDv7. | A bug: stale after prefixed ids. |
 | O6 | The same source needs `VIEW_EMAIL_LOG` and `x-kn-tree: root-only`. A member without it very likely gets `403` and the same red banner on every record. | `email-messages.yaml`; p2/30 C11 makes fetch failures show. | Unverified: I walked as an admin. |
-| O7 | Home is blank. | Not traced: the home route drew an empty page. | A gap; follow-on slice A (§9). |
+| O7 | Home is blank. | Deliberate today: `AppHome` draws nothing (p1/11 R28) and an acceptance test asserts it; p8/27 replaces it. | A gap; slice p8/27. |
 | O8 | The list is strong: saved list views, publish, group by, density, modes, filters, column chooser. It has no row selection column, so no bulk action. | `record-list` descriptor, observed. | Mostly fine; follow-on slice C. |
 
 I corrected three of my own earlier claims in the walkthrough: views already run flows with
