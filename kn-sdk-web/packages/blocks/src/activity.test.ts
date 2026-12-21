@@ -1,7 +1,8 @@
+import { existsSync } from 'node:fs';
 import type { JsonApiResource } from '@kn/sdk';
 import { createTranslate, type Messages } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
-import { gates } from '../../../scripts/activity-gates.ts';
+import { gates, SURFACE } from '../../../scripts/activity-gates.ts';
 import {
   type ActivityEntry,
   type ActivitySource,
@@ -218,9 +219,13 @@ describe('stampEntries', () => {
 });
 
 describe('activity source gates (kn-dev spec p8/23 R23)', () => {
-  it("are the contract's: activity-gates.json is generated from agent-surface.json", () => {
-    expect(generated).toEqual(gates());
-  });
+  // The generated surface is kn-protocol's, so only kn-dev can check the file; the mirror ships it as is.
+  it.skipIf(!existsSync(SURFACE))(
+    "are the contract's: activity-gates.json is generated from agent-surface.json",
+    () => {
+      expect(generated).toEqual(gates());
+    },
+  );
 
   it("a source is asked only by a caller holding its operation's system permission", () => {
     expect(sourceGate(mail)).toBe('VIEW_EMAIL_LOG');

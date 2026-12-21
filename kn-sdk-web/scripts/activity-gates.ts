@@ -13,6 +13,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+/** The contract's generated surface; absent in the exported SDK mirror, which has no kn-protocol tree. */
+export const SURFACE = join(root, 'kn-protocol', 'generated', 'agent-surface.json');
 const OUT = join(root, 'kn-sdk-web', 'packages', 'blocks', 'src', 'activity-gates.json');
 
 interface Operation {
@@ -27,7 +29,7 @@ export function shape(path: string): string {
 }
 
 export function gates(): Record<string, string> {
-  const surface = JSON.parse(readFileSync(join(root, 'kn-protocol', 'generated', 'agent-surface.json'), 'utf8')) as {
+  const surface = JSON.parse(readFileSync(SURFACE, 'utf8')) as {
     readonly operations: readonly Operation[];
   };
   const out: Record<string, string> = {};

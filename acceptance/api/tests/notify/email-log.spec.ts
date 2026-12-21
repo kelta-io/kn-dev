@@ -15,9 +15,9 @@ test.describe('P8.23 email log record filter', forSlice('p8/23'), () => {
       const type = filter === 'filter[record]' ? '&filter[recordType]=accounts' : '';
       const wire = await call(request, tenantA, 'GET', `/api/notify/email-messages?${filter}=${WIRE}${type}`);
       expect(wire.status, JSON.stringify(wire.body)).not.toBe(400);
-      const bare = await call(request, tenantA, 'GET', `/api/notify/email-messages?${filter}=0197a4c8-1111-7000-8000-000000000001${type}`);
+      const bare = await call(request, tenantA, 'GET', `/api/notify/email-messages?${filter}=0197a4c8-1111-7000-8000-000000000001${type}`); // internal: kn-notify still stores bare UUIDs (p10/09 status)
       expect(bare.status, JSON.stringify(bare.body)).not.toBe(400);
-      for (const bad of ['not-an-id', 'abi_short', '00000000-0000-0000-0000-000000000000']) {
+      for (const bad of ['not-an-id', 'abi_short', '00000000-0000-0000-0000-000000000000']) { // internal: the nil UUID is refused
         const refused = await call(request, tenantA, 'GET', `/api/notify/email-messages?${filter}=${bad}${type}`);
         expect(refused.status, bad).toBe(400);
       }
