@@ -8,7 +8,7 @@ export const recordDetailDescriptor: ComponentDescriptor = {
     "One record's fields with inline edit, Edit and Delete, and the record actions a route offers. Its own h1 is the record's display value.",
   category: 'data',
   icon: 'file',
-  version: '1.5.0',
+  version: '1.6.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -115,6 +115,11 @@ export const recordDetailDescriptor: ComponentDescriptor = {
     {
       name: 'body',
       description: "Replaces the field list and related lists. Its blocks read this block's record.",
+      multiple: true,
+    },
+    {
+      name: 'footer',
+      description: 'Drawn in the main column below the sections and tabs.',
       multiple: true,
     },
     {

@@ -318,6 +318,24 @@ components:
         type: { const: attachments }
         id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type, description: A UUIDv7. }
         attributes: { $ref: '#/components/schemas/attachmentAttributes' }
+        relationships:
+          type: object
+          required: [createdByUser]
+          additionalProperties: false
+          description: 'Kn-dev spec p8/25 R22: present only when a user attached the file.'
+          properties:
+            createdByUser:
+              type: object
+              required: [data]
+              additionalProperties: false
+              properties:
+                data:
+                  type: object
+                  required: [type, id]
+                  additionalProperties: false
+                  properties:
+                    type: { const: users }
+                    id: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type }
         links:
           type: object
           required: [self]
@@ -383,6 +401,7 @@ components:
                         contentType: { const: null }
                         storedAt: { const: null }
                 links: { $ref: '#/components/schemas/attachment/properties/links' }
+                relationships: { $ref: '#/components/schemas/attachment/properties/relationships' }
                 meta:
                   type: object
                   required: [upload]

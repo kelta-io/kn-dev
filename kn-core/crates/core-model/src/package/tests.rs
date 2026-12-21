@@ -460,8 +460,8 @@ fn unknown_permission_name_is_refused() {
     assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
     assert_eq!(
         known.len(),
-        44,
-        "core's catalog: 38 grantable entries (spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; spec p10/13 R43: VIEW_NOTIFICATION_LOG; spec p10/16 R42: MANAGE_CONNECTORS, CALL_CONNECTORS, VIEW_CONNECTOR_LOG; spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
+        45,
+        "core's catalog: 39 grantable entries (spec p8/25 R11: MANAGE_RECORD_ENTRIES; spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; spec p10/13 R43: VIEW_NOTIFICATION_LOG; spec p10/16 R42: MANAGE_CONNECTORS, CALL_CONNECTORS, VIEW_CONNECTOR_LOG; spec p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; \
          p9/11 R25: VIEW_NODE_USAGE; p9/12 R22: OFFBOARD_ORG_NODES; p2/47 R9: OVERRIDE_SEAL; p10/03 R13: MANAGE_FX_RATES; p10/20 R20: MANAGE_CALENDARS; p10/07 R3: MANAGE_SNAPSHOTS; p10/06 R22: RUN_CALCULATIONS; p10/19 R21: VIEW_AUDIT, WRITE_AUDIT; p10/17 R26: VIEW_ANALYTICS and MANAGE_ANALYTICS; p10/12 R2: MANAGE_LLM_MODELS) and MANAGE_TENANTS"
     );
 }
@@ -530,6 +530,7 @@ fn no_ordinary_profile_holds_a_setup_grade_permission() {
         "GENERATE_DOCUMENTS",
         "MANAGE_FX_RATES",
         "MANAGE_LISTVIEWS",
+        "MANAGE_RECORD_ENTRIES",
         "VIEW_CONNECTOR_LOG",
         "VIEW_CREDENTIALS",
         "VIEW_NOTIFICATION_LOG",
@@ -540,7 +541,7 @@ fn no_ordinary_profile_holds_a_setup_grade_permission() {
     assert_eq!(
         grade,
         &known - &ordinary,
-        "every catalog entry but the eight is setup-grade"
+        "every catalog entry but the ordinary ones is setup-grade"
     );
     assert!(crate::registry::no_ordinary_profile_holds_a_setup_grade_permission(&core).is_empty());
 
@@ -912,9 +913,14 @@ fn activity_sources_rows_load() {
             "approval-submissions",
             "approval-decisions",
             "approval-endings",
-            "flow-runs"
+            "flow-runs",
+            // Kn-dev spec p8/25 R21: the record's notes and tasks.
+            "record-entries"
         ]
     );
+    let entries = rows.iter().find(|row| row["name"] == "record-entries").unwrap();
+    assert_eq!(entries["kind"], "notes");
+    assert_eq!(entries["path"], "/api/record-entries");
     let row = |name: &str| rows.iter().find(|row| row["name"] == name).unwrap().clone();
     let pair = json!({"filter[collection][eq]": "{collection}", "filter[record][eq]": "{id}"});
     for (name, path, time, actor, title, variant, detail) in [

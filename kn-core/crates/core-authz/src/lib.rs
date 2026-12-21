@@ -68,6 +68,7 @@ pub mod portability;
 pub mod principal;
 pub mod profiles;
 pub mod read_scope;
+pub mod record_entries;
 pub mod records;
 pub mod routes;
 pub mod run_as;

@@ -56,6 +56,7 @@ import { RecordInputNode } from '../RecordInput.tsx';
 import { RecordListNode } from '../RecordList.tsx';
 import { RecordSectionNode } from '../RecordSection.tsx';
 import { RelatedListNode } from '../RelatedList.tsx';
+import { RecordComposerNode } from '../record-composer/RecordComposer.tsx';
 import { ScanInputNode } from '../scan/ScanInput.tsx';
 import { SliderInputNode } from '../slider/SliderInput.tsx';
 import { SplitViewNode } from '../split-view/SplitView.tsx';
@@ -278,6 +279,7 @@ const IMPLEMENTATIONS: Readonly<
   'kn.alert': { Component: AlertNode as never },
   'kn.stage-path': { Component: StagePathNode as never },
   'kn.timeline': { Component: TimelineNode as never },
+  'kn.record-composer': { Component: RecordComposerNode as never },
   'kn.org-node-usage': { Component: OrgNodeUsageNode as never },
   'kn.progress': { Component: ProgressNode as never },
   'kn.tree': {

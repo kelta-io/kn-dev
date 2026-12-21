@@ -103,6 +103,8 @@ export interface RecordDetailProps {
   readonly tabs?: ReactNode;
   /** A column beside the body, shown only when something in it shows. */
   readonly rail?: ReactNode;
+  /** Drawn in the main column below the sections and tabs (kn-dev spec p8/25 R25). */
+  readonly footer?: ReactNode;
 }
 
 /**
@@ -127,6 +129,7 @@ export function RecordDetail({
   body,
   tabs,
   rail,
+  footer,
 }: RecordDetailProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
@@ -160,6 +163,7 @@ export function RecordDetail({
       body={body}
       tabs={tabs}
       rail={rail}
+      footer={footer}
       schema={schema.data}
       record={record.data.record}
       includePaths={include}
@@ -227,7 +231,7 @@ function versionParam(raw: string | null | undefined): number | null {
   return Number.isInteger(version) && version > 0 ? version : null;
 }
 
-interface BodyProps extends Pick<RecordDetailProps, 'header' | 'body' | 'tabs' | 'rail'> {
+interface BodyProps extends Pick<RecordDetailProps, 'header' | 'body' | 'tabs' | 'rail' | 'footer'> {
   readonly collection: string;
   readonly routes: Partial<RouteNames>;
   readonly actions: readonly string[];
@@ -247,6 +251,7 @@ function RecordDetailBody({
   body,
   tabs,
   rail,
+  footer,
   schema,
   record,
   included,
@@ -437,6 +442,7 @@ function RecordDetailBody({
               shown={rail !== undefined || (slotRail !== undefined && slotRail !== null)}
             >
               {content}
+              {footer}
               {!schema.systemCollection && (
                 <details
                   className="mt-4 rounded-lg border border-border p-4"
@@ -1045,6 +1051,7 @@ export function RecordDetailNode({
             <div className={cn('grid gap-4', railShown && 'min-[960px]:grid-cols-[minmax(0,1fr)_20rem]')}>
               <div className="flex min-w-0 flex-col gap-4">
                 {content}
+                {slots.footer}
                 {model.systemCollection === false && model.activityPlaced !== true && record !== undefined ? (
                   <details
                     className="mt-4 rounded-lg border border-border p-4"

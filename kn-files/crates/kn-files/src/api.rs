@@ -8,7 +8,7 @@ use crate::attachments::{Attachment, Creator};
 use crate::ops::{Caller, CreateInput, Files, FilesError, MAX_PAGE};
 use http::{Method, StatusCode};
 use jiff::Timestamp;
-use kn_jsonapi::{Document, ErrorMeta, ErrorObject, Resource, Source};
+use kn_jsonapi::{Document, ErrorMeta, ErrorObject, Identifier, Relationship, Resource, Source};
 use kn_module::routes::{RouteAnswer, RouteCall};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -353,13 +353,31 @@ pub fn attributes(row: &Attachment) -> Map<String, Value> {
     map
 }
 
+/// The relationship that names the user who attached a file.
+const CREATED_BY_USER: &str = "createdByUser";
+
+/// Who attached it, when a user did (kn-dev spec p8/25 R22): the timeline's actor.
+fn creator_user(row: &Attachment) -> Option<Relationship> {
+    match row.created_by {
+        Creator::User(id) => Some(Relationship::to_one(Some(Identifier::new(
+            "users",
+            crate::wire::wire(crate::wire::USER, id),
+        )))),
+        Creator::Module(_) => None,
+    }
+}
+
 fn resource(row: &Attachment, base: &str) -> Resource {
     let base = base.trim_end_matches('/');
     let id = crate::wire::wire(crate::wire::ATTACHMENT, row.id);
     let base = base.strip_suffix(&format!("/{id}")).unwrap_or(base);
-    Resource::new(TYPE, id.clone())
+    let resource = Resource::new(TYPE, id.clone())
         .attributes(attributes(row))
-        .self_link(format!("{base}/{id}"))
+        .self_link(format!("{base}/{id}"));
+    match creator_user(row) {
+        Some(user) => resource.relationship(CREATED_BY_USER, user),
+        None => resource,
+    }
 }
 
 fn rendered(rendered: kn_jsonapi::Rendered) -> RouteAnswer {
@@ -607,6 +625,40 @@ mod tests {
             let value: Value = serde_json::from_slice(&answer.body).unwrap();
             assert_eq!(value["errors"][0]["source"]["pointer"], pointer, "{body}");
         }
+    }
+
+    /// Kn-dev spec p8/25 R22: a file a user attached names them; a module's does not.
+    #[test]
+    fn a_users_file_names_who_attached_it() {
+        let id = Uuid::now_v7();
+        let mut row = Attachment {
+            id: Uuid::now_v7(),
+            tenant: Uuid::now_v7(),
+            collection: "orders".into(),
+            record: "r".into(),
+            name: "a.pdf".into(),
+            size: 3,
+            declared_type: "application/pdf".into(),
+            sha256: String::new(),
+            content_type: None,
+            status: crate::attachments::Status::Stored,
+            created_by: Creator::User(id),
+            created_at: Timestamp::UNIX_EPOCH,
+            stored_at: None,
+            etag: None,
+        };
+        let built = resource(&row, "/acme/modules/kn-files/attachments")
+            .build()
+            .unwrap();
+        assert_eq!(
+            built["relationships"]["createdByUser"]["data"],
+            json!({"type": "users", "id": crate::wire::wire(crate::wire::USER, id)})
+        );
+        row.created_by = Creator::Module(id);
+        let built = resource(&row, "/acme/modules/kn-files/attachments")
+            .build()
+            .unwrap();
+        assert_eq!(built.get("relationships"), None);
     }
 
     /// Kn-dev spec p8/05 C9: a delegated call (signed `caller.via`) is admitted on `GET` only;

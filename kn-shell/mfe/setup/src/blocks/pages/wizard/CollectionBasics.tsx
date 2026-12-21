@@ -6,7 +6,7 @@ import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { Checkbox, ErrorMessage, Field, Input, Label, Textarea, useT } from '@kn/ui';
 import type { ReactNode } from 'react';
 import { useStepValidity, useWizard } from './context.tsx';
-import { type Basics, checkBasics, deriveName } from './steps.ts';
+import { type Basics, COMPOSER_TYPES, type ComposerType, checkBasics, deriveName } from './steps.ts';
 
 export function CollectionBasics({ nodeId }: ViewComponentProps): ReactNode {
   const t = useT();
@@ -18,10 +18,11 @@ export function CollectionBasics({ nodeId }: ViewComponentProps): ReactNode {
     return null;
   }
   const { basics, errors, touched } = draft;
-  const basicsError = (key: 'displayName' | 'name' | 'description' | 'active'): string | undefined => {
+  const basicsError = (key: 'displayName' | 'name' | 'description' | 'active' | 'composer'): string | undefined => {
     const own = key === 'displayName' || key === 'name' ? problems[key] : undefined;
     return errors.basics[key] ?? (touched && own !== undefined ? t(own) : undefined);
   };
+  const composer = basics.composer ?? COMPOSER_TYPES;
   const edit = (change: Partial<Basics>, key: keyof Basics): void =>
     wizard.update((current) => {
       const next = { ...current.basics, ...change };
@@ -99,6 +100,34 @@ export function CollectionBasics({ nodeId }: ViewComponentProps): ReactNode {
           />
           <Label htmlFor="wizard-active">{t('core.wizard.active')}</Label>
         </div>
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+          <legend className="font-medium text-sm">{t('core.wizard.composer')}</legend>
+          {COMPOSER_TYPES.map((type: ComposerType) => (
+            <div key={type} className="flex items-center gap-2">
+              <Checkbox
+                id={`wizard-composer-${type}`}
+                testId={`wizard-composer-${type}-checkbox`}
+                checked={composer.includes(type)}
+                onCheckedChange={(checked) =>
+                  edit(
+                    {
+                      composer: COMPOSER_TYPES.filter((each) =>
+                        each === type ? checked === true : composer.includes(each),
+                      ),
+                    },
+                    'composer',
+                  )
+                }
+              />
+              <Label htmlFor={`wizard-composer-${type}`}>{t(`core.wizard.composer.${type}`)}</Label>
+            </div>
+          ))}
+          {basicsError('composer') === undefined ? null : (
+            <p role="alert" className="m-0 text-danger text-sm">
+              {basicsError('composer')}
+            </p>
+          )}
+        </fieldset>
       </div>
     </div>
   );

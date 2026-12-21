@@ -1,0 +1,21 @@
+{
+  "description": "The record activity's merge (spec p2/30 → Activity sources, kn-dev spec p8/25 R20): newest first, equal times by the source's order, and only entries at or after the low-water mark, the newest last entry among sources with more pages. `holder` is the source to read on. `time` is a minute of 2026-01-01T00; null is no time.",
+  "cases": [
+    {"name": "newest first, equal times by order",
+     "sources": [{"name": "b", "order": 20, "more": false, "minutes": [5, 1]},
+                 {"name": "a", "order": 10, "more": false, "minutes": [5, 3]}],
+     "expect": {"entries": [["a", 5], ["b", 5], ["a", 3], ["b", 1]], "holder": null}},
+    {"name": "holds back what a later page could reorder",
+     "sources": [{"name": "a", "order": 10, "more": true, "minutes": [9, 6]},
+                 {"name": "b", "order": 20, "more": false, "minutes": [8, 2]}],
+     "expect": {"entries": [["a", 9], ["b", 8], ["a", 6]], "holder": "a"}},
+    {"name": "the newest last entry among sources with more is the mark",
+     "sources": [{"name": "a", "order": 10, "more": true, "minutes": [9, 4]},
+                 {"name": "b", "order": 20, "more": true, "minutes": [8, 6]}],
+     "expect": {"entries": [["a", 9], ["b", 8], ["b", 6]], "holder": "b"}},
+    {"name": "an entry with no time is left out and sets no mark",
+     "sources": [{"name": "a", "order": 10, "more": true, "minutes": [null]},
+                 {"name": "b", "order": 20, "more": false, "minutes": [5]}],
+     "expect": {"entries": [["b", 5]], "holder": null}}
+  ]
+}

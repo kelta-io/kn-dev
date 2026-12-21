@@ -452,6 +452,15 @@ pub fn linkage(
     let mut out = Map::new();
     for (field, target) in relationships {
         let pointer = format!("/relationships/{}", escape(field));
+        // A reference whose type the record names (kn-dev spec p8/25 R16) is given whole.
+        if let Some(object) = target.as_object()
+            && object.len() == 2
+            && object.get("type").is_some_and(Value::is_string)
+            && object.get("id").is_some_and(Value::is_string)
+        {
+            out.insert(field.clone(), json!({"data": target}));
+            continue;
+        }
         let Some(target_type) = definition.and_then(|c| c.relationship_type(field)) else {
             return Err(invalid(
                 &pointer,

@@ -595,6 +595,14 @@ fn collections_collection() -> CollectionSpec {
                         "The fields the default record page's header shows after the title and the stage badge, in \
                          order: at most 6 active fields of the collection that are not of a long type.",
                     ),
+                // Kn-dev spec p8/25 R9.
+                field("composer", "JSON")
+                    .default_value(json!([]))
+                    .schema(crate::protocol::COMPOSER_SCHEMA_ID)
+                    .describe(
+                        "What the collection's records take from the composer: `note`, `task` and `file`, each at \
+                         most once. An entry of a type that is not listed is refused; existing entries stay readable.",
+                    ),
                 field("ownerField", "STRING").max(100).access().describe(
                     "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
                      not owned.",

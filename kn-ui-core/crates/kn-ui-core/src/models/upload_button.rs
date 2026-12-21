@@ -119,7 +119,7 @@ fn failure(key: Option<&str>, text: Option<String>) -> Value {
 
 fn fail(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str, key: &str) {
     let failed = failure(Some(key), env.message(key, &Map::new()));
-    controller.set_local(io, node, "failure", failed);
+    controller.set_local(io, node, "uploadFailure", failed);
     controller.set_local(io, node, "busy", Value::Bool(false));
 }
 
@@ -152,18 +152,30 @@ pub(crate) fn picked(
     node: &str,
     files: &[Value],
 ) {
+    if let Some(props) = controller.block_props(node).cloned() {
+        picked_with(controller, io, env, node, &props, files);
+    }
+}
+
+/// [`picked`] with the upload's `props` given: `kn.record-composer`'s attach (kn-dev spec p8/25
+/// R23). The node's `uploadFailure`, `busy`, `done`, `file` and `created` are the chain's.
+pub(crate) fn picked_with(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    files: &[Value],
+) {
     let Some(file) = files.first() else {
         return;
     };
-    let Some(props) = controller.block_props(node).cloned() else {
-        return;
-    };
-    let Some((create, _)) = routes(&props, env) else {
+    let Some((create, _)) = routes(props, env) else {
         return;
     };
     let create = create.clone();
     controller.set_local(io, node, "busy", Value::Bool(true));
-    controller.set_local(io, node, "failure", Value::Null);
+    controller.set_local(io, node, "uploadFailure", Value::Null);
     controller.set_local(io, node, "done", Value::Null);
     let sha256 = str_of(file, "sha256").filter(|digest| {
         digest.len() == 64
@@ -231,10 +243,22 @@ pub(crate) fn answered(
     step: &str,
     reply: &Reply,
 ) {
-    let Some(props) = controller.block_props(node).cloned() else {
-        return;
-    };
-    let Some((_, finish)) = routes(&props, env) else {
+    if let Some(props) = controller.block_props(node).cloned() {
+        answered_with(controller, io, env, node, &props, step, reply);
+    }
+}
+
+/// [`answered`] with the upload's `props` given.
+pub(crate) fn answered_with(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    step: &str,
+    reply: &Reply,
+) {
+    let Some((_, finish)) = routes(props, env) else {
         return fail(controller, io, env, node, FAILED);
     };
     let finish = finish.clone();
@@ -247,7 +271,7 @@ pub(crate) fn answered(
         .cloned()
         .unwrap_or(Value::Null);
     let module_failed = |controller: &mut Controller, io: &mut Io, body: Option<&Value>| {
-        controller.set_local(io, node, "failure", module_failure(env, module, body));
+        controller.set_local(io, node, "uploadFailure", module_failure(env, module, body));
         controller.set_local(io, node, "busy", Value::Bool(false));
     };
     match step {
@@ -334,7 +358,7 @@ pub(crate) fn model(
     object([
         ("shown", Value::Bool(routes(props, env).is_some())),
         ("busy", Value::Bool(local("busy") == Value::Bool(true))),
-        ("failure", local("failure")),
+        ("failure", local("uploadFailure")),
         ("done", local("done")),
     ])
 }

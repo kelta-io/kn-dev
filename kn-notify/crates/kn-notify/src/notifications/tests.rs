@@ -496,3 +496,28 @@ async fn retention_is_dry_until_armed(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(left, 1);
     stack.db.close().await;
 }
+
+#[test]
+fn the_record_route_takes_the_record() {
+    let id = uuid::Uuid::now_v7();
+    assert_eq!(
+        route_params("core.app.record", Some(("orders", id))),
+        serde_json::json!({"collection": "orders", "id": id})
+    );
+    assert_eq!(
+        route_params("core.inbox", Some(("orders", id))),
+        serde_json::json!({})
+    );
+    assert_eq!(route_params("core.app.record", None), serde_json::json!({}));
+}
+
+/// Kn-dev spec p8/25 R19: a flow passes what its run state holds, wire ids.
+#[test]
+fn a_flows_wire_ids_name_the_recipient_and_the_record() {
+    let id = uuid::Uuid::now_v7();
+    let wire = kn_wire_id::encode(kn_wire_id::Prefix::parse("usr").unwrap(), id);
+    let parameters = json!({"templateKey": "record.task_assigned", "recipient": wire,
+        "record": {"type": "orders", "id": wire}, "variables": {"title": "t"}});
+    let input = crate::notifications::ops::input_of(&parameters, 16_384, None).unwrap();
+    assert_eq!(input.record, Some(("orders".to_owned(), id)));
+}

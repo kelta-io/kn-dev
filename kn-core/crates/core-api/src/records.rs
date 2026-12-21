@@ -342,6 +342,42 @@ pub trait Gate: Send + Sync + 'static {
         Box::pin(async { Ok(None) })
     }
 
+    /// The scope of the answer to a create or an update of `collection` whose caller the access
+    /// stage refuses its read (kn-dev spec p8/25 R10): `None`, the default, for every collection
+    /// whose answers follow the read.
+    fn written_scope(&self, _caller: &Self::Caller, _collection: &Collection) -> Option<ReadScope> {
+        None
+    }
+
+    /// The reference field that names a user when the collection `name` may be listed by it for
+    /// that user alone (kn-dev spec p8/25 R17); `None`, the default.
+    fn assigned_field(&self, _name: &str) -> Option<&'static str> {
+        None
+    }
+
+    /// The records the rows assigned to `caller` are about, as `(collection, id)`: asked only
+    /// for a list by [`Self::assigned_field`].
+    /// `user` is the filter's value: `403` unless it is the caller.
+    fn assigned_records<'a>(
+        &'a self,
+        _caller: &'a Self::Caller,
+        _tx: &'a mut TenantTx<'_>,
+        _user: Uuid,
+    ) -> BoxFuture<'a, Result<Vec<(String, Uuid)>, ApiError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The scope of the rows assigned to `caller` about the records of `readable`, those of
+    /// [`Self::assigned_records`] the caller reads. The default refuses.
+    fn assigned_scope(
+        &self,
+        _caller: &Self::Caller,
+        collection: &Collection,
+        _readable: &[Uuid],
+    ) -> Result<ReadScope, ApiError> {
+        Err(ApiError::forbidden(Operation::Read.action(), collection.name()))
+    }
+
     /// The scope of the caller's own rows of `collection` (kn-dev spec p8/19 R18, R19): asked only
     /// after [`Self::access`] refused the read of one record by id, or of a create's answer.
     /// `None`, the default: the refusal stands. Never a list's scope.
@@ -604,6 +640,7 @@ pub struct RecordsState<G> {
     metrics: Metrics,
     extensions: Arc<BTreeMap<String, Arc<dyn RecordExtension>>>,
     metas: Arc<Vec<Arc<dyn crate::record_meta::RecordMeta>>>,
+    assignee_access: Option<Arc<dyn crate::assigned::AssigneeAccess>>,
 }
 
 impl<G> Clone for RecordsState<G> {
@@ -617,6 +654,7 @@ impl<G> Clone for RecordsState<G> {
             metrics: self.metrics.clone(),
             extensions: self.extensions.clone(),
             metas: self.metas.clone(),
+            assignee_access: self.assignee_access.clone(),
         }
     }
 }
@@ -674,7 +712,16 @@ impl<G: Gate> RecordsState<G> {
             },
             extensions: Arc::new(BTreeMap::new()),
             metas: Arc::new(Vec::new()),
+            assignee_access: None,
         }
+    }
+
+    /// The same state with `access` answering whether an assignee reads the record (kn-dev spec
+    /// p8/25 Q9). Wired once, in `main()`.
+    #[must_use]
+    pub fn with_assignee_access(mut self, access: Arc<dyn crate::assigned::AssigneeAccess>) -> Self {
+        self.assignee_access = Some(access);
+        self
     }
 
     /// The same state with `meta` computing a member of a single-record read's `meta` (kn-dev
@@ -933,7 +980,7 @@ fn history_filter(params: &[(String, String)], collection: &Collection) -> Resul
 }
 
 /// Why an attempt did not answer.
-enum Failure {
+pub(crate) enum Failure {
     /// The definition changed under the attempt (C21).
     Stale,
     /// The answer.
@@ -1237,6 +1284,25 @@ async fn admit<G: Gate>(
         }
         admitted => admitted,
     };
+    // Kn-dev spec p8/25 R8, R17: a refused list that names no record may be the caller's own
+    // assignments.
+    if let (Err(Failure::Api(refused)), Some(listing)) = (&admitted, listing)
+        && refused.status() == StatusCode::FORBIDDEN
+        && let Some(field) = gate.assigned_field(name)
+        && gate
+            .record_scope_of(name)
+            .is_none_or(|pair| record_scope::scoped(listing.request, pair).is_none())
+        && crate::assigned::names(listing.request, field)
+    {
+        let (resolved, scope) =
+            crate::assigned::scope(gate, engine, tx, &caller, name, fresh, field, listing.request).await?;
+        return Ok(Admitted {
+            caller,
+            resolved,
+            scope,
+            scoped: None,
+        });
+    }
     let pair = listing.and_then(|listing| Some((listing, gate.record_scope_of(name)?)));
     let (resolved, scope) = match (admitted, pair) {
         (Ok(admitted), Some((listing, pair))) => {
@@ -1559,6 +1625,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         ..
     } = *call;
     let scope = state.gate.scope(identity);
+    let tenant = scope.id();
     let operation = op.operation();
     // Kn-dev spec p9/03 R36, p9/05 R13–R16, R25: off the root, a `root` collection, the forms
     // that do not read within a reach and a `root-write` collection's writes are refused before
@@ -1665,9 +1732,19 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             tracing::warn!(%error, "local echo of a record write failed");
         }
     }
-    let Some(data) = data else {
+    let Some(mut data) = data else {
         return Ok(ctx.no_content());
     };
+    // Kn-dev spec p8/25 Q9: said after the commit, to the writer who just assigned someone.
+    if let (Some(access), Some(field), Some(pair)) = (
+        &state.assignee_access,
+        state.gate.assigned_field(call.name),
+        state.gate.record_scope_of(call.name),
+    ) && assigns(op, field)
+    {
+        let users = |id: &str| state.stored_id("users", id);
+        crate::assigned::mark_unreadable(&**access, tenant, &pair, field, users, &mut data).await;
+    }
     if let Op::Revert(id, bytes) = op {
         // Spec p2/40 A14: the request created a `metadata-reverts` resource; the reverted record
         // is included, its ETag in `meta.etag`. It has no read URL, so no `Location` (A23).
@@ -1730,6 +1807,16 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         response.headers_mut().insert(header::LOCATION, location);
     }
     Ok(response)
+}
+
+/// Whether `op` is a create, or an update whose body names the relationship `field`.
+fn assigns(op: &Op, field: &str) -> bool {
+    match op {
+        Op::Create(_) => true,
+        Op::Update(_, body) => serde_json::from_slice::<Value>(body)
+            .is_ok_and(|body| body.pointer(&format!("/data/relationships/{field}")).is_some()),
+        _ => false,
+    }
 }
 
 /// What steps 4 to 10 produced in a borrowed transaction, nothing committed (kn-dev spec p3/06 C3).
@@ -1953,8 +2040,12 @@ async fn within<G: Gate>(
         let access = match state.gate.access(&caller, tx, collection, Operation::Read).await {
             Ok(read_scope) => Ok(read_scope),
             // Kn-dev spec p8/19 R18: a create's answer may be of the caller's own row.
-            Err(error) if error.is_denial() && matches!(op, Op::Create(_)) => {
-                state.gate.own_scope(&caller, collection)?.ok_or(error)
+            Err(error) if error.is_denial() && matches!(op, Op::Create(_) | Op::Update(..)) => {
+                match state.gate.written_scope(&caller, collection) {
+                    Some(scope) => Ok(scope),
+                    None if matches!(op, Op::Create(_)) => state.gate.own_scope(&caller, collection)?.ok_or(error),
+                    None => Err(error),
+                }
             }
             Err(error) => Err(error),
         };
@@ -3394,6 +3485,8 @@ async fn computed_into<G: Gate>(
     caller: &G::Caller,
     resources: &mut [Value],
 ) -> Result<(), Failure> {
+    // Kn-dev spec p8/25 R17: the record each entry is about.
+    crate::assigned::label_records(&*state.gate, &state.engine, tx, collection, caller, resources).await?;
     let Some(extension) = state.extension(collection.name()) else {
         return Ok(());
     };
@@ -5171,6 +5264,21 @@ pub struct ToolProjection {
 }
 
 impl ToolProjection {
+    /// Every field and row of `collection`, for a collection whose records are read through
+    /// another one (`record-entries`, kn-dev spec p8/25): the caller has checked that record.
+    pub fn through_record(collection: &Collection) -> Self {
+        Self {
+            collection: collection.clone(),
+            readable: collection
+                .fields
+                .iter()
+                .filter(|f| !f.spec.server_only)
+                .map(|f| f.name().to_owned())
+                .collect(),
+            rows: Vec::new(),
+        }
+    }
+
     /// Whether the user's read scope admits the stored record `values` (kn-dev spec p4/05 C12):
     /// the check a read through the API makes. Undecidable is outside.
     pub fn admits(&self, values: &core_metadata::store::Record) -> bool {

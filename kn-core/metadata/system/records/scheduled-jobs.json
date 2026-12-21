@@ -191,6 +191,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "record-entries-sweep",
+      "description": "Removes notes and tasks whose record is gone, the backstop of the cleanup on delete (kn-dev spec p8/25 R6).",
+      "jobType": "core.record-entries.sweep",
+      "parameters": {},
+      "cron": "41 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "connectors-retention",
       "description": "Deletes finished connector requests past their retention; a dry run until armed (kn-dev spec p10/16 R19).",
       "jobType": "core.connectors.retention",

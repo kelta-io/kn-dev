@@ -9,6 +9,7 @@ expression: "hooks.bindings().join(\"\\n\")"
 * lifecycle lifecycles
 * applicability conditions
 * derive derive
+* effect record-entries-follow
 * effect audit-touch
 * delete-guard org-node-setting-references
 * delete-guard document-record-delete
@@ -375,6 +376,9 @@ profiles delete-guard signup-profiles
 profiles ownership service-profiles
 reach-relations validator reference-guard
 reach-relations delete-guard reference-guard
+record-entries defaults record-entry-rules
+record-entries validator record-entry-rules
+record-entries pre-store record-entry-rules
 retention-policies validator erasure
 retention-policies validator reference-guard
 retention-policies effect erasure-audit

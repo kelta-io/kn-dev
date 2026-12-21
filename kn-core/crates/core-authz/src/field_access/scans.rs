@@ -374,6 +374,9 @@ fn direct_store_reads_are_the_checked_list() {
             // Kn-dev spec p3/11: the submit gate reads the record its submitter must update.
             "core-authz/src/approvals.rs",
             "core-authz/src/profiles.rs",
+            // Kn-dev spec p8/25 R3, R10-R12: the entry's stored row and the record it is on, read to
+            // judge a write; nothing of either is served from here.
+            "core-authz/src/record_entries.rs",
             "core-authz/src/records.rs",
             "core-authz/src/routes.rs",
             "core-authz/src/run_as.rs",
@@ -419,6 +422,8 @@ fn direct_store_reads_are_the_checked_list() {
             "core-metadata/src/menus.rs",
             "core-metadata/src/picklists.rs",
             "core-metadata/src/pipeline.rs",
+            // Kn-dev spec p8/25 R5: a create copies its record's org node; no field of it is served.
+            "core-metadata/src/record_entry_rules.rs",
             // Kn-dev spec p8/23 R1, R8: the save check of a collection's related lists and key
             // fields reads the field rows (names, types, targets) to check what the author named;
             // no record field is served.
@@ -645,6 +650,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/portability.rs",
             "core-authz/src/principal.rs",
             "core-authz/src/profiles.rs",
+            // Kn-dev spec p8/25 R17: the ids of the records of the caller's own assignments.
+            "core-authz/src/record_entries.rs",
             "core-authz/src/records.rs",
             // Kn-dev spec p3/12 C6: the flow versions a record's runs pinned, whose triggers decide
             // which runs its reader may see; it serves no field.
@@ -731,6 +738,8 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p4/13 C5: the member-quota write checks read the collection's definition
             // row and its active quotas; they serve no field.
             "core-metadata/src/quota/member.rs",
+            // Kn-dev spec p8/25 R7, R9, R15: the composer, the count and the assignee's state.
+            "core-metadata/src/record_entry_rules.rs",
             "core-metadata/src/reset.rs",
             "core-metadata/src/rollups.rs",
             "core-metadata/src/search_index.rs",
@@ -986,6 +995,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/protection.rs",
             "kn-core/src/protection/keys.rs",
             "kn-core/src/quota.rs",
+            // Kn-dev spec p8/25 R6: the ids of the records that have entries.
+            "kn-core/src/record_entries.rs",
             // Kn-dev spec p3/11 C15: `approval.submit` resolves a process name to its id; the
             // answer is only the id the request names.
             "kn-core/src/record_tools.rs",

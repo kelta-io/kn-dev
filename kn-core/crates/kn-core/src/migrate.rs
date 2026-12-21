@@ -184,7 +184,10 @@ pub async fn provision(
             Ok(()) => match flow_events_durable(&connection).await {
                 Ok(()) => match flow_records_durable(&connection).await {
                     // Kn-dev spec p4/05 C6: the module fan-out's durables start at "new" too.
-                    Ok(()) => fanout_durables(&connection).await.map(|()| done),
+                    Ok(()) => match record_entries_durable(&connection).await {
+                        Ok(()) => fanout_durables(&connection).await.map(|()| done),
+                        Err(error) => Err(error),
+                    },
                     Err(error) => Err(error),
                 },
                 Err(error) => Err(error),
@@ -279,6 +282,17 @@ async fn flow_records_durable(connection: &Nats) -> Result<(), NatsError> {
     let work = kn_nats::work::Work::new(
         connection,
         crate::flow_records::SUBSCRIPTION,
+        Arc::new(Unused),
+        kn_nats::work::WorkSettings::default(),
+    );
+    work.durable().await.map(drop)
+}
+
+/// Creates the record entry cleanup's durable on `KELTA_RECORDS` (kn-dev spec p8/25 R6).
+async fn record_entries_durable(connection: &Nats) -> Result<(), NatsError> {
+    let work = kn_nats::work::Work::new(
+        connection,
+        crate::record_entries::SUBSCRIPTION,
         Arc::new(Unused),
         kn_nats::work::WorkSettings::default(),
     );

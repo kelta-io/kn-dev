@@ -97,6 +97,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`config-git-pushes`](#config-git-pushes) | `config_git_push` | core package | `log` |
 | [`sandboxes`](#sandboxes) | `sandbox` | core package | `log` |
 | [`approval-processes`](#approval-processes) | `approval_process` | core package | `config` |
+| [`record-entries`](#record-entries) | `record_entry` | core package | `data` |
 | [`approval-requests`](#approval-requests) | `approval_request` | core package | `log` |
 | [`approval-assignments`](#approval-assignments) | `approval_assignment` | core package | `log` |
 | [`module-tasks`](#module-tasks) | `module_task` | core package | `log` |
@@ -232,6 +233,7 @@ Immutable: `idPrefix`.
 | `erasureDeleteAllowed` | `BOOLEAN` | `erasure_delete_allowed` | default `true` | Whether an erasure may delete the collection's records; false anonymizes them instead. A ledger is always false. |
 | `relatedLists` | `JSON` | `related_lists` | default `[]` | The related lists of the collection's default record page, in order: each a reference field of a child collection that targets this one, with its columns, sort and row limit. A reverse reference is no related list until it is listed here. |
 | `keyFields` | `JSON` | `key_fields` | default `[]` | The fields the default record page's header shows after the title and the stage badge, in order: at most 6 active fields of the collection that are not of a long type. |
+| `composer` | `JSON` | `composer` | default `[]` | What the collection's records take from the composer: `note`, `task` and `file`, each at most once. An entry of a type that is not listed is refused; existing entries stay readable. |
 | `ownerField` | `STRING` | `owner_field` | ≤ 100 chars | Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned. |
 | `ownerScope` | `STRING` | `owner_scope` | default `"NONE"`, one of NONE, PORTAL, ALL, ≤ 10 chars | Who sees and changes only their own records: NONE, PORTAL (portal members) or ALL (everyone without View/Modify All Data). |
 | `ownerScopeReads` | `BOOLEAN` | `owner_scope_reads` | default `true` | Whether owner scoping also hides other people's records from reads; false keeps reads open and limits only writes. |
@@ -595,8 +597,9 @@ Immutable: `name`.
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key. |
 | `order` | `INTEGER` | `order` | required, default `0` | The tie-break for entries with equal times. |
-| `kind` | `STRING` | `kind` | required, one of versions, entries | `versions` renders record versions; `entries` renders generic results through the attribute names below. |
-| `path` | `STRING` | `path` | required, ≤ 200 chars | The API read, under `/api/`. Its only placeholders are `{collection}` and `{id}`. |
+| `kind` | `STRING` | `kind` | required, one of versions, entries, notes | `versions` renders record versions; `entries` renders generic results through the attribute names below; `notes` renders record notes and tasks with their composer. |
+| `path` | `STRING` | `path` | required, ≤ 200 chars | The API read, under `/api/` or `/modules/<moduleId>/`. Its only placeholders are `{collection}` and `{id}`. |
+| `link` | `STRING` | `link` | ≤ 200 chars | Where a result's content is saved, under `/api/` or `/modules/<moduleId>/`. Its only placeholder is `{id}`, the result's id. |
 | `params` | `JSON` | `params` |  | Query parameters by name. A value may use the same two placeholders. |
 | `timeField` | `STRING` | `time_field` | ≤ 100 chars | The attribute of a result that holds its time (`entries`). |
 | `actorField` | `STRING` | `actor_field` | ≤ 100 chars | The attribute of a result that holds its author (`entries`). |
@@ -1052,7 +1055,7 @@ Immutable: `name`.
 | `profile` | `STRING` | `profile` | ≤ 100 chars | The one profile the action shows for; absent means every profile. |
 | `label` | `STRING` | `label` | required, ≤ 60 chars | The button's text, or an `app` message key. |
 | `icon` | `STRING` | `icon` | ≤ 50 chars | An icon name of the icon set. |
-| `kind` | `STRING` | `kind` | required, one of route, update, flow, module, create-related | What a press does; `config` has the shape of its kind (`ui-record-action-config.v1`). |
+| `kind` | `STRING` | `kind` | required, one of route, update, flow, module, create-related, log-activity | What a press does; `config` has the shape of its kind (`ui-record-action-config.v1`). |
 | `config` | `JSON` | `config` | required | The kind's settings: `route` {route, params}; `update` {set}; `flow` {flow}; `module` {action, parameters}; `create-related` {collection, field, values}. A value may be `{"$record": "<field>"}`, the page record's field. |
 | `visibleWhen` | `STRING` | `visible_when` | ≤ 2000 chars | A BOOLEAN formula over the record's fields (spec p2/16); the action shows only while it is true. A formula that fails hides the action. |
 | `confirm` | `JSON` | `confirm` |  | A confirmation before the press runs: {title?, message}. Absent: none (a `flow` asks with the flow's display name). |
@@ -2401,6 +2404,33 @@ Immutable: `name`, `collection`.
 | `fieldUpdates` | `JSON` | `field_updates` |  | What each outcome (submit, approve, reject, recall) writes on the record, through the write pipeline with the acting user's attribution (C9, C10). |
 | `outcomeTransitions` | `JSON` | `outcome_transitions` |  | The lifecycle transition each outcome (submit, approve, reject, recall) fires on the record, as the approval's own write (kn-dev spec p10/01 R22). |
 | `steps` | `JSON` | `steps` | required | The ordered steps: a name, an optional BOOLEAN condition, the approvers (a user by email, a LOOKUP field to users, or the submitter's manager) and requireAll (C2). |
+
+## `record-entries`
+
+A note or a task on one record (kn-dev spec p8/25): created, changed and deleted through the generic record API by a caller who may update that record, and read through it: one record's entries by filter[recordCollection] and filter[record], or the caller's own tasks by filter[assignee].
+
+Record entries · table `record_entry` · core package · kind `data` · tenancy `tenant` · natural key `record`, `createdAt`
+
+Immutable: `entryType`, `record`, `recordCollection`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` | system-maintained | The org node of the record the entry is on. |
+| `entryType` | `STRING` | `entry_type` | required, one of note, task | note or task; immutable. |
+| `recordCollection` | `STRING` | `record_collection` | required, ≤ 63 chars | The collection of the record, by name: the type of the record relationship. Immutable. |
+| `record` | `LOOKUP` | `record_id` | required | The record the entry is on: polymorphic, its type is recordCollection. Immutable. |
+| `title` | `STRING` | `title` | ≤ 200 chars | Required for a task. |
+| `body` | `RICH_TEXT` | `body` |  | A rich-text.v1 document; a write may send HTML. Required for a note. |
+| `assignee` | `LOOKUP` → `users` | `assignee_id` |  | A task's assignee. |
+| `dueDate` | `DATE` | `due_date` |  | A task's due date. |
+| `status` | `STRING` | `status` | one of open, done | A task's status; open when a task is created. |
+| `completedAt` | `DATETIME` | `completed_at` | system-maintained | When the task was done. |
+| `completedBy` | `LOOKUP` → `users` | `completed_by` | system-maintained | Who completed the task. |
+| `editedAt` | `DATETIME` | `edited_at` | system-maintained | When its title, body, assignee or due date last changed. |
 
 ## `approval-requests`
 

@@ -3398,6 +3398,7 @@ mod org_node_templates;
 mod org_node_tools;
 pub(crate) mod platform_modules;
 mod record_access;
+mod record_entries;
 mod record_tools;
 mod recovery;
 mod request_cpu;

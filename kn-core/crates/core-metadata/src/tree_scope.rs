@@ -273,6 +273,8 @@ mod tests {
             // Spec p10/17 R43: setup lists follow the node of the applied analytics declaration.
             "analytics-columns",
             "analytics-schema-changes",
+            // Spec p8/25 R5: an entry is placed at the node of its record.
+            "record-entries",
         ];
         for name in placed {
             assert_eq!(

@@ -45,6 +45,10 @@ A PR that touches either waits for Craig's review.
 | `crates/kn-files/kn-conformance.json` | the kit's fixtures | C15 |
 | `Dockerfile` | the split image (module calls on 8080, health on 8081) | C1 |
 
+## The activity feed row (kn-dev spec p8/25 R22)
+
+`kn-protocol/modules/kn-files/package/records/activity-sources.json` is the module's one `activity-sources` row, `file-attachments` (kind `entries`, `/modules/kn-files/attachments` with `filter[collection]` and `filter[record]`, `timeField` `createdAt`, `titleField` `name`, `actorField` `createdByUser`, `link` `/modules/kn-files/attachments/{id}/content`). `createdByUser` is a to-one `users` relationship on an attachment, served only when a user attached it (`api.rs` `creator_user`; a service or module creator has none). The listing is newest first. Test: `api::tests::a_users_file_names_who_attached_it`.
+
 ## Rules
 
 - **The caller is the call's.** Tenant and principal come from the verified call only; every

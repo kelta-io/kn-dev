@@ -127,6 +127,7 @@ enum ComponentViews {
         "kn.card": entry { node, session in CardNode(node: node, session: session) },
         "kn.stage-path": entry { node, session in StagePathNode(node: node, session: session) },
         "kn.timeline": entry { node, session in TimelineNode(node: node, session: session) },
+        "kn.record-composer": entry { node, session in RecordComposerNode(node: node, session: session) },
         "kn.record-detail": entry { node, session in RecordDetailNode(node: node, session: session) },
         "kn.record-header": entry { node, session in RecordHeaderNode(node: node, session: session) },
         "kn.record-section": entry { node, session in RecordSectionNode(node: node, session: session) },
@@ -188,6 +189,7 @@ enum ComponentViews {
                 out += node.children("body")
                 out += (model?["relatedGroups"]?.array ?? []).compactMap(\.string)
             }
+            out += node.children("footer")
             if model?["rail"]?.bool == true { out += node.children("rail") }
             return out
         #if !os(watchOS)

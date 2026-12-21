@@ -79,6 +79,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.org-node-usage.v1.schema.json": "RenderModelOrgNodeUsage",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.progress.v1.schema.json": "RenderModelProgress",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.property-list.v1.schema.json": "RenderModelPropertyList",
+  "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-composer.v1.schema.json": "RenderModelRecordComposer",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-control.v1.schema.json": "RenderModelRecordControl",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-detail.v1.schema.json": "RenderModelRecordDetail",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-field.v1.schema.json": "RenderModelRecordField",

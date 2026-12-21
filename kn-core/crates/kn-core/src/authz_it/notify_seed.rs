@@ -30,6 +30,11 @@ async fn kn_notifys_step_installs_its_content_into_existing_tenants(pool: PgPool
     assert_eq!(count(held).await, 2, "one row per tenant");
     assert_eq!(count(granted).await, 4);
     assert_eq!(count(scheduled).await, 2);
+    // Kn-dev spec p8/25 R19: the assignment notice is a flow and its parts, data in every tenant.
+    let hooks = "SELECT count(*) FROM flow WHERE name = 'core-record-entry-assigned' AND active";
+    let category = "SELECT count(*) FROM notification_category WHERE key = 'record-task-assigned'";
+    assert_eq!(count(hooks).await, 2);
+    assert_eq!(count(category).await, 2);
 
     crate::testing::load_kn_notify();
     let loaded = crate::wiring::registry().unwrap().package().hash.clone();

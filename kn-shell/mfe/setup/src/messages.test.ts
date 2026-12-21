@@ -51,6 +51,7 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
     'sinceExample',
     'untilExample',
   ],
+  'core.wizard.composer.': ['note', 'task'],
   'core.wizard.template.': ['custom'],
   'core.quotas.': ['quota', 'used', 'limit', 'status', 'source', 'actions'],
   'core.quotas.state.': ['unlimited', 'unknown', 'within', 'at', 'over'],

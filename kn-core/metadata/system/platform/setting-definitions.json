@@ -3463,6 +3463,9 @@
         "collection": "ui-slot-assignments"
       }
     },
+    {"key": "entries.max-body-bytes", "label": "Record entry body size", "description": "The largest body of one note or task, in bytes of its stored document; larger is 422 ENTRY_TOO_LARGE (kn-dev spec p8/25 R4).", "category": "entries", "schema": {"type": "integer", "minimum": 1024, "maximum": 262144}, "default": 32768, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": false},
+    {"key": "entries.max-per-record", "label": "Entries per record", "description": "The most notes and tasks one record holds; more is 422 ENTRY_LIMIT_REACHED (kn-dev spec p8/25 R7).", "category": "entries", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}, "default": 500, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": false},
+    {"key": "quota.record-entries", "label": "Record entries", "description": "The most notes and tasks a tenant keeps (kn-dev spec p8/25 R7). Empty (null) is no limit.", "category": "quota", "schema": {"type": ["integer", "null"], "minimum": 0}, "default": 100000, "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "protected": true, "quota": {"counter": "count", "collection": "record-entries"}},
     {
       "key": "quota.ui-record-actions",
       "label": "UI record actions",

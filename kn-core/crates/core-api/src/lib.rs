@@ -4,6 +4,8 @@
 //! runs the access stage (core-authz implements it); and the shell's manifest document
 //! ([`ui_manifest`], spec p2/09a), which core-authz serves.
 
+mod assigned;
+pub use assigned::AssigneeAccess;
 pub mod atomic;
 pub mod body;
 pub mod error;

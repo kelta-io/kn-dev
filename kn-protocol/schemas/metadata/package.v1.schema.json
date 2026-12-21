@@ -14059,6 +14059,113 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Focusing the one-line form opens it and moves to its first field.",
+                "keys": "Tab"
+              },
+              {
+                "action": "In a single-line field, adds the entry.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "A named section holding a form. The type buttons are toggle buttons; a refusal and an upload failure are announced with `role=\"alert\"`, an attached file with `role=\"status\"`.",
+            "pattern": "none"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "RecordComposer"
+          },
+          "description": "Adds a note, a task or a file to a record, as its collection's composer allows and the user may. Shown only when there is something the user may add.",
+          "displayName": "Record composer",
+          "events": [],
+          "icon": "pencil",
+          "key": "kn.record-composer",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The record's collection. Default: the enclosing record detail's.",
+                "title": "Collection",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "record": {
+                "description": "Default: the enclosing record detail's.",
+                "title": "Record id",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              }
+            },
+            "type": "object"
+          },
+          "renderers": [
+            "web",
+            "apple"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "Attaches a file to the record.",
+                "id": "composer-attach"
+              },
+              {
+                "description": "The attached file, announced.",
+                "id": "composer-attach-done"
+              },
+              {
+                "description": "The module's message, or why the upload failed.",
+                "id": "composer-attach-error"
+              },
+              {
+                "description": "The hidden file input the button opens.",
+                "id": "composer-attach-input"
+              },
+              {
+                "description": "Clears the form.",
+                "id": "composer-cancel"
+              },
+              {
+                "description": "Why the entry was refused; the draft is kept.",
+                "id": "composer-failure"
+              },
+              {
+                "description": "The one-line form, until focused.",
+                "id": "composer-placeholder"
+              },
+              {
+                "description": "Adds the entry.",
+                "id": "composer-submit"
+              },
+              {
+                "description": "Chooses a note or a task.",
+                "id": "composer-type-{type}"
+              },
+              {
+                "description": "A field's control, as the record form's.",
+                "id": "field-{field}"
+              }
+            ],
+            "root": "record-composer"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Cycles Close, Keep editing and Reload latest.",
                 "keys": "Tab"
               },
@@ -14359,6 +14466,11 @@
               "name": "body"
             },
             {
+              "description": "Drawn in the main column below the sections and tabs.",
+              "multiple": true,
+              "name": "footer"
+            },
+            {
               "description": "Replaces the title; Edit and More actions stay beside it.",
               "multiple": true,
               "name": "header"
@@ -14436,7 +14548,7 @@
             ],
             "root": "record-detail"
           },
-          "version": "1.5.0"
+          "version": "1.6.0"
         },
         {
           "a11y": {
@@ -40505,6 +40617,7 @@
         "decisions",
         "documents",
         "domains",
+        "entries",
         "events",
         "export",
         "federation",
@@ -41488,6 +41601,17 @@
           "category": "Data & Reporting",
           "dataActions": [],
           "delegationGrantable": true,
+          "description": "Edit, complete and delete any note or task on a record the holder may read (kn-dev spec p8/25 R11-R13).",
+          "displayName": "Manage Record Entries",
+          "name": "MANAGE_RECORD_ENTRIES",
+          "platformOnly": false,
+          "setupGrade": false,
+          "sortOrder": 15
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": true,
           "description": "Create and manage public list views",
           "displayName": "Manage List Views",
           "name": "MANAGE_LISTVIEWS",
@@ -41888,6 +42012,10 @@
           "profileId": "System Administrator"
         },
         {
+          "permissionName": "MANAGE_RECORD_ENTRIES",
+          "profileId": "System Administrator"
+        },
+        {
           "permissionName": "MANAGE_ANALYTICS",
           "profileId": "System Administrator"
         },
@@ -42280,19 +42408,28 @@
           "type": "INTEGER"
         },
         {
-          "description": "`versions` renders record versions; `entries` renders generic results through the attribute names below.",
+          "description": "`versions` renders record versions; `entries` renders generic results through the attribute names below; `notes` renders record notes and tasks with their composer.",
           "enum": [
             "versions",
-            "entries"
+            "entries",
+            "notes"
           ],
           "name": "kind",
           "required": true,
           "type": "STRING"
         },
         {
-          "description": "The API read, under `/api/`. Its only placeholders are `{collection}` and `{id}`.",
+          "description": "The API read, under `/api/` or `/modules/<moduleId>/`. Its only placeholders are `{collection}` and `{id}`.",
           "name": "path",
           "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "Where a result's content is saved, under `/api/` or `/modules/<moduleId>/`. Its only placeholder is `{id}`, the result's id.",
+          "name": "link",
           "type": "STRING",
           "validation": {
             "maxLength": 200
@@ -42435,6 +42572,19 @@
           "timeField": "queuedAt",
           "titleMessage": "core.activity.flowRun",
           "titleVariant": "status"
+        },
+        {
+          "actorField": "createdBy",
+          "kind": "notes",
+          "name": "record-entries",
+          "order": 60,
+          "params": {
+            "filter[recordCollection]": "{collection}",
+            "filter[record]": "{id}",
+            "sort": "-createdAt"
+          },
+          "path": "/api/record-entries",
+          "timeField": "createdAt"
         }
       ]
     },
@@ -42808,6 +42958,20 @@
             "ref": "core.approvals.inbox"
           },
           "title": "Approvals"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "check-square",
+          "name": "core.app.tasks",
+          "path": "/app/tasks",
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.tasks.mine"
+          },
+          "title": "My tasks"
         },
         {
           "area": "app",
@@ -55184,6 +55348,24 @@
         },
         {
           "area": "setup",
+          "key": "core.wizard.composer",
+          "locale": "en",
+          "text": "Records take"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.composer.note",
+          "locale": "en",
+          "text": "Notes"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.composer.task",
+          "locale": "en",
+          "text": "Tasks"
+        },
+        {
+          "area": "setup",
           "key": "core.wizard.create",
           "locale": "en",
           "text": "Create collection"
@@ -58417,7 +58599,8 @@
             "update",
             "flow",
             "module",
-            "create-related"
+            "create-related",
+            "log-activity"
           ],
           "name": "kind",
           "required": true,
@@ -63111,6 +63294,64 @@
           "description": "Where a PORTAL user lands after sign-in (kn-dev spec p5/10 C15). A tenant edits it or retargets core.portal.",
           "displayName": "Portal home",
           "name": "core.portal.home",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tasks",
+                "kind": "component",
+                "props": {
+                  "collection": "record-entries",
+                  "columns": [
+                    "title",
+                    "dueDate",
+                    "recordCollection"
+                  ],
+                  "defaultSort": "dueDate",
+                  "fixedFilters": [
+                    {
+                      "field": "assignee",
+                      "op": "eq",
+                      "value": {
+                        "$user": "id"
+                      }
+                    },
+                    {
+                      "field": "status",
+                      "op": "eq",
+                      "value": "open"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.app.record",
+                    "list": "core.app.tasks"
+                  },
+                  "rowActions": [],
+                  "rowParams": {
+                    "collection": "recordCollection",
+                    "id": "record"
+                  },
+                  "title": "My tasks"
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The open tasks assigned to the caller (kn-dev spec p8/25 R18).",
+          "displayName": "My tasks",
+          "name": "core.tasks.mine",
           "published": true,
           "systemView": true
         },
@@ -73964,6 +74205,39 @@
           "timeoutSeconds": 300
         },
         {
+          "description": "Removes the notes and tasks whose record no longer exists (kn-dev spec p8/25 R6).",
+          "displayName": "Record entry sweep",
+          "key": "core.record-entries.sweep",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "removed": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "removed"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 30,
+            "maxAttempts": 2
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p8/25",
+          "timeoutSeconds": 300
+        },
+        {
           "description": "Deletes data snapshots whose retainUntil is past and that no LOOKUP field references, each with its items and a data-snapshot.deleted event (reason retention, the digest, never content). Never a dry run; matched and deleted count snapshots (kn-dev spec p10/07 R20, R21).",
           "displayName": "Snapshot retention",
           "key": "core.snapshots.retention",
@@ -75199,6 +75473,17 @@
         },
         {
           "active": true,
+          "cron": "41 4 * * *",
+          "description": "Removes notes and tasks whose record is gone, the backstop of the cleanup on delete (kn-dev spec p8/25 R6).",
+          "jobType": "core.record-entries.sweep",
+          "missedRuns": "once",
+          "name": "record-entries-sweep",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
           "cron": "51 4 * * *",
           "description": "Deletes finished connector requests past their retention; a dry run until armed (kn-dev spec p10/16 R19).",
           "jobType": "core.connectors.retention",
@@ -76322,6 +76607,7 @@
       "immutableFields": [
         "name"
       ],
+      "moduleWrite": "user",
       "name": "flows",
       "naturalKey": [
         "name"
@@ -80781,6 +81067,138 @@
       "writePermission": [
         "MANAGE_APPROVALS"
       ]
+    },
+    {
+      "agent": {
+        "detail": "Notes and tasks on a record, as the caller: who may update the record.",
+        "read": true,
+        "write": "direct"
+      },
+      "description": "A note or a task on one record (kn-dev spec p8/25): created, changed and deleted through the generic record API by a caller who may update that record, and read through it: one record's entries by filter[recordCollection] and filter[record], or the caller's own tasks by filter[assignee].",
+      "displayField": "title",
+      "displayName": "Record entries",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "org_node_id",
+          "description": "The org node of the record the entry is on.",
+          "name": "orgNode",
+          "reference": {
+            "collection": "org-nodes",
+            "relationshipName": "Org Node"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "entry_type",
+          "description": "note or task; immutable.",
+          "enum": [
+            "note",
+            "task"
+          ],
+          "name": "entryType",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "column": "record_collection",
+          "description": "The collection of the record, by name: the type of the record relationship. Immutable.",
+          "name": "recordCollection",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "column": "record_id",
+          "description": "The record the entry is on: polymorphic, its type is recordCollection. Immutable.",
+          "name": "record",
+          "reference": {
+            "typeField": "recordCollection"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "Required for a task.",
+          "name": "title",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "A rich-text.v1 document; a write may send HTML. Required for a note.",
+          "name": "body",
+          "type": "RICH_TEXT"
+        },
+        {
+          "column": "assignee_id",
+          "description": "A task's assignee.",
+          "name": "assignee",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "due_date",
+          "description": "A task's due date.",
+          "name": "dueDate",
+          "type": "DATE"
+        },
+        {
+          "description": "A task's status; open when a task is created.",
+          "enum": [
+            "open",
+            "done"
+          ],
+          "name": "status",
+          "type": "STRING"
+        },
+        {
+          "column": "completed_at",
+          "description": "When the task was done.",
+          "name": "completedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "completed_by",
+          "description": "Who completed the task.",
+          "name": "completedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "edited_at",
+          "description": "When its title, body, assignee or due date last changed.",
+          "name": "editedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "flowAccess": "read",
+      "idPrefix": "ent",
+      "immutableFields": [
+        "entryType",
+        "record",
+        "recordCollection"
+      ],
+      "kind": "data",
+      "name": "record-entries",
+      "naturalKey": [
+        "record",
+        "createdAt"
+      ],
+      "table": "record_entry",
+      "treeReads": "down-and-up",
+      "treeScope": "node"
     },
     {
       "agent": {
@@ -88272,6 +88690,69 @@
           "protected": true,
           "quota": {
             "collection": "ui-slot-assignments",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "entries",
+          "default": 32768,
+          "description": "The largest body of one note or task, in bytes of its stored document; larger is 422 ENTRY_TOO_LARGE (kn-dev spec p8/25 R4).",
+          "exposure": "admin",
+          "key": "entries.max-body-bytes",
+          "label": "Record entry body size",
+          "protected": false,
+          "schema": {
+            "maximum": 262144,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "entries",
+          "default": 500,
+          "description": "The most notes and tasks one record holds; more is 422 ENTRY_LIMIT_REACHED (kn-dev spec p8/25 R7).",
+          "exposure": "admin",
+          "key": "entries.max-per-record",
+          "label": "Entries per record",
+          "protected": false,
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 100000,
+          "description": "The most notes and tasks a tenant keeps (kn-dev spec p8/25 R7). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.record-entries",
+          "label": "Record entries",
+          "protected": true,
+          "quota": {
+            "collection": "record-entries",
             "counter": "count"
           },
           "schema": {

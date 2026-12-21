@@ -930,7 +930,12 @@ impl TenantAuthorization {
             Subject::Guest => None,
         };
         let held = self.held_permissions(tenant, profile, delegation)?;
-        let entry = if launch {
+        // Kn-dev spec p8/25 R10: an entry has no grants of its own; its record decides the write
+        // (`record_entries::judge`) and the field rules its values.
+        let entries = collection.name() == crate::record_entries::RECORD_ENTRIES && matches!(subject, Subject::User(_));
+        let entry = if entries {
+            crate::field_access::FieldAccess::default().owned_admission(true, owner, held.clone())
+        } else if launch {
             decided
                 .access
                 .launch_open()
@@ -1517,6 +1522,23 @@ impl TenantAuthorization {
                             .decide(Subject::User(&current), collection.id, action)
                             .is_ok_and(|decided| decided.allows())
                     }),
+                };
+                // Kn-dev spec p8/25 R10: entries have no grant; a signed-in user may use them,
+                // and each record decides. An agent needs its own grant of the action too.
+                let [create, read, edit, delete] = if collection.access.name == crate::record_entries::RECORD_ENTRIES
+                    && current.has(crate::delegated::API_ACCESS)
+                {
+                    match crate::delegated::side(&current) {
+                        None => [true; 4],
+                        Some(side) => Action::ALL.map(|action| {
+                            bundle
+                                .compiled
+                                .decide(Subject::User(&side), collection.id, action)
+                                .is_ok_and(|decided| decided.allows())
+                        }),
+                    }
+                } else {
+                    [create, read, edit, delete]
                 };
                 objects.insert(
                     collection.access.name.clone(),

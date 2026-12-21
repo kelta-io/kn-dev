@@ -191,6 +191,10 @@
       "description": "Kn-dev spec p8/23 R8, R9: the fields the default record page's header shows after the title and the stage badge, in order, limited to those the caller may read. `[]` on a collection without any: the header shows the title and the stage badge only.",
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json"
     },
+    "composer": {
+      "description": "Kn-dev spec p8/25 R9: what the collection's records take from the composer (`note`, `task`, `file`), as stored. `[]` offers none.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json"
+    },
     "validationRules": {
       "type": "array",
       "description": "Spec p2/26 C7: the active rules with `enforceOnClient`, without any rule that reads, directly or through a formula source, a field the caller cannot read, or that points at such a field. All of them are left out when the caller cannot read the collection. The server evaluates every rule regardless.",

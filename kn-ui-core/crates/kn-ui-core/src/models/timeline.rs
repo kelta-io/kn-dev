@@ -1,8 +1,7 @@
 //! `kn.timeline` (kn-dev spec p2/44 R32–R36). In `source` mode each row of a source is an entry,
 //! read by paths; the entries sort by time (ties by key), group by the local day in the view's
-//! zone, and "Show more" shows `step` more locally, never reading. In `activity` mode the
-//! renderer draws the record in context's activity as the record page does (p2/30), so the core
-//! only names the mode. `timeline_entries` is pure, on kn-protocol
+//! zone, and "Show more" shows `step` more locally, never reading. `activity` mode is
+//! `models/activity.rs` (kn-dev spec p8/25 R20). `timeline_entries` is pure, on kn-protocol
 //! `ui/conformance/timeline/entries.json`.
 
 use jiff::Timestamp;
@@ -247,10 +246,10 @@ pub(crate) fn model(
     props: &Map<String, Value>,
     env: &Env<'_>,
 ) -> Value {
-    let label = Value::from(message(env, "blocks.timeline.label", &[]));
     if props.get("activity") == Some(&Value::Bool(true)) {
-        return object([("mode", Value::from("activity")), ("label", label)]);
+        return crate::models::activity::model(controller, env, node);
     }
+    let label = Value::from(message(env, "blocks.timeline.label", &[]));
     let result = match crate::project::source_data(controller, props.get("source")) {
         SourceData::Pending => {
             return object([

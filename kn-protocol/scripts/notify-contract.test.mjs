@@ -33,7 +33,7 @@ test('notify templates use the shared collection definition and separate permiss
 test('fifteen English identity defaults validate with optional firstName and secret action links', () => {
   const seeds = read(`${root}/records/message-templates.json`)
   assert.equal(seeds.collection, 'message-templates')
-  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'user.access_granted', 'user.impersonation_notice', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable', 'notify.destination_code'])
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'user.access_granted', 'user.impersonation_notice', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable', 'notify.destination_code', 'record.task_assigned'])
   for (const row of seeds.records.filter(record => record.key.startsWith('user.'))) {
     assert.equal(template(row), true, JSON.stringify(template.errors))
     assert.equal(row.locale, 'en')

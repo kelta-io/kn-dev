@@ -4,6 +4,20 @@ expression: to_canonical_pretty(schema)
 ---
 {
   "$defs": {
+    "composer.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json",
+      "description": "A collection's `composer` (kn-dev spec p8/25 R9): what a record of the collection takes from its composer.",
+      "items": {
+        "enum": [
+          "note",
+          "task",
+          "file"
+        ]
+      },
+      "maxItems": 3,
+      "type": "array",
+      "uniqueItems": true
+    },
     "key-fields.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json",
       "description": "A collection's `keyFields` (kn-dev spec p8/23 R8): the fields its default record page's header shows after the title and the stage badge, in order. Each is a name of an active field of the collection that is not of a long type (`TEXT`, `RICH_TEXT`, `JSON`, `ARRAY`, `ENTITLEMENTS`, `GEOLOCATION`) and not protected; anything else is `400 keyFieldInvalid` at the item's pointer. At most 6 distinct names. Each name is a config graph edge to a field of the same collection (`onDelete: restrict`: `409 IN_USE` while the list names it). Absent, the header shows the title and the stage badge only.",
@@ -344,6 +358,14 @@ expression: to_canonical_pretty(schema)
       "x-kn-field-type": "BOOLEAN",
       "x-kn-order": 15
     },
+    "composer": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json",
+      "default": [],
+      "description": "What the collection's records take from the composer: `note`, `task` and `file`, each at most once. An entry of a type that is not listed is refused; existing entries stay readable.",
+      "title": "composer",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 22
+    },
     "currentVersion": {
       "default": 1,
       "description": "Version number of the collection's current schema.",
@@ -413,7 +435,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 26
+      "x-kn-order": 27
     },
     "icon": {
       "description": "The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own.",
@@ -466,7 +488,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 22
+      "x-kn-order": 23
     },
     "ownerScope": {
       "default": "NONE",
@@ -481,7 +503,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 23
+      "x-kn-order": 24
     },
     "ownerScopeReads": {
       "default": true,
@@ -490,7 +512,7 @@ expression: to_canonical_pretty(schema)
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 24
+      "x-kn-order": 25
     },
     "path": {
       "description": "API path the collection's records are served at.",
@@ -580,7 +602,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 25
+      "x-kn-order": 26
     }
   },
   "required": [

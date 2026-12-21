@@ -16,6 +16,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'kn.module-route-button': 'module routes',
   // A write or a route.
   'kn.record-form': 'writes records',
+  'kn.record-composer': 'writes notes and tasks and uploads files',
   'kn.action-button': 'runs actions that write or navigate',
   'kn.favorite-toggle': 'writes /api/me/ui-menus',
   'kn.menu-tree': 'writes /api/ui-menus/{id}',

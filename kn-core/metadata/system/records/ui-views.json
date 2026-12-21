@@ -4507,6 +4507,64 @@
       "systemView": true
     },
     {
+      "name": "core.tasks.mine",
+      "displayName": "My tasks",
+      "description": "The open tasks assigned to the caller (kn-dev spec p8/25 R18).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tasks",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "record-entries",
+              "title": "My tasks",
+              "fixedFilters": [
+                {
+                  "field": "assignee",
+                  "op": "eq",
+                  "value": {
+                    "$user": "id"
+                  }
+                },
+                {
+                  "field": "status",
+                  "op": "eq",
+                  "value": "open"
+                }
+              ],
+              "columns": [
+                "title",
+                "dueDate",
+                "recordCollection"
+              ],
+              "defaultSort": "dueDate",
+              "rowActions": [],
+              "routes": {
+                "list": "core.app.tasks",
+                "detail": "core.app.record"
+              },
+              "rowParams": {
+                "collection": "recordCollection",
+                "id": "record"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
       "name": "core.approvals.inbox",
       "displayName": "Approvals",
       "description": "What waits on the caller's decision and what they submitted (kn-dev spec p3/12 C12).",

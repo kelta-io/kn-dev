@@ -22,9 +22,21 @@ export interface Basics {
   readonly nameEdited: boolean;
   readonly description: string;
   readonly active: boolean;
+  /** What the collection's record pages take (kn-dev spec p8/25 R9); a new one takes notes and tasks. */
+  readonly composer?: readonly ComposerType[];
 }
 
-export const EMPTY_BASICS: Basics = { displayName: '', name: '', nameEdited: false, description: '', active: true };
+export type ComposerType = 'note' | 'task';
+export const COMPOSER_TYPES: readonly ComposerType[] = ['note', 'task'];
+
+export const EMPTY_BASICS: Basics = {
+  displayName: '',
+  name: '',
+  nameEdited: false,
+  description: '',
+  active: true,
+  composer: COMPOSER_TYPES,
+};
 
 /** Spec 07: a collection's API name. */
 export const COLLECTION_NAME_PATTERN = /^[a-z][a-z0-9_-]*$/;
@@ -92,6 +104,7 @@ export function defineBody(
         displayName: basics.displayName.trim(),
         ...(description === '' ? {} : { description }),
         active: basics.active,
+        composer: basics.composer ?? COMPOSER_TYPES,
         ...(displayField === '' ? {} : { displayField }),
         fields: fields.map((field) => ({
           name: field.name,
@@ -123,7 +136,7 @@ export const NO_DEFINE_ERRORS: DefineErrors = { basics: {}, rows: {}, summary: [
 
 const ATTRIBUTES = '/data/attributes/';
 const FIELD_ROW = /^\/data\/attributes\/fields\/(\d+)(\/|$)/;
-const BASICS_KEYS = new Set(['name', 'displayName', 'description', 'active']);
+const BASICS_KEYS = new Set(['name', 'displayName', 'description', 'active', 'composer']);
 
 const join = (current: string | undefined, message: string): string =>
   current === undefined ? message : `${current} ${message}`;

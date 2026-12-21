@@ -2,6 +2,7 @@
 import { forSlice } from '../support/slices';
 import { api, expect, required, signIn, test } from '../support/runtime';
 import { Owned, makeRecord, shellPath } from '../support/routing';
+import { entryRows, enableComposer, makeEntry, storeFile } from '../support/entries';
 
 const recordUrl = (collection: string, id: string) => shellPath(`/app/o/${collection}/${id}`);
 
@@ -44,5 +45,63 @@ test.describe('P8.23 activity feed', forSlice('p8/23'), () => {
     await page.getByRole('button', { name: /Activity/ }).first().click();
     expect((await answered).status()).toBe(200);
     await expect(page.getByTestId('activity-failure')).toHaveCount(0);
+  });
+});
+
+// Kn-dev spec p8/25 R20-R26: the composer and the timeline in the record page's main column.
+test.describe('P8.25 record notes and tasks', forSlice('p8/25'), () => {
+  let owned: Owned;
+  test.beforeEach(({ request }) => { owned = new Owned(request); });
+  test.afterEach(async () => { await owned.drop(); });
+
+  test('a task is completed from the timeline', async ({ page, request }) => {
+    const fixture = await makeRecord(request, owned);
+    await enableComposer(request, fixture.collectionId, ['note', 'task']);
+    const task = await makeEntry(request, fixture, { entryType: 'task', title: 'Call them back' });
+    await signIn(page);
+    await page.goto(recordUrl(fixture.collection, fixture.record));
+    const timeline = page.getByTestId('record-activity');
+    await expect(timeline.getByText('Call them back')).toBeVisible();
+    await timeline.getByTestId('activity-toggle-done').click();
+    await expect.poll(async () => (await entryRows(request, fixture)).find((row) => row.id === task)?.attributes.status).toBe('done');
+  });
+
+  // The files source needs kn-files (spec p6/04). A stack without it cannot be made from here, so the silent
+  // case is the core's (`models::activity` tests) and kn-ui-core's fixtures.
+  test('attachments show with their author and page by cursor, no kn-files is silent', async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const fixture = await makeRecord(request, owned);
+    await enableComposer(request, fixture.collectionId, ['file']);
+    // One more than a page of the feed.
+    for (let index = 0; index < 21; index++) await storeFile(request, fixture, `file-${String(index).padStart(2, '0')}.txt`);
+    await signIn(page);
+    await page.goto(recordUrl(fixture.collection, fixture.record));
+    const timeline = page.getByTestId('record-activity');
+    const newest = timeline.getByTestId('activity-entry').filter({ hasText: 'file-20.txt' });
+    await expect(newest).toBeVisible();
+    await expect(newest.getByTestId('activity-download')).toBeVisible();
+    await expect(newest).toContainText(required('UI_USERNAME'));
+    await expect(timeline.getByText('file-00.txt')).toHaveCount(0);
+    await page.getByTestId('kn-timeline').getByRole('button', { name: 'Show more' }).click();
+    await expect(timeline.getByText('file-00.txt')).toBeVisible();
+    await expect(timeline.getByText('file-20.txt')).toHaveCount(1);
+    await expect(page.getByTestId('activity-failure')).toHaveCount(0);
+  });
+
+  test('own write shows at once, other\'s on refetch', async ({ page, request }) => {
+    const fixture = await makeRecord(request, owned);
+    await enableComposer(request, fixture.collectionId, ['note']);
+    await signIn(page);
+    await page.goto(recordUrl(fixture.collection, fixture.record));
+    await page.getByTestId('composer-placeholder').focus();
+    const composer = page.getByTestId('record-composer');
+    await composer.locator('[contenteditable="true"]').fill('Written here');
+    await composer.getByTestId('composer-submit').click();
+    const timeline = page.getByTestId('record-activity');
+    await expect(timeline.getByText('Written here')).toBeVisible();
+    await makeEntry(request, fixture, { entryType: 'note', body: 'Written elsewhere' });
+    await page.reload();
+    await expect(timeline.getByText('Written elsewhere')).toBeVisible();
+    await expect(timeline.getByText('Written here')).toBeVisible();
   });
 });

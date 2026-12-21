@@ -580,3 +580,82 @@ fn order_placement_and_the_menu() {
         "Delete stays last"
     );
 }
+
+// ---- `log-activity` (kn-dev spec p8/25 R27) ----
+
+/// The slots page with a `composer` on the collection and one `log-activity` action.
+fn log_page(config: Value, edit: impl FnOnce(&mut Value)) -> Page {
+    Page::open(
+        json!([row("tenant.log", "log-activity", config)]),
+        header(&["tenant.log"]),
+        |fixture| {
+            fixture["steps"][4]["input"]["result"]["body"]["data"]["attributes"]["composer"] =
+                json!(["note", "task"]);
+            edit(fixture);
+        },
+    )
+}
+
+#[test]
+fn log_activity_creates_an_entry() {
+    let mut page = log_page(
+        json!({"entryType": "task", "title": "Call them", "dueInDays": 3, "assignee": "$caller"}),
+        |_| {},
+    );
+    let actions = page.actions();
+    assert_eq!(actions.len(), 1, "{actions:?}");
+    let output = page.press("kn.record-header", "tenant.log");
+    let http = effects(&output, "http");
+    assert_eq!(http.len(), 1, "{output}");
+    assert_eq!(http[0]["method"], "POST");
+    assert_eq!(http[0]["path"], "/api/record-entries");
+    assert_eq!(
+        http[0]["headers"]["Content-Type"],
+        "application/vnd.api+json"
+    );
+    let data = &http[0]["body"]["data"];
+    assert_eq!(
+        data["attributes"],
+        json!({"entryType": "task", "title": "Call them",
+            "dueDate": "2026-04-03"})
+    );
+    assert_eq!(
+        data["relationships"]["assignee"]["data"],
+        json!({"type": "users", "id": "u1"})
+    );
+    assert_eq!(page.actions()[0]["busy"], true);
+    assert!(effects(&page.press("kn.record-header", "tenant.log"), "http").is_empty());
+}
+
+#[test]
+fn log_activity_follows_its_gates() {
+    // A type the collection does not enable.
+    let off = log_page(json!({"entryType": "note", "title": "x"}), |fixture| {
+        fixture["steps"][4]["input"]["result"]["body"]["data"]["attributes"]["composer"] =
+            json!(["task"]);
+    });
+    assert!(off.actions().is_empty());
+    // No update on the record.
+    let reader = log_page(json!({"entryType": "note", "title": "x"}), |fixture| {
+        fixture["manifest"]["principal"]["permissions"]["objectPermissions"]["items"]["canEdit"] =
+            json!(false);
+    });
+    assert!(reader.actions().is_empty());
+    // No title and no body, and no composer on the page to open.
+    let blank = log_page(json!({"entryType": "note"}), |_| {});
+    assert!(blank.actions().is_empty());
+    // An assignee field the record has no value in: the task has none.
+    let mut unset = log_page(
+        json!({"entryType": "task", "title": "x", "assignee": {"$record": "nobody"}}),
+        |_| {},
+    );
+    if let Some(action) = unset.actions().first() {
+        assert_eq!(action["key"], "tenant.log");
+        let output = unset.press("kn.record-header", "tenant.log");
+        assert!(
+            effects(&output, "http")[0]["body"]["data"]["relationships"]
+                .get("assignee")
+                .is_none()
+        );
+    }
+}

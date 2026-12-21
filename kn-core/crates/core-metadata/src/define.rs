@@ -29,7 +29,7 @@ use crate::store::{self, Record, Tx};
 pub const RESOURCE_TYPE: &str = "collection-definitions";
 
 /// The collection keys a tenant may set.
-pub const COLLECTION_KEYS: [&str; 16] = [
+pub const COLLECTION_KEYS: [&str; 17] = [
     "name",
     "idPrefix",
     "displayName",
@@ -47,6 +47,8 @@ pub const COLLECTION_KEYS: [&str; 16] = [
     // Kn-dev spec p8/23 R1, R8.
     "relatedLists",
     "keyFields",
+    // Kn-dev spec p8/25 R9.
+    "composer",
 ];
 
 /// The field keys a tenant may set.
@@ -612,6 +614,8 @@ pub async fn define(
         "deprecated",
         "treeScope",
         "treeReads",
+        // Kn-dev spec p8/25 R9.
+        "composer",
     ] {
         if let Some(value) = attributes.get(key) {
             collection.insert(key.into(), value.clone());

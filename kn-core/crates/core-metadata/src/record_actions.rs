@@ -40,12 +40,13 @@ pub const CONFIRM_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-confirm.v1.schema.json";
 
 /// The kinds, and the member each one's config must carry.
-const KINDS: [(&str, &str); 5] = [
+const KINDS: [(&str, &str); 6] = [
     ("route", "route"),
     ("update", "set"),
     ("flow", "flow"),
     ("module", "action"),
     ("create-related", "collection"),
+    ("log-activity", "entryType"),
 ];
 
 /// The save hooks of `ui-record-actions`.
@@ -166,6 +167,12 @@ pub fn config_problems(
                 tokens(values, "config/values", fields, &mut errors);
             }
         }
+        // Kn-dev spec p8/25 R27: the one token a `log-activity` takes is its assignee's.
+        "log-activity" => {
+            if let Some(assignee) = config.get("assignee").filter(|a| a.is_object()) {
+                tokens(assignee, "config/assignee", fields, &mut errors);
+            }
+        }
         _ => {}
     }
     errors
@@ -225,6 +232,17 @@ impl ValidatorHook for Rules {
                 None
             };
             errors.extend(config_problems(kind, config, &own, child.as_ref()));
+            // Kn-dev spec p8/25 R27: `{"$record": f}` as the assignee reads a to-one user reference.
+            if kind == "log-activity"
+                && let Some(field) = config.pointer("/assignee/$record").and_then(Value::as_str)
+                && let Some(facts) = user.as_ref().and_then(|fields| fields.get(field))
+                && (!facts.reference || facts.target.as_deref() != Some("users"))
+            {
+                errors.push(invalid(
+                    "config/assignee",
+                    format!("Field '{field}' does not reference a user"),
+                ));
+            }
             if kind == "create-related" {
                 // The child's field must reference this collection.
                 let name = config.get("collection").and_then(Value::as_str).unwrap_or_default();

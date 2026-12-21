@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-394 operations, 119 system collections.
+394 operations, 120 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -887,6 +887,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | profile-system-permissions | config | yes | plan |  | A security-administration area: an agent drafts plans a person approves (spec p8/04 D-A). |
 | profiles | config | yes | plan |  | Profiles and permissions (security area): an agent drafts plans a person approves. |
 | reach-relations | config | yes | plan |  | A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1). |
+| record-entries | data | yes | direct |  | Notes and tasks on a record, as the caller: who may update the record. |
 | record-transitions (read-only) | log | yes | never | platform | The transition engine records each move; `POST /api/record-transitions` fires one. |
 | retention-policies | config | yes | plan |  | A policy destroys data for good: an agent drafts plans a person approves (kn-dev spec p10/08 R10). |
 | sandboxes (read-only) | log | yes | plan |  | Read-only to the records API: written through the sandbox routes, as plans a person approves (security area). |

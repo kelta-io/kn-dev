@@ -56,6 +56,20 @@
         "chat": false
       },
       "urgent": false
+    },
+    {
+      "key": "record-task-assigned",
+      "displayName": "Task assignments",
+      "description": "A task on a record was assigned to you",
+      "mandatory": false,
+      "defaults": {
+        "email": true,
+        "in-app": true,
+        "sms": false,
+        "push": true,
+        "chat": false
+      },
+      "urgent": false
     }
   ]
 }

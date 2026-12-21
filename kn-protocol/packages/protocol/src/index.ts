@@ -995,6 +995,8 @@ export type CollectionSchema = {
   })[];
   /** Kn-dev spec p8/23 R8, R9: the fields the default record page's header shows after the title and the stage badge, in order, limited to those the caller may read. `[]` on a collection without any: the header shows the title and the stage badge only. */
   keyFields?: unknown;
+  /** Kn-dev spec p8/25 R9: what the collection's records take from the composer (`note`, `task`, `file`), as stored. `[]` offers none. */
+  composer?: unknown;
   /** Spec p2/26 C7: the active rules with `enforceOnClient`, without any rule that reads, directly or through a formula source, a field the caller cannot read, or that points at such a field. All of them are left out when the caller cannot read the collection. The server evaluates every rule regardless. */
   validationRules?: CollectionSchemaClientRule[];
   /** Spec p2/26: the tenant's `formula.time-zone`, for evaluating client rules. On `GET /api/collection-definitions/{name}` only. */
@@ -2368,6 +2370,45 @@ export type RenderModelPropertyList = {
 };
 
 /**
+ * kn.record-composer render model v1
+ *
+ * The `model` of a `kn.record-composer` node (kn-dev spec p8/25 R23, R24). `shown: false`: draw nothing (no type the caller may create and no attach, a read-only session, or the record's definition not read yet). Collapsed (`expanded: false`) it is one line, `placeholder`, and sends `expand` when focused; expanded it draws `types`, `fields`, `failure` and the buttons. A `type` of null means attach only. Events: `expand`, `setType {type}`, `change {field, value}`, `search {field, text}`, `submit`, `attach`, `cancel`.
+ *
+ * Source: `schemas/ui/render-models/kn.record-composer.v1.schema.json`.
+ */
+export type RenderModelRecordComposer = ({
+  shown: false;
+} | {
+  shown: true;
+  label: string;
+  expanded: boolean;
+  placeholder: string;
+  types: ({
+    value: "note" | "task";
+    label: string;
+  })[];
+  type: "note" | "task" | null;
+  fields: RenderModelRecordComposerControl[];
+  busy: boolean;
+  canSubmit: boolean;
+  submitLabel: string;
+  cancelLabel: string;
+  failure: string | null;
+  attach: (null | {
+    label: string;
+    busy: boolean;
+    failure: (null | {
+      key: string | null;
+      text: string | null;
+    });
+    done: (null | {
+      name: string;
+      text: string | null;
+    });
+  });
+});
+
+/**
  * kn.record-control render model v1
  *
  * The `model` of a `kn.record-control` node (kn-dev spec p2/34 R11, p2/46 R46): its nearest `kn.record-form`'s control for one field, with the view's `label`, `help`, `required` and `span`; its `change` and `search` events go to the form. `readOnly` shows the value alone (a field the caller may not change, or `readOnly`, on an existing record; a non-editable derived field on a create and an edit, with its live preview, kn-dev spec p8/16 R20); `hidden` a field the caller may not read, or may not change on a new record; `unknown` (with `errorText`) a field the collection lacks, or a control outside a form.
@@ -3286,13 +3327,80 @@ export type RenderModelTextInput = {
 /**
  * kn.timeline render model v1
  *
- * The `model` of a `kn.timeline` node (kn-dev spec p2/44 R32–R36): `timelineEntries` (`timeline/entries.json`) worded. In activity mode the web draws the record's activity itself.
+ * The `model` of a `kn.timeline` node (kn-dev spec p2/44 R32–R36): `timelineEntries` (`timeline/entries.json`) worded. In activity mode (kn-dev spec p8/25 R20–R22) the core reads the record's `activity-sources` and merges them; `data: none` draws nothing (no record in context, or a system collection), `pending` a placeholder. Events: `more`, `retry {source?}` (none: the list of sources), `edit`, `remove`, `toggleDone`, `confirmRemove`, `cancelRemove`, `download` with `{key}`, and an edit's `change {field, value}`, `search {field, text}`, `save`, `cancel`.
  *
  * Source: `schemas/ui/render-models/kn.timeline.v1.schema.json`.
  */
 export type RenderModelTimeline = ({
   mode: "activity";
   label: string;
+  data: "none";
+} | {
+  mode: "activity";
+  label: string;
+  data: "pending" | "ready";
+  empty: boolean;
+  emptyText: string;
+  listFailed: (null | {
+    text: string;
+    retryLabel: string;
+  });
+  failures: {
+    source: string;
+    text: string;
+    retryLabel: string;
+  }[];
+  entries: ({
+    key: string;
+    source: string;
+    kind: "entry" | "note" | "stamp" | "task" | "version";
+    time: string;
+    timeText: string;
+    actor: string | null;
+    title: string | null;
+    detail: string | null;
+    version: (null | {
+      number: number;
+    });
+    download: (null | {
+      label: string;
+    });
+    note: (null | {
+      id: string;
+      /** The body as `rich-text.v1`, drawn as text, never as HTML; null when empty. */
+      body: Record<string, unknown> | null;
+      editedText: string | null;
+      task: (null | {
+        done: boolean;
+        dueDate: string | null;
+        dueText: string | null;
+        overdue: boolean;
+        assignee: string | null;
+      });
+      /** Each control's label, null when the caller may not (R10–R13). Events `edit`, `remove`, `toggleDone` with `{key}`. */
+      actions: {
+        edit: string | null;
+        remove: string | null;
+        toggleDone: string | null;
+      };
+      busy: boolean;
+      confirm: (null | {
+        title: string;
+        confirm: string;
+        cancel: string;
+      });
+      editing: (null | {
+        fields: RenderModelTimelineControl[];
+        busy: boolean;
+        canSave: boolean;
+        failure: string | null;
+        saveLabel: string;
+        cancelLabel: string;
+      });
+    });
+  })[];
+  more: boolean;
+  moreLabel: string;
 } | {
   mode: "source";
   data: "pending" | "error";
@@ -5338,7 +5446,7 @@ export type UiManifestRecordAction = {
     collection: string;
     label: string;
     icon: string | null;
-    kind: "route" | "update" | "flow" | "module" | "create-related";
+    kind: "route" | "update" | "flow" | "module" | "create-related" | "log-activity";
     config: unknown;
     visibleWhen: string | null;
     confirm: (null | unknown);
@@ -8758,6 +8866,32 @@ export type RenderModelOrgNodeUsageLink = {
 };
 
 /**
+ * One field's control, as `kn.record-control`'s: `renderer` picks the widget (`rich_text` holds the document's JSON text, `reference` carries `reference`, `date` an ISO date), `value` its value.
+ *
+ * Source: `schemas/ui/render-models/kn.record-composer.v1.schema.json#/$defs/control`.
+ */
+export type RenderModelRecordComposerControl = {
+  field: string;
+  label: string;
+  renderer: string;
+  value: unknown;
+  error: string | null;
+  required: boolean;
+  help: unknown;
+  disabled: boolean;
+  reference?: {
+    collection: string;
+    selectedLabel: string | null;
+    placeholder: string;
+    status: "idle" | "loading" | "ready" | "error";
+    options: {
+      value: string;
+      label: string;
+    }[];
+  };
+};
+
+/**
  * One field of the detail's record (spec p2/34 R6, R7): its display text and, when the caller may change it, `editable` with `editLabel`. `editing` while its inline edit is open: the renderer sends `fieldChange {value}`, `commitField`, `cancelField`; `editField` opens it; `search {field, text}` searches a reference's target.
  *
  * Source: `schemas/ui/render-models/kn.record-detail.v1.schema.json#/$defs/field`.
@@ -9093,4 +9227,30 @@ export type RenderModelRecordListCard = {
     label: string;
     value: RenderModelRecordListDisplay;
   }[];
+};
+
+/**
+ * One field's control, as `kn.record-control`'s: `renderer` picks the widget (`rich_text` holds the document's JSON text, `reference` carries `reference`, `date` an ISO date), `value` its value.
+ *
+ * Source: `schemas/ui/render-models/kn.timeline.v1.schema.json#/$defs/control`.
+ */
+export type RenderModelTimelineControl = {
+  field: string;
+  label: string;
+  renderer: string;
+  value: unknown;
+  error: string | null;
+  required: boolean;
+  help: unknown;
+  disabled: boolean;
+  reference?: {
+    collection: string;
+    selectedLabel: string | null;
+    placeholder: string;
+    status: "idle" | "loading" | "ready" | "error";
+    options: {
+      value: string;
+      label: string;
+    }[];
+  };
 };

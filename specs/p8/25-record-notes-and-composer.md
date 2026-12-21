@@ -1,6 +1,6 @@
 # P8.25 — Notes, tasks and attachments on the record timeline, with a composer
 
-> **Status:** ⚪ Draft (2026-12-20). Decided by Craig 2026-12-21 (§5) and corrected against the code the same day; not built. Build third (p8/23 §10).
+> **Status:** 🟡 Built (2026-12-21), in review. Decided by Craig 2026-12-21 (§5). Rust, TypeScript and Swift tests pass locally; the black-box suites (`api` `record-entries`, `ui-runtime` `activity`, `record-actions`, `my-tasks`) have not run on a stack. Deviations: see the PR.
 > **Security:** the typed read and write scopes and the record hook live in `kn-core/crates/core-authz/` and the access stage (listed paths,
 > rule 10), a consumer for parent deletes is the kn-files pattern, and the slice changes `kn-files/`, its kn-protocol package and `kn-mcp/`
 > (all listed). The implementing PR waits for Craig's review.
@@ -169,3 +169,16 @@ Two assumptions the build may take unless Craig says otherwise: there is no sepa
 `kn-sdk-web/CLAUDE.md` (`RecordActivity` as a renderer, `RecordComposer`), `specs/p2/30-record-history.md` (Activity sources: kind `notes`, path
 prefix, id grammar; "UUIDv7" corrected), `specs/p8/23` (R12, C5, §9 row B → this slice), `specs/p8/README.md` (row 25),
 `inventory/features.yaml` (`files.notes` decision and status; `shell.activity-timeline`; `core.ui-meta.quick-actions`), and this status line.
+
+## 9. Built differently from the rules above (2026-12-21)
+
+- R17: parent readability is computed over all of the caller's assigned entries (exact paging and `_aggregate`), not per page of at most 5 collections.
+- R10/R11: the access stage admits a `record-entries` write for any signed-in user with API_ACCESS; the hook decides by the parent, so `/api/me/permissions` reports CRUD true for the collection. R15's "visible in a picker" is an active internal or portal user.
+- Create takes `recordCollection` from `relationships.record.data.type`; a body that names the attribute is `400`. Rich text uses `children`.
+- Q9: `data.meta.assigneeCanRead: false` on a create or an assignee-changing `PATCH` (checked at the tenant root; a node-bound assignee's reach may be missed, never a false "readable"); atomic-operations answers carry none.
+- R19: the flow is `core-record-entry-assigned` (flow names take no dots), template `record.task_assigned`; `flows` gained `moduleWrite: user`. Notices route to `core.app.record`.
+- R20: the core owns the merge, paging, gates and events (gate table `kn-protocol/ui/activity-gates.json`). The React feed (`RecordActivity.tsx`, `activity.ts`) stays for the code `RecordDetail` and for views whose detail places no activity timeline; those show neither notes, tasks nor files. Removing it needs the core to place the timeline there.
+- R21: a source `link` under `/api/` does nothing (the core's download allows `/modules/` only); only `file-attachments` has one.
+- R23: `placement` is not a prop (node order places the composer). R25: the default page uses a new `kn.record-detail` 1.6.0 slot `footer`.
+- p2/46 R56: the core WASM raw budget is 4 MiB (3,711,429 bytes built).
+- Tests: the scope, placement, delete, erase and sweep rules are `kn-core authz_it::record_entries` (real Cedar and consumers), not `records_it`. The quota and my-tasks rules have unit and black-box tests only.

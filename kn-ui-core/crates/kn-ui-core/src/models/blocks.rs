@@ -8,9 +8,10 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    defined_values, favorites, image, layout, map, menu_tree, module_route_button, org_node_usage,
-    record_detail, record_form, record_input, record_list, record_page, row_actions, signature,
-    split_view, stage_path, timeline, tree_block, upload_button, value_input, wizard,
+    activity, defined_values, favorites, image, layout, map, menu_tree, module_route_button,
+    org_node_usage, record_composer, record_detail, record_form, record_input, record_list,
+    record_page, row_actions, signature, split_view, stage_path, timeline, tree_block,
+    upload_button, value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -50,6 +51,8 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.card"
             | "kn.stage-path"
             | "kn.timeline"
+            // Kn-dev spec p8/25: the record page's composer.
+            | record_composer::KEY
             // Kn-dev spec p9/13 R10: a node's usage and health.
             | org_node_usage::KEY
     ) || value_input::KEYS.contains(&key)
@@ -91,6 +94,7 @@ pub(crate) fn block_model(
         "kn.split-view" => split_view::model(controller, node, props, env),
         "kn.stage-path" => stage_path::model(controller, node, props, env),
         "kn.timeline" => timeline::model(controller, node, props, env),
+        record_composer::KEY => record_composer::model(controller, node, props, env),
         org_node_usage::KEY => org_node_usage::model(controller, node, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => layout::model(controller, node, key, props, env).unwrap_or(Value::Null),
@@ -110,6 +114,7 @@ pub(crate) fn restarts(key: &str) -> bool {
             | "kn.related-list"
             | "kn.record-form"
             | "kn.record-input"
+            | record_composer::KEY
             | image::KEY
             | "kn.stage-path"
             | org_node_usage::KEY
@@ -160,6 +165,8 @@ pub(crate) fn start(
         signature::KEY => signature::start(controller, io, env, node, props),
         "kn.stage-path" => stage_path::start(controller, io, env, node, props),
         org_node_usage::KEY => org_node_usage::start(controller, io, env, node, props),
+        "kn.timeline" => activity::start(controller, io, env, node),
+        record_composer::KEY => record_composer::start(controller, io, env, node, props),
         _ => {}
     }
 }
@@ -199,6 +206,10 @@ pub(crate) fn answered(
         "kn.split-view" => split_view::answered(controller, io, node, step, reply),
         "kn.stage-path" => stage_path::answered(controller, io, env, node, step, reply),
         org_node_usage::KEY => org_node_usage::answered(controller, io, node, step, reply),
+        "kn.timeline" => activity::answered(controller, io, env, node, step, reply),
+        record_composer::KEY => {
+            record_composer::answered(controller, io, env, node, step, reply);
+        }
         _ => layout::answered(controller, io, env, node, key, step, reply),
     }
 }
@@ -222,6 +233,8 @@ pub(crate) fn resume(
         "kn.record-form" => record_form::resume(controller, io, env, node, &props),
         "kn.stage-path" => stage_path::resume(controller, io, env, node, &props),
         "kn.tree" => tree_block::resume(controller, io, env, node),
+        "kn.timeline" => activity::advance(controller, io, env, node),
+        record_composer::KEY => record_composer::resume(controller, io, env, node, &props),
         _ => {}
     }
 }
@@ -241,6 +254,7 @@ pub(crate) fn changed(
         "kn.record-list" => record_list::changed(controller, io, env, node),
         "kn.record-detail" => record_detail::changed(controller, io, env, node, record),
         "kn.related-list" => record_page::related_resume(controller, io, env, node),
+        "kn.timeline" => activity::changed(controller, io, node, record),
         _ => {}
     }
 }
@@ -277,6 +291,9 @@ pub(crate) fn picked(
 ) {
     if key == "kn.upload-button" && step == "pick" {
         upload_button::picked(controller, io, env, node, files);
+    }
+    if key == record_composer::KEY {
+        record_composer::picked(controller, io, env, node, files);
     }
     if key == signature::KEY && step == "ink" {
         signature::rendered(controller, io, env, node, files);
@@ -385,7 +402,13 @@ pub(crate) fn event(
             row_actions::event(controller, io, env, node, props, &rows, name, payload)
         }
         "kn.stage-path" => stage_path::event(controller, io, env, node, props, name, payload),
+        "kn.timeline" if props.get("activity") == Some(&Value::Bool(true)) => {
+            activity::event(controller, io, env, node, name, payload)
+        }
         "kn.timeline" => timeline::event(controller, io, node, props, name, payload),
+        record_composer::KEY => {
+            record_composer::event(controller, io, env, node, props, name, payload)
+        }
         org_node_usage::KEY => {
             org_node_usage::event(controller, io, env, node, props, name, payload)
         }

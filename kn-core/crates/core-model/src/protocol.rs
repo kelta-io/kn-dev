@@ -37,6 +37,9 @@ pub const RELATED_LISTS_SCHEMA_ID: &str =
 pub const KEY_FIELDS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json";
 
+/// `composer.v1`: the value of `collections.composer` (kn-dev spec p8/25 R9).
+pub const COMPOSER_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json";
+
 /// `field-display.v1`: the value of `fields.display` (kn-dev spec p8/14 R17).
 pub const FIELD_DISPLAY_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json";
@@ -53,7 +56,7 @@ pub const MONEY_FIELD_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 60] = [
+const FILES: [(&str, &str); 61] = [
     (
         "config/org-node-template-seed.v1.schema.json",
         include_str!("../../../schemas/config/org-node-template-seed.v1.schema.json"),
@@ -164,6 +167,11 @@ const FILES: [(&str, &str); 60] = [
     (
         "metadata/key-fields.v1.schema.json",
         include_str!("../../../schemas/metadata/key-fields.v1.schema.json"),
+    ),
+    // Kn-dev spec p8/25 R9: `collections.composer`.
+    (
+        "metadata/composer.v1.schema.json",
+        include_str!("../../../schemas/metadata/composer.v1.schema.json"),
     ),
     // Kn-dev spec p10/04: `collections.ledger`.
     (

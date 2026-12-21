@@ -3572,7 +3572,7 @@
   notes: |
     planned: slice p8/23 (specs/p8/23-record-page-work-surface.md); decision moved from `later` by the 2026-12-20 UI review
     Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; stays `later`: Decisions Q1a, Craig, 2026-11-02): slice p2/34: an `ActionButton` assigned to the `detail.actions` slot.
-    Slice p8/23 (specs/p8/23-record-page-work-surface.md): built as the `ui-record-actions` config type, kinds `route`, `update`, `flow`, `module`, `create-related`; `log-activity`, `send-email` and `run_script` stay later. The black-box files have not run on a stack.
+    Slice p8/23 (specs/p8/23-record-page-work-surface.md): built as the `ui-record-actions` config type, kinds `route`, `update`, `flow`, `module`, `create-related`; slice p8/25 adds `log-activity` (R27: a note or a task with a preset, gated by the collection's `composer`); `send-email` and `run_script` stay later. The black-box files have not run on a stack.
 
 - id: core.modules.registry
   name: "Installed modules: list, enable, disable, health, uninstall"
@@ -5048,15 +5048,22 @@
   target: { repo: kn-files, phase: 8 }
   status: complete
   owns:
-    - "system-collection:notes"
-    - "table:note"
+    - "system-collection:record-entries"
+    - "table:record_entry"
   docs: []
   tests:
     - "kn-acc:platform/tests/files.spec.ts › Record notes › *"
+    - "kn-dev:acceptance/api/tests/record-entries/agent.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-entries/entries.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-entries/my-tasks.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-entries/notify.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-entries/opt-in.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-entries/quota.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-entries/rules.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-entries/scope.spec.ts"
   notes: |
-    planned: slice p8/25 (specs/p8/25-record-notes-and-composer.md); decision moved from `later` by the 2026-12-20 UI review
-    planned: api/ — record notes CRUD
-    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
+    built: slice p8/25 (specs/p8/25-record-notes-and-composer.md): the system collection `record-entries` (notes and tasks on a record), the collection's `composer`, `MANAGE_RECORD_ENTRIES`, My tasks (`core.app.tasks`), the assignment notice (kn-notify `record-task-assigned`), the `log-activity` record action and kn-files' `file-attachments` activity source; decision moved from `later` by the 2026-12-20 UI review
+    Craig 2026-11-14 ("built when a tenant due to move uses it", spec p5 → Decisions, Q1) is met by the 2026-12-20 review.
 
 - id: files.file-serving
   name: "Direct file serving (range requests)"
@@ -7529,6 +7536,7 @@
   docs: []
   tests:
     - "kn-dev:acceptance/ui/tests/end-user/record-history.spec.ts"
+    - "kn-dev:acceptance/api/tests/record-entries/entries.spec.ts"
   notes: |
     Merges record create/update, approvals, sharing, notes, attachments, flow runs and emails.
     built: slice p2/30 (versions or stamps, and emails; approvals and flow runs join as rows in Phase 3).
@@ -9132,6 +9140,7 @@
     - "kn-core:calculations::kinds::tests::a_kind_with_its_unique_key_passes"
     - "kn-core:calculations::kinds::tests::an_output_without_the_unique_key_is_refused"
     - "kn-core:core_modules::manifest::tests::annex_d_fixtures"
+    - "kn-dev:acceptance/automation/tests/calculation-runs.spec.ts"
   notes: "Kinds are checked on write (R4); calculators and pure actions are checked in the manifest (R2, R3); see spec section 9."
 
 - id: core.calculations.replay

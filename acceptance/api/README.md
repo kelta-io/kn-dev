@@ -107,6 +107,14 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/aggregate-time-buckets.spec.ts` | `core.query.aggregate` |
 | `tests/metrics.spec.ts` | `core.query.metrics` |
 | `tests/views/agent-views.spec.ts` | `mcp.view-app` |
+| `tests/record-entries/entries.spec.ts` | `files.notes`, `shell.activity-timeline` |
+| `tests/record-entries/opt-in.spec.ts` | `files.notes` |
+| `tests/record-entries/quota.spec.ts` | `files.notes` |
+| `tests/record-entries/rules.spec.ts` | `files.notes` |
+| `tests/record-entries/scope.spec.ts` | `files.notes` |
+| `tests/record-entries/my-tasks.spec.ts` | `files.notes` |
+| `tests/record-entries/agent.spec.ts` | `files.notes` |
+| `tests/record-entries/notify.spec.ts` | `files.notes` |
 | `tests/view-check-gaps.spec.ts` | `core.ui-meta.page-render` |
 | `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
 | `tests/derived-values.spec.ts` | `core.metadata.derived-values` |
@@ -716,6 +724,14 @@ rules. Kelta Next only; written with the spec, before the slice is built.
 |---|---|---|
 | `tests/metrics.spec.ts` | Playwright `request` spec: `› P8.09 metrics` (its own nine-collection fixture) | R1, R1a, R2–R4, R5's preset case, R6–R11, R12 (not the delegated case), R13–R15, R18's API cases |
 | `tests/views/agent-views.spec.ts` | Playwright `request` spec: `› P8.10 agent views` (one user collection and `acc.<prefix>-…` views) | R1, R2, R6, R7, R8, R18's API case, K4, K5 (the delegated cases are `platform-modules`' `mcp-saved-views.spec.ts`; R4, R5 are kn-core's `authz_it::agent_views`) |
+| `tests/record-entries/entries.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 6 cases) | R1–R5, R8, R11 (create, fields, size, read shapes, immutables) |
+| `tests/record-entries/opt-in.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 2 cases) | R9 |
+| `tests/record-entries/quota.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 1 cases) | R7 (the per-record cap) |
+| `tests/record-entries/rules.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 4 cases) | R10–R13 |
+| `tests/record-entries/scope.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 4 cases) | R5, R6, R8, R10 |
+| `tests/record-entries/my-tasks.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 4 cases) | R15, R17, Q9 |
+| `tests/record-entries/agent.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 1 cases) | R16 (kn-mcp's catalog tests are the rest) |
+| `tests/record-entries/notify.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 2 cases) | R18, R19 |
 
 The describe takes `forSlice('p8/09')` (tag `@p8-09`). R1's `list_records` case, R7's delegated caller
 and R12's delegated case need kn-mcp and are in

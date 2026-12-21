@@ -4,6 +4,7 @@
   "description": "A tenant's automations (spec p3/02): a trigger, a state machine in the flow language and how it runs. Every save is checked completely and kept in the metadata history; a run pins the version it started with.",
   "table": "flow",
   "idPrefix": "flw",
+  "moduleWrite": "user",
   "naturalKey": [
     "name"
   ],
