@@ -233,7 +233,8 @@ struct NodeButton: View {
             if node.events.contains("click") { session.dispatch(node.id, "click") }
         } label: {
             HStack(spacing: 6) {
-                if node.busy { ProgressView().controlSize(.small) }
+                // Hidden, or macOS folds it into the button as a value and drops the button trait.
+                if node.busy { ProgressView().controlSize(.small).accessibilityHidden(true) }
                 Slot(node: node)
             }
         }
