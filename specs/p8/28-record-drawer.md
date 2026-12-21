@@ -1,16 +1,15 @@
 # P8.28 — `kn.drawer`: a panel over the page, opened by state, action or URL
 
-> **Status:** ⚪ Draft (2026-12-20). Written by an extractor session from a read of the code (§0); not yet reviewed, §5 holds the decisions
-> for Craig. Slice C of [p8/23 §9](23-record-page-work-surface.md); it resolves p8/23 Q6 ("the drawer of §9 later keeps the user on the
-> page"). Build after p8/23 is merged (#1109, open when this was written).
-> **Security:** expected to touch a listed path (rule 10): `kn-apple/` (the sheet renderer) and `kn-protocol/ui/mcp-view/catalog.json`
-> (generated when a runtime block is added). The implementing PR waits for Craig's review. It touches nothing under
-> `kn-ui-core/crates/kn-ui-core/src/egress/`, `read_only.rs`, `kn-ui-core-{ffi,wasm}/` or `packages/ui-core/src/host/` (§0 E6: no new effect).
-> **Repos (directories of the kn-dev monorepo):** `kn-protocol/` (descriptor, render tree `dialog` member, fixtures), `kn-core/`
-> (`core-views` admission), `kn-ui-core/` (open state, the create panel), `kn-sdk-web/` (`@kn/ui` side panel, the block, URL and Back),
-> `kn-apple/` (sheet), `acceptance/` · **Extractor session:** the session that adds this file · **Implementer session:** a different session.
+> **Status:** ⚪ Draft (2026-12-21). Q1–Q8 decided on Craig's delegation (§5); ready to build; not built. Slice C of
+> [p8/23 §9](23-record-page-work-surface.md); it resolves p8/23 Q6 ("the drawer of §9 later keeps the user on the page").
+> **Depends on:** p8/23 (built, #1109, with #1113 and #1114) and [p8/34](34-route-list-on-core.md), which adds the `routeQuery` effect and
+> input this slice extends (R13, R14). Build first of p8/28–30: p8/30 uses its unsaved-work guard (R8) and list selection fix (R4a).
+> **Security:** touches listed paths (rule 10; §7). The implementing PR waits for Craig's review.
+> **Repos (directories of the kn-dev monorepo):** `kn-protocol/`, `kn-core/` (`core-views` admission), `kn-ui-core/`, `kn-sdk-web/`
+> (`@kn/ui` side panel, the block, the host), `kn-shell/`, `kn-apple/` (sheet), `kn-mcp/` (view version), `acceptance/` · **Extractor session:**
+> the session that adds this file · **Implementer session:** a different session.
 > **Reference:** none needed. Today's Kelta had record dialogs for quick-create; this copies the job, not the shape (rule 2).
-> **Source checked:** kn-dev `main` at `3113aae0e`, and the p8/23 PR branch for `record_actions.rs`.
+> **Source checked:** kn-dev `main` at `a19c5e04b`.
 
 ## 0. Evidence
 
@@ -18,15 +17,18 @@ A view can already show any node in a modal, but not as a panel, not by state, a
 
 | # | Fact | Evidence |
 |---|---|---|
-| E1 | Any node can be a dialog target. An `openDialog` or `closeDialog` action naming its id makes the core project it only while open; a `dialog {title}` member marks it. | `kn-ui-core/crates/kn-ui-core/src/controller.rs` (`dialog_targets`, built from the view's actions; `Some("openDialog")`); `project.rs` `node_of` |
-| E2 | A closed target mounts nothing, so its `consumer` sources do not read. | `project.rs` `node_of` returns `None`; p2/29 activation. *Unverified by a test.* |
-| E3 | The renderers draw it: web a Radix dialog, Apple a sheet; closing sends `$close`. | `kn-sdk-web/packages/blocks/src/view-runtime/CoreView.tsx:245` `DialogNode`; `core.rs:1522`; `kn-apple/Sources/KeltaKit/Render/NodeView.swift:30`, `:140` |
-| E4 | `kn.dialog` and `kn.popover` exist as code-only components: `placements: []`, so no view can place them. | `kn-sdk-web/packages/ui/src/descriptors/dialog.ts:11`; `kn-shell/catalog/components.json` |
+| E1 | Any node can be a dialog target. An `openDialog` or `closeDialog` action naming its id makes the core project it only while open; a `dialog {title}` member marks it. | `kn-ui-core/crates/kn-ui-core/src/controller.rs` (`dialog_targets`, built from the view's actions); `project.rs` `node_of` |
+| E2 | A closed target is not projected, so its blocks do not mount. | `project.rs` `node_of` returns `None`; `controller.rs` `mount_blocks` mounts only shown blocks |
+| E3 | The renderers draw it: web a Radix dialog, Apple a sheet; closing sends `$close`. | `kn-sdk-web/packages/blocks/src/view-runtime/CoreView.tsx` `DialogNode`; `core.rs` `"$close"`; `kn-apple/Sources/KeltaKit/Render/NodeView.swift` `DialogNode` |
+| E4 | `kn.dialog` and `kn.popover` exist as code-only components: `placements: []`, so no view can place them. | `kn-sdk-web/packages/ui/src/descriptors/dialog.ts`, `popover.ts` |
 | E5 | The open state is session memory. A dialog cannot be linked to, survives no reload, and the browser's Back leaves the page with it open. | E1; no history code in `CoreView.tsx` |
-| E6 | The core reads the page query once, at `open`. The web renderer, not the core, writes list URL state (`navigate` with `query`); the `navigate` effect has no query. | `core.rs` `open` (`query`); `kn-protocol/schemas/ui/core-input.v1.schema.json` `open.query`; `kn-sdk-web/packages/blocks/src/list/RecordListViews.tsx:138`; `core-effect.v1` `navigate` |
-| E7 | The split view already clears a compact selection on the browser's Back, with a history entry the renderer pushes. | `kn-sdk-web/packages/blocks/src/split-view/SplitView.tsx:55-72` |
-| E8 | p8/23's `create-related` is a link to the child's `new` route with a `values` query, which the child's create form reads; the user leaves the parent page. | PR branch `models/record_actions.rs` (`"create-related"`), `record_form.rs` `url_values`; p8/23 R12, R12a, Q6 |
-| E9 | A form with no wired `saved` navigates to its `routes.detail` after saving. | `models/record_form.rs` `saved`, `after_save` |
+| E6 | The core reads the page query at `open`. The web passes none for a view route or the default record page (`recordPage` targets admit no `query`), and the core has no way to write it until p8/34. | `kn-shell/src/pages/ViewPage.tsx` `ViewHost`, `DefaultRecordView`; `kn-protocol/schemas/ui/core-input.v1.schema.json` `open.target`; p8/34 R2, R3 |
+| E7 | The split view clears a compact selection on the browser's Back, through a history entry the renderer pushes. | `kn-sdk-web/packages/blocks/src/split-view/SplitView.tsx` |
+| E8 | A `create-related` item is a link to the child's generic `kn.record-form` `new` route (only `component` rows are chosen) with `values` and `returnTo` in the query. The web route page is React `RecordForm`, which fills from `values` (#1113) and returns to the parent after saving (#1114); the core form block does the same. | `kn-ui-core/…/models/record_actions.rs` `new_route`, `"create-related"`; `record_form.rs` `url_values`, `return_to`; `kn-shell/src/pages/blocks.tsx` `RecordFormPage` |
+| E9 | A form with no wired `saved` navigates after saving (to `returnTo` on a create, else `routes.detail`). | `models/record_form.rs` `saved`, `after_save` |
+| E10 | A child's create page can be changed by a tenant in two ways the link honors: slot assignments `form.page` and `form.section`, and the props on its `new` route row. | `kn-shell/src/pages/blocks.tsx` `RecordFormPage`; manifest `slotAssignments` |
+| E11 | In a views-mode list (`views: true`), rows ignore `selectState`: they keep their link and are never `selected`. | `models/record_list.rs` calls `with_selection` only on the plain list; `record_list_views.rs` does not |
+| E12 | No renderer or core code asks before discarding unsaved input when a panel closes. | grep of `discard` in `kn-ui-core`, `@kn/blocks` |
 
 ## 1. Scope
 
@@ -38,12 +40,12 @@ data-defined `create-related` action opens its form in one, so adding a child re
 Gate suite moved: `ui-runtime` (`drawer` cases).
 
 Out of scope: more than one drawer at a time, resizing, a drawer on a module's `route` record action, drawers from the chrome (p8/27's New menu
-still navigates).
+still navigates), a guard on leaving the page or reloading with unsaved input (none exists today).
 
 ## 2. Behavior to keep
 
-Kept: p2/29 (activation, visibility), `openDialog`/`closeDialog` on any node exactly as today (E1), p8/23 R13–R19 (tokens, gates, read-only),
-p8/16 R21–R25 (`saved`).
+Kept: p2/29 (activation, visibility), `openDialog`/`closeDialog` on any node as today (E1), p8/23 R13–R19 (tokens, gates, read-only), p8/16
+R21–R25 (`saved`).
 
 ### A. The block
 
@@ -53,15 +55,16 @@ p8/16 R21–R25 (`saved`).
 | R2 | A drawer is a dialog target by being a drawer: it is projected only while open, and while closed nothing in it mounts or reads. |
 | R3 | **One source of truth for "open".** With `openState`, the drawer is open while the entry is a non-empty string; closing writes `null`. Without it, an `openDialog` action naming the node opens it and `closeDialog` or a user close closes it. An `openDialog` or `closeDialog` naming a drawer with `openState` is refused at publish (`VIEW_DRAWER_STATE_AND_ACTION`); the author writes the state instead. |
 | R4 | A `kn.record-detail` or `kn.record-form` inside binds its `id` from state (`{"$state": "<entry>"}`) as in any pane. No new binding and no new source kind. |
-| R5 | At most one drawer is open in a view. Opening another closes the first (its `openState` is written `null`). A core dialog (confirm, conflict, delete) opens above a drawer and returns to it. A drawer inside a drawer is refused at publish (`VIEW_DRAWER_NESTED`). |
+| R4a | A views-mode list with `selectState` behaves as the plain list does (p2/45 R38): table rows and gallery cards have no link, are `selected` when they match, and choosing one writes the id (fixes E11). Kanban and calendar cards keep their links. |
+| R5 | At most one drawer is open in a view. Opening another closes the first (its `openState` is written `null`), after R8's question. A core dialog (confirm, conflict, delete) opens above a drawer and returns to it. A drawer inside a drawer is refused at publish (`VIEW_DRAWER_NESTED`). |
 
 ### B. Closing, focus, size
 
 | # | Rule |
 |---|---|
-| R6 | A drawer closes by its close button, `Escape`, a click or tap outside it, the host's back gesture (R10) and, on a phone sheet, swipe down. All send `$close`. |
-| R7 | It is a modal dialog (WAI-ARIA dialog, `aria-modal`), named by `title`. Focus moves in on open and is trapped. Closing returns focus to the element that opened it, or to the page heading when there is none (a deep link). |
-| R8 | **Unsaved changes.** A close while a form or inline edit inside it holds unsaved changes asks "Discard changes?" (the core's `confirm`); cancel keeps the drawer and its values. A close caused by `saved` never asks. |
+| R6 | A drawer closes by its close button, `Escape`, a click or tap outside it, the host's back gesture (R10) and, on a phone sheet, swipe down. All send `$close`. `Escape` goes to the innermost layer first (a menu, a picker, a peek, an inline editor), then the drawer. |
+| R7 | It is a modal dialog (WAI-ARIA dialog, `aria-modal`), named by `title`. Focus moves in on open and is trapped. Closing returns focus to the element that had it at open, or to the page heading when there is none (a deep link). |
+| R8 | **Unsaved work.** The core has one guard: input is unsaved when a form inside has a non-empty `dirty` set, an inline edit's value differs from the record's, or a line-grid row draft has changed fields. A user close (R6, R10) or R5's replacement then asks with the `confirm` effect (`blocks.unsaved.title` "Discard unsaved changes?", `.discard`, `.keep`; test id `unsaved`); Keep leaves the drawer and its values. A save, or a write or `closeDialog` by an authored action, never asks. |
 | R9 | At expanded and medium it slides from the inline end at `size`; at compact it is a full-height sheet with its own title bar and close button. The size class is the viewport's, since the drawer is above the page. |
 
 ### C. Address and Back
@@ -69,40 +72,42 @@ p8/16 R21–R25 (`saved`).
 | # | Rule |
 |---|---|
 | R10 | Opening a drawer adds one browser history entry and the query `panel=<nodeId>`, with `panelValue=<value>` when it has an `openState`. Back removes the entry and closes the drawer before it leaves the page. Closing any other way removes the entry. Forward reopens it. |
-| R11 | A page opened at such an address opens the drawer. An unknown `panel`, a node that is not a drawer, a `panelValue` that does not fit the state entry's schema, or a `panelValue` without `openState` is ignored: the page draws with no drawer and no error. Closing a drawer opened this way replaces the entry rather than leaving the page. |
+| R11 | A page opened at such an address opens the drawer. An unknown `panel`, a node that is not a drawer, a `panelValue` that does not fit the state entry's schema, or a `panelValue` on a drawer without `openState` is ignored: the page draws with no drawer and no error. Closing a drawer opened this way replaces the entry rather than leaving the page. |
 | R12 | A `panelValue` is a value the page's reads are run with as the caller: a record the caller cannot read shows the detail's own not-found state inside the drawer. It grants nothing (p2/29 R3, R9). |
-| R13 | The web host writes and reads the query, as it does for list URL state (E6). It keeps `panel` when another block rewrites the query (a list's sort, filter or page), and it keeps the other history state (the split view's mark, E7). Apple passes a link's query to `open`; it has no history entry, and its back gesture closes the sheet. A read-only session in an MCP host has no address: R10–R11 do nothing there. |
-| R14 | When the query changes while a session is open (Back, Forward, an in-page link to the same page), the host tells the core with a `$panel {nodeId, value}` or `$close` event on the drawer node; the core validates it as at open (R11). The session is not reopened. |
+| R13 | **The core decides, the host executes.** p8/34's `routeQuery` effect gains `history`: `replace` (default), `push` (open) or `pop` (close). A drawer's effect carries only `panel` and `panelValue`; the host changes those two and keeps every other parameter. `push` goes through the host's router with a mark in the entry's state; `pop` goes back when the current entry is marked, else replaces. The web host shell treats a change of only `panel` and `panelValue` on one path as the same page (no title announcement or heading focus, `router/effects.ts`). The split view's Back still works under an open drawer (E7). Apple ignores the effect. |
+| R14 | When the address changes without the core (Back, Forward, an in-page link), the host sends p8/34's `routeQuery` input; the core validates it as at open (R11) and opens or closes. The session is not reopened, and a list compares only its own parameters, so a `panel` change neither resets nor re-reads it. When R8 applies to a close by Back, the core keeps the drawer, emits `push` to restore the address, and asks; Discard then closes it. |
+| R14a | **Which session.** Only the page's own session (the route's view, its assigned page view, or the default record page) has an address: the host passes it the query at open (`recordPage` targets gain `query`, E6) and runs its drawer effects. A drawer in a slot-assigned view works, with no address. Apple passes a link's query at `open`; it has no history entry, and its back gesture closes the sheet. An MCP host has no address: R10–R14 do nothing there. |
 
 ### D. Create related stays on the page (p8/23 Q6)
 
 | # | Rule |
 |---|---|
-| R15 | On a record page or a `kn.record-detail` in a view, a `create-related` action opens the child's create form in a drawer composed by the core: title the action's label, a `kn.record-form` of the child collection with p8/23's starting values (`field` = this record, `values`). The composed nodes are not part of the stored view, pass no publish check of their own, and need no author work. Their ids (`action:<name>`) cannot collide with a view's node ids. |
-| R16 | On save the drawer closes, the toast `blocks.form.saved` shows, and the page's record, related lists and sources are read again (p8/23 R18). Cancel closes it (R8). Nothing navigates. |
-| R17 | The action's gates are p8/23 R15's, unchanged. The drawer is used only when the child's `new` route draws the generic `kn.record-form`; when it is a tenant's `view` route, the action stays p8/23's link, so a tenant's own create page is never skipped. |
-| R18 | The drawer's address is `panel=action:<name>`. Reloading it opens the form again with the starting values; typed values are not kept. |
+| R15 | On a record page or a `kn.record-detail` in a view, a `create-related` item is a press (no `link`): it opens a drawer composed by the core, titled with the action's label, holding a `kn.record-form` of the child. The form's props are the child's `new` route row's `params` (bound as a component target binds them, p2/46 R37), and its starting values are the action's `values` and `field` = this record, with the same precedence as the link's `values`; nothing is read from the page's query. The composed nodes (`$drawer`, `$drawer-form`) are not part of the stored view, pass no publish check, and need no author work. `$` is outside the view's id grammar, so nothing collides. |
+| R16 | On save the drawer closes, the toast `blocks.form.saved` shows, and the page's record, related lists and sources are read again (p8/23 R18). The form's Cancel closes it (R8) and has no link. Nothing navigates. |
+| R17 | The action's gates are p8/23 R15's, unchanged. It stays p8/23's link when the child has an active `form.page` or `form.section` assignment for area `app` in the manifest: the core form cannot show a tenant's own create page or sections (E10). |
+| R18 | The drawer's address is `panel=action:<name>&panelValue=<record id>` (`:` is outside the node id grammar). Reloading it opens the form again with the starting values, once the record is read and the action shows for the caller; otherwise it is ignored (R11). Typed values are not kept. |
 | R19 | A read-only session or a preview draws the action inert (p8/23 R19); no drawer opens. |
 
 ### E. A form in an authored drawer
 
 | # | Rule |
 |---|---|
-| R20 | A `kn.record-form` inside a drawer with no wired `saved` closes the drawer after saving instead of navigating to `routes.detail` (E9). A wired `saved` runs as today and decides for itself (such as `closeDialog`, or writing `openState` to `null`). `savedState` is written first either way. |
+| R20 | A `kn.record-form` inside a drawer with no wired `saved` closes the drawer after saving instead of navigating (E9), and its Cancel closes the drawer. A wired `saved` runs as today and decides for itself (such as `closeDialog`, or writing `openState` to `null`). `savedState` is written first either way. |
 
 ### F. Parity
 
 | # | Rule |
 |---|---|
-| R21 | The core owns openness, the discard question, the composed create panel and the URL validation. The render tree's `dialog` member gains `presentation: "drawer"` and `size`; a renderer that does not know them draws a dialog, which is correct if plainer. Web: a side panel in `@kn/ui` built on the Radix dialog it already uses (no new dependency). Apple: `.sheet` on iPhone, an inspector-width sheet or `.inspector` on iPad and Mac. MCP view app: the web renderer, open and close by state and actions; no write is possible (p8/10 R14). Watch: none. |
+| R21 | The core owns openness, the discard question, the composed create panel and the URL validation. The render tree's `dialog` member gains `presentation: "drawer"` and `size`; a renderer that does not know them draws a dialog, which is correct if plainer. Web: a side panel in `@kn/ui` built on the Radix dialog it already uses (no new dependency). Apple: `.sheet` on iPhone, a form-width sheet or `.inspector` on iPad and Mac. MCP view app: the web renderer, open and close by state and actions; no write is possible (p8/10 R14). Watch: none. |
 
 ## 3. Deliberate changes
 
 | # | Change | Visible? | Why |
 |---|---|---|---|
-| C1 | `create-related` is no longer a link (p8/23 R12a's "links the renderer follows" keeps `route` only, plus R17's fallback). | yes | Q6: stay on the page. |
+| C1 | `create-related` opens a drawer instead of following a link (p8/23 R12a's "links the renderer follows" keeps `route` only, plus R17's fallback). | yes | Q6: stay on the page. |
 | C2 | The dialog mechanism gains a second presentation and an optional state source, rather than a second overlay system. | no | One mechanism (E1). |
 | C3 | A form in a drawer closes it instead of navigating (R20). | yes | Navigating from a panel loses the page under it. |
+| C4 | A views-mode list honors `selectState` (R4a). | yes | p2/45 R38 says so; E11. |
 
 ## 4. Not ported
 
@@ -113,49 +118,56 @@ p8/16 R21–R25 (`saved`).
 | Resizable or pinned side panels | `kn.split-view` is the permanent pane. | p2/45 R37 |
 | Keeping typed values across reload | A draft store is a separate feature. | R18 |
 
-## 5. Decisions needed
+## 5. Decisions
 
-For Craig, with the extractor's recommendation. The rules follow the recommendations.
+Decided 2026-12-21 on Craig's delegation.
 
-- **Q1. A block, or a `presentation` member on any dialog target?** Recommend the block `kn.drawer` (R1): it has its own title, size, footer and `openState`, and an author finds it in the palette.
-- **Q2. Is `create-related` always a drawer?** Recommend yes, with R17's fallback and no setting. Alternative: a `config.open: drawer | page` member on the action; add it only if a tenant needs the full page for a generic form.
-- **Q3. One drawer at a time?** Recommend yes (R5).
-- **Q4. Should a list row's detail route also be openable in a drawer by data** (a `kn.record-list` `openIn: drawer`)? Recommend not here: an author composes `selectState` + `openState` (R3, R4) with no new prop, and p8/30 covers the queue.
-- **Q5. Dismiss on outside click?** Recommend yes, guarded by R8.
+- **Q1.** A block `kn.drawer`, not a `presentation` member on any dialog target: it has its own title, size, footer and `openState`, and an author finds it in the palette.
+- **Q2.** `create-related` is always a drawer, with no setting, except R17. The draft's fallback ("the `new` route is a tenant's view") could never fire (E8); the overrides that exist are E10's.
+- **Q3.** One drawer at a time.
+- **Q4.** No `openIn: drawer` on lists: an author composes `selectState` + `openState` (R3, R4, R4a).
+- **Q5.** Outside click closes, guarded by R8.
+- **Q6.** One unsaved-work guard in the core, introduced here and extended by p8/30 to selection changes.
+- **Q7.** History goes through the core's `routeQuery` (R13, R14), not renderer `pushState`: the router's location would go stale and the next list write would drop `panel`.
+- **Q8.** Drawers in slot-assigned views have no address: two sessions cannot share `panel`.
 
 ## 6. Test map
 
 | Rule | Test | Where |
 |---|---|---|
-| R1–R3, R5 | `core-views::tests::drawer_admission` (state and action both, nested, title required); corpus cases in `kn-protocol/schemas/ui/view-corpus.v1.json`, mirrored by `@kn/blocks` `check.test.ts` and `kn-ui-core` `check.rs` | unit |
-| R2, R3, R5 | `kn-ui-core controller::tests::{closed_drawer_reads_nothing, state_opens_and_close_writes_null, second_drawer_closes_first}`; fixtures `kn-protocol/ui/conformance/render/dialogs/drawer-*.json` | unit, conformance |
-| R4 | `acceptance/ui-runtime/tests/drawer.spec.ts › a row choice opens the record in a drawer` | Kelta Next suite |
+| R1, R3, R5 | `drawer_admission` (state and action both, nested, title required) in `core-views/src/tests.rs`; corpus cases in `kn-protocol/schemas/ui/view-corpus.v1.json`, mirrored by `@kn/blocks` `check.test.ts` and `kn-ui-core` `check.rs` | unit |
+| R2, R3, R5 | `closed_drawer_reads_nothing`, `state_opens_and_close_writes_null`, `second_drawer_closes_first` in `kn-ui-core/src/controller/tests.rs`; fixtures `kn-protocol/ui/conformance/render/dialogs/drawer-*.json` | unit, conformance |
+| R4, R4a | `acceptance/ui-runtime/tests/drawer.spec.ts › a row choice in a views list opens the record in a drawer`; fixture `render/models/kn.record-list.views-select.json` | suite, conformance |
 | R6, R7, R9 | `@kn/blocks` `Drawer.test.tsx › traps focus, returns it, escape and outside click close`; `drawer.spec.ts › compact draws a sheet` | unit, suite |
-| R8 | `kn-ui-core controller::tests::dirty_drawer_asks_before_close` | unit |
-| R10, R11, R13, R14 | `drawer.spec.ts › back closes before leaving, deep link opens, bad panel ignored, list sort keeps panel` | Kelta Next suite |
-| R12 | `drawer.spec.ts › a deep link to an unreadable record shows not found` | Kelta Next suite |
-| R15–R19 | `kn-ui-core models::record_actions::tests::{create_related_opens_panel, view_route_stays_a_link, read_only_inert}`; `acceptance/ui-runtime/tests/record-actions.spec.ts › create related stays on the page and the list updates` (rewrites p8/23's case) | unit, suite |
-| R20 | `record_form::tests::saved_in_a_drawer_closes_it`; fixture `models/kn.record-form.saved.json` case | unit, conformance |
-| R21 | render fixtures replayed by `tests/render_fixtures.rs`, `@kn/ui-core` `conformance.test.ts` and `kn-apple`'s fixture replay | conformance |
-| C1–C3 | covered by R15–R20 | |
+| R8 | `dirty_drawer_asks_before_close` (form, inline edit, grid draft; save and action writes do not ask) in `controller/tests.rs` | unit |
+| R10, R11, R13, R14, R14a | `drawer.spec.ts › back closes before leaving, deep link opens, bad panel ignored, list sort keeps panel, back with unsaved work asks`; `kn-shell` `router/effects.test.tsx › a panel change is the same page`; fixture `dialogs/drawer-route-query.json`; `ui-core` `host.test.ts` (push, pop, replace) | suite, unit, conformance |
+| R12 | `drawer.spec.ts › a deep link to an unreadable record shows not found` | suite |
+| R15–R19 | `create_related_opens_panel`, `assigned_form_stays_a_link`, `read_only_inert` in `models/record_actions/tests.rs`; `acceptance/ui-runtime/tests/record-actions.spec.ts › create related stays on the page and the list updates` | unit, suite |
+| R20 | `saved_in_a_drawer_closes_it` in `models/record_form.rs`; fixture `models/kn.record-form.saved.json` case | unit, conformance |
+| R21 | render fixtures replayed by `tests/render_fixtures.rs`, `@kn/ui-core` `conformance.test.ts` and `kn-apple`'s `RenderFixtureTests` | conformance |
+| C1–C4 | covered by R15–R20, R2, R4a | |
 
-## 7. Contracts touched
+## 7. Contracts, security paths, size
 
-`kn-protocol`: descriptor `kn.drawer` 1.0.0 (generated catalog, `renderer-web.json`, the MCP view catalog), `schemas/ui/render-tree.v1`
-(`dialog.presentation`, `size`), `core-input.v1` (the `$panel` event, if it is not an ordinary renderer event), view corpus and conformance
-fixtures. `view.v1` is unchanged (a component node). `errors.yaml` gains nothing: `VIEW_DRAWER_STATE_AND_ACTION` and `VIEW_DRAWER_NESTED` are
-`meta.diagnostic` values of `VIEW_INVALID`.
+**Contracts (`kn-protocol`):** descriptor `kn.drawer` 1.0.0 (generated catalogs, `renderer-web.json`, `renderer-apple.json`, the MCP view
+catalog); `ui/render-tree.v1` (`dialog.presentation`, `size`; `nodeId` also admits `$drawer` and `$drawer-form`); `ui/core-effect.v1`
+(`routeQuery.history`); `ui/core-input.v1` (`recordPage.query`); `render-models/kn.record-form.v1` (`cancel` may be `{label, close: true}`, sent
+as `$close`); `view-validation.v1` (the two diagnostic codes); view corpus and fixtures. `view.v1` and `errors.yaml` are unchanged.
+
+**Listed security paths touched** (`.github/security-paths.yaml`): `/kn-apple/`; `/kn-protocol/ui/mcp-view/`; `/kn-sdk-web/packages/mcp-view/`
+(registry and built bundle); `/kn-mcp/crates/` and `/kn-protocol/modules/kn-mcp/` (the version bump a rebuilt view needs, as #1109);
+`/kn-sdk-web/packages/ui-core/src/host/` and `/kn-shell/src/views/CoreRuntimeProvider.tsx` (R13); `/kn-ui-core/crates/kn-ui-core/src/egress/`
+if the effect is shaped there, as p8/34 expects. Not touched: `read_only.rs`, `kn-ui-core-{ffi,wasm}/`.
+
+**Size:** one PR, about 40 files and 2,500 hand-written lines, plus generated catalogs and bundles.
 
 ## 8. Docs to update
 
-`kn-ui-core/CLAUDE.md` (drawers, the composed create panel), `kn-sdk-web/CLAUDE.md` (`kn.drawer`, URL and Back), `kn-apple/CLAUDE.md`,
-`kn-mcp/docs/agents/views.md` (a drawer example), `specs/p8/23` (R12a, Q6, §9 row C), `specs/p8/README.md` (row 28), this status line.
+`kn-ui-core/CLAUDE.md` (drawers, the unsaved guard, the composed create panel), `kn-sdk-web/CLAUDE.md` (`kn.drawer`, URL and Back),
+`kn-shell/CLAUDE.md`, `kn-apple/CLAUDE.md`, `kn-mcp/docs/agents/views.md` (a drawer example), `specs/p8/23` (R12a, Q6, §9 row C),
+`specs/p2/46` (`routeQuery.history`), `specs/p8/README.md` (row 28), this status line.
 
 ## 9. Not verified
 
-- E2 (no reads while closed) rests on the projection code; no test was run.
-- Whether composing nodes after admission (R15) fits the controller, which builds its node table from the admitted definition. If it does not,
-  the alternative is a second core session in the host's drawer, opened with a local definition (p2/46 R37); the rules hold either way.
-- Whether react-router tolerates a `pushState` it did not make, and whether the shell's focus-on-navigation (`kn-shell/src/router/effects.ts`)
-  stays quiet for R10's entry.
-- How a `detail.tab` slot's view target sees drawer and record context (p8/24 §9 notes the same gap).
+p8/34 was not built when this was written. Read its built `routeQuery` effect, input and host code first and extend those; if a shape differs
+from p8/34's text, R13 and R14's behavior holds. Nothing was run.
