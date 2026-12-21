@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use core_formula::{Diagnostic, Engine, FieldSchema, FieldType, Limits, ValueType};
 use serde_json::Value;
 
 use crate::catalog::{Catalog, CollectionField};
@@ -29,6 +30,10 @@ const SCAN_INPUT: &str = "kn.scan-input";
 const UNKNOWN: &str = "VIEW_FIELD_UNKNOWN";
 const DUPLICATE: &str = "VIEW_FIELD_DUPLICATE";
 const MISSING: &str = "VIEW_FORM_REQUIRED_FIELD_MISSING";
+const WHEN_SCOPE: &str = "VIEW_WHEN_SCOPE";
+const WHEN_INVALID: &str = "VIEW_WHEN_INVALID";
+const WHEN_REQUIRED_HIDDEN: &str = "VIEW_WHEN_REQUIRED_HIDDEN";
+const PROTECTED_FIELD: &str = "PROTECTED_FIELD";
 
 fn component(node: &Value) -> Option<&str> {
     (node.get("kind")?.as_str()? == "component")
@@ -400,6 +405,118 @@ pub(crate) fn check<'a>(nodes: &'a [Value], at: &str, walk: &mut Walk<'a>) {
         let pointer = format!("{at}/{index}");
         visit(node, &pointer, walk);
         placement(node, &pointer, false, walk);
+        conditions(node, &pointer, None, false, walk);
+    }
+}
+
+/// The record block a node's `visibleWhen` reads (kn-dev spec p8/24 R2): its literal collection
+/// (`None` for a binding) and whether it is a form.
+#[derive(Clone, Copy)]
+struct Block<'a> {
+    collection: Option<&'a str>,
+    form: bool,
+}
+
+/// Kn-dev spec p8/24 R3, R4, R17: every `visibleWhen`, against the nearest enclosing record
+/// block. `hidden` says a node above, within the block, has a condition.
+fn conditions<'a>(node: &'a Value, at: &str, block: Option<Block<'a>>, hidden: bool, walk: &mut Walk<'a>) {
+    let key = component(node);
+    let when = key.and_then(|_| node.get("visibleWhen"));
+    let mut hidden = hidden;
+    if let Some(when) = when {
+        let pointer = child(at, "visibleWhen");
+        match block.and_then(|block| block.collection) {
+            Some(collection) => {
+                hidden = true;
+                if let Some(when) = when.as_str().filter(|when| !when.trim().is_empty()) {
+                    formula(collection, when, &pointer, walk);
+                }
+            }
+            None => walk.reference(
+                WHEN_SCOPE,
+                &pointer,
+                "visibleWhen is for a block of a record page or form that names its collection",
+            ),
+        }
+    }
+    if hidden
+        && let Some(block) = block.filter(|block| block.form)
+        && let Some(collection) = block.collection
+        && matches!(
+            key,
+            Some(RECORD_CONTROL | TOGGLE_INPUT | SLIDER_INPUT | TAG_INPUT | SCAN_INPUT)
+        )
+        && let Some(name) = literal(node, "field")
+        && walk.input.catalog.collection_fields(collection).is_some_and(|fields| {
+            fields
+                .iter()
+                .any(|field| field.name == name && field.must_supply && !field.conditional)
+        })
+    {
+        walk.reference(
+            WHEN_REQUIRED_HIDDEN,
+            at,
+            "A form cannot hide a required field: use the field's applicableWhen",
+        );
+    }
+    let inside = match key {
+        Some(kind @ (RECORD_DETAIL | RECORD_FORM)) => Some(Block {
+            collection: literal(node, "collection"),
+            form: kind == RECORD_FORM,
+        }),
+        _ => block,
+    };
+    // A block's own condition hides the whole block, not fields of a form that is shown.
+    let hidden = hidden && !matches!(key, Some(RECORD_DETAIL | RECORD_FORM));
+    for (inner, pointer) in children(node, at) {
+        conditions(inner, &pointer, inside, hidden, walk);
+    }
+}
+
+fn diagnostic(code: &str, message: &str) -> Diagnostic {
+    Diagnostic {
+        code: code.to_owned(),
+        message: message.to_owned(),
+        position: None,
+    }
+}
+
+/// R4: `when` is a BOOLEAN formula over `collection`'s fields that reads no protected one. A
+/// catalog that does not know the collection checks nothing.
+fn formula(collection: &str, when: &str, at: &str, walk: &mut Walk<'_>) {
+    let Some(fields) = walk.input.catalog.collection_fields(collection) else {
+        return;
+    };
+    let schema: FieldSchema = fields
+        .iter()
+        .map(|field| {
+            (
+                field.name.clone(),
+                FieldType {
+                    value_type: field.value_type.unwrap_or(ValueType::Text),
+                    nullable: true,
+                },
+            )
+        })
+        .collect();
+    let problem = match Engine::default().compile(when, Some(&schema), Limits::default()) {
+        Err(problem) => Some(vec![problem]),
+        Ok(compiled) if compiled.inferred_type() != ValueType::Boolean => {
+            Some(vec![diagnostic("TYPE", "visibleWhen must be a BOOLEAN formula")])
+        }
+        Ok(compiled) => compiled
+            .field_refs()
+            .iter()
+            .any(|name| fields.iter().any(|field| &field.name == name && field.protected))
+            .then(|| vec![diagnostic(PROTECTED_FIELD, "A condition cannot read a protected field")]),
+    };
+    let Some(problem) = problem else {
+        return;
+    };
+    let before = walk.report.diagnostics.len();
+    walk.reference(WHEN_INVALID, at, "visibleWhen is not a BOOLEAN formula over the record");
+    if let Some(added) = walk.report.diagnostics.get_mut(before) {
+        added.formula = problem;
     }
 }
 
@@ -431,5 +548,195 @@ fn visit<'a>(node: &'a Value, at: &str, walk: &mut Walk<'a>) {
                 visit(inner, &pointer, walk);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use core_formula::ValueType;
+    use serde_json::{Value, json};
+
+    use crate::catalog::{CollectionField, Descriptor, Metric, ModuleRoute};
+    use crate::{Area, Catalog, Input, Limits, Report, validate};
+
+    /// The seeded catalog and one collection, `jobs`.
+    struct Jobs {
+        components: BTreeMap<String, Descriptor>,
+        fields: Vec<CollectionField>,
+    }
+
+    impl Catalog for Jobs {
+        fn component(&self, key: &str) -> Option<&Descriptor> {
+            self.components.get(key)
+        }
+        fn route(&self, _name: &str) -> bool {
+            true
+        }
+        fn adapter(&self, _adapter: &str, _operation: &str) -> bool {
+            false
+        }
+        fn flow(&self, _name: &str) -> bool {
+            true
+        }
+        fn module_route(&self, _module: &str, _route: &str) -> Option<ModuleRoute> {
+            None
+        }
+        fn metric(&self, _name: &str) -> Option<Metric> {
+            None
+        }
+        fn field_type(&self, _collection: &str, _field: &str) -> Option<ValueType> {
+            None
+        }
+        fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
+            (collection == "jobs").then_some(self.fields.as_slice())
+        }
+    }
+
+    fn jobs() -> Jobs {
+        let records: Value =
+            serde_json::from_str(include_str!("../../../metadata/system/records/components.json")).unwrap();
+        let components = records["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| {
+                let descriptor = Descriptor::from_record(record).unwrap();
+                (descriptor.key.clone(), descriptor)
+            })
+            .collect();
+        let field = |name: &str| CollectionField {
+            name: name.to_owned(),
+            ..CollectionField::default()
+        };
+        let fields = vec![
+            field("status"),
+            CollectionField {
+                value_type: Some(ValueType::Number),
+                ..field("openShifts")
+            },
+            CollectionField {
+                protected: true,
+                ..field("secret")
+            },
+            CollectionField {
+                must_supply: true,
+                ..field("title")
+            },
+            CollectionField {
+                must_supply: true,
+                conditional: true,
+                ..field("reason")
+            },
+        ];
+        Jobs { components, fields }
+    }
+
+    fn check(node: &Value) -> Report {
+        let definition = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [node]});
+        let catalog = jobs();
+        validate(&Input {
+            definition: &definition,
+            published: true,
+            area: Area::App,
+            catalog: &catalog,
+            limits: Limits::default(),
+            required_renderers: &[],
+        })
+    }
+
+    fn node(catalog: &Jobs, id: &str, key: &str, props: &Value, slots: &Value) -> Value {
+        json!({"kind": "component", "id": id, "type": key,
+               "componentVersion": catalog.components[key].version, "props": props,
+               "slots": slots, "events": {}})
+    }
+
+    fn detail(when: &str, collection: &Value) -> Value {
+        let catalog = jobs();
+        let mut section = node(&catalog, "s", "kn.record-section", &json!({}), &json!({"children": []}));
+        section["visibleWhen"] = Value::from(when);
+        node(
+            &catalog,
+            "d",
+            "kn.record-detail",
+            &json!({"collection": collection, "id": {"$route": "id"}}),
+            &json!({"tabs": [section]}),
+        )
+    }
+
+    fn codes(report: &Report) -> Vec<(&str, String)> {
+        report
+            .diagnostics
+            .iter()
+            .map(|item| {
+                let inner = item
+                    .formula
+                    .iter()
+                    .map(|d| d.code.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                (item.code, inner)
+            })
+            .collect()
+    }
+
+    /// kn-dev spec p8/24 R2, R4: the formula is BOOLEAN over the collection's fields alone and
+    /// reads no protected one; a bound collection has no fields to check.
+    #[test]
+    fn visible_when_compiles_against_the_collection() {
+        let jobs_collection = json!("jobs");
+        for when in [
+            "status == 'Open'",
+            "openShifts > 0",
+            "ISBLANK(status) || openShifts > 2",
+        ] {
+            let report = check(&detail(when, &jobs_collection));
+            assert!(report.valid(), "{when}: {:?}", report.diagnostics);
+        }
+        for (when, inner) in [
+            ("missing == 'x'", "UNKNOWN_FIELD"),
+            ("openShifts + 1", "TYPE"),
+            ("secret == 'x'", "PROTECTED_FIELD"),
+        ] {
+            let report = check(&detail(when, &jobs_collection));
+            assert_eq!(codes(&report), [("VIEW_WHEN_INVALID", inner.to_owned())], "{when}");
+            assert_eq!(report.diagnostics[0].pointer, "/nodes/0/slots/tabs/0/visibleWhen");
+        }
+        let report = check(&detail("true", &json!({"$route": "collection"})));
+        assert_eq!(codes(&report), [("VIEW_WHEN_SCOPE", String::new())]);
+    }
+
+    /// R17: a form keeps every required field reachable.
+    #[test]
+    fn required_field_under_a_hidden_form_node_is_refused() {
+        let catalog = jobs();
+        let control =
+            |id: &str, field: &str| node(&catalog, id, "kn.record-control", &json!({"field": field}), &json!({}));
+        let form = |conditional: &str| {
+            let mut section = node(
+                &catalog,
+                "s",
+                "kn.record-section",
+                &json!({}),
+                &json!({"children": [control("c", conditional)]}),
+            );
+            section["visibleWhen"] = Value::from("status == 'Open'");
+            let other = if conditional == "title" { "status" } else { "title" };
+            let mut sections = vec![control("o", other), section];
+            if conditional != "reason" {
+                sections.push(control("r", "reason"));
+            }
+            check(&node(
+                &catalog,
+                "f",
+                "kn.record-form",
+                &json!({"collection": "jobs"}),
+                &json!({"sections": sections}),
+            ))
+        };
+        assert_eq!(codes(&form("title")), [("VIEW_WHEN_REQUIRED_HIDDEN", String::new())]);
+        assert!(form("reason").valid(), "an applicableWhen field may be hidden");
+        assert!(form("openShifts").valid());
     }
 }

@@ -175,6 +175,10 @@
             "maximum": 50,
             "description": "The rows shown before `Show all`; the page uses 5 when absent."
           },
+          "visibleWhen": {
+            "type": "string",
+            "description": "Kn-dev spec p8/24 R19: the BOOLEAN formula on this collection's record while which the list's tab shows, as stored."
+          },
           "edit": {
             "type": "object",
             "description": "The line grid's members (kn-dev spec p8/15), as stored.",

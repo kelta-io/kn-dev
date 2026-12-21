@@ -101,6 +101,10 @@ pub struct Diagnostic {
     pub pointer: String,
     /// A fixed sentence.
     pub message: String,
+    /// The formula's own diagnostics (`VIEW_WHEN_INVALID`, kn-dev spec p8/24 R4), for the
+    /// write's refusal; the validation report does not serve them.
+    #[serde(skip)]
+    pub formula: Vec<core_formula::Diagnostic>,
 }
 
 /// What [`validate`] found, in document order.
@@ -126,6 +130,7 @@ impl Report {
             code,
             pointer: pointer.into(),
             message: message.to_owned(),
+            formula: Vec::new(),
         });
     }
 }

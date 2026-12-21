@@ -32,14 +32,14 @@
 //! whose value is the derivation's own), `lookups` (by reference: the `id` read, its `status` and
 //! the target's `values`) and `deriveWaiting` (the derived fields waiting on a lookup).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use core_formula::{
     CompiledFormula, Engine, Environment, FieldSchema, FieldType, Limits, ValueType,
 };
 use serde_json::{Map, Value};
 
-use crate::controller::{Catalog, Controller, Env, encode_component};
+use crate::controller::{Catalog, Controller, Env, Resolved, encode_component};
 use crate::display::{field_display, message};
 use crate::egress::Request;
 use crate::fields::{
@@ -53,6 +53,7 @@ use crate::json::{object, str_of};
 use crate::models::defined_values;
 use crate::models::record_detail::{collection_of, record_of, references_of, schema_types};
 use crate::models::record_list::{error_of, link, read_reference_targets, route_name};
+use crate::models::record_when;
 use crate::models::record_write::{self, SaveError};
 
 pub(crate) const KEY: &str = "kn.record-form";
@@ -1137,6 +1138,80 @@ pub(crate) fn rule_values(
     merged
 }
 
+/// The record a form's rules see now: [`rule_values`] over its live values (kn-dev spec p8/13
+/// R17, p8/24 R8). `None` until the record to edit (or a create's starting values) is there.
+pub(crate) fn live_values(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    schema: &Value,
+    types: &FieldTypes,
+) -> Option<Map<String, Value>> {
+    let ready = controller
+        .local(node, "recordStatus")
+        .and_then(Value::as_str)
+        == Some("ready");
+    if !ready {
+        return None;
+    }
+    let record = record_of(controller, node);
+    let editable = editable_fields(controller, env, node, schema, props);
+    let values = local_object(controller, node, "values");
+    Some(rule_values(
+        env,
+        schema,
+        types,
+        record.as_ref(),
+        &editable,
+        &values,
+    ))
+}
+
+/// The fields whose every control sits under a `visibleWhen` that does not hold (kn-dev spec
+/// p8/24 R18): the form keeps and sends their values, checks none of them and lists their errors
+/// in the summary.
+fn hidden_fields(controller: &Controller, env: &Env<'_>, node: &str) -> Vec<String> {
+    fn walk(
+        controller: &Controller,
+        env: &Env<'_>,
+        node: &Value,
+        hidden: bool,
+        found: &mut BTreeMap<String, bool>,
+    ) {
+        let hidden = hidden
+            || node.get(record_when::MEMBER).is_some()
+                && !matches!(
+                    controller.visibility(node, env),
+                    Resolved::Value(Value::Bool(true))
+                );
+        let kind = str_of(node, "type");
+        if (kind == Some(CONTROL_KEY) || kind.is_some_and(|kind| FIELD_CONTROLS.contains(&kind)))
+            && let Some(field) = node["props"]["field"].as_str()
+        {
+            *found.entry(field.to_owned()).or_insert(true) &= hidden;
+        }
+        for slot in node["slots"].as_object().into_iter().flat_map(Map::values) {
+            for child in slot.as_array().into_iter().flatten() {
+                walk(controller, env, child, hidden, found);
+            }
+        }
+    }
+    let mut found = BTreeMap::new();
+    if let Some(form) = controller.node(node) {
+        // The form's own condition hides the form, not its fields.
+        for slot in form["slots"].as_object().into_iter().flat_map(Map::values) {
+            for child in slot.as_array().into_iter().flatten() {
+                walk(controller, env, child, false, &mut found);
+            }
+        }
+    }
+    found
+        .into_iter()
+        .filter_map(|(field, hidden)| hidden.then_some(field))
+        .collect()
+}
+
 // ---- applicability (kn-dev spec p8/13 R17–R20) ----
 
 /// A field's condition: its `applicableWhen`, when it has one.
@@ -1918,8 +1993,11 @@ pub(crate) fn submit(
     controller.set_local(io, node, "submits", Value::from(submits + 1));
     controller.set_local(io, node, "summary", Value::Null);
     controller.set_local(io, node, "failure", Value::Null);
+    // Kn-dev spec p8/24 R18: a hidden control's value is sent, not checked.
+    let hidden = hidden_fields(controller, env, node);
+    let drawn = applying(&fields, &hidden);
     let mut errors = Map::new();
-    for field in &fields {
+    for field in &drawn {
         let value = values.get(name_of(field)).unwrap_or(&Value::Null);
         if let Some(text) = check(env, field, &types, value, update) {
             errors.insert(name_of(field).to_owned(), error_entry("client", text));
@@ -1927,7 +2005,7 @@ pub(crate) fn submit(
     }
     let definitions = local_object(controller, node, "definitions");
     let mut waiting = false;
-    for field in &fields {
+    for field in &drawn {
         let name = name_of(field);
         let Some(definition) = definitions.get(name) else {
             continue;
@@ -1951,7 +2029,7 @@ pub(crate) fn submit(
     let invalid = !errors.is_empty();
     controller.set_local(io, node, "errors", Value::Object(errors));
     if invalid {
-        focus_first_invalid(controller, io, node, &fields);
+        focus_first_invalid(controller, io, node, &drawn);
         return Some(StepOutcome::Stop);
     }
     let record = record_of(controller, node);
@@ -1975,7 +2053,7 @@ pub(crate) fn submit(
         let mut rest = Vec::new();
         for failure in failures.iter().filter(|failure| failure.error) {
             match &failure.field {
-                Some(field) if fields.iter().any(|each| name_of(each) == field) => {
+                Some(field) if drawn.iter().any(|each| name_of(each) == field) => {
                     errors.insert(field.clone(), error_entry("rule", failure.message.clone()));
                 }
                 _ => rest.push(Value::from(failure.message.clone())),
@@ -1983,7 +2061,7 @@ pub(crate) fn submit(
         }
         controller.set_local(io, node, "errors", Value::Object(errors));
         controller.set_local(io, node, "summary", Value::Array(rest));
-        focus_first_invalid(controller, io, node, &fields);
+        focus_first_invalid(controller, io, node, &drawn);
         return Some(StepOutcome::Stop);
     }
     for failure in &failures {
@@ -2003,6 +2081,19 @@ pub(crate) fn submit(
     let collection = collection_of(&props).unwrap_or_default().to_owned();
     let dirty = local_strings(controller, node, "dirty");
     let mut attributes = write_of(env, &types, &fields, &values, &dirty, update);
+    // Kn-dev spec p8/24 R18: a value cleared in a control that is now hidden has no client check
+    // to stop it, so it is sent as `null` rather than dropped, and the server decides.
+    for field in &fields {
+        let name = name_of(field);
+        if update
+            && hidden.iter().any(|each| each == name)
+            && dirty.iter().any(|each| each == name)
+            && !keeps_blank(update, field, values.get(name).unwrap_or(&Value::Null))
+            && is_blank(values.get(name))
+        {
+            attributes.entry(name.to_owned()).or_insert(Value::Null);
+        }
+    }
     // R20: a value that is the derivation's own is the server's to derive (a non-editable derived
     // field is never among `fields`).
     let derived = local_strings(controller, node, "derived");
@@ -2109,7 +2200,8 @@ pub(crate) fn check_fields(
     for name in names {
         errors.remove(name);
     }
-    for field in all
+    let hidden = hidden_fields(controller, env, node);
+    for field in applying(&all, &hidden)
         .iter()
         .filter(|field| names.iter().any(|n| n == name_of(field)))
     {
@@ -2126,7 +2218,9 @@ pub(crate) fn check_fields(
         &checked_values(env, &schema, &types, record.as_ref(), &all, &values, &off),
         !update,
     ) {
-        if let Some(field) = failure.field.filter(|field| names.contains(field))
+        if let Some(field) = failure
+            .field
+            .filter(|field| names.contains(field) && !hidden.contains(field))
             && failure.error
             && !errors.contains_key(&field)
         {
@@ -2216,10 +2310,14 @@ fn save_answered(
         return;
     };
     let collection = collection_of(props).unwrap_or_default().to_owned();
-    // An error at a field that does not apply has no control: it goes to the summary.
+    // An error at a field that does not apply or whose control is hidden has no control: it
+    // goes to the summary.
     let fields = applying(
-        &editable_fields(controller, env, node, &schema, props),
-        &off_fields(controller, node),
+        &applying(
+            &editable_fields(controller, env, node, &schema, props),
+            &off_fields(controller, node),
+        ),
+        &hidden_fields(controller, env, node),
     );
     if let Some(body) = reply
         .ok_body()
@@ -3730,6 +3828,68 @@ mod tests {
             .find(|effect| effect["kind"] == "http" && effect["method"] == method)
             .unwrap_or_else(|| panic!("no {method} in {effects:?}"))["body"]["data"]["attributes"]
             .clone()
+    }
+
+    // ---- blocks with a condition (kn-dev spec p8/24 R8, R18) ----
+
+    /// Whether the tree holds the node `id`.
+    fn drawn(core: &crate::UiCore, id: &str) -> bool {
+        core.tree("s1")
+            .expect("the session")
+            .to_string()
+            .contains(&format!("\"view-node-{id}\""))
+    }
+
+    /// Sends the control `node` a change, as the edit form of `kn.record-form.visible-when.json`.
+    fn change(core: &mut crate::UiCore, now: &str, node: &str, value: &str) {
+        let input = json!({"kind": "event", "session": "s1", "generation": "2", "node": node,
+                           "name": "change", "payload": {"value": value}});
+        core.handle(&input, Some(now));
+    }
+
+    fn save(core: &mut crate::UiCore, now: &str) -> Vec<Value> {
+        let input = json!({"kind": "event", "session": "s1", "generation": "2", "node": "save",
+                           "name": "click"});
+        core.handle(&input, Some(now)).effects
+    }
+
+    #[test]
+    fn visible_when_follows_live_values() {
+        let (fixture, now) = load("visible-when", |_| {});
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=RECORD);
+        assert!(drawn(&core, "us") && drawn(&core, "gb"));
+        change(&mut core, &now, "c-country", "GB");
+        assert!(!drawn(&core, "us"), "in the same step");
+        change(&mut core, &now, "c-name", "Hide");
+        assert!(!drawn(&core, "gb") && !drawn(&core, "c-nhs"));
+        change(&mut core, &now, "c-name", "Alpha");
+        assert!(drawn(&core, "gb"));
+    }
+
+    /// R18: a hidden control keeps its value, which the save sends, and no client check reads it.
+    #[test]
+    fn visible_when_keeps_hidden_values() {
+        let (fixture, now) = load("visible-when", |fixture| {
+            let definition = &mut fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]
+                ["definition"];
+            definition["nodes"][1]["slots"]["sections"][1]["visibleWhen"] = json!("name <> 'Hide'");
+        });
+        // The required SSN is cleared: while its section shows, the save is refused.
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=RECORD);
+        change(&mut core, &now, "c-ssn", "");
+        assert!(
+            save(&mut core, &now)
+                .iter()
+                .all(|effect| effect["kind"] != "http")
+        );
+        // Hidden, it is not checked, and the dirty value is sent: the server decides.
+        change(&mut core, &now, "c-name", "Hide");
+        assert!(!drawn(&core, "c-ssn"));
+        let body = sent(&save(&mut core, &now), "PATCH");
+        assert_eq!(body["name"], "Hide");
+        assert_eq!(body.get("ssn"), Some(&Value::Null), "{body}");
     }
 
     #[test]

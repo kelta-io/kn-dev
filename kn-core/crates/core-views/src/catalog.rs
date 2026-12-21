@@ -109,6 +109,12 @@ pub struct CollectionField {
     pub stored: bool,
     /// A formula field, computed on read: `_aggregate` refuses it (kn-dev spec p8/15 R1, Q2).
     pub formula: bool,
+    /// The type a `visibleWhen` formula reads it as (kn-dev spec p8/24 R2); `None` reads as text.
+    pub value_type: Option<ValueType>,
+    /// Encrypted (a secret included): no layout formula reads it (kn-dev spec p8/24 R4).
+    pub protected: bool,
+    /// It has an `applicableWhen` (kn-dev spec p8/13), so a form may save without it.
+    pub conditional: bool,
 }
 
 /// A module route as a `module-route` source needs it (kn-dev spec p4/16 G1).

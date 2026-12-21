@@ -7,6 +7,7 @@
     "code": {
       "description": "A stable diagnostic code. Unknown forms get a specific code, never an exception string.",
       "enum": [
+        "PROTECTED_FIELD",
         "VIEW_ACTION_INVALID",
         "VIEW_ACTION_UNRESOLVED",
         "VIEW_ADAPTER_UNAVAILABLE",
@@ -40,7 +41,10 @@
         "VIEW_STATE_DEFAULT",
         "VIEW_STATE_SCHEMA",
         "VIEW_STATE_UNRESOLVED",
-        "VIEW_VISIBILITY_SOURCE_MODE"
+        "VIEW_VISIBILITY_SOURCE_MODE",
+        "VIEW_WHEN_INVALID",
+        "VIEW_WHEN_REQUIRED_HIDDEN",
+        "VIEW_WHEN_SCOPE"
       ]
     },
     "diagnostic": {

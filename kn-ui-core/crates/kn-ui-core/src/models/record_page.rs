@@ -26,7 +26,7 @@ use crate::models::record_detail::{
     shown_field,
 };
 use crate::models::record_list::{error_of, link, pagination_model};
-use crate::models::{record_form, record_write};
+use crate::models::{record_form, record_when, record_write};
 
 pub(crate) const SECTION_KEY: &str = "kn.record-section";
 pub(crate) const FIELD_KEY: &str = "kn.record-field";
@@ -732,6 +732,8 @@ pub(crate) struct Related {
     pub(crate) title: Option<String>,
     /// Kn-dev spec p8/15: the line grid's props (none on a definition's default list).
     pub(crate) grid: Grid,
+    /// Kn-dev spec p8/24 R19: a definition entry's `visibleWhen`; a node's own is the node's.
+    pub(crate) when: Option<String>,
 }
 
 fn related_of(props: &Map<String, Value>) -> Option<Related> {
@@ -758,6 +760,7 @@ fn related_of(props: &Map<String, Value>) -> Option<Related> {
             .unwrap_or(DEFAULT_LIMIT),
         title: text_prop(props, "title").map(str::to_owned),
         grid: Grid::of(props),
+        when: text_prop(props, record_when::MEMBER).map(str::to_owned),
     })
 }
 
@@ -777,6 +780,14 @@ fn default_related(schema: &Value) -> Vec<Related> {
             related_of(&props)
         })
         .collect()
+}
+
+/// Kn-dev spec p8/24 R19: whether a default list's `visibleWhen` holds of the detail's record.
+fn wanted(controller: &Controller, env: &Env<'_>, detail: &str, related: &Related) -> bool {
+    related
+        .when
+        .as_deref()
+        .is_none_or(|when| record_when::list_holds(controller, env, detail, when))
 }
 
 fn readable(env: &Env<'_>, related: &Related) -> bool {
@@ -1016,7 +1027,9 @@ pub(crate) fn start_default_related(
     }
     controller.collection_schemas(io, collections.iter().map(String::as_str));
     for (index, related) in defaults.iter().enumerate() {
-        if placed.contains(&(related.collection.clone(), related.field.clone())) {
+        if placed.contains(&(related.collection.clone(), related.field.clone()))
+            || !wanted(controller, env, node, related)
+        {
             continue;
         }
         related_read(
@@ -1353,6 +1366,7 @@ pub(crate) fn default_related_models(
         .filter(|(_, related)| readable(env, related))
         .filter(|(_, related)| {
             !placed.contains(&(related.collection.clone(), related.field.clone()))
+                && wanted(controller, env, node, related)
         })
         .map(|(index, related)| {
             let mut model = related_model(

@@ -2667,6 +2667,9 @@ constraints:
   - code: recordActionFieldUnknown
     since: p8/23
     description: "A `ui-record-actions` row whose `config` names a field of the record that the collection does not have (a `{\"$record\": <field>}` token, an `update` `set` key, a `create-related` `field` or `values` key), pointer into `/data/attributes/config` (kn-dev spec p8/23 R13)."
+  - code: relatedListWhenInvalid
+    since: p8/24
+    description: "A `relatedLists` item whose `visibleWhen` does not compile as a BOOLEAN formula over this collection's fields, or reads a protected field, pointer `/data/attributes/relatedLists/<i>/visibleWhen`, `meta.diagnostics` (kn-dev spec p8/24 R19)."
   - code: recordActionWhenInvalid
     since: p8/23
     description: "A `ui-record-actions` row whose `visibleWhen` does not compile as a BOOLEAN formula against the collection's fields (kn-dev spec p8/23 R14), pointer `/data/attributes/visibleWhen`, with the formula diagnostics in `meta.diagnostics`."

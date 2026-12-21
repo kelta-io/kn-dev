@@ -286,6 +286,12 @@ impl ValidatorHook for CollectionRules {
             );
             if lists || keys {
                 errors.extend(related_lists::problems(tx, context.registry, after, lists, keys).await?);
+                // Kn-dev spec p8/24 R19: once the lists' own shape holds.
+                if lists && errors.is_empty() {
+                    let name = text(after, "name").unwrap_or_default().to_owned();
+                    errors
+                        .extend(related_lists::when_problems(&self.config.settings, &context, tx, &name, after).await?);
+                }
             }
             // Kn-dev spec p10/04 R1.
             if before.map(|b| b.get(ledger::ATTRIBUTE)) != Some(after.get(ledger::ATTRIBUTE)) {
@@ -370,6 +376,9 @@ impl ValidatorHook for CollectionRules {
                     "relationshipType",
                     "referenceTarget",
                     "systemMaintained",
+                    // Kn-dev spec p8/24 R19: `visibleWhen` compiles over the parent's fields.
+                    "columnName",
+                    "formula",
                     crate::protection::ENCRYPTED,
                     crate::protection::CLASSIFICATION,
                 ],

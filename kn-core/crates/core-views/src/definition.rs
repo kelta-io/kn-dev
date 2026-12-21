@@ -1022,11 +1022,17 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
     for name in members.keys() {
         if !matches!(
             name.as_str(),
-            "kind" | "id" | "type" | "componentVersion" | "visible" | "props" | "slots" | "events"
+            "kind" | "id" | "type" | "componentVersion" | "visible" | "visibleWhen" | "props" | "slots" | "events"
         ) {
             walk.report
                 .error(INVALID, child(at, name), "This member is not part of a component node");
         }
+    }
+    if let Some(when) = members.get("visibleWhen")
+        && when.as_str().is_none_or(|when| when.trim().is_empty())
+    {
+        walk.report
+            .error(INVALID, child(at, "visibleWhen"), "visibleWhen is a formula's text");
     }
     let key = members.get("type").and_then(Value::as_str).unwrap_or_default();
     let descriptor = walk.input.catalog.component(key);

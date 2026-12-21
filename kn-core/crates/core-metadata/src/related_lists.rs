@@ -34,6 +34,9 @@ pub const TARGET_MISMATCH: &str = "relatedListTargetMismatch";
 pub const DUPLICATE: &str = "relatedListDuplicate";
 /// `400`: a column or the sort field is no field of the child.
 pub const COLUMN_UNKNOWN: &str = "relatedListColumnUnknown";
+/// `400`: an entry's `visibleWhen` is not a BOOLEAN formula over this collection's fields.
+pub const WHEN_INVALID: &str = "relatedListWhenInvalid";
+const VISIBLE_WHEN: &str = "visibleWhen";
 /// `400`: a key field is unknown, inactive, of a long type or protected.
 pub const KEY_FIELD_INVALID: &str = "keyFieldInvalid";
 
@@ -290,6 +293,31 @@ fn clone_facts(f: &Facts) -> Facts {
         field_type: f.field_type.clone(),
         protected: f.protected,
     }
+}
+
+/// Kn-dev spec p8/24 R19: each entry's `visibleWhen` is a BOOLEAN formula over the parent
+/// collection `name` that reads no protected field.
+pub(crate) async fn when_problems(
+    settings: &kn_settings::Settings,
+    context: &crate::hooks::HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    name: &str,
+    after: &Record,
+) -> Result<Vec<FieldError>, WriteError> {
+    let mut errors = Vec::new();
+    for (i, list) in items(after).into_iter().flatten().enumerate() {
+        let Some(expression) = list.get(VISIBLE_WHEN).and_then(Value::as_str) else {
+            continue;
+        };
+        let problem = crate::record_actions::when_problem(settings, context, tx, name, expression, true).await?;
+        if let Some((detail, diagnostics)) = problem {
+            errors.push(
+                FieldError::new(&format!("{RELATED_LISTS}/{i}/{VISIBLE_WHEN}"), WHEN_INVALID, detail)
+                    .with_meta(serde_json::Map::from_iter([("diagnostics".to_owned(), diagnostics)])),
+            );
+        }
+    }
+    Ok(errors)
 }
 
 /// The active fields of user collection `name` by name, `None` when no user collection has it.

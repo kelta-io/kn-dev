@@ -32,7 +32,6 @@
 
 use std::collections::BTreeMap;
 
-use core_formula::{Engine, Environment, Limits, ValueType};
 use serde_json::{Map, Value};
 
 use crate::controller::{Controller, Env, encode_component};
@@ -44,8 +43,9 @@ use crate::json::{object, str_of};
 use crate::models::record_detail::{
     approval_pending, collection_of, read, record_of, schema_types,
 };
-use crate::models::record_form::{formula_schema, rule_values};
+use crate::models::record_form::rule_values;
 use crate::models::record_list::{error_of, link_with_query};
+use crate::models::record_when;
 use crate::models::record_write::{self, SaveError};
 
 /// The detail's block step of a run's request.
@@ -151,9 +151,10 @@ fn text_of(value: &Value) -> Option<String> {
     }
 }
 
-/// R14: `visibleWhen` over the record as read, in the collection's zone at `Env.now`. A formula
-/// that does not compile, is not boolean or fails to evaluate hides the action.
+/// R14: `visibleWhen` over the record as read ([`record_when::holds`]). A formula that does not
+/// compile, is not boolean or fails to evaluate hides the action.
 fn visible(
+    controller: &Controller,
     env: &Env<'_>,
     schema: &Value,
     types: &crate::fields::FieldTypes,
@@ -163,21 +164,8 @@ fn visible(
     let Some(when) = when.map(str::trim).filter(|when| !when.is_empty()) else {
         return true;
     };
-    let zone = str_of(schema, "formulaTimeZone").unwrap_or("UTC");
-    let Ok(environment) = Environment::new(env.now, zone) else {
-        return false;
-    };
-    let engine = Engine::default();
-    let fields = formula_schema(schema, types);
-    let Ok(compiled) = engine.compile(when, Some(&fields), Limits::default()) else {
-        return false;
-    };
-    if compiled.inferred_type() != ValueType::Boolean {
-        return false;
-    }
     let values = rule_values(env, schema, types, Some(record), &[], &Map::new());
-    let result = engine.evaluate(&compiled, &values, &environment, Limits::default());
-    matches!(result, Ok(Value::Bool(true)))
+    record_when::holds(controller, env, schema, types, &values, when) == Ok(true)
 }
 
 /// The child's `new` route (a collection's own record form route, else the generic one).
@@ -242,7 +230,14 @@ pub(crate) fn items(controller: &Controller, env: &Env<'_>, detail: &str) -> Vec
     let mut shown = Vec::new();
     for def in defs {
         let row = def.row;
-        if !visible(env, &schema, &types, &record, str_of(row, "visibleWhen")) {
+        if !visible(
+            controller,
+            env,
+            &schema,
+            &types,
+            &record,
+            str_of(row, "visibleWhen"),
+        ) {
             continue;
         }
         let config = row.get("config").cloned().unwrap_or(Value::Null);

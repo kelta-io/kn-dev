@@ -252,6 +252,44 @@ mod tests {
         );
     }
 
+    /// Kn-dev spec p8/24 R1, R3, R4: the corpus's `visibleWhen` cases refuse the whole view
+    /// here too, but those that need the collection's fields, which only the server holds.
+    #[test]
+    fn mirrors_visible_when_corpus() {
+        let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+        let entries: BTreeMap<String, Value> = corpus["catalog"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["key"].as_str().unwrap().to_owned(), entry.clone()))
+            .collect();
+        let catalog = ServedCatalog::new(&entries);
+        let limits = limits_of(&serde_json::from_str(LIMITS).unwrap()).unwrap();
+        let mut seen = 0;
+        for case in corpus["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            if !name.starts_with("visible-when-") {
+                continue;
+            }
+            seen += 1;
+            let found = refusals(&case["definition"], "app", &catalog, &limits);
+            let expected: Vec<(&str, String)> = case["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|_| case["serverOnly"] != Value::Bool(true))
+                .map(|error| {
+                    (
+                        error["code"].as_str().unwrap(),
+                        error["pointer"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect();
+            assert_eq!(found, expected, "{name}");
+        }
+        assert!(seen >= 8, "{seen}");
+    }
+
     /// Spec p2/46 R3: the shared corpus through the core's admission. Every valid case is
     /// admitted; each expected error is a refusal exactly when it is view-wide, and a node's
     /// error otherwise, unless the case is `serverOnly`.

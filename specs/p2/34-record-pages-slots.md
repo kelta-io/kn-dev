@@ -106,8 +106,8 @@ builder (p2/35 R16).
 | `style`, `sectionType`, `tabGroup`, `tabLabel`, `defaultFilter`, `defaultSort*`, `defaultRowLimit`, MINI, EDIT, LIST layout types | No runtime reader. | `UI/hooks/usePageLayout.ts:40`; survey of `UI/` |
 | Record-type key on assignments | `core.metadata.record-types` is `later` (1 tenant, 5 rows). An added nullable key needs no migration. | README → Not in Phase 2 |
 | `condition`, `evaluationOrder` on assignments | Never evaluated by the UI. | `UI/pages/PageLayoutsPage/components/AssignmentRulesEditor.tsx:225` |
-| Conditional layout rules | `core.ui-meta.layout-rules` is `later`. | 1 tenant, 1 rule |
-| Live visibility rules on a form | They store a field id and evaluate `record[name]`, so they never see a value (`VisibilityRuleEditor.tsx:123`, `KC/LayoutRenderer/visibilityRule.ts:15`). A saved-record rule works through 29's control source. A live form binding would widen 29's closed binding set. | see Q2 |
+| Conditional layout rules | Lifted: [p8/24](../p8/24-conditional-record-blocks.md) builds them as the node member `visibleWhen`. | 1 tenant, 1 rule |
+| Live visibility rules on a form | They store a field id and evaluate `record[name]`, so they never see a value (`VisibilityRuleEditor.tsx:123`, `KC/LayoutRenderer/visibilityRule.ts:15`). A saved-record rule works through 29's control source. A live form binding would widen 29's closed binding set. | see Q2; lifted by [p8/24](../p8/24-conditional-record-blocks.md) |
 | Rail kinds `metadataCard`, `statStrip`, `scoreCard`, `tagsCard`, `aiCard`, `timeline` | Static config with no record; `aiCard` actions are no-ops. `timeline` returns in 30. | `RailRenderer.tsx:18,58` |
 | Quick actions `update_field`, `log_activity`, `send_email`, `run_script` | The row stays `later`, 0 rows. Navigate now; flows in Phase 3. | README Q1a |
 | The layout editor pages and client-side eight-step save | Replaced by 35 and one `PATCH`. | `UI/pages/PageLayoutsPage/PageLayoutsPage.tsx:472` |
@@ -133,6 +133,9 @@ cannot express form-only needs.
 
 **Q2. Live show/hide on a form stays out of Phase 2** (§4), since today's rules do not work and
 tenants' forms already run without them. A reviewed `$form` binding joins 29 when a tenant needs one.
+
+*Lifted 2026-12-21 by [p8/24](../p8/24-conditional-record-blocks.md): the node member `visibleWhen` reads
+the form's live values; `$form` does not ship.*
 
 ## 6. Test map
 

@@ -922,10 +922,12 @@ function nodeProblems(definition: Readonly<Record<string, unknown>>, scope: Scop
     }
     const members =
       node.kind === 'component'
-        ? ['kind', 'id', 'type', 'componentVersion', 'visible', 'props', 'slots', 'events']
+        ? ['kind', 'id', 'type', 'componentVersion', 'visible', 'visibleWhen', 'props', 'slots', 'events']
         : ['kind', 'id', 'visible', 'value'];
     if (!onlyMembers(node, members)) {
-      problems.push({ code: 'VIEW_INVALID', pointer });
+      // A condition on a text node is refused where it stands (kn-dev spec p8/24 R2).
+      const at = node.kind === 'text' && node.visibleWhen !== undefined ? `${pointer}/visibleWhen` : pointer;
+      problems.push({ code: 'VIEW_INVALID', pointer: at });
     }
     if (typeof node.id !== 'string' || !NODE_ID.test(node.id)) {
       problems.push({ code: 'VIEW_INVALID', pointer: `${pointer}/id` });
@@ -943,6 +945,13 @@ function nodeProblems(definition: Readonly<Record<string, unknown>>, scope: Scop
       if (consumer) {
         problems.push({ code: 'VIEW_VISIBILITY_SOURCE_MODE', pointer: at });
       }
+    }
+    if (
+      node.kind === 'component' &&
+      node.visibleWhen !== undefined &&
+      (typeof node.visibleWhen !== 'string' || node.visibleWhen.trim() === '')
+    ) {
+      problems.push({ code: 'VIEW_INVALID', pointer: `${pointer}/visibleWhen` });
     }
     if (node.kind === 'text') {
       if (typeof node.value !== 'string') {
@@ -1246,12 +1255,15 @@ export function catalogProblems(
   // The `kn.record-detail` nodes seen so far: a record block shows the record of one (kn-dev spec
   // p8/11 R2).
   const details: string[] = [];
+  // Every record block, for where a `visibleWhen` may stand (kn-dev spec p8/24 R3).
+  const blocks: RecordBlock[] = [];
   for (const { node, pointer } of walkNodes(definition.nodes)) {
     if (!isRecord(node) || node.kind !== 'component' || typeof node.type !== 'string') {
       continue;
     }
     if (node.type === 'kn.record-form') forms.push(`${pointer}/slots/`);
     if (node.type === 'kn.record-detail') details.push(`${pointer}/slots/`);
+    problems.push(...conditionScopeProblems(node, blocks, pointer));
     if (RECORD_BLOCKS.has(node.type) && !details.some((detail) => pointer.startsWith(detail))) {
       problems.push({ code: 'VIEW_COMPONENT_PLACEMENT', pointer });
     }
@@ -1311,6 +1323,32 @@ export function tableColumnProblems(
       ? [{ code: 'VIEW_SOURCE_PATH_INVALID', pointer: `${at}/1` }]
       : [];
   });
+}
+
+interface RecordBlock {
+  readonly slots: string;
+  readonly bound: boolean;
+}
+
+/**
+ * Kn-dev spec p8/24 R3, as Core's `conditions` reports it: a `visibleWhen` reads the record of the
+ * nearest `kn.record-detail` or `kn.record-form` around its node (never the node itself), and that
+ * block names its collection (`VIEW_WHEN_SCOPE`). What the formula reads and types to is the
+ * server's and the core's check. `blocks` holds the blocks seen so far, in node order.
+ */
+function conditionScopeProblems(
+  node: Readonly<Record<string, unknown>>,
+  blocks: RecordBlock[],
+  pointer: string,
+): ViewProblem[] {
+  const around = blocks.findLast((block) => pointer.startsWith(block.slots));
+  if (node.type === 'kn.record-detail' || node.type === 'kn.record-form') {
+    const collection = isRecord(node.props) ? node.props.collection : undefined;
+    blocks.push({ slots: `${pointer}/slots/`, bound: typeof collection === 'string' && collection !== '' });
+  }
+  return node.visibleWhen === undefined || around?.bound === true
+    ? []
+    : [{ code: 'VIEW_WHEN_SCOPE', pointer: `${pointer}/visibleWhen` }];
 }
 
 /**

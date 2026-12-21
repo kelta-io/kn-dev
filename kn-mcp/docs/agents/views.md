@@ -137,6 +137,16 @@ A source that `visible` reads must say `"activation": "control"` (it is read as 
 before the node can show), as in section 3's example. It is presentation only, never security:
 the person can still read what the sources read.
 
+`visibleWhen` on a component node inside a `kn.record-detail` or `kn.record-form` is a BOOLEAN
+formula over that record's fields, and nothing else: no state, route, source or user. The node
+draws only when it is strictly `true` (and `visible` is too); it fails closed, so a record not
+yet read, a field the person may not read and an evaluation error all hide it. It follows the
+record as it changes, and in a form what the person types. The block must name its `collection`,
+the formula may not read a protected field, and a form may not hide a required field (give the
+field an `applicableWhen` instead). A collection's `relatedLists` entry takes the same member for
+its tab on the default record page. The example in section 6 shows a section that appears only
+while an order is open.
+
 ## 6. Record pages
 
 A record page is a view whose blocks sit in `kn.record-detail`, which reads the record named by
@@ -158,7 +168,10 @@ page.
        {"kind": "component", "id": "name", "type": "kn.record-field", "componentVersion": "1.1.0",
         "props": {"field": "name"}, "slots": {}, "events": {}},
        {"kind": "component", "id": "amount", "type": "kn.record-field", "componentVersion": "1.1.0",
-        "props": {"field": "amount"}, "slots": {}, "events": {}}
+        "props": {"field": "amount"}, "slots": {}, "events": {}},
+       {"kind": "component", "id": "open", "type": "kn.record-section", "componentVersion": "1.0.0",
+        "visibleWhen": "status == 'open'", "props": {"title": "Open order"},
+        "slots": {"children": []}, "events": {}}
      ]},
      "events": {}}
   ]

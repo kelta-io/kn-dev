@@ -709,21 +709,7 @@ impl Controller {
                 .join(",")
         );
         let engine = Engine::default();
-        let compiled = {
-            let mut cache = self.formulas.borrow_mut();
-            if !cache.contains_key(&signature) && cache.len() >= MAX_COMPILED {
-                cache.clear();
-            }
-            cache
-                .entry(signature)
-                .or_insert_with(|| {
-                    engine
-                        .compile(expression, Some(&schema), Limits::default())
-                        .ok()
-                })
-                .clone()
-        };
-        let Some(compiled) = compiled else {
+        let Some(compiled) = self.compiled_as(signature, expression, &schema) else {
             return Resolved::Error;
         };
         let Ok(environment) = Environment::new(env.now, env.time_zone) else {
@@ -733,6 +719,43 @@ impl Controller {
             Ok(value) => Resolved::Value(value),
             Err(_) => Resolved::Error,
         }
+    }
+
+    /// `expression` compiled over `schema`'s fields, kept in the view's cache (R45).
+    pub(crate) fn compiled(
+        &self,
+        expression: &str,
+        schema: &core_formula::FieldSchema,
+    ) -> Option<core_formula::CompiledFormula> {
+        let signature = format!(
+            "{expression}\u{0}{}",
+            schema
+                .iter()
+                .map(|(name, field)| format!("{name}:{:?}", field.value_type))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        self.compiled_as(signature, expression, schema)
+    }
+
+    fn compiled_as(
+        &self,
+        signature: String,
+        expression: &str,
+        schema: &core_formula::FieldSchema,
+    ) -> Option<core_formula::CompiledFormula> {
+        let mut cache = self.formulas.borrow_mut();
+        if !cache.contains_key(&signature) && cache.len() >= MAX_COMPILED {
+            cache.clear();
+        }
+        cache
+            .entry(signature)
+            .or_insert_with(|| {
+                core_formula::Engine::default()
+                    .compile(expression, Some(schema), core_formula::Limits::default())
+                    .ok()
+            })
+            .clone()
     }
 
     fn resolve_source(&self, name: &str, path: Option<&Value>) -> Resolved {
@@ -2350,7 +2373,19 @@ impl Controller {
     // ---- nodes ----
 
     /// Strict boolean true mounts; pending shows chrome; anything else hides (spec p2/29 R11).
+    /// A node's `visibleWhen` composes with `visible` by AND, and is not evaluated unless
+    /// `visible` holds (kn-dev spec p8/24 R5).
     pub(crate) fn visibility(&self, node: &Value, env: &Env<'_>) -> Resolved {
+        let visible = self.visible_binding(node, env);
+        match node.get(crate::models::record_when::MEMBER) {
+            Some(when) if matches!(visible, Resolved::Value(Value::Bool(true))) => {
+                crate::models::record_when::visibility(self, env, node, when)
+            }
+            _ => visible,
+        }
+    }
+
+    fn visible_binding(&self, node: &Value, env: &Env<'_>) -> Resolved {
         match node.get("visible") {
             None | Some(Value::Bool(true)) => Resolved::Value(Value::Bool(true)),
             Some(Value::Bool(false)) => Resolved::Value(Value::Bool(false)),

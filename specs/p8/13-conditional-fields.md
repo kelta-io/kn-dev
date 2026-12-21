@@ -128,7 +128,7 @@ the body merged over it, as stage 8a uses it. It binds as an every-collection ho
 
 | What | Why | Evidence |
 |---|---|---|
-| Layout-level conditional rules (show a section or a component on a form by rule) | Views already have `visible` bindings for state. A `$form` binding is p2/34 Q2's separate, reviewed change. `core.ui-meta.layout-rules` stays `later`. | inventory: one tenant, one rule |
+| Layout-level conditional rules (show a section or a component on a form by rule) | Built later as [p8/24](24-conditional-record-blocks.md)'s `visibleWhen`; this slice is the field-level rule. | p8/24 C1 |
 | Client-only show/hide | Replaced by C1. | p2/34 §4 |
 | Conditional read-only, conditional picklist values | Not asked for. p2/15's dependency already narrows picklist values. | — |
 

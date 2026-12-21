@@ -1794,9 +1794,38 @@ fn end_fields(
                     }),
                 stored: !formula && !derived,
                 formula,
+                value_type: Some(end_value_type(attributes, storage, many, codec.is_some())),
+                protected: attributes.encrypted,
+                conditional: attributes.applicable_when.is_some(),
             }
         })
         .collect()
+}
+
+/// An end-state field's formula type, as [`CollectionFormulas::logical_type`] types a stored one.
+fn end_value_type(
+    attributes: &core_storage::definition::FieldAttributes,
+    storage: Option<core_catalogs::StorageType>,
+    many: bool,
+    codec: bool,
+) -> ValueType {
+    use core_catalogs::StorageType;
+    if let Some(formula) = &attributes.formula {
+        return serde_json::from_value(json!(formula.return_type)).unwrap_or(ValueType::Text);
+    }
+    if many {
+        return ValueType::Json;
+    }
+    match storage {
+        _ if codec => ValueType::Text,
+        Some(StorageType::Integer | StorageType::Float | StorageType::Decimal) => ValueType::Number,
+        Some(StorageType::Boolean) => ValueType::Boolean,
+        Some(StorageType::Date) => ValueType::Date,
+        Some(StorageType::Datetime) => ValueType::Datetime,
+        Some(StorageType::Money) => ValueType::Money,
+        Some(StorageType::Json | StorageType::Bytes | StorageType::Vector) => ValueType::Json,
+        _ => ValueType::Text,
+    }
 }
 
 /// The facts of `schema`'s fields (spec p2/34 R6, R11). A system-maintained or defaulted field
@@ -1839,9 +1868,29 @@ fn collection_fields(schema: &Value) -> Vec<CollectionField> {
                     && !flag("readOnly")
                     && property["readOnly"] != Value::Bool(true),
                 formula,
+                value_type: Some(served_value_type(field, &types)),
+                protected: flag("encrypted"),
+                conditional: field.get("applicableWhen").is_some_and(|when| !when.is_null()),
             })
         })
         .collect()
+}
+
+/// A served field's formula type: its `returnType`, else its property's JSON type, as
+/// kn-ui-core types it from the same definition (`record_form::formula_schema`).
+fn served_value_type(field: &Value, types: &[&str]) -> ValueType {
+    if let Ok(declared) = serde_json::from_value::<ValueType>(field["returnType"].clone()) {
+        return declared;
+    }
+    let of = |kind: &str| types.contains(&kind);
+    match field["type"].as_str() {
+        _ if of("integer") || of("number") => ValueType::Number,
+        _ if of("boolean") => ValueType::Boolean,
+        Some("DATE") => ValueType::Date,
+        Some("DATETIME") => ValueType::Datetime,
+        _ if of("object") || of("array") => ValueType::Json,
+        _ => ValueType::Text,
+    }
 }
 
 /// Whether `field` is derived and not editable (kn-dev spec p8/16 R20): its served `derive` is an
@@ -1927,6 +1976,9 @@ fn refusal(report: &Report) -> Vec<FieldError> {
         .map(|item| {
             let mut meta = Map::new();
             meta.insert("diagnostic".to_owned(), json!(item.code));
+            if !item.formula.is_empty() {
+                meta.insert("diagnostics".to_owned(), json!(item.formula));
+            }
             FieldError::new(
                 &format!("definition{}", item.pointer),
                 "VIEW_INVALID",
