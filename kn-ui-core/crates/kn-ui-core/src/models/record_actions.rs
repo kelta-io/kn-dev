@@ -30,6 +30,8 @@
 //! The run's state is the detail's locals: `actionBusy` (the running action's name). Its request
 //! is the detail's block step [`STEP`].
 
+use std::collections::BTreeMap;
+
 use core_formula::{Engine, Environment, Limits, ValueType};
 use serde_json::{Map, Value};
 
@@ -352,12 +354,14 @@ pub(crate) fn items(controller: &Controller, env: &Env<'_>, detail: &str) -> Vec
                 ) else {
                     continue;
                 };
-                let mut start = given;
+                // Sorted: `serde_json`'s map keeps insertion order when any crate of a build turns
+                // `preserve_order` on, and this text is part of the link.
+                let mut start: BTreeMap<String, Value> = given.into_iter().collect();
                 start.insert(field.to_owned(), Value::from(id.clone()));
-                let query = Map::from_iter([(
-                    "values".to_owned(),
-                    Value::from(Value::Object(start).to_string()),
-                )]);
+                let Ok(start) = serde_json::to_string(&start) else {
+                    continue;
+                };
+                let query = Map::from_iter([("values".to_owned(), Value::from(start))]);
                 link = Some(link_with_query(env, Some(route), params, query));
             }
             _ => continue,

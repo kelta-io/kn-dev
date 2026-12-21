@@ -511,7 +511,7 @@ impl Harness {
         id_of(&self.write_user(tenant, &PLATFORM, None, body).await.unwrap())
     }
 
-    /// A user of `a` whose profile holds `API_ACCESS` and `MANAGE_WORKFLOWS` and may create, read
+    /// A user of `a` whose profile holds `API_ACCESS`, `MANAGE_WORKFLOWS` and `VIEW_SETUP` and may create, read
     /// and edit `collection`, but may not read `users`. Kn-dev spec p3/06 C17 (b) took
     /// `MANAGE_WORKFLOWS` from the seeded Solution Manager, which these tests used.
     async fn blind_author(&self, collection: &str) -> Uuid {
@@ -521,7 +521,7 @@ impl Harness {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         let profile = body["data"]["id"].as_str().unwrap().to_owned();
-        for permission in ["API_ACCESS", "MANAGE_WORKFLOWS"] {
+        for permission in ["API_ACCESS", "MANAGE_WORKFLOWS", "VIEW_SETUP"] {
             let grant = json!({"profileId": profile, "permissionName": permission});
             let (status, body) = self.post(&self.a, admin, "profile-system-permissions", grant).await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
