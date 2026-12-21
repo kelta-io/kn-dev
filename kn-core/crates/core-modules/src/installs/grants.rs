@@ -45,6 +45,9 @@ pub struct CollectionFacts {
     /// A system collection `writableBy: modules` (kn-dev spec p4/13 C2): the one kind a module's
     /// principal may write. Its writes are the consent's to give, never the admin's own.
     pub writable_by_modules: bool,
+    /// `kind: data` and `agent.write: direct` (kn-dev spec p8/04): an agent writes it as the caller, with the
+    /// caller's own gates. Only a delegated grant may use this (p8/25 R16); never a principal's.
+    pub agent_writes_directly: bool,
 }
 
 /// The tenant's catalog, collections and fields, with the package's own rows laid over them.
@@ -375,7 +378,7 @@ pub fn check(grants: &Grants, catalog: &Catalog) -> Vec<Finding> {
 /// [`check`] of the delegated grants (kn-dev spec p5/01 C2), at `/permissions/delegated`: the same
 /// resolution and `SYSTEM_COLLECTION_WRITE`, but a system permission is grantable by its
 /// `delegationGrantable` alone (`PERMISSION_NOT_GRANTABLE` with `meta.reason: "delegated"`),
-/// never by `serviceGrantable` or the system-write rule, since the caller's own access bounds it.
+/// never by `serviceGrantable`, since the caller's own access bounds it. A delegated object grant may write a system collection only when its `agent.write` is `direct` (p8/25 R16: the caller's own gates still decide each write); any other system collection keeps `SYSTEM_COLLECTION_WRITE`.
 pub fn check_delegated(grants: &Grants, catalog: &Catalog) -> Vec<Finding> {
     check_at(grants, catalog, Side::Delegated)
 }
@@ -486,7 +489,8 @@ fn check_at(grants: &Grants, catalog: &Catalog, side: Side) -> Vec<Finding> {
             continue;
         };
         let writes = object.actions.iter().any(|a| *a != RecordAction::Read);
-        if collection.system && !collection.writable_by_modules && writes {
+        let delegated_direct = side == Side::Delegated && collection.agent_writes_directly;
+        if collection.system && !collection.writable_by_modules && !delegated_direct && writes {
             found.push(Finding::at(
                 "SYSTEM_COLLECTION_WRITE",
                 format!("A module may only read the system collection {}", object.collection),
@@ -838,6 +842,7 @@ mod tests {
                 fields: ["email".to_owned()].into(),
                 write_permission: vec!["MANAGE_ROWS".into()],
                 writable_by_modules: false,
+                agent_writes_directly: false,
             },
         );
         c.collections.insert(
@@ -847,6 +852,7 @@ mod tests {
                 fields: ["label".to_owned(), "total".to_owned()].into(),
                 write_permission: Vec::new(),
                 writable_by_modules: false,
+                agent_writes_directly: false,
             },
         );
         c
@@ -948,6 +954,7 @@ mod tests {
                     fields: ["values".to_owned()].into(),
                     write_permission: Vec::new(),
                     writable_by_modules: modules,
+                    agent_writes_directly: false,
                 },
             );
         }
@@ -1206,6 +1213,43 @@ mod tests {
                     Some("/permissions/delegated/objects/0/actions")
                 ),
                 ("FIELD_UNKNOWN", Some("/permissions/delegated/fields/0/field")),
+            ]
+        );
+    }
+
+    /// Kn-dev spec p8/25 R16: a delegated object grant may write a system collection that is
+    /// `kind: data` with `agent.write: direct`; the principal's own grants and every other system
+    /// collection keep `SYSTEM_COLLECTION_WRITE`.
+    #[test]
+    fn delegated_write_needs_a_direct_agent_data_collection() {
+        let mut catalog = catalog();
+        catalog.collections.insert(
+            "record-entries".into(),
+            CollectionFacts {
+                system: true,
+                fields: BTreeSet::new(),
+                write_permission: Vec::new(),
+                writable_by_modules: false,
+                agent_writes_directly: true,
+            },
+        );
+        let set = json!({"objects": [
+            {"collection": "record-entries", "actions": ["read", "create", "edit"]},
+            {"collection": "users", "actions": ["edit"]}]});
+        let found = check_delegated(&delegated(set.clone()), &catalog);
+        assert_eq!(
+            codes(&found),
+            vec![(
+                "SYSTEM_COLLECTION_WRITE",
+                Some("/permissions/delegated/objects/1/actions")
+            )]
+        );
+        let own = check(&grants(set), &catalog);
+        assert_eq!(
+            codes(&own),
+            vec![
+                ("SYSTEM_COLLECTION_WRITE", Some("/permissions/objects/0/actions")),
+                ("SYSTEM_COLLECTION_WRITE", Some("/permissions/objects/1/actions")),
             ]
         );
     }

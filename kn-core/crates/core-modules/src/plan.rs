@@ -567,6 +567,12 @@ pub fn catalog(snapshot: &Snapshot, items: &Items, registry: &core_model::System
                 fields: collection.fields.iter().map(|f| f.name().to_owned()).collect(),
                 write_permission: collection.spec.write_permission.clone().unwrap_or_default(),
                 writable_by_modules: collection.spec.writable_by == Some(core_model::WritableBy::Modules),
+                agent_writes_directly: collection.spec.kind == core_model::Kind::Data
+                    && collection
+                        .spec
+                        .agent
+                        .as_ref()
+                        .is_some_and(|agent| agent.write == core_model::AgentWrite::Direct),
             },
         );
     }
