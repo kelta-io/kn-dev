@@ -81,6 +81,19 @@ async fn finished(h: &Harness, id: &str) -> Value {
     panic!("bulk job {id} never ended: {:?}", row(h, h.b.admin, id).await);
 }
 
+/// Waits until the job has processed a row.
+async fn started(h: &Harness, id: &str) {
+    for _ in 0..1_800 {
+        let (status, body) = row(h, h.b.admin, id).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        if attributes(&body)["rowsProcessed"].as_i64().unwrap() > 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("bulk job {id} never started: {:?}", row(h, h.b.admin, id).await);
+}
+
 /// The job's results as JSON:API, ordered by row.
 async fn results(h: &Harness, user: Uuid, id: &str) -> (StatusCode, Value) {
     h.get(&api_path(&h.b, &format!("{JOBS}/{id}/results")), &h.b, user)
@@ -392,6 +405,8 @@ async fn the_owner_is_checked_at_every_batch(pool: PgPoolOptions, connect: PgCon
     let (status, body) = create(&h, owner, job("insert", &csv, json!({}))).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let id = resource_id(&body);
+    // Mid-job: a job not yet started ends `ACTOR_UNAVAILABLE` instead.
+    started(&h, &id).await;
     h.write_user(&h.b, &PLATFORM, Some(owner), json!({"status": "INACTIVE"}))
         .await
         .unwrap();
