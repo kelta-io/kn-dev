@@ -1,6 +1,6 @@
 # P8.34 — The main record list on the shared core
 
-> **Status:** 🟡 Built (2026-12-21); waits for Craig's security review. The four parity suites ran on a local all-in-one Phase 2 stack (§9). Q1–Q4 decided by Craig (§5). Two points the build changed need his decision or note: the zone a list draws in (C7) and the end-user bundle budget (R9). Prerequisite of [p8/26](26-list-selection-mass-edit-export.md) (Craig, 2026-12-21: "move the main list to the shared core first, then build selection once"). Written from a read of the code by an extractor session.
+> **Status:** 🟡 Built (2026-12-21); waits for Craig's security review. The four parity suites ran on a local all-in-one Phase 2 stack (§9). Q1–Q4 decided by Craig (§5). Two points the build changed: the zone a list draws in (C7, decided: the record page's) and the end-user bundle budget (R9). Prerequisite of [p8/26](26-list-selection-mass-edit-export.md) (Craig, 2026-12-21: "move the main list to the shared core first, then build selection once"). Written from a read of the code by an extractor session.
 > **Security slice:** it adds a core effect and touches listed paths (§7), so the PR waits for Craig's review (rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-protocol/`, `kn-ui-core/`, `kn-sdk-web/`, `kn-shell/`, `kn-apple/`, `acceptance/`. One PR · **Implementer session:** a different session.
 > **Reference:** none; the behavior to keep is Kelta Next's own list. **Source checked:** kn-dev `main` at `e647f6185`.
@@ -52,7 +52,7 @@ Gaps the parity run found (2026-12-21):
 
 | Job of the list today | Core | Gap and what was done |
 |---|---|---|
-| A `DATETIME` falls on its calendar day, and buckets, in the **browser's** zone | Differs | The core uses the user's zone (p2/43 Q1: profile `timezone`, then `users.timezone.default`, seeded `UTC`, then the device), as lists inside views and the Apple list already do. Kept, as a visible change (C7). |
+| A `DATETIME` falls on its calendar day, and buckets, in the **browser's** zone | Differs | The core uses the user's zone, as the record page, lists inside views and the Apple list already do. Kept, as a visible change (C7). |
 
 **Other hosts of the standalone `RecordList`:** the setup bundle's `ConfigEditor` (plain, `extraColumns`) and `FlowDesigner` (plain, `fixedFilters`, `flows/FlowDesigner.tsx:731`). Neither passes `views`. Module UI code is retired (p4/16); no consumer of `@kn/blocks` outside this repo is known *(unverified)*. So the standalone component **stays for the plain list**, and its views mode has no user left after R1.
 
@@ -83,7 +83,7 @@ Kept: p2/28 (all list and view rules), p8/18 R14–R16, p3/12 C11, p2/22 hierarc
 | C4 | A cell's tooltip is its display text. | yes | As every view list today. |
 | C5 | Route `params` are checked against the catalog schema; a bad entry the shell's parsers dropped silently now shows the node's `VIEW_PROPS_INVALID` (Q3). | yes, only for a bad row | p2/46 R37; Apple already does this. |
 | C6 | `@kn/blocks`' `RecordList` loses `views`. | to SDK importers | Q4. |
-| C7 | The route list shows datetimes, and places them on calendar days, in the user's zone (p2/43 Q1), not the browser's. With no profile zone that is `users.timezone.default`, seeded `UTC`. The detail and form pages still use the browser's, so the two can differ until they move. **Craig to confirm**, or ask for the device zone before the seeded default. | yes | One zone for every core-drawn page. |
+| C7 | The route list shows datetimes, and places them on calendar days, in the zone the default record page and `detail.page` views use (p2/43 Q1: the user's profile `timezone`, seeded for a new user from `users.timezone.default`, else the device's), not always the browser's. Both are sessions of one core runtime, so they agree. The standalone form page, and the standalone record page shown when the core cannot draw one, still use the browser's. | yes | One zone for every core-drawn page. Decided 2026-12-21 (Craig: the recommended choice; the list and the record page agree). |
 
 ## 4. Not ported
 
