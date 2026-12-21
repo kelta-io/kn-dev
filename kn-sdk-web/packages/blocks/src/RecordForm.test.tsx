@@ -134,6 +134,30 @@ describe('RecordForm', () => {
     });
   });
 
+  it('starts a create from the values its host gives, a reference included (kn-dev spec p8/23 R12)', async () => {
+    const user = userEvent.setup();
+    const { server } = renderBlock(
+      <RecordForm
+        collection="tasks"
+        routes={ROUTES}
+        startValues={{ owner: id(102), title: 'From the link', done: true }}
+        fieldControls={{ done: { value: false } }}
+      />,
+    );
+    await screen.findByTestId('form-fields');
+    expect(screen.getByTestId('field-title')).toHaveValue('From the link');
+    expect(screen.getByTestId('field-done')).not.toBeChecked();
+    await waitFor(() => expect(screen.getByTestId('field-owner')).not.toHaveValue(''));
+    await user.click(screen.getByTestId('save-button'));
+    await waitFor(() => expect(requests(server, 'POST')).toHaveLength(1));
+    expect(requests(server, 'POST')[0]?.body).toMatchObject({
+      data: {
+        attributes: { title: 'From the link', done: false },
+        relationships: { owner: { data: { type: 'people', id: id(102) } } },
+      },
+    });
+  });
+
   it('edits only the changed fields with If-Match, then opens the detail', async () => {
     const user = userEvent.setup();
     const { server, navigate } = renderBlock(<RecordForm collection="tasks" id={id(1)} routes={ROUTES} />);

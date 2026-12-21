@@ -151,3 +151,19 @@ describe('RecordListPage', () => {
     expect(listed(requests).at(-1)?.query.get('filter[category][eq]')).toBe('a');
   });
 });
+
+describe('RecordFormPage', () => {
+  it("starts a create from the URL's values (kn-dev spec p8/23 R12)", async () => {
+    const listRow = row('x.new', '/x/new', {});
+    const target = {
+      kind: 'component' as const,
+      ref: 'kn.record-form',
+      params: { collection: 'events', routes: ROUTES },
+    };
+    renderShell(`/x/new?values=${encodeURIComponent(JSON.stringify({ kind: 'from the link' }))}`, {
+      api: API,
+      rows: [{ ...listRow, target }],
+    });
+    expect(await screen.findByTestId('field-kind')).toHaveValue('from the link');
+  });
+});
