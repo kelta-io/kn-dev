@@ -1,14 +1,15 @@
 # P8.30 — `kn.record-pager`: work a queue, next and previous beside its list
 
-> **Status:** ⚪ Draft (2026-12-20). Written by an extractor session from a read of the code (§0); not yet reviewed, §5 holds the decisions
-> for Craig. Slice E of [p8/23 §9](23-record-page-work-surface.md). Independent of p8/28 and p8/29.
-> **Security:** expected to touch a listed path (rule 10): `kn-apple/` (the split view and pager renderers) and
-> `kn-protocol/ui/mcp-view/catalog.json` (generated when a runtime block is added). The implementing PR waits for Craig's review.
-> **Repos (directories of the kn-dev monorepo):** `kn-protocol/` (descriptor, render model, fixtures), `kn-core/` (`core-views` admission),
-> `kn-ui-core/` (model, paging, unsaved guard), `kn-sdk-web/`, `kn-apple/` (**includes `kn.split-view`**, R18), `acceptance/` ·
+> **Status:** ⚪ Draft (2026-12-21). Q1–Q5 decided on Craig's delegation (§5); ready to build; not built. Slice E of
+> [p8/23 §9](23-record-page-work-surface.md).
+> **Depends on:** [p8/28](28-record-drawer.md) (its unsaved-work guard R8 and views-mode `selectState` R4a) and, through it,
+> [p8/34](34-route-list-on-core.md) (a list page turn writes the address). Independent of p8/29.
+> **Security:** touches listed paths (rule 10; §7). The implementing PR waits for Craig's review.
+> **Repos (directories of the kn-dev monorepo):** `kn-protocol/`, `kn-core/` (`core-views` admission), `kn-ui-core/` (model, paging, guard),
+> `kn-sdk-web/`, `kn-apple/` (**includes `kn.split-view`**, R18), `kn-mcp/` (view version), `acceptance/` ·
 > **Extractor session:** the session that adds this file · **Implementer session:** a different session.
 > **Reference:** none needed. Today's Kelta had no split view and no queue (p2/45 header).
-> **Source checked:** kn-dev `main` at `3113aae0e`.
+> **Source checked:** kn-dev `main` at `a19c5e04b`.
 
 ## 0. Evidence
 
@@ -16,13 +17,13 @@
 
 | # | Fact | Evidence |
 |---|---|---|
-| E1 | The master-detail case exists: a `kn.split-view` with a `kn.record-list` `selectState` writes the chosen row's id and the detail binds it; compact shows one pane with Back. | p2/45 R37–R39; `kn-ui-core/crates/kn-ui-core/src/models/split_view.rs`; `record_list.rs` `with_selection`, `"open"` arm with `selectState` |
-| E2 | Nothing moves to the next row. There are no keyboard shortcuts in the blocks or the core. | grep for key handling in `kn-sdk-web/packages/blocks/src`: only the split divider, menus and inputs |
-| E3 | The list pages by `page[number]` and keeps its rows and `meta.totalCount` in the node, so the neighbours of the selection are known without a read, except across a page edge. | `models/record_list.rs` (`page`, `page[number]`) |
-| E4 | A list holds its collection on the realtime socket and re-reads its page when it changes, so a record that leaves the queue after a write leaves the list. | `models/record_list.rs` (`hold_collections`; "The held collection changed") |
-| E5 | **`kn.split-view` has web renderers only** (`renderers: ["web"]`), although p2/45 R40 describes `NavigationSplitView` for Apple. A tenant that requires the Apple renderer cannot publish a split view (`core-views` `required_renderers`). | `kn-shell/catalog/components.json`; `kn-core/crates/core-views/src/definition.rs:1082-1089`; no `split-view` under `kn-apple/Sources` |
-| E6 | `kn.record-list` in views mode writes its page and filters to the URL, so a pager that turns a page shows in the address. | `kn-sdk-web/packages/blocks/src/list/RecordListViews.tsx:138` |
-| E7 | Unsaved work is kept per node: an inline edit on a detail and a form's dirty set. Changing the selection today drops them with no question. | `models/record_detail.rs` (`editing`), `models/record_form.rs` (`dirty`). *The drop on a selection change is inferred, not tested.* |
+| E1 | The master-detail case exists: a `kn.split-view` with a `kn.record-list` `selectState` writes the chosen row's id and the detail binds it; compact shows one pane with Back. | p2/45 R37–R39; `kn-ui-core/crates/kn-ui-core/src/models/split_view.rs`; `record_list.rs` `with_selection`, `"open"` arm |
+| E2 | Nothing moves to the next row. No block has a single-letter shortcut. | `kn-sdk-web/packages/blocks/src`: only the split divider, menus and inputs handle keys |
+| E3 | The list keeps its page's rows and `meta.page` (`number`, `size`, `total`, `totalPages`) in the node, so neighbours are known without a read, except across a page edge. Grouped rows are consecutive slices of the same row order. | `record_list.rs` `pagination_model`; `record_list_views.rs` `groups_model` |
+| E4 | A list holds its collection on the realtime socket and re-reads its page when it changes, so a record that leaves the queue after a write leaves the list. | `record_list.rs` `hold_collections`, `changed` |
+| E5 | **`kn.split-view` has web renderers only** (`renderers: ["web"]`), although p2/45 R40 describes `NavigationSplitView` for Apple. A tenant that requires the Apple renderer cannot publish a split view. | `kn-sdk-web/packages/blocks/src/descriptors/split-view.ts`; `core-views` `portable`; no split view under `kn-apple/Sources` |
+| E6 | At compact the primary pane's nodes stay mounted in the core (only the detail slot is left out, and only with no selection), so the list keeps its rows while the detail shows. | `project.rs` (`split_view::KEY, "detail"`) |
+| E7 | A new `id` restarts `kn.record-detail` and `kn.record-form`, dropping an inline edit or dirty form with no question. One controller holds every node's unsaved state. | `models/blocks.rs` `restarts`, `restarts_on`; `controller.rs` `restart_block`, `locals` |
 
 ## 1. Scope
 
@@ -32,13 +33,13 @@ row changes status.
 A view with a list beside a record gets **Previous**, **Next**, a position ("12 of 57") and `k` and `j`. After an action removes a record from
 the queue, Next goes to the one that took its place. Gate suite moved: `ui-runtime` (`record-pager` cases).
 
-Out of scope: a pager on the default record page or one reached from a list's row link (§5 Q1), auto-advance after an action (§5 Q2), paging a
-tree, calendar, kanban or map.
+Out of scope: a pager on the default record page or one reached from a list's row link, auto-advance after an action, paging a tree, calendar,
+kanban or map.
 
 ## 2. Behavior to keep
 
 Kept: p2/45 R37–R40 (split view, `selectState`, compact Back), p2/28 (list state and URL), p8/23 R18 (re-read after an action), p8/24's
-`visibleWhen`. A view with no pager behaves as today.
+`visibleWhen`. A view with no pager behaves as today, except R14.
 Overlap: p8/26 refuses a list that is both `selectable` and has `selectState` (`selectableWithSelectState`), so a queue list has no bulk selection.
 
 ### A. The block
@@ -53,19 +54,19 @@ Overlap: p8/26 refuses a list that is both `selectable` and has `selectState` (`
 
 | # | Rule |
 |---|---|
-| R4 | "Next" and "previous" are the list's own order: its current view, filters, search, sort and page size, as the user sees them. The pager builds no query of its own. |
-| R5 | Position is `(page − 1) × size + row index + 1` and the total is the list's `meta.totalCount`, shown as "N of M". With no selection, Next selects the first row and Previous is off. |
+| R4 | "Next" and "previous" are the list's own order: its current view, filters, search, sort and page size, as the user sees them. The pager builds no query of its own. A collapsed group's rows are still in the order. |
+| R5 | Position is `(number − 1) × size + row index + 1` and the total is `total`, both from the list's `meta.page`, shown as "N of M". With no selection, Next selects the first row and Previous is off. |
 | R6 | Within a page, a step writes the neighbouring row's id to `selectionState`, with no read by the pager. |
-| R7 | At the end of a page, Next turns the list to the next page and selects its first row; Previous turns back and selects the last. Both buttons are busy until the rows arrive; a failed read leaves the selection and page as they were and shows the list's error. |
+| R7 | At the end of a page, Next turns the list to the next page (the list's own page change, so the address follows where it does for a click) and selects its first row; Previous turns back and selects the last. Both buttons are busy until the rows arrive; a failed read leaves the selection and page as they were and shows the list's error. |
 | R8 | Previous is off at the first row of the first page, Next at the last row of the last page. |
-| R9 | **The record left the list** (worked, reassigned, deleted, or filtered out). The pager keeps the last index it saw: Next selects the row now at that index (the one that moved up), Previous the one before it. Position shows "— of M". If the page is now past the end, it goes to the last page. An empty list disables both and shows the split view's empty title. |
-| R10 | It works in `table` and `gallery` modes. In `kanban`, `calendar`, `tree` or a `hierarchy` list, whose order is not one line, it draws disabled with the reason in text. |
+| R9 | **The record left the list** (worked, reassigned, deleted, or filtered out). The pager remembers the index of the selection from the last rows that held it: Next selects the row now at that index (the one that moved up), Previous the one before it. Position shows "— of M". If the page is now past the end, it goes to the last page. An empty list disables both; the detail keeps showing the record. |
+| R10 | It works in `table` and `gallery` modes. A list in `kanban` or `calendar` mode, or with `hierarchy`, has no single line: the pager draws disabled with the reason in text. |
 
 ### C. Keys
 
 | # | Rule |
 |---|---|
-| R11 | `j` is Next and `k` is Previous, only while keyboard focus is inside the split view that holds the pager (or, with no split view, inside the pager) and not in a text input, textarea, select, editable text or an open dialog or drawer, and with no modifier key. The scope meets WCAG 2.1.4 (a single-character shortcut active only on focus). |
+| R11 | `j` is Next and `k` is Previous, only while keyboard focus is inside the split view that holds the pager (or, with no split view, inside the pager), not in a text input, textarea, select or editable text, and with no modifier key. Drawers, dialogs and popovers are outside that subtree, so the keys do nothing there. The scope meets WCAG 2.1.4 (active only on focus). |
 | R12 | A key press is the same event as a button press. The model names the keys (`keys: {next: "j", previous: "k"}`) so web and Apple agree; each button shows its key as a hint on a hardware keyboard and names it with `aria-keyshortcuts`. |
 | R13 | After a step, focus stays where it was; a polite live region says "Record 13 of 57: <display value>". |
 
@@ -73,28 +74,29 @@ Overlap: p8/26 refuses a list that is both `selectable` and has `selectState` (`
 
 | # | Rule |
 |---|---|
-| R14 | A step, or a list row choice, while the detail holds an unsaved inline edit or a dirty form asks "Discard unsaved changes?" (`confirm`). Cancel keeps the record and the edit. The question is the core's, so every renderer asks it. |
+| R14 | p8/28's guard (its R8: what counts as unsaved, the question, its texts) also covers a change of selection that would restart a block holding unsaved input (E7): a pager step, a list row choice, and the split view's Back, with or without a pager. Discard goes on; Keep leaves the record, the page and the edit. |
+| R14a | The browser's Back at compact removes the split view's history entry before the core can ask. The split view's model carries `unsaved`; when true the web renderer restores its entry before sending `back`, and drops it if the pane then leaves the detail. |
 
 ### E. Working the queue
 
 | # | Rule |
 |---|---|
 | R15 | A record action, inline edit or save re-reads the record, its sources and the list (p8/23 R18, E4). The selection stays on the record until the user moves; R9 covers a record that left. |
-| R16 | Where the realtime socket cannot deliver a change (E4), a successful action or save in the view asks the list to re-read its current page, so the queue never needs a reload. |
-| R17 | **Compact.** The split view shows one pane; the pager sits in the detail pane and works, since the list's rows stay in the core. Steps add no history entry: Back returns to the list, as p2/45 R39, with the last chosen row focused. |
+| R16 | A successful action, edit or save in a view with a pager also makes the list read its page again, so the queue never needs a reload when no realtime frame arrives. A change made elsewhere to another collection that the list's filter depends on shows at the next read. |
+| R17 | **Compact.** The split view shows one pane; the pager sits in the detail pane and works (E6). Steps add no history entry: Back returns to the list, as p2/45 R39, with the last chosen row focused. |
 
 ### F. Parity
 
 | # | Rule |
 |---|---|
-| R18 | `kn.split-view` gains an Apple renderer (p2/45 R40's `NavigationSplitView`, with R39's compact collapse) and `renderers: ["web", "apple"]` in this slice, so the queue exists on iPad, Mac and iPhone (E5). |
+| R18 | `kn.split-view` gains an Apple renderer (p2/45 R40's `NavigationSplitView`, with R39's compact collapse) and `renderers: ["web", "apple"]` in this slice, so the queue exists on iPad, Mac and iPhone (E5). Apple's list draws the chosen row as selected. |
 | R19 | The core computes position, availability, the next selection, the page turn, the unsaved question and the key names; renderers draw two buttons and map keys. Web and the MCP view app share the web renderer; a read-only session pages freely (reads only). Apple: toolbar buttons with keyboard shortcuts on iPad and Mac, toolbar buttons alone on iPhone. Watch: none. |
 
 ## 3. Deliberate changes
 
 | # | Change | Visible? | Why |
 |---|---|---|---|
-| C1 | A list row choice now asks before discarding unsaved detail work (R14), where p2/45 dropped it. | yes | A queue makes the loss easy. |
+| C1 | A list row choice or split-view Back now asks before discarding unsaved detail work (R14), where p2/45 dropped it. | yes | A queue makes the loss easy. |
 | C2 | `kn.split-view` becomes drawable on Apple (R18). | yes | p2/45 R40 said so; the catalog never did (E5). |
 
 ## 4. Not ported
@@ -105,43 +107,44 @@ Overlap: p8/26 refuses a list that is both `selectable` and has `selectState` (`
 | Claiming or locking the next record | A queue assignment is a flow or a record action, not the pager. | design |
 | Other shortcuts, a command palette | p8/27 and the palette exist for navigation. | p8/27 |
 
-## 5. Decisions needed
+## 5. Decisions
 
-- **Q1. Should the record page opened from a list also page?** Recommend no: queues are views with a split view. A seeded "queue" template for the view builder (p8/23 §9 I) then makes one in two steps. Yes would add the list's `filter`, `sort` and `view` to the record URL, a second read on the record page, and a rule for a queue that changed meanwhile.
-- **Q2. Advance automatically after an action that removes the record?** Recommend no: the user presses `j`. Auto-advance hides the result of the action; add it later as a pager prop if asked.
-- **Q3. Keys `j` and `k`, fixed?** Recommend fixed (R11): they are conventional and scoped to focus, so no per-user setting is needed.
-- **Q4. The unsaved question also on a plain list click (R14)?** Recommend yes.
+Decided 2026-12-21 on Craig's delegation.
+
+- **Q1.** No pager on the record page opened from a list: queues are views with a split view.
+- **Q2.** No auto-advance after an action: the user presses `j` and sees the action's result first. A pager prop later, if asked.
+- **Q3.** Keys `j` and `k`, fixed: conventional and scoped to focus.
+- **Q4.** The unsaved question also covers a plain list click and split-view Back (R14).
+- **Q5.** The guard is p8/28's, not a second one.
 
 ## 6. Test map
 
 | Rule | Test | Where |
 |---|---|---|
-| R1, R2 | `core-views::record::tests::pager_needs_one_list_with_its_state`; corpus cases, mirrored by `check.rs` and `check.ts` | unit |
-| R4–R9 | `kn-ui-core models::record_pager::tests::{position, step_in_page, page_turn, ends, record_left_list, empty, read_failure}`; fixture `render/models/kn.record-pager.json` | unit, conformance |
-| R10 | `record_pager::tests::disabled_in_unordered_modes` | unit |
+| R1–R3 | `pager_needs_one_list_with_its_state` in `core-views/src/tests.rs`; corpus cases, mirrored by `check.rs` and `check.test.ts` | unit |
+| R4–R9 | `position`, `step_in_page`, `page_turn`, `ends`, `record_left_list`, `empty`, `read_failure` in new `kn-ui-core/src/models/record_pager.rs`; fixture `ui/conformance/render/models/kn.record-pager.json` | unit, conformance |
+| R10 | `disabled_in_unordered_modes` in `record_pager.rs` | unit |
 | R11–R13 | `@kn/blocks` `RecordPager.test.tsx › keys only with focus in the pane, not in inputs, announces` | unit |
-| R14 | `record_pager::tests::dirty_detail_asks_first`; `acceptance/ui-runtime/tests/record-pager.spec.ts › cancel keeps the edit` | unit, suite |
+| R14, R14a | `dirty_detail_asks_first` (step, row choice, back) in `controller/tests.rs`; `SplitView.test.tsx › browser back with unsaved work keeps the entry`; `acceptance/ui-runtime/tests/record-pager.spec.ts › keep leaves the edit` | unit, suite |
 | R15, R16 | `record-pager.spec.ts › mark one done, it leaves the queue, Next shows the one that moved up` | Kelta Next suite |
 | R17 | `record-pager.spec.ts › compact: step in the detail pane, Back to the list` | Kelta Next suite |
-| R18 | `kn-apple` fixture replay for `kn.split-view` and `kn.record-pager`; `KeltaKitTests` compact collapse | unit |
+| R18 | `kn-apple` `RenderFixtureTests` for `kn.split-view` and `kn.record-pager`; `KeltaKitTests` compact collapse | unit |
 | R19 | fixtures replayed by `render_fixtures.rs` and `conformance.test.ts`; `@kn/mcp-view` `host.test.ts` | conformance |
 | C1, C2 | covered by R14, R18 | |
 
-## 7. Contracts touched
+## 7. Contracts, security paths, size
 
-`kn-protocol`: descriptor `kn.record-pager` 1.0.0, `kn.split-view` renderers (generated catalog, `renderer-web.json`, the MCP view catalog),
-`ui/render-models/kn.record-pager.v1`, view corpus and fixtures. `view.v1` is unchanged. `errors.yaml` gains nothing: `VIEW_PAGER_LIST` is a
-`meta.diagnostic` of `VIEW_INVALID`.
+**Contracts (`kn-protocol`):** descriptor `kn.record-pager` 1.0.0, `kn.split-view`'s renderers (generated catalogs, `renderer-web.json`,
+`renderer-apple.json`, the MCP view catalog), `render-models/kn.record-pager.v1`, `unsaved` on `render-models/kn.split-view.v1`,
+`view-validation.v1` (`VIEW_PAGER_LIST`), view corpus and fixtures. `view.v1` and `errors.yaml` are unchanged.
+
+**Listed security paths touched** (`.github/security-paths.yaml`): `/kn-apple/`; `/kn-protocol/ui/mcp-view/`; `/kn-sdk-web/packages/mcp-view/`;
+`/kn-mcp/crates/` and `/kn-protocol/modules/kn-mcp/` (the version bump a rebuilt view needs). Not touched: `core-authz`, `egress/`,
+`read_only.rs`, `ui-core/src/host/`, `kn-shell/src/views/`.
+
+**Size:** one PR, about 30 files and 2,000 hand-written lines (much of it the Apple split view), plus generated catalogs and bundles.
 
 ## 8. Docs to update
 
-`kn-ui-core/CLAUDE.md` (pager, unsaved guard), `kn-sdk-web/CLAUDE.md`, `kn-apple/CLAUDE.md`, `specs/p2/45` (R40's Apple renderer built here;
-R38's choice gains R14), `specs/p8/23` (§9 row E), `specs/p8/README.md` (row 30), this status line.
-
-## 9. Not verified
-
-- E7's loss on a selection change, and whether one node can see another's unsaved state (R14); if not, the guard keeps a per-view "dirty" mark.
-- Row order in a grouped table (group by): the pager follows the model's row order, unchecked for grouped rows.
-- That a `kn.record-detail` bound by `{"$state": …}` drops its `editing` state on a new id.
-- That E4's realtime re-read covers a fixed filter on a related field; R16 covers a missing frame but not a filter on another collection.
-- That the core's primary pane nodes keep their rows at compact (`split_view.rs` skips only the detail).
+`kn-ui-core/CLAUDE.md` (pager, guard), `kn-sdk-web/CLAUDE.md`, `kn-apple/CLAUDE.md`, `specs/p2/45` (R40's Apple renderer built here; R38's
+choice gains R14), `specs/p8/23` (§9 row E), `specs/p8/README.md` (row 30), this status line.
