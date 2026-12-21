@@ -1,6 +1,6 @@
 # P8.24 — Conditional record-page blocks (layout rules as data)
 
-> **Status:** 🟡 Built in this PR (2026-12-21). Q1–Q6 accepted by the user (§5). Claims and file references were checked against kn-dev `main` at `e647f6185`; where the code differed, the rule below says so. The acceptance cases (§6) were written and typechecked but have not run against a stack (CI only counts them; a gate runs them). Builds on [p8/23](23-record-page-work-surface.md) (its R14 `visibleWhen` evaluator, R1 `relatedLists`) and
+> **Status:** 🟡 Built in this PR (2026-12-21). Q1–Q6 accepted by the user (§5). Claims and file references were checked against kn-dev `main` at `e647f6185`; where the code differed, the rule below says so. The §6 acceptance cases passed on a local all-in-one stack built from this branch (2026-12-21); CI only counts them. Builds on [p8/23](23-record-page-work-surface.md) (its R14 `visibleWhen` evaluator, R1 `relatedLists`) and
 > [p8/13](13-conditional-fields.md) (the field-level job). Touches a security path: `kn-core/crates/core-authz/` (the view catalog's field facts).
 > **Repos (directories of the kn-dev monorepo):** `kn-protocol/` (`view.v1`, `view-corpus`, `view-validation.v1`, `related-lists.v1`, `collection-schema.v1`, `errors.yaml`, fixtures),
 > `kn-core/` (`core-views` admission, `core-authz` field facts, collection-save check), `kn-ui-core/` (evaluation, the default record page),
@@ -199,4 +199,3 @@ Still not verified:
   `kn.record-detail`, not a slot's own view.
 - R24's builder claim and R25: the view builder's inspector (p2/35) and the generated collection editor were not opened on a running
   app; no bespoke page was added for either.
-- The `ui-runtime` and `api` cases of §6 have not run: CI lists and counts them, and a gate or a local stack runs them.

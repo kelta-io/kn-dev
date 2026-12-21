@@ -1,5 +1,6 @@
 /** Draft P2/33–35 fixtures. Each helper writes only rows the case owns; `Owned.drop` removes them. */
 import type { APIRequestContext, Page } from '@playwright/test';
+import { withCollectionPrefix } from '../../support/wire';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { api, attributes, definition, expect, object, required, resource, type Json } from './runtime';
 
@@ -105,7 +106,9 @@ const SCHEMA_WRITE_MS = 30_000;
 /** An owned collection with one text field and one record: the record pages' fixture. */
 export async function makeRecord(request: APIRequestContext, owned: Owned): Promise<{ collection: string; collectionId: string; fieldId: string; record: string }> {
   const collection = `acc_${suffix().replace('-', '_')}`;
-  const made = await write(request, 'collections', { name: collection, displayName: 'Acceptance records' }, undefined, SCHEMA_WRITE_MS);
+  // Kn-dev spec p10/09 R7: `idPrefix` is required.
+  const made = await withCollectionPrefix(collection, (idPrefix) =>
+    write(request, 'collections', { name: collection, displayName: 'Acceptance records', idPrefix }, undefined, SCHEMA_WRITE_MS));
   expect(made.status, 'create owned collection').toBe(201);
   const id = String(resource(made.body).id);
   const field = await api(request, 'POST', '/api/fields', { data: { type: 'fields',
