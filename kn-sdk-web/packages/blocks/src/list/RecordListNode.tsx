@@ -10,11 +10,13 @@ import {
   AlertDialog,
   Button,
   Checkbox,
+  DENSITIES,
   Dialog,
   EmptyState,
   ErrorMessage,
   Icon,
   Input,
+  isDensity,
   Label,
   Menu,
   NativeSelect,
@@ -28,7 +30,7 @@ import {
 } from '@kn/ui';
 import { type ReactNode, useId } from 'react';
 import { BlockError } from '../BlockError.tsx';
-import { RouteLink } from '../context.tsx';
+import { RouteLink, useBlocks } from '../context.tsx';
 import { FavoriteToggle } from '../FavoriteToggle.tsx';
 import { useRecordPage } from '../record-page.tsx';
 import { SearchBox } from '../SearchBox.tsx';
@@ -361,6 +363,71 @@ function ViewsBody({ model, dispatch }: { readonly model: Model; readonly dispat
   }
 }
 
+/**
+ * The list's density (kn-dev spec ops/ui-ledger R25): the user's own `ui.density`, through the
+ * host's port, beside the columns. Without the port there is none.
+ */
+function DensityPicker(): ReactNode {
+  const t = useT();
+  const { density } = useBlocks();
+  const id = useId();
+  if (density === undefined) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{t('blocks.list.density')}</Label>
+      <NativeSelect
+        id={id}
+        testId="list-density"
+        value={density.value}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (isDensity(next)) density.choose(next);
+        }}
+      >
+        {DENSITIES.map((value) => (
+          <option key={value} value={value}>
+            {t(`blocks.list.density.${value}`)}
+          </option>
+        ))}
+      </NativeSelect>
+    </div>
+  );
+}
+
+/** The applied filters as chips (ops/ui-ledger R25), each with its remove button. */
+function FilterChips({ model, dispatch }: { readonly model: Model; readonly dispatch: Dispatch }): ReactNode {
+  const t = useT();
+  const chips = model.chips ?? [];
+  if (chips.length === 0) return null;
+  return (
+    <ul
+      data-testid="list-filter-chips"
+      aria-label={t('blocks.list.appliedFilters')}
+      className="m-0 flex list-none flex-wrap gap-2 p-0"
+    >
+      {chips.map((chip, index) => (
+        <li
+          key={chip.key}
+          data-testid={`filter-chip-${index}`}
+          className="inline-flex h-7 items-center gap-1 rounded-full border border-border bg-surface pr-1 pl-3 text-fg text-xs"
+        >
+          <span>{chip.label}</span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-5"
+            testId={`filter-chip-remove-${index}`}
+            aria-label={chip.removeLabel}
+            onClick={() => dispatch('filterRemoveApplied', { key: chip.key })}
+          >
+            <Icon name="x" />
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The list with views (spec p2/28): the view toolbar, the options, the filter builder, the mode's body. */
 function ViewsList({ model, dispatch }: { readonly model: Model; readonly dispatch: Dispatch }): ReactNode {
   const t = useT();
@@ -450,6 +517,7 @@ function ViewsList({ model, dispatch }: { readonly model: Model; readonly dispat
                 </NativeSelect>
               </div>
             ) : null}
+            <DensityPicker />
             {mode === undefined || !isListMode(mode) ? null : (
               <ListModeMenu
                 value={mode}
@@ -483,6 +551,7 @@ function ViewsList({ model, dispatch }: { readonly model: Model; readonly dispat
             />
           )}
         </div>
+        <FilterChips model={model} dispatch={dispatch} />
       </div>
       {(views?.error ?? null) === null ? null : (
         <p data-testid="views-error" className="m-0 text-muted-fg text-sm">

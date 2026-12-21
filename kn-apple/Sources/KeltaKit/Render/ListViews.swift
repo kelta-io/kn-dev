@@ -475,6 +475,7 @@ struct ViewsList: View {
         if let builder = model["filterBuilder"], builder.object != nil {
             FilterBuilderView(builder: builder, session: session, node: node)
         }
+        FilterChips(chips: model["chips"]?.array ?? [], session: session, node: node)
         if let error = views["error"]?.string {
             Text(error).font(.callout).foregroundStyle(.secondary).accessibilityIdentifier("views-error")
         }
@@ -620,6 +621,44 @@ struct ViewsBody: View {
 }
 
 /// A card's title and its fields; the card opens its link.
+/// The applied filters as chips (kn-dev spec p8/34 R5), each with its remove button.
+struct FilterChips: View {
+    let chips: [JSONValue]
+    let session: RenderSession
+    let node: String
+
+    var body: some View {
+        if !chips.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(chips.indices, id: \.self) { index in
+                        chip(chips[index], index: index)
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("list-filter-chips")
+        }
+    }
+
+    private func chip(_ chip: JSONValue, index: Int) -> some View {
+        HStack(spacing: 4) {
+            Text(chip["label"]?.string ?? "").font(.caption)
+            Button { session.dispatch(node, "filterRemoveApplied", ["key": chip["key"] ?? .null]) } label: {
+                Image(systemName: "xmark.circle.fill")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(chip["removeLabel"]?.string ?? "")
+            .accessibilityIdentifier("filter-chip-remove-\(index)")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.quaternary, in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("filter-chip-\(index)")
+    }
+}
+
 struct ListCard: View {
     let card: JSONValue
     let session: RenderSession

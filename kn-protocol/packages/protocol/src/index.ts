@@ -469,7 +469,7 @@ export type RenderPatch = {
  *
  * Source: `schemas/ui/core-input.v1.schema.json`.
  */
-export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | CoreInputClose | CoreInputResize | CoreInputContext | CoreInputManifest | CoreInputMessages | CoreInputRealtime);
+export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | CoreInputRouteQuery | CoreInputClose | CoreInputResize | CoreInputContext | CoreInputManifest | CoreInputMessages | CoreInputRealtime);
 
 /**
  * UI core effect v1
@@ -478,7 +478,7 @@ export type CoreInput = (CoreInputOpen | CoreInputAnswer | CoreInputEvent | Core
  *
  * Source: `schemas/ui/core-effect.v1.schema.json`.
  */
-export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectRecordAction | CoreEffectFiles | CoreEffectDevice | CoreEffectInk | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
+export type CoreEffect = (CoreEffectHttp | CoreEffectUpload | CoreEffectCancel | CoreEffectTimer | CoreEffectNavigate | CoreEffectOpenExternal | CoreEffectRouteQuery | CoreEffectToast | CoreEffectConfirm | CoreEffectFocus | CoreEffectInert | CoreEffectRecordAction | CoreEffectFiles | CoreEffectDevice | CoreEffectInk | CoreEffectRealtimeSend | CoreEffectThemeApply | CoreEffectSignedOut);
 
 /**
  * CLI manifest v1
@@ -2639,7 +2639,7 @@ export type RenderModelRecordInput = {
 /**
  * kn.record-list render model v1
  *
- * The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`, `filterRelative {key, value}` (kn-dev spec p8/18 Q1: a field's `relative` kind takes a `relative-value.v1` token, today moved by days or Me; `null` returns the row to its text): the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label.
+ * The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterRemoveApplied {key}` (a chip), `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`, `filterRelative {key, value}` (kn-dev spec p8/18 Q1: a field's `relative` kind takes a `relative-value.v1` token, today moved by days or Me; `null` returns the row to its text): the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label.
  *
  * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json`.
  */
@@ -2768,6 +2768,12 @@ export type RenderModelRecordList = {
       relative?: RelativeValue;
     }[];
   };
+  /** With `views`: the applied filter conditions in order (ops/ui-ledger R25, kn-dev spec p8/34 R5). `label` is field, operator and value, relative values in words; the remove button's name is `removeLabel` and it sends `filterRemoveApplied {key}`. Test ids `list-filter-chips`, `filter-chip-<i>`, `filter-chip-remove-<i>`. */
+  chips?: {
+    key: number;
+    label: string;
+    removeLabel: string;
+  }[];
   notice?: string;
   moveError?: string;
   dialog?: {
@@ -4771,6 +4777,17 @@ export type CoreInputEvent = {
 };
 
 /**
+ * The address changed and the core did not cause it (kn-dev spec p8/34 R3: back, forward, a link to the same list). The session takes the query; its views-mode lists read their URL state again. A query whose list state equals the one a list last wrote or applied does nothing.
+ *
+ * Source: `schemas/ui/core-input.v1.schema.json#/$defs/routeQuery`.
+ */
+export type CoreInputRouteQuery = {
+  kind: "routeQuery";
+  session: RenderTreeSessionId;
+  query: CoreInputQuery;
+};
+
+/**
  * Closes a session (R42): one `cancel` per pending effect, its holds released, `view.unsubscribe` sent when it has a watch.
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/close`.
@@ -4927,6 +4944,17 @@ export type CoreEffectNavigate = {
   route: string;
   params: { [key: string]: string };
   replace: boolean;
+};
+
+/**
+ * A views-mode `kn.record-list`'s URL state changed by the user, or a page past the end moved back (kn-dev spec p8/34 R2): the list's whole query. The web replaces the current history entry's query with it, keeping parameters the list does not own (`view`, `filter`, `sort`, `page`, `pageSize`, `group`, `mode`, `cols` are the list's). Not emitted by a preview session or on a clean open. A host with no address bar ignores it.
+ *
+ * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/routeQuery`.
+ */
+export type CoreEffectRouteQuery = {
+  kind: "routeQuery";
+  session: RenderTreeSessionId;
+  query: { [key: string]: string };
 };
 
 /**

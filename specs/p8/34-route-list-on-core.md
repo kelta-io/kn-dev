@@ -1,6 +1,6 @@
 # P8.34 — The main record list on the shared core
 
-> **Status:** ⚪ Draft (2026-12-21). Q1–Q4 decided by Craig (§5); not built. Prerequisite of [p8/26](26-list-selection-mass-edit-export.md) (Craig, 2026-12-21: "move the main list to the shared core first, then build selection once"). Written from a read of the code by an extractor session; nothing was run.
+> **Status:** 🟡 Built (2026-12-21); waits for Craig's security review. The four parity suites ran on a local all-in-one Phase 2 stack (§9). Q1–Q4 decided by Craig (§5). Two points the build changed: the zone a list draws in (C7, decided: the record page's) and the end-user bundle budget (R9). Prerequisite of [p8/26](26-list-selection-mass-edit-export.md) (Craig, 2026-12-21: "move the main list to the shared core first, then build selection once"). Written from a read of the code by an extractor session.
 > **Security slice:** it adds a core effect and touches listed paths (§7), so the PR waits for Craig's review (rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-protocol/`, `kn-ui-core/`, `kn-sdk-web/`, `kn-shell/`, `kn-apple/`, `acceptance/`. One PR · **Implementer session:** a different session.
 > **Reference:** none; the behavior to keep is Kelta Next's own list. **Source checked:** kn-dev `main` at `e647f6185`.
@@ -48,6 +48,12 @@ Inventory rows: `core.ui-meta.list-views`, `shell.list-view-modes` (same jobs, o
 | Rows shown at once on return (React Query cache) | **No** | the core keeps no rows across sessions (p2/46 R41); Q2 |
 | Cell tooltip with the raw value | No | display text (p2/46 §7, open gaps); C4 |
 
+Gaps the parity run found (2026-12-21):
+
+| Job of the list today | Core | Gap and what was done |
+|---|---|---|
+| A `DATETIME` falls on its calendar day, and buckets, in the **browser's** zone | Differs | The core uses the user's zone, as the record page, lists inside views and the Apple list already do. Kept, as a visible change (C7). |
+
 **Other hosts of the standalone `RecordList`:** the setup bundle's `ConfigEditor` (plain, `extraColumns`) and `FlowDesigner` (plain, `fixedFilters`, `flows/FlowDesigner.tsx:731`). Neither passes `views`. Module UI code is retired (p4/16); no consumer of `@kn/blocks` outside this repo is known *(unverified)*. So the standalone component **stays for the plain list**, and its views mode has no user left after R1.
 
 ## 2. Behavior to keep
@@ -57,14 +63,14 @@ Kept: p2/28 (all list and view rules), p8/18 R14–R16, p3/12 C11, p2/22 hierarc
 | # | Rule |
 |---|---|
 | R1 | A `kn.record-list` route page on the web opens the core's `component` target with the row's `params` as props, the route's path params and the URL's query, as Apple does. The page is keyed by the route, collection and props (scoped: the added filter), **not** the query: a query change keeps the session. Toolbar slot items, the scoped presentation and realtime behave as today. |
-| R2 | When a views-mode list's URL state changes by the user's action (or when a page past the end moves back), the core emits a new effect `routeQuery {session, query}` with the whole list query as `write_url` writes it. The web replaces (never pushes) the current history entry's query, keeping parameters the list does not own. Opening with a clean URL emits nothing, so a default view does not rewrite the address. A host with no address bar (Apple, MCP view) ignores it. A list inside a view or slot on a page emits it under the same conditions as today's `useUrlState`. |
+| R2 | When a views-mode list's URL state changes by the user's action (or when a page past the end moves back), the core emits a new effect `routeQuery {session, query}` with the whole list query as `write_url` writes it. The web replaces (never pushes) the current history entry's query, keeping parameters the list does not own. Opening with a clean URL emits nothing, so a default view does not rewrite the address. A host with no address bar (Apple, MCP view) ignores it. A list inside a view or slot emits it too, but the web writes the address only for the list's own route page: no view session is given the page's query, so a written address would not be read back. |
 | R3 | A new input `routeQuery {session, query}` carries an address change the core did not cause. The list re-reads its URL state, resets the mode-field choice and builder rows, and reads again; search text stays. A query equal to the one last emitted or applied does nothing (no loop). |
 | R4 | A link to another collection's list, or from tree to scoped, opens a new session; nothing of the previous list's state (search, collapsed groups, dialogs) carries over. |
 | R5 | The model gains `chips: [{key, label, removeLabel}]`, one per applied condition in order, label "field operator value" with relative values in words; the event `filterRemoveApplied {key}` drops it from the URL state. Web and Apple draw them; test ids `list-filter-chips`, `filter-chip-<i>`, `filter-chip-remove-<i>`. |
 | R6 | The web renderer draws the density picker (`list-density`) beside the columns from the host's existing `BlocksDensity` port, as today. It is appearance, not list logic, so the core model does not carry it; Apple has none. |
 | R7 | A mode switch survives leaving the list and coming back without a reload: after `own_setting` stores it, the core's copy of the setting holds the new value for later sessions, until the host supplies newer settings. |
 | R8 | If the core cannot load or the session fails, the page shows the core's error with retry, or the route error page. There is no fallback to a second list (Q1). |
-| R9 | The route list's first rows do not wait for a second compile or definition read: the core is started at boot (p2/46 R57) and the reads it shares are primed into the host's cache (p2/46 R17). The end-user JavaScript budget (B5) does not grow. |
+| R9 | The route list's first rows do not wait for a second compile or definition read: the core is started at boot (p2/46 R57) and the reads it shares are primed into the host's cache (p2/46 R17). The end-user JavaScript budget (B5) **grows**, against the draft of this rule: the route list draws with the view runtime, whose chunk (`CoreView` and its blocks, about 125 kB) was outside the end-user walk. The graph is 1,293,566 bytes; the budget is that plus 4% (1,345,309). Loading the list page lazily inside `blocks.tsx` would only have hidden the bytes from the check. |
 | R10 | The React `RecordList` keeps the plain list only. `RecordListViews`, `KanbanBoard`, `CalendarMonth`, `GalleryGrid`, the React mode-choice hook and view writes, and their tests are deleted; `RecordList` drops `view` and `views`. `state.ts` keeps what `RelatedList` (`referenceQuery`) and public types use. The `kn.record-list` descriptor keeps `views` and `view` for views and routes. |
 
 ## 3. Deliberate changes
@@ -77,6 +83,7 @@ Kept: p2/28 (all list and view rules), p8/18 R14–R16, p3/12 C11, p2/22 hierarc
 | C4 | A cell's tooltip is its display text. | yes | As every view list today. |
 | C5 | Route `params` are checked against the catalog schema; a bad entry the shell's parsers dropped silently now shows the node's `VIEW_PROPS_INVALID` (Q3). | yes, only for a bad row | p2/46 R37; Apple already does this. |
 | C6 | `@kn/blocks`' `RecordList` loses `views`. | to SDK importers | Q4. |
+| C7 | The route list shows datetimes, and places them on calendar days, in the zone the default record page and `detail.page` views use (p2/43 Q1: the user's profile `timezone`, seeded for a new user from `users.timezone.default`, else the device's), not always the browser's. Both are sessions of one core runtime, so they agree. The standalone form page, and the standalone record page shown when the core cannot draw one, still use the browser's. | yes | One zone for every core-drawn page. Decided 2026-12-21 (Craig: the recommended choice; the list and the record page agree). |
 
 ## 4. Not ported
 
@@ -108,7 +115,7 @@ Craig, 2026-12-21: Q1–Q4 are decided as recommended.
 | R6 | `list-view.spec.ts` density case (kept) | suite |
 | R7 | `list-views.spec.ts › a switched mode holds after leaving and returning, without a reload` | suite |
 | R8 | `kn-shell` `pages/blocks.test.tsx › a core failure shows retry` | unit |
-| R9 | `check-bundles` B5; `ui-runtime/tests/core-performance.spec.ts` | CI, nightly |
+| R9 | `check-bundles` B5 | CI |
 | R10 | `@kn/blocks` `RecordList.test.tsx` (plain cases kept); setup `ConfigEditor` and `FlowDesigner` tests; `catalog:versions` | unit |
 | C1, C2 | `kn-apple` `RenderFixtureTests` on the new fixtures; Swift test that `routeQuery` opens nothing | conformance, unit |
 | C3 | covered by R1 | |
@@ -130,10 +137,23 @@ The jobs marked "Yes" in §1 had no black-box case on this path while the route 
 
 `specs/p2/46` (R37, R47 and the §7 "route pages stay standalone" note: the list has moved), `specs/p8/26` (the bar is built in the core, `RecordListNode` and Apple only; drop the `RecordList`/`RecordTable` work), `specs/p2/28` (which renderer), `kn-sdk-web/CLAUDE.md`, `kn-shell/CLAUDE.md`, `kn-ui-core/CLAUDE.md`, `kn-apple/CLAUDE.md`, `specs/p8/README.md`, this status line.
 
-## 9. Not verified
+## 9. Verification and what is not verified
 
-- Nothing was run. "Yes" in §1 is from reading the core; kanban, calendar and gallery details (card fields, day popover, truncation note) were not compared line by line.
-- R7's staleness is inferred from RV:556 and `own_setting.rs`; the shell may refresh settings by another path.
+Run on 2026-12-21 on a local all-in-one Phase 2 stack (services of `main` at `a19c5e04b`, this
+branch's shell): `acceptance/ui` `list-view.spec.ts` and `record-list.spec.ts` passed 8 of 8;
+`ui-runtime` `list-views.spec.ts` and `record-pages.spec.ts` passed but for two cases that are
+not the list's (`a second default is refused and names the first`, which fails with `main`'s shell
+too, and `the same write twice changes nothing`, an export-and-plan API case). `record-pages` and
+the two `ui` files needed an `idPrefix` added to their fixtures, patched in the runner only: on
+`main` they fail at setup. Scroll position (Q2): the table scrolls inside its own frame and a
+return starts at the top, on `main` as here.
+
+Not verified:
+
+- Kanban, calendar and gallery details (card fields, day popover, truncation note) were not compared line by line.
+- The split topology, and the `p8/18` relative-values case.
+- How long the loading state on return (C3) feels on staging.
 - Whether a manifest or context change mid-session resets the list's search or builder state.
 - Whether the core coalesces bursts of realtime changes as the shell's invalidator does.
 - Defined-value and formula-diagnostic cells in core-drawn lists.
+- A list session closed while a mode choice is being written cancels the write.

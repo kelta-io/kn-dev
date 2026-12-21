@@ -4,15 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { type FilterSpec, RecordList } from './RecordList.tsx';
 import { errorResponse, jsonResponse } from './testing/fakeServer.ts';
 import { field, id, PEOPLE, PEOPLE_RECORDS, READINGS, resource, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
-import { dealsServer, ROUTES, sampleServer } from './testing/harness.tsx';
+import { ROUTES, sampleServer } from './testing/harness.tsx';
 import { renderBlock } from './testing/render.tsx';
-
-// The board's module, counted: a table list must never load it (spec p2/28 C9).
-const board = vi.hoisted(() => ({ loads: 0 }));
-vi.mock('./list/KanbanBoard.tsx', async (importOriginal) => {
-  board.loads += 1;
-  return importOriginal();
-});
 
 function listRequests(server: ReturnType<typeof sampleServer>, collection = 'tasks') {
   return server.requests.filter((request) => request.method === 'GET' && request.path === `/api/${collection}`);
@@ -614,18 +607,6 @@ describe('RecordList', () => {
     expect(second).not.toHaveClass('sticky');
     const cell = screen.getByTestId('row-0').querySelector('td');
     expect(cell).toHaveClass('sticky', 'left-0');
-  });
-
-  it('› a table list loads no board code', async () => {
-    const user = userEvent.setup();
-    board.loads = 0;
-    renderBlock(<RecordList collection="deals" routes={ROUTES} views />, { server: dealsServer() });
-    await screen.findByTestId('row-0');
-    expect(board.loads).toBe(0);
-    await user.click(screen.getByTestId('mode-switcher'));
-    await user.click(await screen.findByTestId('mode-kanban'));
-    expect(await screen.findByTestId('kanban-board', {}, { timeout: 3000 })).toBeInTheDocument();
-    expect(board.loads).toBe(1);
   });
 });
 

@@ -357,6 +357,12 @@ export interface CoreViewProps {
   readonly refused?: ReactNode;
   /** A preview's action that did not run (`options.preview`, p2/35 R15). */
   readonly onInert?: ((action: string) => void) | undefined;
+  /**
+   * A list's state changed (kn-dev spec p8/34 R2): the host writes `query` into its address,
+   * keeping what the list does not own. With it, the target's `query` is kept in step: a change the
+   * core did not cause is sent to the session (R3).
+   */
+  readonly onQuery?: ((query: Readonly<Record<string, string>>) => void) | undefined;
   /** The open session's store, for a host that reads across nodes (`null` once it closes). */
   readonly onStore?: ((store: TreeStore | null) => void) | undefined;
   /** Drawn in place of every root failure (the setup chrome's fallback frame); `notFound` and `refused` then go unused. */
@@ -374,6 +380,7 @@ export function CoreView({
   notFound,
   refused,
   onInert,
+  onQuery,
   onStore,
   failed,
 }: CoreViewProps): ReactNode {
@@ -384,20 +391,34 @@ export function CoreView({
   inert.current = onInert;
   const storeListener = useRef(onStore);
   storeListener.current = onStore;
+  const queryListener = useRef(onQuery);
+  queryListener.current = onQuery;
+  const query = 'query' in target ? target.query : undefined;
+  const queryKey = JSON.stringify(query ?? {});
+  // The address as the session last had it.
+  const sent = useRef(queryKey);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new target is a new mount (the caller's key)
   useLayoutEffect(() => {
     if (runtime === null) return;
+    sent.current = queryKey;
     const next = runtime.open(target, options);
+    const stopQuery = runtime.onRouteQuery(next.session, (written) => queryListener.current?.(written));
     const stop = runtime.onInert(next.session, (action) => inert.current?.(action));
     setOpened(next);
     storeListener.current?.(next.store);
     return () => {
       storeListener.current?.(null);
       stop();
+      stopQuery();
       runtime.close(next.session);
       setOpened(null);
     };
   }, [runtime]);
+  useLayoutEffect(() => {
+    if (runtime === null || opened === null || sent.current === queryKey) return;
+    sent.current = queryKey;
+    runtime.routeQuery(opened.session, JSON.parse(queryKey) as Record<string, string>);
+  }, [runtime, opened, queryKey]);
   const session = useMemo<Session | null>(
     () =>
       opened === null || runtime === null

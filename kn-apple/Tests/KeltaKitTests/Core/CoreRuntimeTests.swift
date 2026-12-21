@@ -127,6 +127,23 @@ final class TableHttp: HttpPort {
         ])
     }
 
+    /// Kn-dev spec p8/34 R2: a list's address write opens nothing on a host with no address bar.
+    @Test func aRouteQueryOpensNothing() throws {
+        let fixture = try Self.fixture("models/kn.property-list.json")
+        let effects = RecordingEffects()
+        let runtime = try CoreRuntime(
+            catalog: (fixture["catalog"] ?? [:]).text,
+            manifest: (fixture["manifest"] ?? [:]).text,
+            context: (fixture["context"] ?? [:]).text,
+            locale: nil,
+            http: TableHttp([:]),
+            workspace: try WorkspaceURL.parse("https://kn.example.test/acme"),
+            effects: effects
+        )
+        runtime.perform(["kind": "routeQuery", "session": "s1", "query": ["sort": "name"]])
+        #expect(effects.routes.isEmpty)
+    }
+
     @Test func theHostRepeatsThePathRule() {
         #expect(CoreHost.pathAllowed("/api/records/x"))
         #expect(CoreHost.pathAllowed("/modules/billing/invoices"))

@@ -254,6 +254,17 @@ impl Io {
         true
     }
 
+    /// A `routeQuery` effect (kn-dev spec p8/34 R2): the list's whole query for the address of the
+    /// page session `session` is on. It names no destination: the host replaces the current
+    /// history entry's query and nothing else.
+    pub(crate) fn route_query(&mut self, session: u64, query: Map<String, Value>) {
+        self.effects.push(object([
+            ("kind", Value::from("routeQuery")),
+            ("session", Value::from(format!("s{session}"))),
+            ("query", Value::Object(query)),
+        ]));
+    }
+
     /// An `openExternal` effect for a URL that passes [`external_url`]; false otherwise.
     pub(crate) fn open_external(&mut self, url: &str, new_tab: bool) -> bool {
         let Some(url) = external_url(url) else {

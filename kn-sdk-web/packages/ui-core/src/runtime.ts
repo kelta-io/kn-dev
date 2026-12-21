@@ -22,6 +22,7 @@ export type OpenTarget =
   | {
       readonly component: { readonly key: string; readonly props: Readonly<Record<string, unknown>> };
       readonly params?: Readonly<Record<string, string>>;
+      readonly query?: Readonly<Record<string, string>>;
     }
   | {
       /** An unsaved draft (the builder's preview, kn-dev spec p2/35 R15): a `view.v1` definition. */
@@ -69,6 +70,7 @@ export class CoreRuntime {
   private readonly driver: Driver;
   private readonly stores = new Map<string, TreeStore>();
   private readonly inertListeners = new Map<string, (action: string) => void>();
+  private readonly queryListeners = new Map<string, (query: Readonly<Record<string, string>>) => void>();
   private readonly core: CoreRuntimeOptions['core'];
 
   constructor(options: CoreRuntimeOptions) {
@@ -136,7 +138,26 @@ export class CoreRuntime {
     this.inertListeners.get(session)?.(action);
   }
 
+  /** Hears a session's lists write their address query (p8/34 R2); the returned function stops it. */
+  onRouteQuery(session: string, listener: (query: Readonly<Record<string, string>>) => void): () => void {
+    this.queryListeners.set(session, listener);
+    return () => {
+      if (this.queryListeners.get(session) === listener) this.queryListeners.delete(session);
+    };
+  }
+
+  /** The host's `routeQuery` effect, handed to the session's listener. */
+  writeQuery(session: string, query: Readonly<Record<string, string>>): void {
+    this.queryListeners.get(session)?.(query);
+  }
+
+  /** The address changed and the core did not cause it (p8/34 R3). */
+  routeQuery(session: string, query: Readonly<Record<string, string>>): void {
+    if (this.stores.has(session)) this.driver.send({ kind: 'routeQuery', session, query } as unknown as CoreInput);
+  }
+
   close(session: string): void {
+    this.queryListeners.delete(session);
     this.inertListeners.delete(session);
     if (!this.stores.has(session)) return;
     this.driver.send({ kind: 'close', session } as unknown as CoreInput);

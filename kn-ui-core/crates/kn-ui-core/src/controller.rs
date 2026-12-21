@@ -287,6 +287,8 @@ pub(crate) struct Controller {
     pub(crate) area: &'static str,
     /// The session's query (`open`'s `target.query`): a views-mode list's URL state.
     pub(crate) query: Map<String, Value>,
+    /// Client settings written since the core last took them.
+    stored_settings: Vec<(String, Value)>,
     /// The view's name: a section's collapse state is kept under `<view>/<node>`.
     pub(crate) view: String,
     /// The session's own messages over the manifest's (a definition target's, R37).
@@ -460,6 +462,7 @@ impl Controller {
             next_batch: 0,
             parents,
             query: Map::new(),
+            stored_settings: Vec::new(),
             view: String::new(),
             collection_ids: BTreeMap::new(),
             area: "app",
@@ -2203,6 +2206,43 @@ impl Controller {
     /// The session's query.
     pub(crate) fn route_query(&self) -> &Map<String, Value> {
         &self.query
+    }
+
+    /// A list's state changed by the user (kn-dev spec p8/34 R2): the session's query takes its
+    /// list parameters and the host writes them into the address. A preview keeps it.
+    pub(crate) fn write_route_query(&mut self, io: &mut Io, query: Map<String, Value>) {
+        for name in crate::query::LIST_PARAMS {
+            self.query.remove(name);
+        }
+        self.query.extend(query.clone());
+        if !self.preview {
+            io.route_query(self.session, query);
+        }
+    }
+
+    /// The mounted `kn.record-list` nodes with their props as last projected.
+    pub(crate) fn list_nodes(&self) -> Vec<(String, Map<String, Value>)> {
+        self.blocks
+            .keys()
+            .filter(|node| {
+                self.node(node)
+                    .and_then(|definition| str_of(definition, "type"))
+                    == Some("kn.record-list")
+            })
+            .map(|node| {
+                let props = self.block_props.get(node).cloned().unwrap_or_default();
+                (node.clone(), props)
+            })
+            .collect()
+    }
+
+    /// A client setting this session stored (p8/34 R7), for the core's copy of the manifest.
+    pub(crate) fn store_setting(&mut self, key: &str, value: Value) {
+        self.stored_settings.push((key.to_owned(), value));
+    }
+
+    pub(crate) fn take_stored_settings(&mut self) -> Vec<(String, Value)> {
+        std::mem::take(&mut self.stored_settings)
     }
 
     /// The session's route parameters.
