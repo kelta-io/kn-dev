@@ -1854,10 +1854,10 @@
 - id: core.identity-data.self-profile
   name: "Member self-profile (own name, locale, timezone)"
   area: core.identity-data
-  decision: later
+  decision: port
   decisionSource: draft
-  why: "1 request in 30 days"
-  target: { repo: kn-core, phase: null }
+  why: "Back in scope 2026-12-20: a member sets their own name, locale and time zone. Earlier why kept in git history; Craig confirms in the slice spec review"
+  target: { repo: kn-core, phase: 8 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/me/profile"
@@ -1872,6 +1872,7 @@
     - "kn-acc:api/tests/endpoints/apps-me.spec.ts › Endpoint index: /api/me identity and profile › PATCH /api/me/profile"
     - "kn-acc:ui/tests/end-user/profile-dialog.spec.ts"
   notes: |
+    planned: slice p8/27 (specs/p8/27-workspace-home-notifications.md); decision moved from `later` by the 2026-12-20 UI review
     Allow-list is a code constant today (should become a setting). Security — not auto-merged.
 
 - id: core.identity-data.anonymization
@@ -3320,10 +3321,10 @@
 - id: core.ui-meta.layout-rules
   name: "Conditional layout rules"
   area: core.ui-meta
-  decision: later
+  decision: port
   decisionSource: draft
-  why: "1 tenant, 1 rule"
-  target: { repo: kn-core, phase: null }
+  why: "Back in scope 2026-12-20: a section, field, list or action shows only when a condition on the record holds. Earlier why kept in git history; Craig confirms in the slice spec review"
+  target: { repo: kn-core, phase: 8 }
   status: complete
   owns:
     - "system-collection:layout-rules"
@@ -3333,6 +3334,7 @@
     - ".claude/docs/specs/_archive/unified-record/6-client-event-rules.md"
   tests: []
   notes: |
+    planned: slice p8/24 (specs/p8/24-conditional-record-blocks.md); decision moved from `later` by the 2026-12-20 UI review
     The field-level job (show a field, require it and accept a value only when a condition on the record holds) is `core.metadata.conditional-fields`, slice p8/13, enforced on the server. Layout-level rules (a section or component by rule) stay `later`: they wait for p2/34 Q2's `$form` binding.
 
 - id: core.ui-meta.list-views
@@ -3551,10 +3553,10 @@
 - id: core.ui-meta.quick-actions
   name: "Quick actions on records"
   area: core.ui-meta
-  decision: later
-  decisionSource: reviewed
-  why: "0 quick actions"
-  target: { repo: kn-core, phase: null }
+  decision: port
+  decisionSource: draft
+  why: "Back in scope 2026-12-20: a record action is data (`ui-record-actions`), so the default page can offer the buttons that do the work. Earlier why kept in git history; Craig confirms in the slice spec review"
+  target: { repo: kn-core, phase: 8 }
   status: complete
   owns:
     - "system-collection:quick-actions"
@@ -3565,6 +3567,7 @@
     - "harness:QuickActionScenarioTest#*"
     - "kn-acc:api/tests/harness/quick-action.spec.ts"
   notes: |
+    planned: slice p8/23 (specs/p8/23-record-page-work-surface.md); decision moved from `later` by the 2026-12-20 UI review
     Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; stays `later`: Decisions Q1a, Craig, 2026-11-02): slice p2/34: an `ActionButton` assigned to the `detail.actions` slot.
 
 - id: core.modules.registry
@@ -4942,10 +4945,10 @@
 - id: notify.in-app-notifications
   name: "In-app notifications and bell"
   area: notify
-  decision: later
-  decisionSource: reviewed
-  why: "0 notifications exist; the 1,937 requests are the bell polling"
-  target: { repo: kn-notify, phase: null }
+  decision: port
+  decisionSource: draft
+  why: "Back in scope 2026-12-20: a user needs a 'what needs me' surface; delivered by realtime, not polling. Earlier why kept in git history; Craig confirms in the slice spec review"
+  target: { repo: kn-notify, phase: 8 }
   status: complete
   owns:
     - "table:notification"
@@ -4961,6 +4964,8 @@
     - "kn-acc:api/tests/endpoints/apps-me.spec.ts › Endpoint index: /api/me notifications › POST /api/me/notifications/{id}/read"
     - "kn-acc:ui/tests/end-user/notification-bell.spec.ts"
   notes: ""
+  notes: |
+    planned: slice p8/27; decision moved from `later` by the 2026-12-20 UI review
 
 - id: notify.push
   name: "Push notifications (Web Push, FCM, APNs) and device registry"
@@ -5033,10 +5038,10 @@
 - id: files.notes
   name: "Record notes"
   area: files
-  decision: later
-  decisionSource: reviewed
-  why: "2 tenants, 3 notes"
-  target: { repo: kn-files, phase: null }
+  decision: port
+  decisionSource: draft
+  why: "Back in scope 2026-12-20: the record page records what happened where it happened (notes, tasks, files on the timeline). Earlier why kept in git history; Craig confirms in the slice spec review"
+  target: { repo: kn-files, phase: 8 }
   status: complete
   owns:
     - "system-collection:notes"
@@ -5045,6 +5050,7 @@
   tests:
     - "kn-acc:platform/tests/files.spec.ts › Record notes › *"
   notes: |
+    planned: slice p8/25 (specs/p8/25-record-notes-and-composer.md); decision moved from `later` by the 2026-12-20 UI review
     planned: api/ — record notes CRUD
     Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
@@ -7134,10 +7140,10 @@
 - id: dataops.data-export
   name: "Data export (CSV / JSON)"
   area: dataops
-  decision: later
+  decision: port
   decisionSource: draft
-  why: "0 requests and 0 exports"
-  target: { repo: kn-dataops, phase: null }
+  why: "Back in scope 2026-12-20: a user must be able to take the filtered list out as a file. Earlier why kept in git history; Craig confirms in the slice spec review"
+  target: { repo: kn-dataops, phase: 8 }
   status: complete
   owns:
     - "endpoint:worker:GET /api/data-exports"
@@ -7158,6 +7164,7 @@
     - "kn-acc:api/tests/endpoints/data-exports.spec.ts › Endpoint index: data exports › POST /api/data-exports/{id}/cancel"
     - "kn-acc:platform/tests/data-export.spec.ts"
   notes: |
+    planned: slice p8/26 (specs/p8/26-list-selection-mass-edit-export.md); decision moved from `later` by the 2026-12-20 UI review
     finding: zero e2e coverage of data export (ROADMAP gap list); `kelta.data.export.completed` has no in-repo subscriber.
     planned: platform/ — data export CSV and JSON round trip
     p6/09 §4: stays later; seam: an export operation of bulk-jobs whose source is a filter.
@@ -7189,16 +7196,17 @@
 - id: dataops.mass-edit
   name: "Mass edit from lists"
   area: dataops
-  decision: later
+  decision: port
   decisionSource: draft
-  why: "no usage signal"
-  target: { repo: kn-dataops, phase: null }
+  why: "Back in scope 2026-12-20: a list must be a work surface: select rows, act on many, edit many. Earlier why kept in git history; Craig confirms in the slice spec review"
+  target: { repo: kn-dataops, phase: 8 }
   status: complete
   owns: []
   docs:
     - ".claude/docs/specs/_archive/app-data-entry/4-mass-edit.md"
   tests: []
   notes: |
+    planned: slice p8/26 (specs/p8/26-list-selection-mass-edit-export.md); decision moved from `later` by the 2026-12-20 UI review
     UI over bulk jobs; no owned endpoint.
     p6/09 §4: stays later; seam: an update job whose rows come from a list view's selection, through the same row path.
 
