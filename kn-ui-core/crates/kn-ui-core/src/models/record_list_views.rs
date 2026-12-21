@@ -32,7 +32,8 @@ use crate::models::record_list::{
 };
 use crate::query::{
     Criteria, FILTER_OPERATORS, QueryField, aggregate_pairs, condition_criteria, conditions_of,
-    criteria_of, effective_state, filter_pairs, next_sort, parse_sort,
+    criteria_of, effective_state, filter_pairs, next_sort, parse_sort, parse_url, state_key,
+    write_url,
 };
 
 const SHARED: &str = "/api/list-views";
@@ -561,8 +562,7 @@ pub(crate) fn begin(
     props: &Map<String, Value>,
 ) {
     let query = controller.route_query().clone();
-    let url =
-        crate::query::parse_url(|name| query.get(name).and_then(Value::as_str).map(str::to_owned));
+    let url = parse_url(|name| query.get(name).and_then(Value::as_str).map(str::to_owned));
     controller.set_local(io, node, "url", Value::Object(url));
     let choices: Map<String, Value> = env
         .setting(MODE_CHOICES)
@@ -712,8 +712,54 @@ fn set_url(
     props: &Map<String, Value>,
     url: Map<String, Value>,
 ) {
-    controller.set_local(io, node, "url", Value::Object(url));
+    store_url(controller, io, node, url);
     read(controller, io, env, node, props);
+}
+
+/// Keeps the list's URL state and, when it changed, writes it into the address (p8/34 R2).
+fn store_url(controller: &mut Controller, io: &mut Io, node: &str, url: Map<String, Value>) {
+    let changed = state_key(&url) != state_key(&local_map(controller, node, "url"));
+    let query = write_url(&url);
+    controller.set_local(io, node, "url", Value::Object(url));
+    if changed {
+        controller.write_route_query(io, query);
+    }
+}
+
+/// The address changed outside the list (kn-dev spec p8/34 R3): back, forward or a link to the
+/// same list. The URL state is read again, the mode field and the builder's rows reset, and the
+/// list reads; search text stays. A state equal to the list's own does nothing.
+pub(crate) fn route_changed(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    // A list that has not begun reads the session's query when it does.
+    if controller.local(node, "url").is_none() {
+        return;
+    }
+    let query = controller.route_query().clone();
+    let url = parse_url(|name| query.get(name).and_then(Value::as_str).map(str::to_owned));
+    if state_key(&url) == state_key(&local_map(controller, node, "url")) {
+        return;
+    }
+    controller.set_local(io, node, "url", Value::Object(url));
+    controller.set_local(io, node, "modeFields", Value::Null);
+    controller.set_local(io, node, "queuedMode", Value::Null);
+    reset_builder(controller, io, node);
+    read(controller, io, env, node, props);
+}
+
+/// The builder's rows follow the state again, and a change still waiting is dropped.
+fn reset_builder(controller: &mut Controller, io: &mut Io, node: &str) {
+    controller.block_cancel(io, node, "builder");
+    if let Some(mut builder) = controller.local(node, "builder").cloned() {
+        builder["seen"] = Value::Null;
+        builder["emitted"] = Value::Null;
+        controller.set_local(io, node, "builder", builder);
+    }
 }
 
 /// The reads of what the list shows: the page, the group or lane totals, or the month.
@@ -1257,7 +1303,7 @@ pub(crate) fn answered(
             .cloned()
             .unwrap_or(Value::Null);
         let update = move |stored: &Value| with_choice(stored, &wanted);
-        if let Outcome::Stored(_) | Outcome::Failed = own_setting::answered(
+        let outcome = own_setting::answered(
             controller,
             io,
             node,
@@ -1266,7 +1312,11 @@ pub(crate) fn answered(
             step,
             reply,
             &update,
-        ) {
+        );
+        if let Outcome::Stored(value) = &outcome {
+            controller.store_setting(MODE_CHOICES, value.clone());
+        }
+        if outcome != Outcome::Running {
             controller.set_local(io, node, "choiceWrite", Value::Null);
         }
         return true;
@@ -1939,7 +1989,7 @@ fn view_write_answered(
                     let url = saved.map_or_else(Map::new, |id| {
                         Map::from_iter([("view".to_owned(), Value::from(id))])
                     });
-                    controller.set_local(io, node, "url", Value::Object(url));
+                    store_url(controller, io, node, url);
                 }
                 "update" => {
                     toast(io, "success", message(env, "blocks.views.updated", &[]));
@@ -1947,13 +1997,13 @@ fn view_write_answered(
                     let url = saved.map_or_else(Map::new, |id| {
                         Map::from_iter([("view".to_owned(), Value::from(id))])
                     });
-                    controller.set_local(io, node, "url", Value::Object(url));
+                    store_url(controller, io, node, url);
                 }
                 "rename" => controller.set_local(io, node, "dialog", Value::Null),
                 "delete" => {
                     toast(io, "success", message(env, "blocks.views.deleted", &[]));
                     controller.set_local(io, node, "viewDelete", Value::Null);
-                    controller.set_local(io, node, "url", Value::Object(Map::new()));
+                    store_url(controller, io, node, Map::new());
                 }
                 _ => {}
             }
@@ -2350,6 +2400,30 @@ pub(crate) fn event(
             );
             change(controller, io, env, node, props, Map::new(), false);
         }
+        "filterRemoveApplied" => {
+            let Some((_, schema, types)) = schema_and_types(controller, props) else {
+                return true;
+            };
+            let state = effective(controller, env, node, props, &schema, &types).state;
+            let index = payload.get("key").and_then(Value::as_u64);
+            if let (Some(filters), Some(index)) = (state["filters"].as_array(), index) {
+                let mut left = filters.clone();
+                let index = usize::try_from(index).unwrap_or(usize::MAX);
+                if index < left.len() {
+                    left.remove(index);
+                    controller.block_cancel(io, node, "builder");
+                    change(
+                        controller,
+                        io,
+                        env,
+                        node,
+                        props,
+                        Map::from_iter([("filter".to_owned(), Value::Array(left))]),
+                        false,
+                    );
+                }
+            }
+        }
         "filterAdd" | "filterRemove" | "filterField" | "filterOp" | "filterValue"
         | "filterRelative" => {
             builder_event(controller, io, node, props, env, name, payload);
@@ -2726,6 +2800,7 @@ pub(crate) fn model(
                 .unwrap_or_else(|| Value::Array(Vec::new())),
         ),
     ]);
+    model["chips"] = chips_model(env, &eff);
     if eff.fallback {
         let mode = eff.state["mode"].as_str().unwrap_or_default();
         model["notice"] = Value::from(message(env, &format!("blocks.mode.{mode}.fallback"), &[]));
@@ -2832,6 +2907,85 @@ pub(crate) fn model(
         controller, node, props, env, schema, &types, &eff, &permitted,
     );
     model
+}
+
+/// The applied conditions as chips (kn-dev spec ops/ui-ledger R25, p8/34 R5): field, operator and
+/// value, each with its remove button. `key` is the condition's place.
+fn chips_model(env: &Env<'_>, eff: &Effective) -> Value {
+    let filters = eff.state["filters"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let chips = filters.iter().enumerate().map(|(index, condition)| {
+        let name = condition["field"].as_str().unwrap_or_default();
+        let field = eff.readable.iter().find(|field| name_of(field) == name);
+        let label = field.map_or_else(|| name.to_owned(), field_label);
+        let op = condition["op"].as_str().unwrap_or_default();
+        let operator = message(env, &format!("blocks.filterBuilder.op.{op}"), &[]);
+        let value = &condition["value"];
+        let value = if crate::relative::is_tagged(value) {
+            relative_words(env, value)
+        } else {
+            text_of(condition)
+        };
+        let text = format!("{label} {operator} {value}");
+        let remove = message(
+            env,
+            "blocks.list.removeFilter",
+            &[("filter", Value::from(text.clone()))],
+        );
+        object([
+            ("key", Value::from(index)),
+            ("label", Value::from(text)),
+            ("removeLabel", Value::from(remove)),
+        ])
+    });
+    Value::Array(chips.collect())
+}
+
+/// A relative value in words (`FilterBuilder.tsx`'s `relativeText`).
+fn relative_words(env: &Env<'_>, value: &Value) -> String {
+    use core_views::relative::Token;
+    let Ok(token) = core_views::relative::parse(value) else {
+        return value.to_string();
+    };
+    let base = match token {
+        Token::User | Token::OrgNode => {
+            return message(env, "blocks.filterBuilder.relative.me", &[]);
+        }
+        Token::Today(duration)
+            if duration.years == 0 && duration.months == 0 && !duration.has_time() =>
+        {
+            let days = duration.signed(duration.weeks * 7 + duration.days);
+            return match days {
+                0 => message(env, "blocks.filterBuilder.relative.todayText", &[]),
+                days if days > 0 => message(
+                    env,
+                    "blocks.filterBuilder.relative.after",
+                    &[("days", Value::from(days))],
+                ),
+                days => message(
+                    env,
+                    "blocks.filterBuilder.relative.before",
+                    &[("days", Value::from(-days))],
+                ),
+            };
+        }
+        Token::Today(_) => "blocks.filterBuilder.relative.todayText",
+        Token::Now(_) => "blocks.filterBuilder.relative.nowText",
+    };
+    let duration = value
+        .as_object()
+        .and_then(|map| map.values().next())
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    message(
+        env,
+        "blocks.filterBuilder.relative.duration",
+        &[
+            ("base", Value::from(message(env, base, &[]))),
+            ("duration", Value::from(duration)),
+        ],
+    )
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]

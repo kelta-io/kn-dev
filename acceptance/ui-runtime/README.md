@@ -100,6 +100,11 @@ holds their helpers.
 `tests/list-views.spec.ts` (spec 28, built) passed 21 of 21 on a local all-in-one stack with one worker
 (2026-11-07, spec §9). Its `P8.18 relative values in a shared view` case (kn-dev spec p8/18,
 `forSlice('p8/18')`) is new with that slice and was not run on a local stack.
+Kn-dev spec p8/34 (the route list on the shared core) added `a menu link to another view of the same
+list applies it`, `back and forward restore the list` and `a switched mode holds after leaving and
+returning, without a reload`; the calendar case now gives the member the `Asia/Tokyo` profile zone,
+which the list draws in (p2/43 Q1). On 2026-12-21, on a local all-in-one stack, all passed but
+`a second default is refused and names the first`, which also fails with main's shell.
 
 They read the environment above. `UI_NO_LISTVIEWS_TOKEN` is optional: a member without
 `MANAGE_LISTVIEWS`; without it the case makes a user on a profile without it (Standard User holds

@@ -1,20 +1,16 @@
 /**
- * From a list's conditions to the list grammar (spec p1/08), and the `_aggregate` read of its
+ * From a list's conditions to the list grammar (spec p1/08), and the query of the `_aggregate` read of its
  * group and lane totals (spec p2/03 → Aggregate contract; spec p2/28 C5).
  */
 import {
-  type ApiClient,
   type CollectionQuery,
   type CollectionSchemaField,
   FILTER_OPERATORS,
   type FilterOperator,
-  isApiError,
   isFilterOperator,
   type QueryPair,
   query,
 } from '@kn/sdk';
-import { recordKeys, useApi } from '@kn/sdk/react';
-import { useQuery } from '@tanstack/react-query';
 import { isQueryable } from '../fields.ts';
 import { type BindingMoment, bind, fieldKind, isTagged, takesRelative } from '../relative.ts';
 import type { Condition } from './state.ts';
@@ -107,17 +103,6 @@ export function isComplete(condition: Condition): boolean {
   );
 }
 
-export interface AggregateGroup {
-  readonly key: Readonly<Record<string, unknown>>;
-  readonly count: number;
-  readonly sum?: Readonly<Record<string, number | string | null>>;
-}
-
-export type Aggregate =
-  | { readonly status: 'ok'; readonly total: number; readonly groups: readonly AggregateGroup[] }
-  /** `400` `AGGREGATE_TOO_LARGE`: more groups than `query.aggregate.max-groups`. */
-  | { readonly status: 'too-large' };
-
 /** The query pairs of an `_aggregate` read: the filters, `groupBy`, then `sumOf` when it names any. */
 export function aggregatePairs(filter: Criteria, groupBy: string, sumOf: readonly string[]): QueryPair[] {
   return [
@@ -125,56 +110,6 @@ export function aggregatePairs(filter: Criteria, groupBy: string, sumOf: readonl
     ['groupBy', groupBy],
     ...(sumOf.length === 0 ? [] : [['sumOf', sumOf.join(',')] as const]),
   ];
-}
-
-/** `GET /api/<collection>/_aggregate` with the list's filters, `groupBy` and `sumOf`. */
-export async function fetchAggregate(
-  client: ApiClient,
-  collection: string,
-  filter: Criteria,
-  groupBy: string,
-  sumOf: readonly string[],
-  signal?: AbortSignal,
-): Promise<Aggregate> {
-  const pairs = aggregatePairs(filter, groupBy, sumOf);
-  try {
-    const response = await client.get<{
-      readonly data: { readonly attributes: { readonly total: number; readonly groups: readonly AggregateGroup[] } };
-    }>(`/api/${collection}/_aggregate`, { query: pairs, ...(signal === undefined ? {} : { signal }) });
-    const { total, groups } = response.data.data.attributes;
-    return { status: 'ok', total, groups };
-  } catch (error) {
-    if (isApiError(error) && error.code === 'AGGREGATE_TOO_LARGE') {
-      return { status: 'too-large' };
-    }
-    throw error;
-  }
-}
-
-/**
- * The aggregate of a list; null `groupBy` reads nothing. Its key is under the collection's list
- * keys, so a record write that refreshes the lists refreshes it too.
- */
-export function useAggregate(
-  collection: string,
-  filter: Criteria | null,
-  groupBy: string | null,
-  sumOf: readonly string[],
-) {
-  const client = useApi();
-  return useQuery({
-    queryKey: [
-      ...recordKeys.collection(client.slug, collection),
-      'list',
-      'aggregate',
-      filter === null ? [] : query({ filter }),
-      groupBy,
-      sumOf,
-    ],
-    queryFn: ({ signal }) => fetchAggregate(client, collection, filter ?? {}, groupBy ?? '', sumOf, signal),
-    enabled: filter !== null && groupBy !== null,
-    retry: false,
-  });
 }
 
 /** A group's key of `field` as the list compares it with a record's value. */

@@ -50,7 +50,10 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
 // `kn.slider-input` and `kn.progress`; +5.6 kB), the format members, `units.json` and the member check in
 // `@kn/blocks`, the display's icon, tone and affix drawing, and `blocks.fieldDisplay.*` in the blocks' messages
 // (+4.6 kB). `FieldDisplayEditor` itself is a lazy chunk outside the walk.
-export const END_USER_JS_BUDGET = 1_202_607;
+// Kn-dev spec p8/34 raised it to its measured 1,293,566 plus 4%: the `kn.record-list` route page draws the
+// shared core's list, so the view runtime's chunk (`CoreView` and its blocks, about 125 kB), which a
+// view page already loaded, is now part of the end-user walk. The React list views it replaces left.
+export const END_USER_JS_BUDGET = 1_345_309;
 
 /**
  * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a

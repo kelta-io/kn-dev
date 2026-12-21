@@ -1,10 +1,18 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { UiRouteRow } from '../boot/loads.ts';
 import { SLUG } from '../testing/fakes.ts';
 import { type ApiRequest, jsonApi, list, renderShell } from '../testing/shell.tsx';
+import type { HierarchySelection } from './hierarchySelection.ts';
+
+// The app tree's selection a scoped list reads; null everywhere but the scoped case.
+const tree = vi.hoisted(() => ({ selection: null as HierarchySelection | null }));
+vi.mock('./hierarchySelection.ts', async (original) => ({
+  ...(await original<typeof import('./hierarchySelection.ts')>()),
+  useHierarchySelection: () => tree.selection,
+}));
 
 const SCHEMA = {
   name: 'events',
@@ -85,6 +93,53 @@ describe('RecordListPage', () => {
     expect(screen.queryByTestId('filter-category')).not.toBeInTheDocument();
   });
 
+  it('the list opens the component target; scoped adds its filter', async () => {
+    tree.selection = {
+      tree: 'library',
+      levels: [
+        { key: 'folder', collection: 'folders', label: 'name' },
+        { key: 'event', collection: 'events', parent: { level: 'folder', field: 'kind' }, label: 'kind' },
+      ],
+      selected: { level: 'folder', collection: 'folders', id: 'f2', ids: ['f2'], partial: false },
+    };
+    try {
+      const { requests } = renderShell('/x', {
+        api: API,
+        rows: [
+          row('x.all', '/x', {
+            hierarchy: 'scoped',
+            defaultSort: 'kind',
+            fixedFilters: [{ field: 'category', op: 'eq', value: 'a' }],
+          }),
+        ],
+      });
+      await screen.findByTestId('data-table');
+      const query = listed(requests).at(-1)?.query;
+      // The row's params are the block's props, the row's filter stays and the branch's is added.
+      expect(query?.get('sort')).toBe('kind');
+      expect(query?.get('filter[category][eq]')).toBe('a');
+      expect(query?.get('filter[kind][eq]')).toBe('f2');
+    } finally {
+      tree.selection = null;
+    }
+  });
+
+  it('a core failure shows retry', async () => {
+    let failing = true;
+    const definition = API['GET /api/collection-definitions/events'];
+    renderShell('/x', {
+      api: {
+        ...API,
+        'GET /api/collection-definitions/events': () => (failing ? jsonApi(500, { errors: [] }) : definition()),
+      },
+      rows: [row('x.all', '/x', {})],
+    });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    failing = false;
+    await userEvent.setup().click(retry);
+    expect(await screen.findByTestId('data-table')).toBeVisible();
+  });
+
   it("hands the row's views and view to the list (spec p2/28)", async () => {
     const definition = () =>
       jsonApi(200, {
@@ -103,7 +158,7 @@ describe('RecordListPage', () => {
         'GET /api/list-views': () => list([], '/api/list-views'),
         'GET /api/me/list-views': () => list([], '/api/me/list-views'),
       },
-      rows: [row('x.all', '/x', { views: true, view: 'Mine' })],
+      rows: [row('x.all', '/x', { views: true, view: 'mine' })],
     });
     await waitFor(() => expect(requests.some((request) => request.path === '/api/me/list-views')).toBe(true));
     expect(requests.some((request) => request.path === '/api/list-views')).toBe(true);
@@ -112,7 +167,7 @@ describe('RecordListPage', () => {
   });
 
   it('keeps the plain list without views: no saved view is read', async () => {
-    const { requests } = renderShell('/x', { api: API, rows: [row('x.all', '/x', { views: 'yes' })] });
+    const { requests } = renderShell('/x', { api: API, rows: [row('x.all', '/x', { views: false })] });
     await screen.findByTestId('data-table');
     expect(requests.some((request) => request.path.endsWith('/list-views'))).toBe(false);
   });
@@ -125,16 +180,12 @@ describe('RecordListPage', () => {
   it.each([
     ['fixedFilters that are not a list', { fixedFilters: { field: 'a', op: 'eq', value: 'b' } }],
     ['one entry of fixedFilters that does not fit', { fixedFilters: [{ field: 'a', op: 'eq' }] }],
-  ])('says the page is misconfigured for %s and reads no records', async (_name, params) => {
+    ['a defaultSort of two fields', { defaultSort: 'a,b' }],
+    ['views that is not a boolean', { views: 'yes' }],
+  ])('refuses the list for %s and reads no records (kn-dev spec p8/34 C5)', async (_name, params) => {
     const { requests } = renderShell('/x', { api: API, rows: [row('x.all', '/x', params)] });
-    expect(await screen.findByTestId('misconfigured-page')).toBeVisible();
+    expect(await screen.findByTestId('view-node-page-error')).toBeVisible();
     expect(listed(requests)).toHaveLength(0);
-  });
-
-  it('sends no sort for a defaultSort the list cannot use', async () => {
-    const { requests } = renderShell('/x', { api: API, rows: [row('x.all', '/x', { defaultSort: 'a,b' })] });
-    await screen.findByTestId('data-table');
-    expect(listed(requests).at(-1)?.query.has('sort')).toBe(false);
   });
 
   it('takes the next row whole when two rows list one collection', async () => {

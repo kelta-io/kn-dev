@@ -357,6 +357,7 @@ impl UiCore {
             ]));
         }
         self.settle();
+        self.keep_writes();
         let mut patches = Vec::new();
         let shared = Shared {
             catalog: &self.catalog,
@@ -404,6 +405,29 @@ impl UiCore {
         }
     }
 
+    /// What the sessions wrote that outlives them: each keeps its query for a rebuild, and a
+    /// stored client setting becomes the core's until the host supplies newer ones (p8/34 R7).
+    fn keep_writes(&mut self) {
+        let mut stored = Vec::new();
+        for session in &mut self.sessions {
+            if let Some(controller) = session.controller.as_mut() {
+                session.query.clone_from(&controller.query);
+                stored.append(&mut controller.take_stored_settings());
+            }
+        }
+        for (key, value) in stored {
+            if !self.manifest.is_object() {
+                self.manifest = empty_object();
+            }
+            if let Some(manifest) = self.manifest.as_object_mut() {
+                let settings = manifest.entry("settings").or_insert_with(empty_object);
+                if let Some(settings) = settings.as_object_mut() {
+                    settings.insert(key, value);
+                }
+            }
+        }
+    }
+
     fn apply(&mut self, input: &Value) {
         match str_of(input, "kind") {
             Some("open") => self.open(input),
@@ -416,6 +440,7 @@ impl UiCore {
                 }
             }
             Some("event") => self.event(input),
+            Some("routeQuery") => self.route_query(input),
             Some("realtime") => self.realtime(input.get("frame").unwrap_or(&Value::Null)),
             Some("close") => {
                 let target = str_of(input, "session").unwrap_or_default().to_owned();
@@ -1415,6 +1440,45 @@ impl UiCore {
                 self.sessions[index].generation += 1;
                 self.admit(index);
             }
+        }
+    }
+
+    /// An address change the core did not cause (kn-dev spec p8/34 R3): the session takes the
+    /// query and each of its lists reads its URL state again.
+    fn route_query(&mut self, input: &Value) {
+        let target = str_of(input, "session").unwrap_or_default();
+        let Some(index) = self.sessions.iter().position(|s| s.id() == target) else {
+            return;
+        };
+        let Some(query) = input.get("query").and_then(Value::as_object) else {
+            return;
+        };
+        let shared = Shared {
+            catalog: &self.catalog,
+            manifest: &self.manifest,
+            context: &self.context,
+            time_zone: &self.time_zone,
+            week_start: self.week_start,
+            now: &self.now,
+            locale: &*self.locale,
+            cells: &self.cells,
+        };
+        let session = &mut self.sessions[index];
+        session.query = query.clone();
+        let Some(controller) = session.controller.as_mut() else {
+            return;
+        };
+        controller.query = query.clone();
+        let messages = controller.messages.clone();
+        let env = shared.env_for(messages.as_deref(), controller.read_only());
+        for (node, props) in controller.list_nodes() {
+            crate::models::record_list_views::route_changed(
+                controller,
+                &mut self.io,
+                &env,
+                &node,
+                &props,
+            );
         }
     }
 

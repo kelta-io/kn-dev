@@ -90,6 +90,11 @@ export interface PropsAgreementOptions {
    * can hold that is neither an event nor a slot (a data source, a port of the shell).
    */
   readonly codeOnly: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /**
+   * Descriptor props only the view node takes, by component key, each with its reason: the
+   * component under `codeExport` has no such prop.
+   */
+  readonly viewOnly?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 function program(entry: string): ts.Program {
@@ -160,7 +165,7 @@ function incompatibility(checker: ts.TypeChecker, target: ts.Type, prop: Record<
 }
 
 /** Every disagreement between the descriptors and the components' TypeScript props. */
-export function propsAgreement({ entry, descriptors, codeOnly }: PropsAgreementOptions): string[] {
+export function propsAgreement({ entry, descriptors, codeOnly, viewOnly = {} }: PropsAgreementOptions): string[] {
   const built = program(entry);
   const checker = built.getTypeChecker();
   const source = built.getSourceFile(entry);
@@ -197,6 +202,12 @@ export function propsAgreement({ entry, descriptors, codeOnly }: PropsAgreementO
     const required = new Set(descriptor.propsSchema.required ?? []);
     for (const [prop, schema] of Object.entries(schemaProps)) {
       const member = members.get(prop);
+      if (viewOnly[key]?.[prop] !== undefined) {
+        if (member !== undefined) {
+          problems.push(`${key}: view-only prop ${prop} is a prop of ${name}`);
+        }
+        continue;
+      }
       if (member === undefined) {
         problems.push(`${key}: prop ${prop} is not a prop of ${name}`);
         continue;

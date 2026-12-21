@@ -290,6 +290,73 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
     }
   });
 
+  /** An app menu linking the list at each `query`, and home, for in-app navigation (no reload). */
+  async function listMenu(request: APIRequestContext, links: Record<string, Json>): Promise<() => Promise<void>> {
+    const route = { route: 'core.app.records', params: { collection: collection.name } };
+    const id = await createRow(request, '/api/ui-menus', 'ui-menus', {
+      name: unique('list-menu'), displayName: 'Acceptance list', sortOrder: -1,
+      items: [
+        { key: 'home', route: 'core.app.home' },
+        ...Object.entries(links).map(([key, query]) => ({ key, label: key, ...route, query })),
+      ],
+    });
+    return () => dropRow(request, `/api/ui-menus/${id}`);
+  }
+  const follow = async (page: Page, key: string) => {
+    await page.getByTestId('nav-views').click();
+    await page.getByTestId(`nav-item-${key}`).click();
+  };
+  const amount = (page: Page) => page.getByRole('columnheader', { name: 'amount' });
+
+  test('a menu link to another view of the same list applies it', async ({ page, request }) => {
+    const drop = await listMenu(request, { up: { sort: 'amount' }, down: { sort: '-amount' } });
+    try {
+      await signIn(page, true);
+      await follow(page, 'up');
+      await expect(amount(page)).toHaveAttribute('aria-sort', 'ascending');
+      await follow(page, 'down');
+      await expect(amount(page)).toHaveAttribute('aria-sort', 'descending');
+      await expect(page.getByRole('row').nth(1)).toContainText('Gamma');
+    } finally { await drop(); }
+  });
+
+  test('back and forward restore the list', async ({ page, request }) => {
+    const drop = await listMenu(request, { up: { sort: 'amount' }, down: { sort: '-amount' } });
+    try {
+      await signIn(page, true);
+      await follow(page, 'up');
+      await expect(amount(page)).toHaveAttribute('aria-sort', 'ascending');
+      await follow(page, 'down');
+      await expect(amount(page)).toHaveAttribute('aria-sort', 'descending');
+      await page.goBack();
+      await expect(amount(page)).toHaveAttribute('aria-sort', 'ascending');
+      await expect(page.getByRole('row').nth(1)).toContainText('Alpha');
+      await page.goForward();
+      await expect(amount(page)).toHaveAttribute('aria-sort', 'descending');
+      await expect(page.getByRole('row').nth(1)).toContainText('Gamma');
+    } finally { await drop(); }
+  });
+
+  test('a switched mode holds after leaving and returning, without a reload', async ({ page, request }) => {
+    const id = await shared(request, collection, view({ mode: 'table' }));
+    const drop = await listMenu(request, { cards: { view: id } });
+    try {
+      await signIn(page, true);
+      await follow(page, 'cards');
+      await page.getByTestId('mode-switcher').click();
+      await page.getByTestId('mode-gallery').click();
+      await expect(page.getByTestId('gallery-grid')).toBeVisible();
+      await follow(page, 'home');
+      await expect(page.getByTestId('gallery-grid')).toHaveCount(0);
+      await follow(page, 'cards');
+      await expect(page.getByTestId('gallery-grid')).toBeVisible();
+    } finally {
+      await drop();
+      await removeOwnSetting(request, 'ui.list.mode-choices', memberToken());
+      await dropRow(request, `/api/list-views/${id}`);
+    }
+  });
+
   test('group totals are true across pages', async ({ page }) => {
     await open(page, collection, '?group=stage&pageSize=10&sort=title');
     await expect(page.getByTestId('group-header-open')).toContainText('2');
@@ -330,7 +397,14 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
     await api(request, 'PATCH', `/api/${collection.name}/${id}`, jsonapi(collection.name, { stage: 'open' }, undefined, id));
   });
 
-  test('the calendar places a datetime on the user\'s day', async ({ browser }) => {
+  test('the calendar places a datetime on the user\'s day', async ({ browser, request }) => {
+    // The list draws in the user's zone (kn-dev spec p2/43 Q1, p8/34 C7): the profile's, not the browser's.
+    // `open` signs the member in.
+    const me = resource((await api(request, 'GET', '/api/me', undefined, { token: memberToken() })).body);
+    const user = `/api/users/${String(me.id)}`;
+    const zone = (timezone: unknown) => api(request, 'PATCH', user, jsonapi('users', { timezone }, undefined, String(me.id)));
+    const before = attrs(resource((await api(request, 'GET', user)).body)).timezone;
+    expect((await zone('Asia/Tokyo')).status).toBe(200);
     const context = await browser.newContext({ timezoneId: 'Asia/Tokyo' });
     try {
       const page = await context.newPage();
@@ -348,7 +422,10 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
       }
       // The fixture collection has no display field, so a chip is titled by its record id (spec p2/28 R21).
       await expect(page.getByTestId('calendar-day-2026-11-17').getByRole('link', { name: records[0], exact: true }), '23:30 UTC is the next day in Tokyo').toBeVisible();
-    } finally { await context.close(); }
+    } finally {
+      await context.close();
+      expect((await zone(before)).status).toBe(200);
+    }
   });
 
   test('the gallery shows an https image and a placeholder', async ({ page }) => {

@@ -53,6 +53,11 @@ export interface Host {
   /** A preview session's action that did not run (p2/35 R15). */
   inert?(session: string, action: string): void;
   /**
+   * A list's state changed: the session's address query is now `query` (kn-dev spec p8/34 R2). A
+   * host with no address bar omits it.
+   */
+  routeQuery?(session: string, query: Readonly<Record<string, string>>): void;
+  /**
    * A record action the host runs itself (`kn.record-detail`'s `action {key}`, R25): its own dialog
    * for the record as read. The web's detail opens its actions in the block, so the web omits it.
    */
@@ -372,6 +377,11 @@ export function execute(
     case 'inert': {
       const inert = effect as { session: string; action: string };
       host.inert?.(inert.session, inert.action);
+      return null;
+    }
+    case 'routeQuery': {
+      const written = effect as unknown as { session: string; query: Record<string, string> };
+      host.routeQuery?.(written.session, written.query);
       return null;
     }
     case 'recordAction': {

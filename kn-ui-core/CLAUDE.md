@@ -55,6 +55,10 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `GET`, so read-only and preview sessions open it too. Fixtures: `render/open/record-page.json`,
   `record-page-not-found.json`, `record-page-unavailable.json`; tests `record_view::tests` (the
   port of `record-view.test.ts`).
+- **The list route page** (kn-dev spec p8/34). The web's `kn.record-list` route page is a
+  `component` session with the address's `query`: a views list writes a user's state change as `routeQuery {session, query}`
+  (`controller.write_route_query`, `egress`), takes an address change as the `routeQuery` input
+  (`record_list_views::route_changed`), and keeps a mode choice and URL query on the session.
 - **A portal render** (kn-dev spec p5/10 C16): a render of area `portal`, a `PORTAL` caller's
   view, is admitted against the served catalog as `core_views::Area::Portal` (`admission::refusals`)
   and drawn like an app view (watch, ack, then the read); its controller's `area` is `portal`, so
