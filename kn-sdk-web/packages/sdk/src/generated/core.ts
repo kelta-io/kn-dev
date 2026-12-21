@@ -7,7 +7,7 @@
  * auth-methods: 0411aedd7dc93c7c34cb1b13c91c87ec640b9989b55706a2d72ddb5974576b26
  * calculation-kinds: 8043d8d4051492de14036635e9d24690ae1a8b5e5dd3556b961d3b118498b8ff
  * channel-providers: 111ba0d91eca0baf9a91eff04f383fd8bb2d996cbdd6a6e2319567348e39efc8
- * collections: 1c6ca68209182fc11872d63acb0c5bb35d55fc3cfabe3358eb501d7217346c1c
+ * collections: 01ab4c11d979408e3b21434301c1cb90ee3ab5994263ba463a856f464147ef6a
  * components: a183059e887d5134f7caca427ce6921ccca90ef4a435945ee93f0be12ace0b87
  * connected-apps: 90e343a686bc90768f30c64250c6acf75109383321b41713614b6ac98956767f
  * connectors: 2cc43550a691d39dcfd9703c5da058ba252f5f510265f5bd6e61c40ef507a70e
@@ -62,7 +62,7 @@
  * ui-setup-categories: 9cc30e627bab06c0f171255909a89ccb3c56b3813ef3225659a40a652910a0c4
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: 26876940be20b14b848e3fb110371ad6ca27c1a11a464bffd1b9b7d7c72830ec
- * ui-views: cf4d48c803514fec5a07f18114650314047c0661eae537d9031154d810eaa4fd
+ * ui-views: d130e52fe806700500de71832e7dbc7447658fdeaeb4c5bb8a5e394d4a48740a
  * validation-rules: bee1b3608959427184c255ab85dd43f17b267d523bdae64e8541235de41f5594
  */
 import type { AutoNumberDefinition, ComponentDescriptor, DocumentTemplate, FieldDisplay, FormulaDefinition, Identifier, JsonValue, ListViewColumns, ListViewFilters, ListViewModes, ListViewSort, PicklistOptions, ResourceObject, RollupDefinition, ToOne, UiMenuItems, UiRouteTarget, UiThemeLogo, UiThemeTokens, ViewDefinition } from '@kn/sdk';
