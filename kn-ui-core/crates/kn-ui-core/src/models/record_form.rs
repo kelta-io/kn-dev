@@ -367,6 +367,21 @@ pub(crate) fn url_values(controller: &Controller) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
+/// The record a create returns to after its save (kn-dev spec p8/23 R12 `create-related`): the
+/// query member `returnTo`, a JSON object `{collection, id}`. A record, never a URL.
+fn return_to(controller: &Controller) -> Option<(String, String)> {
+    let text = controller.route_query().get("returnTo")?.as_str()?;
+    let value: Value = serde_json::from_str(text).ok()?;
+    let part = |name: &str| {
+        value
+            .get(name)
+            .and_then(Value::as_str)
+            .filter(|part| !part.is_empty())
+            .map(str::to_owned)
+    };
+    Some((part("collection")?, part("id")?))
+}
+
 /// `valuesOf`: each editable field's control value, from the record or, on a create, the
 /// field's `fieldControls.<field>.value` or its default.
 fn reset_values(
@@ -2157,7 +2172,19 @@ fn saved(
         toast(io, "success", message(env, "blocks.form.saved", &[]));
         controller.raise(io, env, node, SAVED, run);
     } else {
-        after_save(io, env, props, collection, id);
+        // A create that came from a `create-related` link goes back to that record (p8/23 R12).
+        let back = record_of(controller, node)
+            .is_none()
+            .then(|| return_to(controller))
+            .flatten();
+        match back {
+            Some((parent, parent_id)) if route_name(props, "detail").is_some() => {
+                // The page it goes back to does not show the new record, so say it was saved.
+                toast(io, "success", message(env, "blocks.form.saved", &[]));
+                after_save(io, env, props, &parent, &parent_id);
+            }
+            _ => after_save(io, env, props, collection, id),
+        }
     }
 }
 
@@ -4123,6 +4150,38 @@ mod tests {
         let effects = replay(&mut core, &fixture, &now, 0..=SAVED_ANSWER);
         assert_eq!(kinds(&effects), ["navigate records.detail"]);
         assert_eq!(text_of(&core, "shown"), "r9");
+    }
+
+    #[test]
+    fn a_create_with_return_to_goes_back_to_that_record() {
+        let unwired = |return_to: &str| {
+            let return_to = return_to.to_owned();
+            let (fixture, now) = load("saved", move |fixture| {
+                definition_of(fixture)["nodes"][0]["events"] = json!({});
+                fixture["steps"][0]["input"]["target"]["query"] = json!({"returnTo": return_to});
+            });
+            let mut core = core_of(&fixture);
+            let effects = replay(&mut core, &fixture, &now, 0..=SAVED_ANSWER);
+            (kinds(&effects), effects)
+        };
+
+        let (seen, effects) = unwired(r#"{"collection":"projects","id":"p1"}"#);
+        assert_eq!(seen, ["toast Saved.", "navigate records.detail"]);
+        assert_eq!(
+            effects[1]["params"],
+            json!({"collection": "projects", "id": "p1"})
+        );
+
+        // Anything but a record's collection and id is ignored.
+        for bad in [
+            r#""/elsewhere""#,
+            r#"{"collection":"projects"}"#,
+            "nonsense",
+        ] {
+            let (seen, effects) = unwired(bad);
+            assert_eq!(seen, ["navigate records.detail"], "{bad}");
+            assert_eq!(effects[0]["params"]["id"], "r9", "{bad}");
+        }
     }
 
     #[test]

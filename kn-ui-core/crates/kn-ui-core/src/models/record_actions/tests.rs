@@ -286,6 +286,10 @@ fn create_related() {
     let values: Value =
         serde_json::from_str(link["query"]["values"].as_str().expect("values")).expect("json");
     assert_eq!(values, json!({"title": "Alpha", "item": "r1"}));
+    assert_eq!(
+        link["query"]["returnTo"],
+        r#"{"collection":"items","id":"r1"}"#
+    );
     // The caller must be allowed to create the child.
     let page = Page::open(rows, header(&["tenant.task"]), |fixture| {
         fixture["manifest"]["principal"]["permissions"]["objectPermissions"]["tasks"] =

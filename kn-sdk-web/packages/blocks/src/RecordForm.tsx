@@ -99,6 +99,11 @@ export interface RecordFormProps {
    * as the wire holds them. `fieldControls.<field>.value` wins; an edit ignores them. Code only.
    */
   readonly startValues?: Readonly<Record<string, unknown>> | undefined;
+  /**
+   * The record a create goes back to after its save, in place of the new record's page
+   * (kn-dev spec p8/23 R12 `create-related`). `onSaved` wins over it.
+   */
+  readonly returnTo?: { readonly collection: string; readonly id: string } | undefined;
   /** The shell reads it: a route asking for its slot assignments (spec p2/34 R19). */
   readonly slots?: boolean | undefined;
   /** Replaces the flat fields: `kn.record-section` and `kn.record-control` (spec p2/34 R11). */
@@ -143,6 +148,7 @@ export function RecordForm({
   fieldControls,
   controls,
   startValues,
+  returnTo,
   sections,
   onSaved,
   onDirtyChange,
@@ -185,6 +191,7 @@ export function RecordForm({
       fieldControls={fieldControls ?? {}}
       controls={controls}
       startValues={startValues}
+      returnTo={returnTo}
       sections={sections}
       onSaved={onSaved}
       onDirtyChange={onDirtyChange}
@@ -241,6 +248,7 @@ interface BodyProps {
   readonly fieldControls: FieldControlOptions;
   readonly controls: RecordFormControls | undefined;
   readonly startValues: RecordFormProps['startValues'];
+  readonly returnTo: RecordFormProps['returnTo'];
   readonly sections: ReactNode;
   readonly onSaved: RecordFormProps['onSaved'];
   readonly onDirtyChange: RecordFormProps['onDirtyChange'];
@@ -268,6 +276,7 @@ function RecordFormBody({
   fieldControls,
   controls,
   startValues,
+  returnTo,
   sections,
   onSaved,
   onDirtyChange,
@@ -465,7 +474,13 @@ function RecordFormBody({
       toast(t('blocks.form.saved'), 'success');
       onSaved({ id, created });
     } else if (routes.detail !== undefined) {
-      navigation.navigate(routes.detail, { collection, id });
+      if (created && returnTo !== undefined) {
+        // The page it goes back to does not show the new record, so say it was saved.
+        toast(t('blocks.form.saved'), 'success');
+        navigation.navigate(routes.detail, { collection: returnTo.collection, id: returnTo.id });
+      } else {
+        navigation.navigate(routes.detail, { collection, id });
+      }
     } else {
       toast(t('blocks.form.saved'), 'success');
     }

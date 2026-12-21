@@ -36,6 +36,7 @@ describeDescriptors({
     'kn.record-form': {
       controls: "A view host's submit and draft hooks: functions, never metadata.",
       startValues: "The values the page's URL names for a create (kn-dev spec p8/23 R12), read by the host.",
+      returnTo: "The record the page's URL says a create goes back to (kn-dev spec p8/23 R12), read by the host.",
       onDirtyChange: "A function: kn-shell's config editor guards unsaved input with it (kn-dev spec p2/19 R14).",
     },
     'kn.record-page-provider': {
