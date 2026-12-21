@@ -5,6 +5,7 @@
 import { RecordDetail, RecordForm, RecordList, RecordPageProvider } from '@kn/blocks';
 import { useT } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useEffect } from 'react';
+import { useSearchParams } from 'react-router';
 import { ApprovalEvents } from '../approvals/events.tsx';
 import { recordVisit } from '../home/recent.ts';
 import { useRealtimeCollection } from '../realtime/provider.tsx';
@@ -133,20 +134,39 @@ export function RecordDetailPage(props: PageProps): ReactNode {
   );
 }
 
+/** The query member `values`: a JSON object of field name to value; anything else is ignored. */
+function urlValues(member: string | null): Readonly<Record<string, unknown>> | undefined {
+  if (member === null) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(member);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Readonly<Record<string, unknown>>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function RecordFormPage(props: PageProps): ReactNode {
   const route = useRouteName();
   const collection = text(props.collection);
   const routes = routeNames(props.routes);
   const slots = useRouteSlots(props.slots, collection);
+  const [query] = useSearchParams();
   if (collection === null || routes === null) {
     return <Misconfigured route={route} />;
   }
   const id = text(props.id);
+  // Kn-dev spec p8/23 R12: what a `create-related` link names, for a create.
+  const startValues = id === null ? urlValues(query.get('values')) : undefined;
   const standard = (
     <RecordForm
       collection={collection}
       routes={routes}
       {...(id === null ? {} : { id })}
+      {...(startValues === undefined ? {} : { startValues })}
       fieldControls={fieldControls(props.fieldControls)}
     />
   );

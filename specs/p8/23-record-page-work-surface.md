@@ -1,6 +1,6 @@
 # P8.23 — The record page as a work surface: opt-in related lists, key fields, data-defined record actions, a working activity feed
 
-> **Status:** 🟡 Built in PR #1109 (2026-12-20). Q1–Q6 decided by Craig (§5). Package-level `relatedLists` and `keyFields` in `package.v1` are not built (a module's collection cannot ship them yet). Rules R12a, R15, R19 and R22 were corrected from the build. Written from a walkthrough of a staging
+> **Status:** 🟡 Built in PR #1109 (2026-12-20). Q1–Q6 decided by Craig (§5). Package-level `relatedLists` and `keyFields` in `package.v1` are not built (a module's collection cannot ship them yet). Rules R12a, R15, R19 and R22 were corrected from the build. R12's `values` reach the web's new-record page too; returning to the parent page on save is not built. Written from a walkthrough of a staging
 > workspace and a read of the code (§0), by an extractor session.
 > Expected to touch no listed security path. If the manifest filter for record actions lands in
 > `kn-core/crates/core-authz/`, the implementing PR waits for Craig's review (rule 10).

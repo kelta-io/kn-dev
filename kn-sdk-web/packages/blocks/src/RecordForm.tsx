@@ -94,6 +94,11 @@ export interface RecordFormProps {
   readonly routes?: RouteNames | undefined;
   readonly fieldControls?: FieldControlOptions | undefined;
   readonly controls?: RecordFormControls | undefined;
+  /**
+   * The starting values of a create that the page's URL names (kn-dev spec p8/23 R12), by field name,
+   * as the wire holds them. `fieldControls.<field>.value` wins; an edit ignores them. Code only.
+   */
+  readonly startValues?: Readonly<Record<string, unknown>> | undefined;
   /** The shell reads it: a route asking for its slot assignments (spec p2/34 R19). */
   readonly slots?: boolean | undefined;
   /** Replaces the flat fields: `kn.record-section` and `kn.record-control` (spec p2/34 R11). */
@@ -137,6 +142,7 @@ export function RecordForm({
   routes,
   fieldControls,
   controls,
+  startValues,
   sections,
   onSaved,
   onDirtyChange,
@@ -178,6 +184,7 @@ export function RecordForm({
       routes={routes ?? page.routes ?? NO_ROUTES}
       fieldControls={fieldControls ?? {}}
       controls={controls}
+      startValues={startValues}
       sections={sections}
       onSaved={onSaved}
       onDirtyChange={onDirtyChange}
@@ -233,6 +240,7 @@ interface BodyProps {
   readonly routes: Partial<RouteNames>;
   readonly fieldControls: FieldControlOptions;
   readonly controls: RecordFormControls | undefined;
+  readonly startValues: RecordFormProps['startValues'];
   readonly sections: ReactNode;
   readonly onSaved: RecordFormProps['onSaved'];
   readonly onDirtyChange: RecordFormProps['onDirtyChange'];
@@ -259,6 +267,7 @@ function RecordFormBody({
   routes,
   fieldControls,
   controls,
+  startValues,
   sections,
   onSaved,
   onDirtyChange,
@@ -291,7 +300,7 @@ function RecordFormBody({
         toControlValue(
           rendererOf(field),
           current === null
-            ? (fieldControls[field.name]?.value ?? field.default)
+            ? (fieldControls[field.name]?.value ?? startValues?.[field.name] ?? field.default)
             : fieldValue(current.record, field.name),
           companionValues(field, companionsOf(field), current?.record.attributes),
         ),
