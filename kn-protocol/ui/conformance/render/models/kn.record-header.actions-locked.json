@@ -1587,7 +1587,8 @@
                         "collection": "tasks"
                       },
                       "query": {
-                        "values": "{\"item\":\"r1\",\"title\":\"Alpha\"}"
+                        "values": "{\"item\":\"r1\",\"title\":\"Alpha\"}",
+                        "returnTo": "{\"collection\":\"items\",\"id\":\"r1\"}"
                       },
                       "route": "records.new"
                     },

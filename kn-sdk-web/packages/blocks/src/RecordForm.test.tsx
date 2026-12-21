@@ -158,6 +158,21 @@ describe('RecordForm', () => {
     });
   });
 
+  it('goes back to the record a create came from (kn-dev spec p8/23 R12)', async () => {
+    const user = userEvent.setup();
+    const { navigate } = renderBlock(
+      <RecordForm
+        collection="tasks"
+        routes={ROUTES}
+        startValues={{ title: 'From the link' }}
+        returnTo={{ collection: 'people', id: id(102) }}
+      />,
+    );
+    await screen.findByTestId('form-fields');
+    await user.click(screen.getByTestId('save-button'));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(ROUTES.detail, { collection: 'people', id: id(102) }));
+  });
+
   it('edits only the changed fields with If-Match, then opens the detail', async () => {
     const user = userEvent.setup();
     const { server, navigate } = renderBlock(<RecordForm collection="tasks" id={id(1)} routes={ROUTES} />);

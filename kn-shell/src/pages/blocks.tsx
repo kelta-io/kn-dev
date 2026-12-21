@@ -149,6 +149,16 @@ function urlValues(member: string | null): Readonly<Record<string, unknown>> | u
   }
 }
 
+/** The query member `returnTo`: a record's `{collection, id}`, never a URL; else ignored. */
+function returnRecord(member: string | null): { readonly collection: string; readonly id: string } | undefined {
+  const parsed = urlValues(member);
+  const collection = parsed?.collection;
+  const id = parsed?.id;
+  return typeof collection === 'string' && collection !== '' && typeof id === 'string' && id !== ''
+    ? { collection, id }
+    : undefined;
+}
+
 export function RecordFormPage(props: PageProps): ReactNode {
   const route = useRouteName();
   const collection = text(props.collection);
@@ -161,12 +171,14 @@ export function RecordFormPage(props: PageProps): ReactNode {
   const id = text(props.id);
   // Kn-dev spec p8/23 R12: what a `create-related` link names, for a create.
   const startValues = id === null ? urlValues(query.get('values')) : undefined;
+  const returnTo = id === null ? returnRecord(query.get('returnTo')) : undefined;
   const standard = (
     <RecordForm
       collection={collection}
       routes={routes}
       {...(id === null ? {} : { id })}
       {...(startValues === undefined ? {} : { startValues })}
+      {...(returnTo === undefined ? {} : { returnTo })}
       fieldControls={fieldControls(props.fieldControls)}
     />
   );

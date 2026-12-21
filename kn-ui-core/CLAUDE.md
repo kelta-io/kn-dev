@@ -252,7 +252,7 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `blocks.form.saved` and raises `saved` (`Controller::raise`) in place of the `routes.detail`
   navigation. A run that submitted the form (`submitForm`) ends first: the event waits in
   `after_runs`, then `raised`. A renderer's `saved` is dropped in `core.rs` (`blocks::core_raised`).
-  In a preview the form's own Save is `inert` (`submitForm`). Fixtures:
+  In a preview the form's own Save is `inert` (`submitForm`). A create whose URL has `returnTo` (`{collection, id}`, which a `create-related` link carries, kn-dev spec p8/23 R12) goes to that record's `routes.detail` with the saved toast; a wired `saved` wins. Fixtures:
   `render/models/kn.record-form.derived.json` and `kn.record-form.saved.json`. `@kn/blocks`'
   standalone `RecordForm` shows a fixed derived field read-only (`fields.isDerivedFixed`) and never
   sends it; it has no live preview.

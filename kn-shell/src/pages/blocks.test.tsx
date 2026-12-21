@@ -1,4 +1,5 @@
 import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { describe, expect, it } from 'vitest';
 import type { UiRouteRow } from '../boot/loads.ts';
@@ -165,5 +166,26 @@ describe('RecordFormPage', () => {
       rows: [{ ...listRow, target }],
     });
     expect(await screen.findByTestId('field-kind')).toHaveValue('from the link');
+  });
+
+  it("goes back to the record the URL's returnTo names after a create", async () => {
+    const newRow = {
+      ...row('x.new', '/x/new', {}),
+      target: { kind: 'component' as const, ref: 'kn.record-form', params: { collection: 'events', routes: ROUTES } },
+    };
+    const oneRow = { ...row('x.one', '/x/:collection/:id', {}), target: newRow.target };
+    const query = new URLSearchParams({
+      values: JSON.stringify({ kind: 'from the link' }),
+      returnTo: JSON.stringify({ collection: 'venues', id: 'v1' }),
+    });
+    const { router } = renderShell(`/x/new?${query}`, {
+      api: {
+        ...API,
+        'POST /api/events': () => jsonApi(201, { data: { type: 'events', id: 'e2', attributes: {} } }),
+      },
+      rows: [newRow, oneRow],
+    });
+    await userEvent.setup().click(await screen.findByTestId('save-button'));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/${SLUG}/x/venues/v1`));
   });
 });

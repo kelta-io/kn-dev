@@ -361,7 +361,15 @@ pub(crate) fn items(controller: &Controller, env: &Env<'_>, detail: &str) -> Vec
                 let Ok(start) = serde_json::to_string(&start) else {
                     continue;
                 };
-                let query = Map::from_iter([("values".to_owned(), Value::from(start))]);
+                // Where the create form goes after its save: this record, by name, never a URL.
+                let back = BTreeMap::from([("collection", collection), ("id", id.as_str())]);
+                let Ok(back) = serde_json::to_string(&back) else {
+                    continue;
+                };
+                let query = Map::from_iter([
+                    ("values".to_owned(), Value::from(start)),
+                    ("returnTo".to_owned(), Value::from(back)),
+                ]);
                 link = Some(link_with_query(env, Some(route), params, query));
             }
             _ => continue,
