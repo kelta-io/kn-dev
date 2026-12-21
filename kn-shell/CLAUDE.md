@@ -71,7 +71,7 @@ image sets none of them; it sends only `Kn-Script-Hashes`, which the edge reads 
 
 - Shared UI refresh (`kn-dev/specs/ops/ui-refresh.md`): setup's desktop sidebar reads the same permitted route/category metadata as the hub. Shared tokens and primitives own colors, controls and tables. The `@kn/*` packages are `workspace:*`, so an edit in `kn-sdk-web/` shows in the next build here.
 
-- `kn.record-list` rows may set `title`, `defaultSort` and `fixedFilters` (kn-dev spec p2/11 → Pages). `src/router/params.ts` refuses a list with any malformed `fixedFilters` entry, and the page shows `misconfigured-page`: a skipped fixed filter would show more records than the row asks for. A `defaultSort` the list cannot use sends no sort. Without `title` the `h1` stays the collection's name; the row's own `title` is not used, since generic rows such as `core.app.records` have one.
+- `kn.record-list` route pages draw the shared core's list (kn-dev spec p8/34): `pages/blocks.tsx` opens `{component: {key: 'kn.record-list', props}, params, query}` with the row's `params` as props (scoped: the branch's filter appended to `fixedFilters`), keyed by route and props, not the query; the list writes its state with `routeQuery`, which replaces the history entry's query and keeps other parameters. A param the catalog schema refuses (a malformed `fixedFilters` entry, `defaultSort`) shows `view-node-page-error` and reads nothing. Without `title` the `h1` stays the collection's name; the row's own `title` is not used, since generic rows such as `core.app.records` have one.
 
 - Nothing hardcoded (rule 1): pages come from `/api/ui-routes` and menus from the manifest's `ui-menus` rows; pages
   link by route name, never by path (`route-literal-dirs` in CI refuses a `/…` literal passed to
@@ -353,7 +353,7 @@ two intersect.
   which opens the view again after the interval; a 404 after the view was open shows not-found.
 - The builder's preview (`mfe/setup` `Preview.tsx`) opens a `{definition}` target with
   `preview: true`; a preview's `navigate`, `submitForm` or `invoke` is an `inert` effect.
-- The shell's route pages (`src/pages/blocks.tsx`: `kn.record-*`, and `HierarchyPage.tsx`) still
+- The shell's route pages (`src/pages/blocks.tsx`: detail and form; the list is the core's, p8/34, and `HierarchyPage.tsx`) still
   mount the standalone `@kn/blocks` blocks, outside the core (spec p2/46 → What PR 3 recorded),
   except the record page with no `detail.page` view: it opens the core's `recordPage` target
   (`{recordPage: {collection}, params: {collection, id}}`: the core reads the definition and builds
@@ -406,6 +406,8 @@ adapter). Spec `kn-dev/specs/p3/12-approvals-ui.md`.
   `RecordListPage` forwards.
 - The end-user budget (B5) rose to 919,753 plus 4% (`scripts/check-bundles.mjs`); kn-dev
   `acceptance/ui/support/setup-mfe.ts` must hold the same number.
+- Kn-dev spec p8/34 raised it to 1,293,566 plus 4%: the list route page brings the view runtime
+  into the end-user walk.
 
 ## Module code UI retired (Phase 4 slice 16)
 

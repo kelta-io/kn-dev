@@ -164,7 +164,7 @@ public final class CoreRuntime {
         perform(["kind": "openExternal", "url": .string(href)])
     }
 
-    private func perform(_ effect: JSONValue) {
+    func perform(_ effect: JSONValue) {
         guard let effects else { return }
         switch effect["kind"]?.string {
         case "navigate":
@@ -187,7 +187,8 @@ public final class CoreRuntime {
         case "signedOut":
             effects.signedOut()
         default:
-            // `inert` and `recordAction` reach no host view before the records slice (PR 2).
+            // `inert` and `recordAction` reach no host view before the records slice (PR 2), and
+            // `routeQuery` (kn-dev spec p8/34 R2) has no address bar here: a list keeps its state.
             break
         }
     }

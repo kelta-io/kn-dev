@@ -30,6 +30,7 @@ export interface DescriptorSuiteOptions {
   /** Sources whose test-id literals a story may pass (the package's story providers). */
   readonly providerSources?: readonly string[];
   readonly codeOnly?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly viewOnly?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 function partPattern(id: string): RegExp {
@@ -104,7 +105,8 @@ export function describeDescriptors(options: DescriptorSuiteOptions): void {
 
     it('props agree with the TypeScript props', { timeout: 120_000 }, () => {
       // K3
-      expect(propsAgreement({ entry: options.entry, descriptors, codeOnly: options.codeOnly ?? {} })).toEqual([]);
+      const { entry, codeOnly = {}, viewOnly = {} } = options;
+      expect(propsAgreement({ entry, descriptors, codeOnly, viewOnly })).toEqual([]);
     });
 
     it('stories read a11y from the descriptor', () => {

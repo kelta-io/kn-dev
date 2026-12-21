@@ -17,6 +17,12 @@ describeDescriptors({
   providerSources: Object.values(
     import.meta.glob<string>('../testing/*.tsx', { eager: true, query: '?raw', import: 'default' }),
   ),
+  viewOnly: {
+    'kn.record-list': {
+      views: "Saved views and list modes are the shared core's list (kn-dev spec p8/34 R10).",
+      view: "The view that list opens with, the shared core's too.",
+    },
+  },
   codeOnly: {
     'kn.json-schema-form': {
       schema: 'Setup code passes the schema it generates a form from; a view has no use for one.',

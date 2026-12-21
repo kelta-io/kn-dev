@@ -504,7 +504,6 @@ pub(crate) fn parse_sort(text: &str) -> Vec<Value> {
     levels
 }
 
-#[cfg(test)]
 pub(crate) fn write_sort(levels: &[Value]) -> String {
     levels
         .iter()
@@ -609,7 +608,6 @@ pub(crate) fn reference_query(field: &str, id: &str) -> Map<String, Value> {
 }
 
 /// The query string of a state (text values); members left out are not written.
-#[cfg(test)]
 pub(crate) fn write_url(state: &Map<String, Value>) -> Map<String, Value> {
     let mut query = Map::new();
     let mut put = |name: &str, text: String| {
@@ -643,6 +641,20 @@ pub(crate) fn write_url(state: &Map<String, Value>) -> Map<String, Value> {
         put("cols", names.join(","));
     }
     query
+}
+
+/// The query parameters a views list owns (`list/state.ts`'s `LIST_PARAMS`).
+pub(crate) const LIST_PARAMS: [&str; 8] = [
+    "view", "filter", "sort", "page", "pageSize", "group", "mode", "cols",
+];
+
+/// What two URL states are compared by: the query `write_url` writes, and whether the filter
+/// cannot be read (it is not written).
+pub(crate) fn state_key(state: &Map<String, Value>) -> (Map<String, Value>, bool) {
+    let invalid = state
+        .get("filter")
+        .is_some_and(|filter| filter == "invalid");
+    (write_url(state), invalid)
 }
 
 /// A sort after a header click: alone it replaces the sort, `add` (Shift) adds or flips a level.

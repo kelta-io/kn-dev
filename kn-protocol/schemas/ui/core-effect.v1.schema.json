@@ -10,6 +10,7 @@
     { "$ref": "#/$defs/timer" },
     { "$ref": "#/$defs/navigate" },
     { "$ref": "#/$defs/openExternal" },
+    { "$ref": "#/$defs/routeQuery" },
     { "$ref": "#/$defs/toast" },
     { "$ref": "#/$defs/confirm" },
     { "$ref": "#/$defs/focus" },
@@ -91,6 +92,17 @@
         "route": { "type": "string" },
         "params": { "type": "object", "additionalProperties": { "type": "string" } },
         "replace": { "type": "boolean" }
+      }
+    },
+    "routeQuery": {
+      "type": "object",
+      "required": ["kind", "session", "query"],
+      "additionalProperties": false,
+      "description": "A views-mode `kn.record-list`'s URL state changed by the user, or a page past the end moved back (kn-dev spec p8/34 R2): the list's whole query. The web replaces the current history entry's query with it, keeping parameters the list does not own (`view`, `filter`, `sort`, `page`, `pageSize`, `group`, `mode`, `cols` are the list's). Not emitted by a preview session or on a clean open. A host with no address bar ignores it.",
+      "properties": {
+        "kind": { "const": "routeQuery" },
+        "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },
+        "query": { "type": "object", "additionalProperties": { "type": "string" } }
       }
     },
     "openExternal": {

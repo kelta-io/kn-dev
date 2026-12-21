@@ -297,6 +297,8 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       // The shell's `ThemeProvider` draws the workspace's look; the core's copy is for native hosts.
       applyTheme: () => {},
       inert: (session, action) => made?.inert(session, action),
+      // The view that owns the session writes its address (kn-dev spec p8/34 R2).
+      routeQuery: (session, query) => made?.writeQuery(session, query),
     };
     const { settings, principal, permissions, workspace, manifestDocument, safeMode } = latest.current.shell;
     const locale = runtimeLocale(principal);

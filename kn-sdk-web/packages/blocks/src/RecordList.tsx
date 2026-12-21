@@ -38,7 +38,6 @@ export { RecordListNode } from './list/RecordListNode.tsx';
 
 import { rowLinkParams } from './list/links.ts';
 import { Pagination } from './list/Pagination.tsx';
-import { RecordListViews } from './list/RecordListViews.tsx';
 import { type ExtraColumn, RecordTable } from './list/RecordTable.tsx';
 import { useRelatedListColumns } from './list/related-columns.ts';
 import { useRecordPage } from './record-page.tsx';
@@ -91,14 +90,6 @@ export interface RecordListProps {
   /** Sent with every request; a user's filter or search cannot replace one. */
   readonly fixedFilters?: readonly FixedFilter[] | undefined;
   /**
-   * Saved views and list modes (spec p2/28): the view selector, the filter builder (in place of
-   * `filters`), multi-sort, the column chooser, grouping and the board, calendar and gallery
-   * modes, with the list's state in the URL. Default false: the toolbar of a setup list.
-   */
-  readonly views?: boolean | undefined;
-  /** With `views`: the `name` of the view a page pins, used when the URL names none. */
-  readonly view?: string | undefined;
-  /**
    * Deprecated (1.8.0, kn-dev spec p2/42 C5): the shell reads it, a route's hierarchy presentation,
    * `tree` or `scoped`; a view places `kn.tree` instead.
    */
@@ -112,7 +103,7 @@ export interface RecordListProps {
   readonly selectState?: string | undefined;
   /**
    * Code only (kn-dev spec p2/33 R32): columns a host adds after the field columns, such as the
-   * config editor's provenance. Not with `views`.
+   * config editor's provenance.
    */
   readonly extraColumns?: readonly ExtraColumn[] | undefined;
 }
@@ -120,7 +111,8 @@ export interface RecordListProps {
 /**
  * A collection's records (spec p1/11 → Record list): server-side search, filters, sort and
  * pagination, row actions, the confirmation flow on delete. Its own `h1` is `title`, else the
- * collection's name. A fixed filter that cannot be sent shows `list-misconfigured` and requests
+ * collection's name. This is the plain list; saved views and list modes are the shared core's
+ * (`RecordListNode`; kn-dev spec p8/34). A fixed filter that cannot be sent shows `list-misconfigured` and requests
  * nothing: the list never widens past what the route asks for. A `{"$user": "id"}` fixed value is
  * the signed-in user's id; with nobody signed in the list shows empty and reads nothing. A
  * `{"$today": …}` or `{"$now": …}` value binds by its field's kind once per mount (kn-dev spec
@@ -184,9 +176,6 @@ export function RecordList(props: RecordListProps): ReactNode {
         <ErrorMessage testId="list-misconfigured" title={t('blocks.list.misconfigured')} />
       </Page>
     );
-  }
-  if (props.views === true) {
-    return <RecordListViews key={props.collection} {...props} schema={schema.data} fixed={fixed} />;
   }
   return <RecordListBody key={props.collection} {...props} schema={schema.data} fixed={fixed} />;
 }

@@ -2,27 +2,20 @@
 // spec p1/11 → Page components): each reads its route row's `params` and renders the block. The
 // detail also remembers the record for the app home's "Recent Items" and follows its approval
 // events (kn-dev spec p3/12 C4).
-import { RecordDetail, RecordForm, RecordList, RecordPageProvider } from '@kn/blocks';
+import { LIST_PARAMS, RecordDetail, RecordForm, RecordPageProvider } from '@kn/blocks';
+import { CoreView } from '@kn/blocks/view-runtime';
 import { useT } from '@kn/ui';
-import { lazy, type ReactNode, Suspense, useEffect } from 'react';
-import { useSearchParams } from 'react-router';
+import { lazy, type ReactNode, Suspense, useEffect, useMemo } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 import { ApprovalEvents } from '../approvals/events.tsx';
 import { recordVisit } from '../home/recent.ts';
 import { useRealtimeCollection } from '../realtime/provider.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
-import {
-  fieldControls,
-  filterSpecs,
-  fixedFilters,
-  type PageProps,
-  routeNames,
-  rowActions,
-  rowParams,
-  text,
-  textList,
-} from '../router/params.ts';
+import { fieldControls, type PageProps, routeNames, text, textList } from '../router/params.ts';
+import { parseTarget } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 import { AssignedView, DefaultRecordPage, useRouteSlots, useTabParam } from '../slots/slots.tsx';
+import { withShellBlocks } from '../views/shellBlocks.tsx';
 import { hierarchyMode, scopeFilter } from './hierarchyMode.ts';
 import { useHierarchySelection } from './hierarchySelection.ts';
 
@@ -57,34 +50,53 @@ function HierarchyList(props: PageProps) {
   const collection = text(props.collection);
   const filter = scope === null || collection === null ? null : scopeFilter(scope.levels, collection, scope.selected);
   if (scope === null || filter === null) return <p className="p-4">{t('shell.hierarchy.selectScope')}</p>;
-  const fixed = [...(fixedFilters(props.fixedFilters) ?? []), filter];
-  return <StandardListPage {...props} key={`${filter.field}:${filter.value}`} fixedFilters={fixed} />;
+  return <StandardListPage {...props} scope={filter} />;
 }
 
-function StandardListPage(props: PageProps): ReactNode {
+/**
+ * The list is the core's (kn-dev spec p8/34 R1): a `component` target with the row's `params` as
+ * props, the path's parameters and the address's query, as the apple renderer opens it. The page is
+ * keyed by route and props, not the query: back, forward and a link to the same list reach the open
+ * session.
+ */
+function StandardListPage({ scope, ...props }: PageProps & { readonly scope?: object | undefined }): ReactNode {
   const route = useRouteName();
+  const row = useCurrentRow();
+  const pathParams = useParams();
+  const [search, setSearch] = useSearchParams();
   const collection = text(props.collection);
   const routes = routeNames(props.routes);
-  const fixed = fixedFilters(props.fixedFilters);
   const slots = useRouteSlots(props.slots, collection);
   useRealtimeCollection(collection);
-  if (collection === null || routes === null || fixed === null) {
-    return <Misconfigured route={route} />;
-  }
+  const registry = useMemo(() => withShellBlocks(), []);
+  const target = row === undefined ? undefined : parseTarget(row.target);
+  const raw = target?.kind === 'component' ? target.params : {};
+  const fixed = raw.fixedFilters;
+  const componentProps =
+    scope === undefined ? raw : { ...raw, fixedFilters: [...(Array.isArray(fixed) ? fixed : []), scope] };
+  const params = Object.fromEntries(
+    Object.entries(pathParams).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
+  // The first value of a repeated parameter, as `URLSearchParams.get` reads it.
+  const query = Object.fromEntries([...search.keys()].map((name) => [name, search.get(name) ?? '']));
   return (
-    <RecordPageProvider routes={routes} toolbar={slots.toolbar}>
-      <RecordList
-        collection={collection}
-        routes={routes}
-        title={text(props.title) ?? undefined}
-        columns={textList(props.columns)}
-        filters={filterSpecs(props.filters)}
-        rowActions={rowActions(props.rowActions)}
-        rowParams={rowParams(props.rowParams)}
-        defaultSort={text(props.defaultSort) ?? undefined}
-        fixedFilters={fixed}
-        views={props.views === true}
-        view={text(props.view) ?? undefined}
+    <RecordPageProvider routes={routes ?? undefined} toolbar={slots.toolbar}>
+      <CoreView
+        key={JSON.stringify([route, params, componentProps])}
+        target={{ component: { key: 'kn.record-list', props: componentProps }, params, query }}
+        options={{ area: row?.area === 'setup' ? 'setup' : 'app' }}
+        registry={registry}
+        onQuery={(written) =>
+          setSearch(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              for (const name of LIST_PARAMS) next.delete(name);
+              for (const [name, value] of Object.entries(written)) next.set(name, value);
+              return next;
+            },
+            { replace: true },
+          )
+        }
       />
     </RecordPageProvider>
   );
