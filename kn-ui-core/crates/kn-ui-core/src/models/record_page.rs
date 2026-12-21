@@ -399,8 +399,23 @@ pub(crate) fn header_model(
         wanted.truncate(MAX_HIGHLIGHTS);
         model["highlights"] = Value::Array(entries(&pick(&wanted)));
     }
+    // Kn-dev spec p8/23 R20, R21: `actions` names code-registered keys and data-defined action
+    // names alike; with no `actions` prop, the header draws the data-defined `primary` actions.
+    let data = crate::models::record_actions::items(controller, env, &detail);
     if props.contains_key("actions") {
-        model["actions"] = Value::Array(header_actions(env, props, &detail_props));
+        model["actions"] = Value::Array(header_actions(
+            controller,
+            env,
+            props,
+            &detail,
+            &detail_props,
+            &data,
+        ));
+    } else if !data.is_empty() {
+        let buttons = crate::models::record_actions::primary_models(controller, &detail, &data);
+        if !buttons.is_empty() {
+            model["actions"] = Value::Array(buttons);
+        }
     }
     model
 }
@@ -408,12 +423,15 @@ pub(crate) fn header_model(
 /// At most this many key fields under the title (kn-dev spec ops/ui-ledger R22).
 const MAX_HIGHLIGHTS: usize = 6;
 
-/// The header's `actions` (R22): each key its detail lists as a record action, in the header's
-/// order, with the detail's label.
+/// The header's `actions` (R22): each key its detail lists as a record action, or names as a
+/// data-defined one (kn-dev spec p8/23 R20), in the header's order, with the detail's label.
 fn header_actions(
+    controller: &Controller,
     env: &Env<'_>,
     props: &Map<String, Value>,
+    detail: &str,
     detail_props: &Map<String, Value>,
+    data: &[crate::models::record_actions::Item],
 ) -> Vec<Value> {
     let listed = record_detail::record_actions(env, detail_props);
     props
@@ -422,11 +440,27 @@ fn header_actions(
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .filter_map(|key| listed.iter().find(|action| action["key"] == key).cloned())
+        .filter_map(|key| {
+            listed
+                .iter()
+                .find(|action| action["key"] == key)
+                .cloned()
+                .or_else(|| {
+                    data.iter().find(|item| item.name == key).map(|item| {
+                        crate::models::record_actions::item_model(
+                            controller,
+                            detail,
+                            item,
+                            if item.primary { "primary" } else { "neutral" },
+                        )
+                    })
+                })
+        })
         .collect()
 }
 
-/// A header's `action {key}` (R22): the detail's own record action, when the header lists it.
+/// A header's `action {key}` (R22): the detail's own record action, when the header lists it;
+/// a data-defined one is run by the core (kn-dev spec p8/23 R18).
 pub(crate) fn header_event(
     controller: &mut Controller,
     io: &mut Io,
@@ -447,7 +481,29 @@ pub(crate) fn header_event(
         .get("key")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let shown = header_actions(env, props, &detail_props)
+    let data = crate::models::record_actions::items(controller, env, &detail);
+    let drawn: Vec<String> = if props.contains_key("actions") {
+        props
+            .get("actions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    } else {
+        crate::models::record_actions::primary(&data)
+            .iter()
+            .map(|item| item.name.clone())
+            .collect()
+    };
+    if drawn.iter().any(|name| name == key)
+        && data.iter().any(|item| item.name == key)
+        && crate::models::record_actions::press(controller, io, env, &detail, key)
+    {
+        return true;
+    }
+    let shown = header_actions(controller, env, props, &detail, &detail_props, &data)
         .iter()
         .any(|action| action["key"] == key);
     if let (true, Some(record)) = (shown, record_of(controller, &detail)) {
@@ -705,21 +761,20 @@ fn related_of(props: &Map<String, Value>) -> Option<Related> {
     })
 }
 
+/// The definition's `relatedLists` (kn-dev spec p8/23 R3: the entries the collection opted into
+/// and the caller may read, with their columns, sort, limit and line grid), as a `kn.related-list`
+/// reads its props; the entry's `displayName` is the title.
 fn default_related(schema: &Value) -> Vec<Related> {
     schema["relatedLists"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|entry| {
-            Some(Related {
-                collection: str_of(entry, "collection")?.to_owned(),
-                field: str_of(entry, "field")?.to_owned(),
-                columns: None,
-                sort: None,
-                limit: DEFAULT_LIMIT,
-                title: str_of(entry, "displayName").map(str::to_owned),
-                grid: Grid::default(),
-            })
+            let mut props = entry.as_object()?.clone();
+            if let Some(name) = props.get("displayName").cloned() {
+                props.entry("title").or_insert(name);
+            }
+            related_of(&props)
         })
         .collect()
 }

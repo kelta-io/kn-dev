@@ -219,6 +219,19 @@ fn kernel_matches_reference() {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let at = fields.iter().position(|f| f["name"] == "ledger").unwrap() + 1;
                 fields.insert(at, erasure);
+                // Kn-dev spec p8/23 R1, R8: related lists and key fields follow `erasureDeleteAllowed`.
+                for name in ["keyFields", "relatedLists"] {
+                    let added_field = added["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|x| x["name"] == name)
+                        .unwrap()
+                        .clone();
+                    let fields = expected["fields"].as_array_mut().unwrap();
+                    let at = fields.iter().position(|f| f["name"] == "erasureDeleteAllowed").unwrap() + 1;
+                    fields.insert(at, added_field);
+                }
                 // Spec p2/30: `trackHistory` says what it now does.
                 let fields = added["fields"].as_array().unwrap();
                 let track = fields.iter().find(|x| x["name"] == "trackHistory").unwrap();

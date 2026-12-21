@@ -971,15 +971,28 @@ export type CollectionSchema = {
   schema?: unknown;
   /** Spec p2/10: SHA-256 (lower-case hex) of `schema`'s canonical compact serialization (schemas/config/README.md → Canonical serialization). It changes exactly when the schema does. */
   schemaHash?: string;
-  /** Spec p2/34 R2: one entry per active `LOOKUP` or `MASTER_DETAIL` field of another collection that targets this one and that the caller's profile may read, so a member can build the record page's default related lists without setup access. By `collection`, then `field`. A generated definitions list (`GET /api/collection-definitions`) leaves it out. */
-  relatedLists?: {
+  /** Kn-dev spec p8/23 R3: the collection's own `relatedLists` (the related lists its default record page draws), in its order, limited to the entries whose child collection and field the caller's profile may read, so a member can build the record page without setup access. A reverse reference the collection does not list is not served. A generated definitions list (`GET /api/collection-definitions`) leaves it out. */
+  relatedLists?: ({
     /** The child collection's name. */
     collection: string;
-    /** The child collection's label. */
+    /** The tab's label: the entry's `label`, else the child collection's display name. */
     displayName?: string;
     /** The child's reference field to this collection. */
     field: string;
-  }[];
+    /** The entry's own label, as stored. */
+    label?: string;
+    /** The child's fields the list shows, in order. */
+    columns?: string[];
+    /** The child's field the list sorts on. */
+    sortField?: string;
+    sortDirection?: "asc" | "desc";
+    /** The rows shown before `Show all`; the page uses 5 when absent. */
+    limit?: number;
+    /** The line grid's members (kn-dev spec p8/15), as stored. */
+    edit?: Record<string, unknown>;
+  })[];
+  /** Kn-dev spec p8/23 R8, R9: the fields the default record page's header shows after the title and the stage badge, in order, limited to those the caller may read. `[]` on a collection without any: the header shows the title and the stage badge only. */
+  keyFields?: unknown;
   /** Spec p2/26 C7: the active rules with `enforceOnClient`, without any rule that reads, directly or through a formula source, a field the caller cannot read, or that points at such a field. All of them are left out when the caller cannot read the collection. The server evaluates every rule regardless. */
   validationRules?: CollectionSchemaClientRule[];
   /** Spec p2/26: the tenant's `formula.time-zone`, for evaluating client rules. On `GET /api/collection-definitions/{name}` only. */
@@ -2422,11 +2435,8 @@ export type RenderModelRecordDetail = {
     label: string;
     link: RenderModelRecordListLink;
   } | null);
-  menu?: {
-    key: string;
-    label: string;
-    tone?: "danger";
-  }[];
+  /** The More menu: the code-registered record actions, the data-defined ones that are not header buttons (kn-dev spec p8/23 R16), then Delete last. */
+  menu?: RenderModelRecordHeaderAction[];
   /** The route's record actions alone (`props.actions`, else the record page's), which the host runs as `recordAction`; it decides each one's visibility from `record`. */
   actions?: {
     key: string;
@@ -2483,6 +2493,8 @@ export type RenderModelRecordDetail = {
       requestId: string | null;
     } | null);
   };
+  /** Kn-dev spec p8/23 R16: the data-defined `primary` actions (at most three, the first with tone `primary`) for a page whose header slot has no `kn.record-header` to draw them; absent otherwise. */
+  primaryActions?: RenderModelRecordHeaderAction[];
 };
 
 /**
@@ -2576,7 +2588,7 @@ export type RenderModelRecordForm = {
 /**
  * kn.record-header render model v1
  *
- * The `model` of a `kn.record-header` node (kn-dev spec p2/34 R5, ops/ui-ledger R22): the nearest detail's record. `title` is the non-empty `titleFields` joined by a space, else the display value; `avatar` the `avatarField`'s text; `meta` each non-empty readable `metaFields` entry's label and display text. With 1.2.0's props: `badge` the readable `statusField`'s label and display (null when empty or unreadable), `highlights` each non-empty readable `highlightFields` entry (six at most), `actions` each `actions` key the nearest detail lists as a record action, with its `recordActions.<key>` label; the renderer sends `action {key}`, which the detail runs as its own. Each is present only when its prop is.
+ * The `model` of a `kn.record-header` node (kn-dev spec p2/34 R5, ops/ui-ledger R22): the nearest detail's record. `title` is the non-empty `titleFields` joined by a space, else the display value; `avatar` the `avatarField`'s text; `meta` each non-empty readable `metaFields` entry's label and display text. With 1.2.0's props: `badge` the readable `statusField`'s label and display (null when empty or unreadable), `highlights` each non-empty readable `highlightFields` entry (six at most), `actions` each `actions` key the nearest detail lists as a record action, with its `recordActions.<key>` label, or names as a data-defined record action (1.3.0, kn-dev spec p8/23 R20; with no `actions` prop, the data-defined `primary` actions, at most three, the first with tone `primary`); the renderer sends `action {key}`, which the detail runs as its own or the core runs. Each is present only when its prop is.
  *
  * Source: `schemas/ui/render-models/kn.record-header.v1.schema.json`.
  */
@@ -2603,10 +2615,7 @@ export type RenderModelRecordHeader = ({
     label: string;
     value: RenderModelRecordListDisplay;
   }[];
-  actions?: {
-    key: string;
-    label: string;
-  }[];
+  actions?: RenderModelRecordHeaderAction[];
 });
 
 /**
@@ -8902,6 +8911,23 @@ export type RenderModelRecordFormControl = {
       exponent?: number | null;
     })[];
   };
+};
+
+/**
+ * One action of the header or the More menu. A code-registered record action has `key` and `label` only. A data-defined one (kn-dev spec p8/23 R11-R21, a `ui-record-actions` row) also has `tone`, `busy` and optionally `icon`, `disabled` (why a press does nothing now: read-only session, locked record) and `link` (a `route` or `create-related` action: the renderer follows the link; every other item sends `action {key}`, which the core runs).
+ *
+ * Source: `schemas/ui/render-models/kn.record-header.v1.schema.json#/$defs/action`.
+ */
+export type RenderModelRecordHeaderAction = {
+  key: string;
+  label: string;
+  icon?: string;
+  tone?: "primary" | "neutral" | "danger";
+  busy?: boolean;
+  disabled?: {
+    reason: string;
+  };
+  link?: RenderModelRecordListLink;
 };
 
 /**

@@ -402,7 +402,12 @@ fn prepares(collection: &str) -> bool {
 fn ui_input(collection: &str) -> bool {
     matches!(
         collection,
-        "components" | "ui-routes" | "setting-values" | crate::views::UI_VIEWS | crate::slots::UI_SLOT_ASSIGNMENTS
+        "components"
+            | "ui-routes"
+            | "ui-record-actions"
+            | "setting-values"
+            | crate::views::UI_VIEWS
+            | crate::slots::UI_SLOT_ASSIGNMENTS
     )
 }
 

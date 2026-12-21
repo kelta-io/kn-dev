@@ -1582,6 +1582,20 @@
         "write": "direct"
       },
       "kind": "config",
+      "name": "ui-record-actions",
+      "readOnly": false,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "source": "collections/ui-record-actions.json"
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
+      "kind": "config",
       "name": "ui-routes",
       "readOnly": false,
       "readPermission": [

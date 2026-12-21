@@ -689,6 +689,18 @@ The flow tools raise `Snapshot.Hidden`, `Snapshot.TooLarge`, `Snapshot.Invalid` 
 
 The flow tools raise `Calendar.NotDefined`, `Calendar.NoWorkingDay`, `Calendar.RangeTooLarge` and `Calendar.Unknown`.
 
+## Record page work surface (kn-dev spec p8/23, `crates/core-metadata/src/related_lists.rs`, `record_actions.rs`)
+
+| Status | Code | When |
+|---|---|---|
+| `400` | `relatedListFieldUnknown` | a `collections.relatedLists` entry names a collection or field that does not exist or is not a user collection's field, at `/data/attributes/relatedLists/<i>/collection` or `/field` |
+| `400` | `relatedListTargetMismatch` | the entry's field is not an active reference field that targets this collection |
+| `400` | `relatedListDuplicate` | the same collection and field twice, at `/data/attributes/relatedLists/<i>` |
+| `400` | `relatedListColumnUnknown` | a `columns` member or `sortField` that is no active field of the child, at `/data/attributes/relatedLists/<i>/columns/<j>` or `/sortField` |
+| `400` | `keyFieldInvalid` | a `keyFields` name that is unknown, inactive, of a long type, protected or repeated, at `/data/attributes/keyFields/<i>` |
+| `400` | `recordActionFieldUnknown` | a `ui-record-actions` row whose `$record` token, `update.set` name or `create-related` child field is no field of its collection (an audit field cannot be set), at the member's pointer under `/data/attributes/config` |
+| `400` | `recordActionWhenInvalid` | a `visibleWhen` that does not compile as a BOOLEAN formula over the collection's fields, at `/data/attributes/visibleWhen` (`meta.diagnostics`) |
+
 ## Decision tables (kn-dev spec p10/05, `crates/core-decisions/`, `crates/core-metadata/src/decisions.rs`)
 
 | Status | Code | When |

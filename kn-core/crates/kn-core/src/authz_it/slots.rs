@@ -316,7 +316,10 @@ async fn a_form_and_a_placed_field_are_checked_on_a_user_collection(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_definition_lists_reverse_references_the_caller_may_read(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn the_definition_lists_the_related_lists_the_parent_names_and_the_caller_may_read(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
     let h = Harness::new(pool, connect).await;
     let member = h.user(&h.a, "member@tenant-a.example.com", "Standard User").await;
     let path = format!("/{}/api/collection-definitions", h.a.slug);
@@ -334,6 +337,30 @@ async fn the_definition_lists_reverse_references_the_caller_may_read(pool: PgPoo
     assert_eq!(status, StatusCode::CREATED, "{body}");
 
     let one = format!("{path}/tickets");
+    let (status, body) = h.get(&one, &h.a, h.a.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["attributes"]["relatedLists"],
+        json!([]),
+        "a reverse reference is no related list until the parent names it (p8/23 R1)"
+    );
+    let id = body["data"]["relationships"]["collection"]["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, saved) = h
+        .call(
+            Method::PATCH,
+            &format!("/{}/api/collections/{id}", h.a.slug),
+            &h.a,
+            Some(h.a.admin),
+            Some(
+                json!({"data": {"type": "collections", "id": id, "attributes": {"relatedLists": [
+                {"collection": "replies", "field": "ticket"}]}}}),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
     let (status, body) = h.get(&one, &h.a, h.a.admin).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(

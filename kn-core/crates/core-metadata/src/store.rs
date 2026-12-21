@@ -108,6 +108,8 @@ impl<'db> Tx<'_, 'db> {
             collection,
             "ui-views"
                 | "ui-slot-assignments"
+                // Kn-dev spec p8/23 R11: a record action is a manifest input, under the same fence.
+                | "ui-record-actions"
                 | "components"
                 | "ui-routes"
                 | "ui-setup-categories"

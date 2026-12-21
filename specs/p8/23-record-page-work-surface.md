@@ -1,6 +1,6 @@
 # P8.23 — The record page as a work surface: opt-in related lists, key fields, data-defined record actions, a working activity feed
 
-> **Status:** ⚪ Draft (2026-12-20). Q1–Q6 decided by Craig (§5); the rest not yet reviewed. Written from a walkthrough of a staging
+> **Status:** 🟡 Building (2026-12-20; PR to follow). Q1–Q6 decided by Craig (§5); the rest built from the draft, with the changes listed in the PR. Written from a walkthrough of a staging
 > workspace and a read of the code (§0), by an extractor session.
 > Expected to touch no listed security path. If the manifest filter for record actions lands in
 > `kn-core/crates/core-authz/`, the implementing PR waits for Craig's review (rule 10).

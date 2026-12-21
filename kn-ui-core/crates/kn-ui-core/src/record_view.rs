@@ -4,13 +4,15 @@
 //! renderer draws the same tree from this one copy (spec p2/46 R51: a renderer never reads a
 //! definition or a schema).
 //!
-//! - the header: the title with the stage field's badge and the key fields;
+//! - the header: the title with the stage field's badge and the collection's `keyFields`, only
+//!   those it names (kn-dev spec p8/23 R9: the page never guesses; none named, none shown);
 //! - the stage path, when the collection has a stage field;
 //! - the Details tab (every other field: placed, or the detail's own list with [`Body::Generated`]),
-//!   then one tab per related list with its count; the record's History stays the last tab (the
-//!   detail's own);
-//! - the side column: one count per related list, the record's activity (collapsed, read once
-//!   opened) and its record info (the audit fields).
+//!   then one tab per related list the collection opted into (`relatedLists`, p8/23 R1-R4) with
+//!   its count and its columns, sort and limit; no entry, no tab bar; the record's History stays
+//!   the last tab (the detail's own);
+//! - the side column: the record's activity (collapsed, read once opened) and its record info
+//!   (the audit fields). A count is the tab's badge only (p8/23 R5).
 //!
 //! Every count is an `aggregate` source over the child collection, filtered on the record, so the
 //! caller's own access decides it. Permissions are not applied here: the blocks apply them per
@@ -23,11 +25,11 @@ use serde_json::{Map, Value, json};
 use crate::fields::{fields_of, is_audit_field, name_of};
 use crate::json::str_of;
 
-/// At most this many key fields under the title (R22, R23).
+/// At most this many key fields under the title (R22, R23; p8/23 R8).
 pub(crate) const MAX_HIGHLIGHTS: usize = 6;
 
 /// Field types a key fields strip cannot show in one line: long text, documents, JSON and places.
-/// They stay in the Details tab.
+/// The server refuses them in `keyFields` (`keyFieldInvalid`); a stale definition's is dropped too.
 const LONG_TYPES: [&str; 6] = [
     "TEXT",
     "RICH_TEXT",
@@ -72,19 +74,20 @@ pub(crate) fn stage_field_of(schema: &Value) -> Option<&Value> {
     })
 }
 
-/// The key fields under the title (R23): the first six fields that are not an audit field, the
-/// title, the stage field, write-only, or a long type; an empty one drops when the page draws.
-pub(crate) fn highlight_fields_of(schema: &Value, stage: Option<&Value>) -> Vec<String> {
-    let title = str_of(schema, "displayField");
-    let stage = stage.map(name_of);
-    fields_of(schema)
-        .iter()
+/// The key fields under the title (kn-dev spec p8/23 R8, R9): the collection's `keyFields`, in
+/// its order, that are fields of the served definition (the server serves the caller's readable
+/// ones) and not write-only or of a long type. None named, none shown: the page never guesses.
+/// A key field stays in the Details list too (R10).
+pub(crate) fn highlight_fields_of(schema: &Value) -> Vec<String> {
+    let fields = fields_of(schema);
+    schema["keyFields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|name| fields.iter().find(|field| name_of(field) == name))
         .filter(|field| {
-            let name = name_of(field);
-            !is_audit_field(field)
-                && Some(name) != title
-                && Some(name) != stage
-                && field.get("writeOnly") != Some(&Value::Bool(true))
+            field.get("writeOnly") != Some(&Value::Bool(true))
                 && !LONG_TYPES.contains(&str_of(field, "type").unwrap_or_default())
         })
         .take(MAX_HIGHLIGHTS)
@@ -165,26 +168,16 @@ pub(crate) fn default_record_view(
     if let Some(stage) = stage {
         header_props.insert("statusField".to_owned(), Value::from(name_of(stage)));
     }
-    header_props.insert(
-        "highlightFields".to_owned(),
-        Value::from(highlight_fields_of(schema, stage)),
-    );
+    let key_fields = highlight_fields_of(schema);
+    if !key_fields.is_empty() {
+        header_props.insert("highlightFields".to_owned(), Value::from(key_fields));
+    }
     let mut header = vec![nodes.leaf("header", "kn.record-header", Value::Object(header_props))];
     if let Some(stage) = stage {
         header.push(nodes.leaf("stage", "kn.stage-path", json!({"field": name_of(stage)})));
     }
 
-    let mut rail: Vec<Value> = related
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| {
-            nodes.leaf(
-                &format!("count-{index}"),
-                "kn.stat",
-                json!({"label": label(entry), "value": count(index), "format": {"kind": "integer"}}),
-            )
-        })
-        .collect();
+    let mut rail: Vec<Value> = Vec::new();
     // The record's activity, collapsed: its timeline reads only once opened, as the page's own
     // Activity panel does (#740).
     let timeline = nodes.leaf(
@@ -245,6 +238,12 @@ pub(crate) fn default_record_view(
             );
             if let Some(title) = str_of(entry, "displayName") {
                 props.insert("title".to_owned(), Value::from(title));
+            }
+            // P8/23 R4: the entry's columns, sort, limit and line grid.
+            for name in ["columns", "sortField", "sortDirection", "limit", "edit"] {
+                if let Some(value) = entry.get(name).filter(|value| !value.is_null()) {
+                    props.insert(name.to_owned(), value.clone());
+                }
             }
             let list = nodes.leaf(
                 &format!("related-list-{index}"),
@@ -382,11 +381,13 @@ mod tests {
         json!({"name": "deals", "displayName": "Deals", "displayField": "title", "fields": fields})
     }
 
-    /// `DEALS` with its stage marked and two related lists.
+    /// `DEALS` with its stage marked, three named key fields and two related lists.
     fn staged() -> Value {
         let mut schema = deals(true);
+        schema["keyFields"] = json!(["amount", "dueAt", "coverUrl"]);
         schema["relatedLists"] = json!([
-            {"collection": "tasks", "displayName": "Tasks", "field": "deal"},
+            {"collection": "tasks", "displayName": "Tasks", "field": "deal",
+             "columns": ["title", "amount"], "sortField": "title", "sortDirection": "desc", "limit": 3},
             {"collection": "notes", "field": "deal"},
         ]);
         schema
@@ -490,6 +491,13 @@ mod tests {
             slot(&tabs[1], "children")[0]["props"],
             json!({"collection": "notes", "field": "deal"})
         );
+        // The entry's columns, sort and limit reach its list (R4).
+        assert_eq!(
+            slot(&tabs[0], "children")[0]["props"],
+            json!({"collection": "tasks", "field": "deal", "title": "Tasks",
+                   "columns": ["title", "amount"], "sortField": "title",
+                   "sortDirection": "desc", "limit": 3})
+        );
         assert_eq!(
             definition["sources"],
             json!({
@@ -498,26 +506,46 @@ mod tests {
             })
         );
 
-        // The side column: the related counts, the record's activity and its record info.
+        // The side column: the record's activity and its record info; no count cards (R5).
         let rail = slot(detail, "rail");
         let types: Vec<&Value> = rail.iter().map(|item| &item["type"]).collect();
-        assert_eq!(types, ["kn.stat", "kn.stat", "kn.accordion", "kn.card"]);
-        assert_eq!(
-            rail[0]["props"],
-            json!({"label": "Tasks", "value": {"$source": "related0", "path": ["data", "attributes", "total"]}, "format": {"kind": "integer"}})
-        );
+        assert_eq!(types, ["kn.accordion", "kn.card"]);
         // The activity is collapsed: its timeline reads only once opened.
-        let activity = &slot(&rail[2], "items")[0];
+        let activity = &slot(&rail[0], "items")[0];
         assert!(activity["props"].get("defaultOpen").is_none());
         assert_eq!(
             slot(activity, "children")[0]["props"],
             json!({"activity": true})
         );
-        let info: Vec<&Value> = slot(&slot(&rail[3], "children")[0], "children")
+        let info: Vec<&Value> = slot(&slot(&rail[1], "children")[0], "children")
             .iter()
             .map(|field| &field["props"]["field"])
             .collect();
         assert_eq!(info, ["createdAt", "createdBy", "updatedAt", "updatedBy"]);
+    }
+
+    /// Kn-dev spec p8/23 R4, R5: a collection that opted into no related list has no tabs and no
+    /// count source, and the rail carries no count card, whatever references point at it.
+    #[test]
+    fn no_related_list_has_no_tabs_and_no_rail_counts() {
+        let catalog = catalog();
+        let mut schema = staged();
+        schema["relatedLists"] = json!([]);
+        let definition = default_record_view(&schema, Body::Fields, &catalog).expect("built");
+        admitted(&definition, &catalog);
+        let detail = &definition["nodes"][0];
+        assert!(slot(detail, "tabs").is_empty());
+        assert_eq!(definition["sources"], json!({}));
+        let mut keys = Vec::new();
+        walk(slot(detail, "rail"), &mut keys);
+        assert!(!keys.iter().any(|key| key == "kn.stat"), "{keys:?}");
+        // No `relatedLists` member at all is the same page.
+        let mut bare = staged();
+        bare.as_object_mut().expect("object").remove("relatedLists");
+        assert_eq!(
+            default_record_view(&bare, Body::Fields, &catalog).expect("built"),
+            definition
+        );
     }
 
     #[test]
@@ -530,11 +558,8 @@ mod tests {
         assert_eq!(header.len(), 1);
         assert_eq!(header[0]["type"], "kn.record-header");
         assert!(header[0]["props"].get("statusField").is_none());
-        // Long text and JSON stay in Details; the title is the h1, never a key field.
-        assert_eq!(
-            header[0]["props"]["highlightFields"],
-            json!(["estimate", "budget", "done", "dueOn", "remindAt", "owner"])
-        );
+        // No `keyFields`, none shown: the page never takes the first fields (R9).
+        assert!(header[0]["props"].get("highlightFields").is_none());
         assert!(slot(detail, "tabs").is_empty());
         assert_eq!(definition["sources"], json!({}));
     }
@@ -600,7 +625,11 @@ mod tests {
             stage_field_of(&staged()).and_then(|field| field["name"].as_str()),
             Some("stage")
         );
-        assert!(highlight_fields_of(&tasks(), None).len() <= MAX_HIGHLIGHTS);
+        let mut many = tasks();
+        many["keyFields"] = json!([
+            "estimate", "budget", "done", "dueOn", "remindAt", "owner", "title"
+        ]);
+        assert_eq!(highlight_fields_of(&many).len(), MAX_HIGHLIGHTS);
     }
 
     #[test]
@@ -608,10 +637,9 @@ mod tests {
         let mut schema = tasks();
         schema["fields"][6]["writeOnly"] = json!(true);
         assert_eq!(schema["fields"][6]["name"], "estimate");
-        assert_eq!(
-            highlight_fields_of(&schema, None),
-            ["budget", "done", "dueOn", "remindAt", "owner"]
-        );
+        schema["keyFields"] = json!(["estimate", "budget", "notes", "details", "done", "gone"]);
+        // Write-only, long and unknown names drop; the rest keep the collection's order.
+        assert_eq!(highlight_fields_of(&schema), ["budget", "done"]);
     }
 
     #[test]

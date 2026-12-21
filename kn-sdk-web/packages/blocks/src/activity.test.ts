@@ -1,16 +1,20 @@
 import type { JsonApiResource } from '@kn/sdk';
 import { createTranslate, type Messages } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
+import { gates } from '../../../scripts/activity-gates.ts';
 import {
   type ActivityEntry,
   type ActivitySource,
   entryTitle,
+  mayAsk,
   mergeActivity,
+  sourceGate,
   sourceRequest,
   stampEntries,
   toEntry,
   toSource,
 } from './activity.ts';
+import generated from './activity-gates.json' with { type: 'json' };
 
 function entry(source: string, order: number, time: string | null, key = `${source}:${time}`): ActivityEntry {
   return { key, source, order, time, actor: null };
@@ -210,5 +214,22 @@ describe('stampEntries', () => {
     ]);
     expect(stampEntries(row({ createdAt: at(1), updatedAt: at(1) })).map(({ stamp }) => stamp)).toEqual(['created']);
     expect(stampEntries(row({}))).toEqual([]);
+  });
+});
+
+describe('activity source gates (kn-dev spec p8/23 R23)', () => {
+  it("are the contract's: activity-gates.json is generated from agent-surface.json", () => {
+    expect(generated).toEqual(gates());
+  });
+
+  it("a source is asked only by a caller holding its operation's system permission", () => {
+    expect(sourceGate(mail)).toBe('VIEW_EMAIL_LOG');
+    expect(mayAsk(mail, {})).toBe(false);
+    expect(mayAsk(mail, { VIEW_EMAIL_LOG: false })).toBe(false);
+    expect(mayAsk(mail, { VIEW_EMAIL_LOG: true })).toBe(true);
+    // An operation with no system gate is asked; its own `403` is the caller's answer.
+    const approvals: ActivitySource = { ...mail, name: 'approval-submissions', path: '/api/approval-requests' };
+    expect(sourceGate(approvals)).toBeNull();
+    expect(mayAsk(approvals, {})).toBe(true);
   });
 });

@@ -35,6 +35,13 @@ const source = (name: string, order: number, kind: string, path: string, extra =
   attributes: { name, order, kind, path, params: {}, ...extra },
 });
 
+/** A caller who holds the email log's gate (`VIEW_EMAIL_LOG`, from the contract). */
+const MAIL_READER = {
+  systemPermissions: { VIEW_EMAIL_LOG: true },
+  objectPermissions: {},
+  fieldPermissions: {},
+};
+
 const VERSIONS = source('record-versions', 10, 'versions', '/api/{collection}/{id}/_history');
 const MAIL = source('email-messages', 20, 'entries', '/api/notify/email-messages', {
   params: { 'filter[record]': '{id}' },
@@ -213,7 +220,10 @@ describe('the timeline', () => {
           ])
         : history(request),
     );
-    renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, { server: fake });
+    renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, {
+      server: fake,
+      permissions: MAIL_READER,
+    });
     await openActivity();
     expect(await screen.findByText('Welcome')).toBeInTheDocument();
     const paths = fake.requests.map((request) => request.path);
@@ -255,22 +265,48 @@ describe('the timeline', () => {
     expect(within(screen.getByTestId('record-activity')).getAllByTestId('activity-entry')).toContain(entry);
   });
 
-  it('leaves a 403 out silently, and tells of a 500 beside what loaded (C11, C12)', async () => {
+  it('leaves a 403 out silently, and names a failing source with its own Retry (C11, C12; kn-dev spec p8/23 R24)', async () => {
+    const mail = { failing: true };
     const answer = (status: number) => (request: FakeRequest) =>
-      request.path === '/api/notify/email-messages' ? jsonResponse(status, { errors: [] }) : history(request);
+      request.path === '/api/notify/email-messages'
+        ? mail.failing
+          ? jsonResponse(status, { errors: [] })
+          : list([])
+        : history(request);
     const silent = renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, {
       server: server([VERSIONS, MAIL], answer(403)),
+      permissions: MAIL_READER,
     });
     await openActivity();
     expect((await screen.findAllByTestId('activity-entry')).length).toBeGreaterThan(0);
-    expect(screen.queryByText('Some activity could not be loaded.')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('activity-failure')).not.toBeInTheDocument();
     silent.unmount();
+    const fake = server([VERSIONS, MAIL], answer(500));
     renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, {
-      server: server([VERSIONS, MAIL], answer(500)),
+      server: fake,
+      permissions: MAIL_READER,
     });
     await openActivity();
-    expect(await screen.findByText('Some activity could not be loaded.')).toBeInTheDocument();
+    const failure = await screen.findByTestId('activity-failure');
+    expect(failure).toHaveTextContent('Email messages could not be loaded.');
+    // The other sources' entries stay.
     expect((await screen.findAllByTestId('activity-entry')).length).toBeGreaterThan(0);
+    const before = reads(fake, '/api/notify/email-messages').length;
+    mail.failing = false;
+    await userEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByTestId('activity-failure')).not.toBeInTheDocument());
+    expect(reads(fake, '/api/notify/email-messages').length).toBeGreaterThan(before);
+  });
+
+  it('does not ask a source whose gate the caller lacks, and shows no error (kn-dev spec p8/23 R23)', async () => {
+    const fake = server([VERSIONS, MAIL], (request) =>
+      request.path === '/api/notify/email-messages' ? jsonResponse(400, { errors: [] }) : history(request),
+    );
+    renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, { server: fake });
+    await openActivity();
+    expect((await screen.findAllByTestId('activity-entry')).length).toBeGreaterThan(0);
+    expect(reads(fake, '/api/notify/email-messages')).toHaveLength(0);
+    expect(screen.queryByTestId('activity-failure')).not.toBeInTheDocument();
   });
 
   it('refetches when the record is saved (C12)', async () => {

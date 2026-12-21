@@ -3,6 +3,7 @@ import { type CollectionSchemaField, fieldValue, type JsonApiResource } from '@k
 import { Avatar, Button, Icon, PageHeader, useT } from '@kn/ui';
 import { type ReactNode, useContext, useState } from 'react';
 import { type RecordAction, useBlocks } from './context.tsx';
+import { ActionButtons, isDataAction } from './DataActions.tsx';
 import { FieldValue } from './FieldValue.tsx';
 import { displayValue, fieldLabel } from './fields.ts';
 import { referenceOf } from './hooks.ts';
@@ -202,21 +203,30 @@ export function RecordHeader({
  * status, key fields, meta and actions of the nearest detail's record. An action opens the host's
  * dialog with the record the page read (the record page's own context).
  */
-export function RecordHeaderNode({ model }: ViewComponentProps<RenderModelRecordHeader>): ReactNode {
+export function RecordHeaderNode({ model, dispatch }: ViewComponentProps<RenderModelRecordHeader>): ReactNode {
   const context = useContext(RecordContext);
   if (model === undefined || model.status !== 'ready') {
     return null;
   }
   const actions = model.actions ?? [];
-  const labels = Object.fromEntries(actions.map(({ key, label }) => [key, label]));
+  // A code-registered action (key and label) opens the host's dialog; a data-defined one
+  // (kn-dev spec p8/23) is drawn from the core's item and run by the core (R18, R21).
+  const hostActions = actions.filter((item) => !isDataAction(item));
+  const dataActions = actions.filter(isDataAction);
+  const labels = Object.fromEntries(hostActions.map(({ key, label }) => [key, label]));
   const headerActions =
     actions.length === 0 ? null : (
-      <HeaderActions
-        keys={actions.map(({ key }) => key)}
-        labels={labels}
-        collection={context?.collection ?? ''}
-        record={context?.record}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        {hostActions.length === 0 ? null : (
+          <HeaderActions
+            keys={hostActions.map(({ key }) => key)}
+            labels={labels}
+            collection={context?.collection ?? ''}
+            record={context?.record}
+          />
+        )}
+        {dataActions.length === 0 ? null : <ActionButtons items={dataActions} dispatch={dispatch} />}
+      </div>
     );
   const badge = model.badge ?? null;
   const highlights = model.highlights ?? [];

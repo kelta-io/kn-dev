@@ -813,13 +813,13 @@
                 "path": "/model/menu",
                 "value": [
                   {
+                    "key": "acme.approve",
+                    "label": "Approve"
+                  },
+                  {
                     "key": "delete",
                     "label": "Delete",
                     "tone": "danger"
-                  },
-                  {
-                    "key": "acme.approve",
-                    "label": "Approve"
                   }
                 ]
               },

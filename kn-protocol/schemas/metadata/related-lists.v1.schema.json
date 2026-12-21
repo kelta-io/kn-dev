@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json",
+  "title": "Related lists v1",
+  "description": "A collection's `relatedLists` (kn-dev spec p8/23 R1): the lists of child records its default record page draws, one tab each, in this order. Each item names a reference field (`LOOKUP` or `MASTER_DETAIL`, active) of another collection, or of this one, that targets this collection. Nothing is drawn that the parent does not list: a reverse reference is not a related list until it is opted in. `collection` and `field` (and each `columns` and `sortField` name, a field of the child) are references of the config graph (`onDelete: restrict`): the child field or collection cannot be deleted, `409 IN_USE`, while a list names it. A save is refused with the member's pointer when the field is unknown (`relatedListFieldUnknown`), does not reference this collection (`relatedListTargetMismatch`), is listed twice (`relatedListDuplicate`) or a column is unknown (`relatedListColumnUnknown`). At most 20 items; a system collection takes none from an API caller.",
+  "type": "array",
+  "maxItems": 20,
+  "items": {
+    "type": "object",
+    "required": [
+      "collection",
+      "field"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "collection": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "The child collection's name. A config graph edge to that collection.",
+        "x-kn-ref": {
+          "type": "collections",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict"
+        }
+      },
+      "field": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "The child's reference field that targets this collection. A config graph edge to that field of `collection`.",
+        "x-kn-ref": {
+          "type": "fields",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "within": {
+            "member": "collection"
+          }
+        }
+      },
+      "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "The tab's label; absent, the child collection's display name."
+      },
+      "columns": {
+        "type": "array",
+        "maxItems": 20,
+        "uniqueItems": true,
+        "description": "The child's fields the list shows, in order; absent, the child's own default columns.",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "x-kn-ref": {
+            "type": "fields",
+            "by": "key",
+            "scope": "tenant",
+            "onDelete": "restrict",
+            "within": {
+              "member": "collection"
+            }
+          }
+        }
+      },
+      "sortField": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "description": "The child's field the list sorts on; absent, the child's default order.",
+        "x-kn-ref": {
+          "type": "fields",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "within": {
+            "member": "collection"
+          }
+        }
+      },
+      "sortDirection": {
+        "enum": [
+          "asc",
+          "desc"
+        ],
+        "default": "asc",
+        "description": "The sort direction."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50,
+        "default": 5,
+        "description": "The rows the tab shows before `Show all`."
+      },
+      "edit": {
+        "type": "object",
+        "description": "The line grid's members (kn-dev spec p8/15): the list adds, edits and deletes rows in place with the parent prefilled. Served as written.",
+        "additionalProperties": true
+      }
+    }
+  },
+  "examples": [
+    [
+      {
+        "collection": "contacts",
+        "field": "account",
+        "columns": [
+          "name",
+          "email"
+        ],
+        "sortField": "name",
+        "limit": 10
+      }
+    ]
+  ]
+}

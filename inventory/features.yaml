@@ -3557,7 +3557,7 @@
   decisionSource: draft
   why: "Back in scope 2026-12-20: a record action is data (`ui-record-actions`), so the default page can offer the buttons that do the work. Earlier why kept in git history; Craig confirms in the slice spec review"
   target: { repo: kn-core, phase: 8 }
-  status: complete
+  status: partial
   owns:
     - "system-collection:quick-actions"
     - "table:quick_action"
@@ -3569,6 +3569,7 @@
   notes: |
     planned: slice p8/23 (specs/p8/23-record-page-work-surface.md); decision moved from `later` by the 2026-12-20 UI review
     Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; stays `later`: Decisions Q1a, Craig, 2026-11-02): slice p2/34: an `ActionButton` assigned to the `detail.actions` slot.
+    Slice p8/23 (specs/p8/23-record-page-work-surface.md): built as the `ui-record-actions` config type, kinds `route`, `update`, `flow`, `module`, `create-related`; `log-activity`, `send-email` and `run_script` stay later. The black-box files have not run on a stack.
 
 - id: core.modules.registry
   name: "Installed modules: list, enable, disable, health, uninstall"

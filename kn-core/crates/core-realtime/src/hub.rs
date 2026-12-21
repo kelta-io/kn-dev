@@ -91,6 +91,7 @@ pub fn manifest_input(collection: &str) -> bool {
             | "ui-themes"
             | "ui-messages"
             | "ui-slot-assignments"
+            | "ui-record-actions"
             | "ui-views"
             | "components"
             | "collections"
@@ -1645,6 +1646,7 @@ mod tests {
             "ui-setup-categories",
             "ui-menus",
             "ui-slot-assignments",
+            "ui-record-actions",
             "ui-views",
             "ui-messages",
             "components",

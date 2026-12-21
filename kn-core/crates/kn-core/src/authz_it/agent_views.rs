@@ -453,6 +453,27 @@ async fn delegated_related_lists_read_on_the_meet(pool: PgPoolOptions, connect: 
             .collect()
     };
     let orders = definitions_path(&f.h.b, Some(ORDERS));
+    // Kn-dev spec p8/23 R1: a reverse reference is a related list only once the parent names it.
+    let (status, body) = f.h.get(&orders, &f.h.b, f.h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(related(&body), Vec::<String>::new(), "{body}");
+    let id = body["data"]["relationships"]["collection"]["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, saved) =
+        f.h.call(
+            Method::PATCH,
+            &format!("/{}/api/collections/{id}", f.h.b.slug),
+            &f.h.b,
+            Some(f.h.b.admin),
+            Some(
+                json!({"data": {"type": "collections", "id": id, "attributes": {"relatedLists": [
+                {"collection": "lines", "field": "order"}, {"collection": "notes", "field": "order"}]}}}),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
     let (status, body) = f.h.get(&orders, &f.h.b, f.h.b.admin).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(related(&body), ["lines", "notes"], "{body}");

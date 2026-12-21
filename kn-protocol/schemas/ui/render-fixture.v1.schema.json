@@ -69,6 +69,11 @@
           }
         },
         "moduleRoutes": { "type": "array", "items": { "type": "object" } },
+        "recordActions": {
+          "type": "array",
+          "description": "The manifest's `recordActions` rows (`ui-record-actions`, kn-dev spec p8/23 R17) the core builds the header's and the More menu's actions from.",
+          "items": { "type": "object" }
+        },
         "routes": { "type": "array", "items": { "type": "object" } },
         "principal": {
           "type": "object",

@@ -35,6 +35,8 @@ profiles on write name: org-node-templates.name
 profiles on write name: profiles.assignableProfiles
 profiles on write name: profiles.isSystem
 profiles on write name: profiles.name
+profiles on write name: ui-record-actions.name
+profiles on write name: ui-record-actions.profile
 profiles on write name: ui-slot-assignments.name
 profiles on write name: ui-slot-assignments.profile
 profiles on AnyUpdate: profiles.assignableProfiles
@@ -55,6 +57,8 @@ profiles on Delete: profiles.isSystem
 profiles on Delete: profiles.name
 profiles on Delete: profiles.servicePrincipal
 profiles on Delete: setting-values.profileId
+profiles on Delete: ui-record-actions.name
+profiles on Delete: ui-record-actions.profile
 profiles on Delete: ui-slot-assignments.name
 profiles on Delete: ui-slot-assignments.profile
 profiles on Delete: users.profileId
@@ -67,6 +71,17 @@ collections on write displayFieldId: fields.collectionId
 collections on write displayFieldId: fields.encrypted
 collections on write displayFieldId: fields.fieldType
 collections on write icon: collections.icon
+collections on write keyFields: collections.name
+collections on write keyFields: collections.systemCollection
+collections on write keyFields: fields.active
+collections on write keyFields: fields.classification
+collections on write keyFields: fields.collectionId
+collections on write keyFields: fields.encrypted
+collections on write keyFields: fields.fieldType
+collections on write keyFields: fields.name
+collections on write keyFields: fields.referenceTarget
+collections on write keyFields: fields.relationshipType
+collections on write keyFields: fields.systemMaintained
 collections on write ledger: collections.ledger
 collections on write ledger: collections.name
 collections on write ledger: collections.systemCollection
@@ -80,6 +95,7 @@ collections on write ledger: seal-rules.collectionId
 collections on write name: approval-processes.collection
 collections on write name: approval-processes.name
 collections on write name: collections.name
+collections on write name: collections.relatedLists
 collections on write name: collections.systemCollection
 collections on write name: document-templates.collection
 collections on write name: document-templates.key
@@ -98,6 +114,9 @@ collections on write name: ui-hierarchies.levels
 collections on write name: ui-hierarchies.name
 collections on write name: ui-menus.items
 collections on write name: ui-menus.name
+collections on write name: ui-record-actions.collection
+collections on write name: ui-record-actions.config
+collections on write name: ui-record-actions.name
 collections on write name: ui-slot-assignments.collection
 collections on write name: ui-slot-assignments.name
 collections on write ownerField: fields.active
@@ -120,6 +139,17 @@ collections on write rangeKeys: fields.encrypted
 collections on write rangeKeys: fields.fieldType
 collections on write rangeKeys: fields.name
 collections on write rangeKeys: fields.required
+collections on write relatedLists: collections.name
+collections on write relatedLists: collections.systemCollection
+collections on write relatedLists: fields.active
+collections on write relatedLists: fields.classification
+collections on write relatedLists: fields.collectionId
+collections on write relatedLists: fields.encrypted
+collections on write relatedLists: fields.fieldType
+collections on write relatedLists: fields.name
+collections on write relatedLists: fields.referenceTarget
+collections on write relatedLists: fields.relationshipType
+collections on write relatedLists: fields.systemMaintained
 collections on write treeReads: collections.systemCollection
 collections on write treeReads: collections.treeReads
 collections on write treeReads: collections.treeScope
@@ -138,9 +168,11 @@ collections on write uniqueConstraints: fields.encrypted
 collections on write uniqueConstraints: fields.fieldType
 collections on write uniqueConstraints: fields.name
 collections on write uniqueConstraints: fields.required
+collections on AnyUpdate: collections.keyFields
 collections on AnyUpdate: collections.ledger
 collections on AnyUpdate: collections.name
 collections on AnyUpdate: collections.rangeKeys
+collections on AnyUpdate: collections.relatedLists
 collections on AnyUpdate: collections.systemCollection
 collections on AnyUpdate: collections.uniqueConstraints
 collections on AnyUpdate: fields.collectionId
@@ -151,9 +183,11 @@ collections on Delete: approval-processes.name
 collections on Delete: approval-processes.steps
 collections on Delete: approval-processes.submitterField
 collections on Delete: collections.displayFieldId
+collections on Delete: collections.keyFields
 collections on Delete: collections.ledger
 collections on Delete: collections.name
 collections on Delete: collections.rangeKeys
+collections on Delete: collections.relatedLists
 collections on Delete: collections.systemCollection
 collections on Delete: collections.uniqueConstraints
 collections on Delete: decision-tables.name
@@ -195,6 +229,9 @@ collections on Delete: ui-hierarchies.levels
 collections on Delete: ui-hierarchies.name
 collections on Delete: ui-menus.items
 collections on Delete: ui-menus.name
+collections on Delete: ui-record-actions.collection
+collections on Delete: ui-record-actions.config
+collections on Delete: ui-record-actions.name
 collections on Delete: ui-slot-assignments.collection
 collections on Delete: ui-slot-assignments.name
 collections on Delete: validation-rules.collectionId
@@ -203,9 +240,11 @@ fields on write collectionId: approval-processes.fieldUpdates
 fields on write collectionId: approval-processes.name
 fields on write collectionId: approval-processes.steps
 fields on write collectionId: approval-processes.submitterField
+fields on write collectionId: collections.keyFields
 fields on write collectionId: collections.ledger
 fields on write collectionId: collections.name
 fields on write collectionId: collections.rangeKeys
+fields on write collectionId: collections.relatedLists
 fields on write collectionId: collections.systemCollection
 fields on write collectionId: collections.treeReads
 fields on write collectionId: collections.treeScope
@@ -231,6 +270,8 @@ fields on write collectionId: metrics.timeField
 fields on write collectionId: reach-relations.name
 fields on write collectionId: reach-relations.subjectField
 fields on write collectionId: reach-relations.userField
+fields on write collectionId: ui-record-actions.config
+fields on write collectionId: ui-record-actions.name
 fields on write display: fields.display
 fields on write fieldType: field-types.active
 fields on write fieldType: field-types.computed
@@ -258,9 +299,11 @@ fields on write name: approval-processes.fieldUpdates
 fields on write name: approval-processes.name
 fields on write name: approval-processes.steps
 fields on write name: approval-processes.submitterField
+fields on write name: collections.keyFields
 fields on write name: collections.ledger
 fields on write name: collections.name
 fields on write name: collections.rangeKeys
+fields on write name: collections.relatedLists
 fields on write name: collections.uniqueConstraints
 fields on write name: fields.collectionId
 fields on write name: fields.inverseName
@@ -285,6 +328,8 @@ fields on write name: metrics.timeField
 fields on write name: reach-relations.name
 fields on write name: reach-relations.subjectField
 fields on write name: reach-relations.userField
+fields on write name: ui-record-actions.config
+fields on write name: ui-record-actions.name
 fields on write picklist: collections.name
 fields on write picklist: fields.collectionId
 fields on write picklist: fields.name
@@ -400,11 +445,13 @@ fields on Delete: approval-processes.name
 fields on Delete: approval-processes.steps
 fields on Delete: approval-processes.submitterField
 fields on Delete: collections.displayFieldId
+fields on Delete: collections.keyFields
 fields on Delete: collections.ledger
 fields on Delete: collections.name
 fields on Delete: collections.ownerField
 fields on Delete: collections.ownerScope
 fields on Delete: collections.rangeKeys
+fields on Delete: collections.relatedLists
 fields on Delete: collections.systemCollection
 fields on Delete: collections.uniqueConstraints
 fields on Delete: decision-tables.name
@@ -436,6 +483,8 @@ fields on Delete: profile-field-permissions.fieldId
 fields on Delete: reach-relations.name
 fields on Delete: reach-relations.subjectField
 fields on Delete: reach-relations.userField
+fields on Delete: ui-record-actions.config
+fields on Delete: ui-record-actions.name
 field-types on write key: collections.name
 field-types on write key: field-types.key
 field-types on write key: fields.collectionId
@@ -867,6 +916,50 @@ ui-messages on AnyUpdate: ui-messages.text
 ui-messages on Delete: ui-messages.key
 ui-messages on Delete: ui-messages.locale
 ui-messages on Delete: ui-messages.messageSet
+ui-record-actions on write collection: collections.name
+ui-record-actions on write config: collections.name
+ui-record-actions on write config: fields.collectionId
+ui-record-actions on write config: fields.name
+ui-record-actions on write config: flows.name
+ui-record-actions on write icon: ui-record-actions.icon
+ui-record-actions on write name: ui-record-actions.name
+ui-record-actions on write profile: profiles.name
+ui-record-actions on AnyCreate: collections.name
+ui-record-actions on AnyCreate: collections.systemCollection
+ui-record-actions on AnyCreate: field-types.companions
+ui-record-actions on AnyCreate: field-types.computed
+ui-record-actions on AnyCreate: field-types.key
+ui-record-actions on AnyCreate: field-types.storageType
+ui-record-actions on AnyCreate: fields.active
+ui-record-actions on AnyCreate: fields.collectionId
+ui-record-actions on AnyCreate: fields.columnName
+ui-record-actions on AnyCreate: fields.fieldType
+ui-record-actions on AnyCreate: fields.formula
+ui-record-actions on AnyCreate: fields.name
+ui-record-actions on AnyCreate: fields.referenceTarget
+ui-record-actions on AnyCreate: fields.relationshipType
+ui-record-actions on AnyCreate: fields.systemMaintained
+ui-record-actions on AnyUpdate: collections.name
+ui-record-actions on AnyUpdate: collections.systemCollection
+ui-record-actions on AnyUpdate: field-types.companions
+ui-record-actions on AnyUpdate: field-types.computed
+ui-record-actions on AnyUpdate: field-types.key
+ui-record-actions on AnyUpdate: field-types.storageType
+ui-record-actions on AnyUpdate: fields.active
+ui-record-actions on AnyUpdate: fields.collectionId
+ui-record-actions on AnyUpdate: fields.columnName
+ui-record-actions on AnyUpdate: fields.fieldType
+ui-record-actions on AnyUpdate: fields.formula
+ui-record-actions on AnyUpdate: fields.name
+ui-record-actions on AnyUpdate: fields.referenceTarget
+ui-record-actions on AnyUpdate: fields.relationshipType
+ui-record-actions on AnyUpdate: fields.systemMaintained
+ui-record-actions on AnyUpdate: flows.name
+ui-record-actions on AnyUpdate: profiles.name
+ui-record-actions on AnyUpdate: ui-record-actions.collection
+ui-record-actions on AnyUpdate: ui-record-actions.config
+ui-record-actions on AnyUpdate: ui-record-actions.profile
+ui-record-actions on Delete: ui-record-actions.name
 ui-slot-assignments on write collection: collections.name
 ui-slot-assignments on write name: ui-slot-assignments.name
 ui-slot-assignments on write profile: profiles.name
@@ -1223,6 +1316,8 @@ flows on write definition: flow-tools.key
 flows on write name: flow-tools.flow
 flows on write name: flow-tools.key
 flows on write name: flows.name
+flows on write name: ui-record-actions.config
+flows on write name: ui-record-actions.name
 flows on write trigger: trigger-types.key
 flows on AnyCreate: collections.active
 flows on AnyCreate: collections.flowAccess
@@ -1315,6 +1410,8 @@ flows on Delete: flow-runs.status
 flows on Delete: flow-tools.flow
 flows on Delete: flow-tools.key
 flows on Delete: flows.name
+flows on Delete: ui-record-actions.config
+flows on Delete: ui-record-actions.name
 flow-runs on AnyCreate: event-types.inputSchema
 flow-runs on AnyCreate: event-types.name
 flow-runs on AnyCreate: flow-runs.actor

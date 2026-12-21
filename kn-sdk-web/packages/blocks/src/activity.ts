@@ -1,5 +1,6 @@
 import { fieldValue, type JsonApiResource } from '@kn/sdk';
 import { type Messages, messagePlaceholders, type Translate } from '@kn/ui';
+import gates from './activity-gates.json' with { type: 'json' };
 
 /** A row of `activity-sources` (spec p2/30 → Activity sources). */
 export interface ActivitySource {
@@ -88,6 +89,33 @@ export function sourceRequest(
     path: fill(source.path, encodeURIComponent) as `/api/${string}`,
     query: Object.entries(source.params).map(([name, value]) => [name, fill(value, (part) => part)] as const),
   };
+}
+
+/**
+ * The system permission a source's operation is gated by (kn-dev spec p8/23 R23), from the
+ * contract's `x-kn-agent` gates (`activity-gates.json`, generated from kn-protocol); `null` for an
+ * operation with no system gate, whose own answer (a `403`) is the caller's.
+ */
+export function sourceGate(source: ActivitySource): string | null {
+  const gate: string | undefined = (gates as Readonly<Record<string, string>>)[shape(source.path)];
+  return gate ?? null;
+}
+
+/** Whether a caller holding `held` may be asked for `source`: every other source is asked. */
+export function mayAsk(source: ActivitySource, held: Readonly<Record<string, boolean>>): boolean {
+  const gate = sourceGate(source);
+  return gate === null || held[gate] === true;
+}
+
+/** A path with every `{placeholder}` as `{}`, as `activity-gates.json` keys it. */
+function shape(path: string): string {
+  return path.replaceAll(/\{[^}]*\}/g, '{}');
+}
+
+/** A source's name as words, for "X could not be loaded": `email-messages` is "Email messages". */
+export function sourceLabel(name: string): string {
+  const words = name.replaceAll('-', ' ');
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 /** A row read from `/api/activity-sources`; a row of an unknown kind is left out. */

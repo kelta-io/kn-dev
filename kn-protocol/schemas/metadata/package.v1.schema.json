@@ -14990,7 +14990,7 @@
             "additionalProperties": false,
             "properties": {
               "actions": {
-                "description": "Record actions of the page drawn as buttons beside the title; the first is primary.",
+                "description": "Record actions drawn as buttons beside the title, by code key or by the name of a record action defined as data (a `ui-record-actions` row); the first is primary. Without any, the page's data-defined primary actions draw here.",
                 "items": {
                   "type": "string"
                 },
@@ -15070,7 +15070,7 @@
             ],
             "root": "record-header"
           },
-          "version": "1.2.0"
+          "version": "1.3.0"
         },
         {
           "a11y": {
@@ -58352,6 +58352,147 @@
         "read": true,
         "write": "direct"
       },
+      "description": "A button a collection's record page offers, as data (kn-dev spec p8/23): open a route, update fields, launch a flow, call a module action or create a related record, shown in the header or the More actions menu when the record and the caller allow it. A press runs through the normal record API, so validation, field security and the approval lock still decide. Members get the rows that apply to them through the manifest.",
+      "displayField": "label",
+      "displayName": "UI record actions",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key. A tenant's own rows start `tenant.`; a module's package apply may also create `<moduleId>.` names. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          }
+        },
+        {
+          "description": "The collection whose record page offers the action.",
+          "name": "collection",
+          "reference": {
+            "collection": "collections"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The one profile the action shows for; absent means every profile.",
+          "name": "profile",
+          "reference": {
+            "collection": "profiles"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The button's text, or an `app` message key.",
+          "name": "label",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 60,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "An icon name of the icon set.",
+          "icon": true,
+          "name": "icon",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        },
+        {
+          "description": "What a press does; `config` has the shape of its kind (`ui-record-action-config.v1`).",
+          "enum": [
+            "route",
+            "update",
+            "flow",
+            "module",
+            "create-related"
+          ],
+          "name": "kind",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The kind's settings: `route` {route, params}; `update` {set}; `flow` {flow}; `module` {action, parameters}; `create-related` {collection, field, values}. A value may be `{\"$record\": \"<field>\"}`, the page record's field.",
+          "name": "config",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-config.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "A BOOLEAN formula over the record's fields (spec p2/16); the action shows only while it is true. A formula that fails hides the action.",
+          "name": "visibleWhen",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2000
+          }
+        },
+        {
+          "description": "A confirmation before the press runs: {title?, message}. Absent: none (a `flow` asks with the flow's display name).",
+          "name": "confirm",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-confirm.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "default": "menu",
+          "description": "`primary`: a header button (at most 3 draw); `menu`: the More actions menu.",
+          "enum": [
+            "primary",
+            "menu"
+          ],
+          "name": "placement",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "default": 0,
+          "description": "The order within the page, then name.",
+          "name": "sortOrder",
+          "required": true,
+          "type": "INTEGER"
+        },
+        {
+          "default": true,
+          "description": "False keeps the row without applying it.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "idPrefix": "ura",
+      "immutableFields": [
+        "name"
+      ],
+      "moduleWrite": "user",
+      "name": "ui-record-actions",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "ui_record_action",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "agent": {
+        "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15).",
+        "read": true,
+        "write": "direct"
+      },
       "description": "Which view or component renders in a slot, per collection and profile (spec p2/34): a record page, a form, a tab, the rail, actions, the list toolbar, a form section, a shell header item or overlay. Members get only the rows that apply to them, through the manifest; this collection is the authors' surface.",
       "displayField": "name",
       "displayName": "UI slot assignments",
@@ -88131,6 +88272,31 @@
           "protected": true,
           "quota": {
             "collection": "ui-slot-assignments",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 200,
+          "description": "Record actions the tenant keeps (kn-dev spec p8/23 R11). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.ui-record-actions",
+          "label": "UI record actions",
+          "protected": true,
+          "quota": {
+            "collection": "ui-record-actions",
             "counter": "count"
           },
           "schema": {

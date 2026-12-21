@@ -95,27 +95,39 @@ pub async fn schema_of_defined(
         .map(|definition| definition.attributes))
 }
 
-/// One reverse reference of a collection (spec p2/34 R2).
+/// One related list the parent collection opted into (kn-dev spec p8/23 R1, R3).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RelatedList {
     /// The child collection.
     pub collection: String,
-    /// Its label.
+    /// Its label: the entry's `label`, else the child collection's display name.
     pub display_name: String,
     /// The child's reference field.
     pub field: String,
+    /// The entry's other members as stored (`label`, `columns`, `sortField`, `sortDirection`,
+    /// `limit`, `edit`), served as written.
+    pub options: Map<String, Value>,
 }
 
-/// Every active `LOOKUP` or `MASTER_DETAIL` field of a user collection that targets `name`, by
-/// collection, then field. A system-maintained field (the audit fields) is no related list. The
-/// caller's access is core-authz's to apply. Two reads: the referencing fields, then their
-/// collections at once (a collection many others look up must not cost a read per reference).
+/// The related lists of collection `name`: the entries of its `relatedLists`, in its order, whose
+/// child is an active user collection and whose field is an active reference field of it (a
+/// reverse reference the parent does not list is none, R3). The caller's access is core-authz's
+/// to apply. Two reads: the parent's row, then the child collections at once.
 pub async fn related_lists(
     tx: &mut Tx<'_, '_>,
     registry: &SystemCollectionRegistry,
     name: &str,
 ) -> Result<Vec<RelatedList>, WriteError> {
     let (collections, fields) = kernel(registry)?;
+    let parents = store::find_by(tx, collections, "name", &json!(name)).await?;
+    let stored: Vec<Value> = parents
+        .iter()
+        .find(|row| active(row))
+        .map(stored_lists)
+        .unwrap_or_default();
+    if stored.is_empty() {
+        return Ok(Vec::new());
+    }
     let rows = store::find_by(tx, fields, "referenceTarget", &json!(name)).await?;
     let ids: std::collections::BTreeSet<uuid::Uuid> = rows
         .iter()
@@ -129,7 +141,15 @@ pub async fn related_lists(
         .into_iter()
         .filter_map(|row| Some((row.get("id")?.as_str()?.to_owned(), row)))
         .collect();
-    Ok(related_of(rows.iter(), |id| children.get(id)))
+    Ok(related_of(&stored, rows.iter(), |id| children.get(id)))
+}
+
+/// The `relatedLists` entries a `collections` row stores.
+fn stored_lists(row: &Record) -> Vec<Value> {
+    row.get("relatedLists")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Whether field row `row` is a related list's reference: active, a relationship, not
@@ -139,14 +159,15 @@ fn references(row: &Record) -> bool {
     active(row) && !flag("systemMaintained") && row.get("relationshipType").is_some_and(|v| !v.is_null())
 }
 
-/// The related lists of the reference rows `rows` (each targets the one collection), the child
-/// of each found by its id with `child`; an inactive or system child is none. By collection,
-/// then field (spec p2/34 R2).
+/// The related lists of `stored` (the parent's `relatedLists`), each matched to one of the
+/// reference rows `rows` (each targets the parent), the child of each found by its id with
+/// `child`; an inactive or system child is none. In the parent's order (kn-dev spec p8/23 R3).
 fn related_of<'a>(
+    stored: &[Value],
     rows: impl Iterator<Item = &'a Record>,
     child: impl Fn(&str) -> Option<&'a Record>,
 ) -> Vec<RelatedList> {
-    let mut related: Vec<RelatedList> = rows
+    let candidates: Vec<RelatedList> = rows
         .filter(|row| references(row))
         .filter_map(|row| {
             let id = row.get("collectionId").and_then(Value::as_str)?;
@@ -159,11 +180,31 @@ fn related_of<'a>(
                     .unwrap_or_else(|| name_of(child))
                     .to_owned(),
                 field: row.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                options: Map::new(),
             })
         })
         .collect();
-    related.sort_by(|a, b| (&a.collection, &a.field).cmp(&(&b.collection, &b.field)));
-    related
+    stored
+        .iter()
+        .filter_map(|entry| {
+            let entry = entry.as_object()?;
+            let collection = entry.get("collection")?.as_str()?;
+            let field = entry.get("field")?.as_str()?;
+            let mut list = candidates
+                .iter()
+                .find(|c| c.collection == collection && c.field == field)?
+                .clone();
+            if let Some(label) = entry.get("label").and_then(Value::as_str) {
+                list.display_name = label.to_owned();
+            }
+            list.options = entry
+                .iter()
+                .filter(|(key, _)| !matches!(key.as_str(), "collection" | "field"))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            Some(list)
+        })
+        .collect()
 }
 
 async fn definition_where(
@@ -261,6 +302,10 @@ fn shows_rule(rule: &Value, hidden: &std::collections::BTreeSet<String>) -> bool
 pub fn project(attributes: &mut Value, view: &DefinitionView) {
     if let Some(Value::Array(rules)) = attributes.get_mut("validationRules") {
         rules.retain(|rule| !view.unreadable && shows_rule(rule, &view.hidden));
+    }
+    // Kn-dev spec p8/23 R9: the header shows only key fields the caller may read.
+    if let Some(Value::Array(keys)) = attributes.get_mut("keyFields") {
+        keys.retain(|key| key.as_str().is_some_and(|name| !view.hidden.contains(name)));
     }
     if let Some(Value::Array(fields)) = attributes.get_mut("fields") {
         let hidden = |field: &Value| {
@@ -602,6 +647,7 @@ fn related_by_target<'a>(
         .iter()
         .filter_map(|row| Some((row.get("id")?.as_str()?, row)))
         .collect();
+    let by_name: BTreeMap<&str, &Record> = rows.iter().map(|row| (name_of(row), row)).collect();
     let mut by_target: BTreeMap<String, Vec<&Record>> = BTreeMap::new();
     for row in references {
         if let Some(target) = row.get("referenceTarget").and_then(Value::as_str) {
@@ -611,7 +657,11 @@ fn related_by_target<'a>(
     by_target
         .into_iter()
         .map(|(target, rows)| {
-            let related = related_of(rows.into_iter(), |id| by_id.get(id).copied());
+            let stored = by_name
+                .get(target.as_str())
+                .map(|row| stored_lists(row))
+                .unwrap_or_default();
+            let related = related_of(&stored, rows.into_iter(), |id| by_id.get(id).copied());
             (target, related)
         })
         .collect()
@@ -945,6 +995,8 @@ fn build(
         "treeScope": tree.scope.as_str(),
         "treeReads": tree.served_reads(),
         "rangeKeys": range_keys_served(collection, system),
+        // Kn-dev spec p8/23 R8: as stored; core-authz keeps the names the caller may read.
+        "keyFields": collection.get("keyFields").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
         "fields": out,
         "schema": json_schema,
         "schemaHash": schema_hash,
@@ -1065,12 +1117,23 @@ mod tests {
         )
     }
 
-    /// Spec p2/34 R2: an active, non-system relationship field of an active user collection is one
-    /// related list of its target, by collection then field; nothing else is.
+    /// Kn-dev spec p8/23 R3: a related list is an entry of the parent's `relatedLists` that names an
+    /// active, non-system relationship field of an active user collection; nothing else is.
     #[test]
-    fn related_lists_follow_r2_from_rows_read_once() {
+    fn related_lists_are_the_parents_opted_in_entries_read_once() {
         let rows = vec![
-            record(json!({"id": "1", "name": "tickets", "displayName": "Tickets"})),
+            record(
+                json!({"id": "1", "name": "tickets", "displayName": "Tickets", "relatedLists": [
+                    {"collection": "replies", "field": "ticket", "label": "Answers", "columns": ["body"], "limit": 3},
+                    {"collection": "notes", "field": "ticket"},
+                    {"collection": "notes", "field": "missing"},
+                    {"collection": "old", "field": "ticket"},
+                    {"collection": "users", "field": "ticket"},
+                    {"collection": "replies", "field": "createdBy"},
+                    {"collection": "replies", "field": "label"},
+                    {"collection": "replies", "field": "draft"}
+                ]}),
+            ),
             record(json!({"id": "2", "name": "replies", "displayName": "Replies"})),
             record(json!({"id": "3", "name": "notes"})),
             record(json!({"id": "4", "name": "old", "active": false})),
@@ -1099,15 +1162,16 @@ mod tests {
             .iter()
             .map(|r| (r.collection.as_str(), r.display_name.as_str(), r.field.as_str()))
             .collect();
+        // The parent's order and labels; an unlisted reverse reference (`replies.parent`), an
+        // unknown, inactive or system-maintained field and an inactive or system child are none.
         assert_eq!(
             tickets,
-            [
-                ("notes", "notes", "ticket"),
-                ("replies", "Replies", "parent"),
-                ("replies", "Replies", "ticket")
-            ]
+            [("replies", "Answers", "ticket"), ("notes", "notes", "ticket")]
         );
-        assert_eq!(related["replies"].len(), 1);
+        assert_eq!(related["tickets"][0].options["limit"], 3);
+        assert_eq!(related["tickets"][0].options["columns"], json!(["body"]));
+        assert_eq!(related["tickets"][0].options["label"], "Answers");
+        assert!(related["replies"].is_empty());
         assert!(!related.contains_key("notes"));
     }
 

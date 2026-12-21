@@ -93,6 +93,7 @@ fn manifest(held: &[&str]) -> Value {
         &categories,
         &menus,
         &[],
+        &[],
         None,
         |name| held.contains(&name),
     )
@@ -290,6 +291,7 @@ fn served(items: Value) -> Value {
         &categories,
         &menus,
         &[],
+        &[],
         None,
         |_| true,
     )
@@ -485,6 +487,7 @@ fn a_served_slot_row_holds_neither_profile_nor_active() {
         &[],
         &menus,
         &rows,
+        &[],
         None,
         |_| false,
     )
@@ -523,7 +526,7 @@ fn the_theme_is_a_to_one_relationship_with_its_presentation_only() {
     }))
     .unwrap();
     let user = Uuid::parse_str(USER).unwrap();
-    let body = document("acme", user, &[], &[], &menus, &[], Some(&row), |_| false).unwrap();
+    let body = document("acme", user, &[], &[], &menus, &[], &[], Some(&row), |_| false).unwrap();
     assert_eq!(kn_jsonapi::check::document(&body), Vec::new());
     assert_eq!(
         body["data"]["relationships"]["theme"]["data"],
@@ -539,7 +542,7 @@ fn the_theme_is_a_to_one_relationship_with_its_presentation_only() {
     assert_eq!(names, expected);
     assert_eq!(attributes["defaultMode"], json!("dark"));
 
-    let none = document("acme", user, &[], &[], &menus, &[], None, |_| false).unwrap();
+    let none = document("acme", user, &[], &[], &menus, &[], &[], None, |_| false).unwrap();
     assert_eq!(none["data"]["relationships"]["theme"], json!({ "data": null }));
 }
 
@@ -772,6 +775,7 @@ fn manifest_has_no_module_ui_members() {
         &[],
         &[],
         &menus,
+        &[],
         &[],
         None,
         |_| false,
@@ -1043,4 +1047,86 @@ fn non_root_sees_only_node_admin_setup_routes() {
     let names = |rows: &[Row]| rows.iter().map(|r| text(r, "name").to_owned()).collect::<Vec<_>>();
     assert_eq!(names(&at_binding(rows.clone(), false)), ["core.org.people", "app.home"]);
     assert_eq!(names(&at_binding(rows.clone(), true)), names(&rows));
+}
+
+/// Kn-dev spec p8/23 R17: a caller's record actions are the active rows of a readable collection
+/// with no profile or the caller's, by `sortOrder`, then `name`, in an always-present relationship.
+#[test]
+fn record_actions_are_the_callers_rows_in_order() {
+    let row = |name: &str, collection: &str, profile: Option<&str>, active: bool, order: i64| {
+        let mut row = Map::new();
+        row.insert("id".into(), json!(Uuid::now_v7().to_string()));
+        row.insert("name".into(), json!(name));
+        row.insert("collection".into(), json!(collection));
+        row.insert("profile".into(), profile.map_or(Value::Null, |p| json!(p)));
+        row.insert("active".into(), json!(active));
+        row.insert("sortOrder".into(), json!(order));
+        row.insert("label".into(), json!(name));
+        row.insert("kind".into(), json!("update"));
+        row.insert("config".into(), json!({"set": {"status": "done"}}));
+        row.insert("placement".into(), json!("menu"));
+        row
+    };
+    let kept = record_actions_for(
+        vec![
+            row("tenant.b", "shifts", None, true, 1),
+            row("tenant.a", "shifts", None, true, 1),
+            row("tenant.first", "shifts", Some("staff"), true, 0),
+            row("tenant.other-profile", "shifts", Some("admin"), true, 0),
+            row("tenant.off", "shifts", None, false, 0),
+            row("tenant.unreadable", "secrets", None, true, 0),
+        ],
+        Some("staff"),
+        |name| name == "shifts",
+    );
+    let names: Vec<&str> = kept.iter().map(|r| r["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["tenant.first", "tenant.a", "tenant.b"]);
+    let menus = MenuRows {
+        shared: &[],
+        favorites: None,
+        collections: &[],
+        components: &[],
+        readable: &|_| false,
+    };
+    let body = document(
+        "acme",
+        Uuid::parse_str(USER).unwrap(),
+        &[],
+        &[],
+        &menus,
+        &[],
+        &kept,
+        None,
+        |_| false,
+    )
+    .unwrap();
+    assert_eq!(kn_jsonapi::check::document(&body), Vec::new());
+    assert_eq!(
+        body["data"]["relationships"]["recordActions"]["data"]
+            .as_array()
+            .map(Vec::len),
+        Some(3)
+    );
+    assert_eq!(
+        included_names(&body, "ui-record-actions"),
+        ["tenant.first", "tenant.a", "tenant.b"]
+    );
+    let none = document(
+        "acme",
+        Uuid::parse_str(USER).unwrap(),
+        &[],
+        &[],
+        &menus,
+        &[],
+        &[],
+        None,
+        |_| false,
+    )
+    .unwrap();
+    assert_eq!(none["data"]["relationships"]["recordActions"]["data"], json!([]));
+    // A change to a row changes the stamp (R17).
+    assert_ne!(
+        body["data"]["attributes"]["version"],
+        none["data"]["attributes"]["version"]
+    );
 }

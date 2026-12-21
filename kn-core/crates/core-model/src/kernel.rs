@@ -579,6 +579,22 @@ fn collections_collection() -> CollectionSpec {
                     "Whether an erasure may delete the collection's records; false anonymizes them instead. A ledger \
                      is always false.",
                 ),
+                // Kn-dev spec p8/23 R1, R8.
+                field("relatedLists", "JSON")
+                    .default_value(json!([]))
+                    .schema(crate::protocol::RELATED_LISTS_SCHEMA_ID)
+                    .describe(
+                        "The related lists of the collection's default record page, in order: each a reference field \
+                         of a child collection that targets this one, with its columns, sort and row limit. A reverse \
+                         reference is no related list until it is listed here.",
+                    ),
+                field("keyFields", "JSON")
+                    .default_value(json!([]))
+                    .schema(crate::protocol::KEY_FIELDS_SCHEMA_ID)
+                    .describe(
+                        "The fields the default record page's header shows after the title and the stage badge, in \
+                         order: at most 6 active fields of the collection that are not of a long type.",
+                    ),
                 field("ownerField", "STRING").max(100).access().describe(
                     "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
                      not owned.",

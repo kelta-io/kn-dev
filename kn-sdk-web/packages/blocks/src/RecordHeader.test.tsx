@@ -2,15 +2,18 @@
  * `kn.record-header` 1.2.0 outside a view (kn-dev spec ops/ui-ledger R22): the status badge beside
  * the title, the key fields strip, the header's actions, and the 1.1.0 props unchanged.
  */
+
+import type { RenderModelRecordHeader } from '@kn/protocol';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RecordAction } from './context.tsx';
 import { RecordDetail } from './RecordDetail.tsx';
-import { RecordHeader } from './RecordHeader.tsx';
+import { RecordHeader, RecordHeaderNode } from './RecordHeader.tsx';
 import { createFakeServer } from './testing/fakeServer.ts';
 import { DEAL_RECORDS, DEALS, FIELD_TYPES, id, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
 import { renderBlock } from './testing/render.tsx';
+import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 const TONED = {
   ...DEALS,
@@ -111,5 +114,73 @@ describe('RecordHeader 1.2.0', () => {
     expect(within(header).queryByTestId('record-header-action')).toBeNull();
     expect(within(header).getAllByRole('listitem').length).toBeGreaterThan(0);
     expect(TASKS.name).toBe('tasks');
+  });
+});
+
+/** `kn.record-header` 1.3.0 (kn-dev spec p8/23 R16, R18, R19, R21): the core's data-defined items. */
+describe('RecordHeader data-defined actions', () => {
+  function drawn(actions: NonNullable<Extract<RenderModelRecordHeader, { status: 'ready' }>['actions']>) {
+    const dispatch = vi.fn();
+    const model = { status: 'ready', title: 'Alpha', avatar: null, meta: [], actions } as RenderModelRecordHeader;
+    const props = {
+      testId: 'view-node-h',
+      nodeId: 'h',
+      props: {},
+      model,
+      slots: {},
+      slotIds: {},
+      on: {},
+      dispatch,
+      pending: false,
+    } satisfies ViewComponentProps<RenderModelRecordHeader>;
+    const view = renderBlock(<RecordHeaderNode {...props} />);
+    return { dispatch, ...view };
+  }
+
+  it('a press sends action {key}; the first is primary; a link is followed with its query', async () => {
+    const { dispatch, navigate } = drawn([
+      { key: 'publish', label: 'Publish', tone: 'primary', busy: false, icon: 'send' },
+      { key: 'cover', label: 'Mark covered', tone: 'neutral', busy: false },
+      {
+        key: 'add-shift',
+        label: 'Add shift',
+        tone: 'neutral',
+        busy: false,
+        link: { route: 'records.new', params: { collection: 'shifts' }, query: { values: '{"week":"w1"}' } },
+      },
+    ]);
+    const buttons = screen.getAllByTestId('record-header-action');
+    expect(buttons.map((button) => button.getAttribute('data-key'))).toEqual(['publish', 'cover', 'add-shift']);
+    expect(buttons[0]?.className).toContain('bg-primary');
+    expect(buttons[1]?.className).not.toContain('bg-primary');
+    await userEvent.click(buttons[0] as HTMLElement);
+    expect(dispatch).toHaveBeenCalledWith('action', { key: 'publish' });
+    await userEvent.click(buttons[2] as HTMLElement);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith(
+      'records.new',
+      { collection: 'shifts' },
+      { query: { values: '{"week":"w1"}' } },
+    );
+  });
+
+  it('a busy item is busy and a disabled one shows its reason; neither sends', async () => {
+    const { dispatch } = drawn([
+      { key: 'publish', label: 'Publish', tone: 'primary', busy: true },
+      {
+        key: 'cover',
+        label: 'Mark covered',
+        tone: 'neutral',
+        busy: false,
+        disabled: { reason: 'Locked while pending' },
+      },
+    ]);
+    const [busy, locked] = screen.getAllByTestId('record-header-action');
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(busy).toBeDisabled();
+    expect(locked).toBeDisabled();
+    expect(locked).toHaveAttribute('title', 'Locked while pending');
+    await userEvent.click(locked as HTMLElement);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });

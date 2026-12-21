@@ -1,0 +1,141 @@
+{
+  "name": "ui-record-actions",
+  "displayName": "UI record actions",
+  "description": "A button a collection's record page offers, as data (kn-dev spec p8/23): open a route, update fields, launch a flow, call a module action or create a related record, shown in the header or the More actions menu when the record and the caller allow it. A press runs through the normal record API, so validation, field security and the approval lock still decide. Members get the rows that apply to them through the manifest.",
+  "table": "ui_record_action",
+  "idPrefix": "ura",
+  "fieldGrants": false,
+  "moduleWrite": "user",
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "label",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      },
+      "description": "The natural key. A tenant's own rows start `tenant.`; a module's package apply may also create `<moduleId>.` names. Immutable."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "reference": {
+        "collection": "collections"
+      },
+      "description": "The collection whose record page offers the action."
+    },
+    {
+      "name": "profile",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "reference": {
+        "collection": "profiles"
+      },
+      "description": "The one profile the action shows for; absent means every profile."
+    },
+    {
+      "name": "label",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 60
+      },
+      "description": "The button's text, or an `app` message key."
+    },
+    {
+      "name": "icon",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 50
+      },
+      "icon": true,
+      "description": "An icon name of the icon set."
+    },
+    {
+      "name": "kind",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "route",
+        "update",
+        "flow",
+        "module",
+        "create-related"
+      ],
+      "description": "What a press does; `config` has the shape of its kind (`ui-record-action-config.v1`)."
+    },
+    {
+      "name": "config",
+      "type": "JSON",
+      "required": true,
+      "description": "The kind's settings: `route` {route, params}; `update` {set}; `flow` {flow}; `module` {action, parameters}; `create-related` {collection, field, values}. A value may be `{\"$record\": \"<field>\"}`, the page record's field.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-config.v1.schema.json"
+    },
+    {
+      "name": "visibleWhen",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 2000
+      },
+      "description": "A BOOLEAN formula over the record's fields (spec p2/16); the action shows only while it is true. A formula that fails hides the action."
+    },
+    {
+      "name": "confirm",
+      "type": "JSON",
+      "description": "A confirmation before the press runs: {title?, message}. Absent: none (a `flow` asks with the flow's display name).",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-confirm.v1.schema.json"
+    },
+    {
+      "name": "placement",
+      "type": "STRING",
+      "required": true,
+      "default": "menu",
+      "enum": [
+        "primary",
+        "menu"
+      ],
+      "description": "`primary`: a header button (at most 3 draw); `menu`: the More actions menu."
+    },
+    {
+      "name": "sortOrder",
+      "type": "INTEGER",
+      "required": true,
+      "default": 0,
+      "description": "The order within the page, then name."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "False keeps the row without applying it."
+    }
+  ]
+}

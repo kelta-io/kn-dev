@@ -56,6 +56,21 @@ pub(crate) async fn sized(h: &Harness) -> uuid::Uuid {
             .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
     }
+    // Kn-dev spec p8/23 R1: `c000` names the most related lists a collection may (20).
+    let root = h.collection_id(&h.a, &name(0)).await;
+    let lists: Vec<Value> = (1..=20)
+        .map(|i| json!({"collection": name(i), "field": "root"}))
+        .collect();
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("/{}/api/collections/{root}", h.a.slug),
+            &h.a,
+            Some(h.a.admin),
+            Some(json!({"data": {"type": "collections", "id": root, "attributes": {"relatedLists": lists}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     let profile = h.profile(&h.a, "Standard User").await.to_string();
     for i in 0..COLLECTIONS {
         let id = h.collection_id(&h.a, &name(i)).await;
@@ -150,5 +165,5 @@ async fn record_page_metadata_reads(pool: PgPoolOptions, connect: PgConnectOptio
         time(&h, &format!("{who} manifest"), &manifest, user, false).await;
     }
     let (_, body) = read(h.send(Method::GET, &one, &h.a, Some(standard), None).await).await;
-    assert!(body["data"]["attributes"]["relatedLists"].as_array().unwrap().len() >= COLLECTIONS - 1);
+    assert!(body["data"]["attributes"]["relatedLists"].as_array().unwrap().len() == 20);
 }

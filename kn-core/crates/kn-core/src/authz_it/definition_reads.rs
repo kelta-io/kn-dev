@@ -55,9 +55,23 @@ async fn tickets(h: &Harness) -> (Uuid, String) {
     let hidden = json!({"profileId": profile, "fieldId": secret, "visibility": "HIDDEN"});
     let (status, body) = h.post(&h.a, admin, "profile-field-permissions", hidden).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
+    opt_in(h, "tickets", &[("notes", "ticket"), ("replies", "ticket")]).await;
     let member = h.user(&h.a, MEMBER, PROFILE).await;
     settled(h, member, |body| !field_names(body).contains(&"secret".to_owned())).await;
     (member, profile)
+}
+
+/// Kn-dev spec p8/23 R1: the parent names its related lists (`(collection, field)`, in order).
+async fn opt_in(h: &Harness, parent: &str, lists: &[(&str, &str)]) {
+    let id = h.collection_id(&h.a, parent).await;
+    let lists: Vec<Value> = lists
+        .iter()
+        .map(|(collection, field)| json!({"collection": collection, "field": field}))
+        .collect();
+    let body = json!({"data": {"type": "collections", "id": id, "attributes": {"relatedLists": lists}}});
+    let path = format!("/{}/api/collections/{id}", h.a.slug);
+    let (status, body) = h.call(Method::PATCH, &path, &h.a, Some(h.a.admin), Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 async fn field_id(h: &Harness, collection: &str, field: &str) -> Uuid {
@@ -231,6 +245,12 @@ async fn the_definition_tag_follows_every_input(pool: PgPoolOptions, connect: Pg
         "canRead": true});
     let (status, body) = h.post(&h.a, h.a.admin, "profile-object-permissions", object).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
+    opt_in(
+        &h,
+        "tickets",
+        &[("notes", "ticket"), ("replies", "ticket"), ("comments", "ticket")],
+    )
+    .await;
     settled(&h, member, |body| related(body).contains(&"comments".to_owned())).await;
     last = changed(last, "a related list").await;
 

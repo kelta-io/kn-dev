@@ -76,6 +76,7 @@ fn phase1_types() {
             "ui-hierarchies",
             "ui-menus",
             "ui-messages",
+            "ui-record-actions",
             "ui-routes",
             "ui-setup-categories",
             "ui-slot-assignments",

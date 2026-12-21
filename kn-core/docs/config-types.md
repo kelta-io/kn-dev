@@ -311,6 +311,15 @@ name the fields the condition reads and `allowedFields`. A rule write bumps the 
 definition version, as a validation rule's does. The limit is
 `metadata.seal-rules.max-per-collection` (default 10).
 
+## Record actions (p8/23)
+
+`ui-record-actions` is a tenant config type keyed by `name` (`tenant.<key>`; `VIEW_SETUP` to read,
+`CUSTOMIZE_APPLICATION` to write; quota `quota.ui-record-actions`, default 200). One row is one
+button on a collection's record page; see `docs/ui-routes.md` → Record actions for the kinds, the
+save checks (`core_metadata::record_actions`) and the manifest's `recordActions`. Its edges: the
+`collection` and `profile`, a `flow` action's flow, a `create-related` child collection and the
+child's field. Config export, plan, apply and the git tree handle it as any config type.
+
 ## Decision tables (p10/05)
 
 `decision-tables` is a tenant config type keyed by `name` (`VIEW_SETUP` to read,

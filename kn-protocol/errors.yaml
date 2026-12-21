@@ -2649,6 +2649,27 @@ constraints:
   - code: rangeKeyFromRequired
     since: p2/48
     description: "A `rangeKeys` item whose `from` field is not `required: true`, pointer `/data/attributes/rangeKeys/<i>/from` (kn-dev spec p2/48 R4): a record with no start would have an unbounded period."
+  - code: relatedListFieldUnknown
+    since: p8/23
+    description: "A `relatedLists` item whose `collection` is not a user collection of the tenant or whose `field` is no field of it, pointer `/data/attributes/relatedLists/<i>/collection` or `/field` (kn-dev spec p8/23 R2)."
+  - code: relatedListTargetMismatch
+    since: p8/23
+    description: "A `relatedLists` item whose `field` is not an active reference field (`LOOKUP` or `MASTER_DETAIL`) that targets this collection, pointer `/data/attributes/relatedLists/<i>/field` (kn-dev spec p8/23 R2)."
+  - code: relatedListDuplicate
+    since: p8/23
+    description: "A `relatedLists` item that repeats an earlier item's `collection` and `field`, pointer `/data/attributes/relatedLists/<i>` (kn-dev spec p8/23 R2)."
+  - code: relatedListColumnUnknown
+    since: p8/23
+    description: "A `relatedLists` item whose `columns` entry or `sortField` is no active field of the child collection, pointer `/data/attributes/relatedLists/<i>/columns/<k>` or `/sortField` (kn-dev spec p8/23 R2)."
+  - code: keyFieldInvalid
+    since: p8/23
+    description: "A `keyFields` entry that is no active field of the collection, is of a long type (`TEXT`, `RICH_TEXT`, `JSON`, `ARRAY`, `ENTITLEMENTS`, `GEOLOCATION`), is protected, or repeats an earlier entry, pointer `/data/attributes/keyFields/<i>` (kn-dev spec p8/23 R8)."
+  - code: recordActionFieldUnknown
+    since: p8/23
+    description: "A `ui-record-actions` row whose `config` names a field of the record that the collection does not have (a `{\"$record\": <field>}` token, an `update` `set` key, a `create-related` `field` or `values` key), pointer into `/data/attributes/config` (kn-dev spec p8/23 R13)."
+  - code: recordActionWhenInvalid
+    since: p8/23
+    description: "A `ui-record-actions` row whose `visibleWhen` does not compile as a BOOLEAN formula against the collection's fields (kn-dev spec p8/23 R14), pointer `/data/attributes/visibleWhen`, with the formula diagnostics in `meta.diagnostics`."
   - code: moneyScale
     since: p10/03
     description: "A `MONEY` amount with a non-zero digit beyond its currency's exponent (`0.5` JPY, `1.234` USD), pointer `/data/attributes/<field>/amount` (kn-dev spec p10/03 R6). Trailing zeros are the exact value they are; nothing is ever rounded."
