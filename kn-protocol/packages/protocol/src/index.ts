@@ -693,7 +693,7 @@ export type ViewRenderDocumentEffectiveLimits = {
 /** Source: `schemas/ui/view-validation.v1.schema.json#/$defs/diagnostic`. */
 export type ViewDiagnostic = {
   severity: "error" | "warning";
-  code: "VIEW_ACTION_INVALID" | "VIEW_ACTION_UNRESOLVED" | "VIEW_ADAPTER_UNAVAILABLE" | "VIEW_BINDING_POSITION" | "VIEW_BINDING_UNKNOWN" | "VIEW_COMPONENT_PLACEMENT" | "VIEW_COMPONENT_UNKNOWN" | "VIEW_COMPONENT_VERSION" | "VIEW_CONTRACT_UNSUPPORTED" | "VIEW_CONTROL_DEPENDENCY" | "VIEW_EVENT_UNKNOWN" | "VIEW_FIELD_DUPLICATE" | "VIEW_FIELD_UNKNOWN" | "VIEW_FORM_REQUIRED_FIELD_MISSING" | "VIEW_FORMULA_INVALID" | "VIEW_INVALID" | "VIEW_LIMIT_EXCEEDED" | "VIEW_NODE_DUPLICATE" | "VIEW_PROP_INVALID" | "VIEW_PROP_REQUIRED" | "VIEW_PROP_UNKNOWN" | "VIEW_RENDERER_MISSING" | "VIEW_SETUP_CODE" | "VIEW_SLOT_INVALID" | "VIEW_SLOT_UNKNOWN" | "VIEW_SOURCE_CYCLE" | "VIEW_SOURCE_INVALID" | "VIEW_SOURCE_PATH_INVALID" | "VIEW_SOURCE_UNRESOLVED" | "VIEW_STATE_ASSIGNMENT" | "VIEW_STATE_DEFAULT" | "VIEW_STATE_SCHEMA" | "VIEW_STATE_UNRESOLVED" | "VIEW_VISIBILITY_SOURCE_MODE";
+  code: "PROTECTED_FIELD" | "VIEW_ACTION_INVALID" | "VIEW_ACTION_UNRESOLVED" | "VIEW_ADAPTER_UNAVAILABLE" | "VIEW_BINDING_POSITION" | "VIEW_BINDING_UNKNOWN" | "VIEW_COMPONENT_PLACEMENT" | "VIEW_COMPONENT_UNKNOWN" | "VIEW_COMPONENT_VERSION" | "VIEW_CONTRACT_UNSUPPORTED" | "VIEW_CONTROL_DEPENDENCY" | "VIEW_EVENT_UNKNOWN" | "VIEW_FIELD_DUPLICATE" | "VIEW_FIELD_UNKNOWN" | "VIEW_FORM_REQUIRED_FIELD_MISSING" | "VIEW_FORMULA_INVALID" | "VIEW_INVALID" | "VIEW_LIMIT_EXCEEDED" | "VIEW_NODE_DUPLICATE" | "VIEW_PROP_INVALID" | "VIEW_PROP_REQUIRED" | "VIEW_PROP_UNKNOWN" | "VIEW_RENDERER_MISSING" | "VIEW_SETUP_CODE" | "VIEW_SLOT_INVALID" | "VIEW_SLOT_UNKNOWN" | "VIEW_SOURCE_CYCLE" | "VIEW_SOURCE_INVALID" | "VIEW_SOURCE_PATH_INVALID" | "VIEW_SOURCE_UNRESOLVED" | "VIEW_STATE_ASSIGNMENT" | "VIEW_STATE_DEFAULT" | "VIEW_STATE_SCHEMA" | "VIEW_STATE_UNRESOLVED" | "VIEW_VISIBILITY_SOURCE_MODE" | "VIEW_WHEN_INVALID" | "VIEW_WHEN_REQUIRED_HIDDEN" | "VIEW_WHEN_SCOPE";
   /** A JSON pointer rooted at the definition. */
   pointer: string;
   message: string;
@@ -988,6 +988,8 @@ export type CollectionSchema = {
     sortDirection?: "asc" | "desc";
     /** The rows shown before `Show all`; the page uses 5 when absent. */
     limit?: number;
+    /** Kn-dev spec p8/24 R19: the BOOLEAN formula on this collection's record while which the list's tab shows, as stored. */
+    visibleWhen?: string;
     /** The line grid's members (kn-dev spec p8/15), as stored. */
     edit?: Record<string, unknown>;
   })[];
@@ -5513,6 +5515,7 @@ export type ViewDefinitionComponentNode = {
   /** The version authored against. Only a descriptor of the same major renders it, never silently a later one (Q3). */
   componentVersion: string;
   visible?: ViewDefinitionVisible;
+  visibleWhen?: ViewDefinitionWhen;
   /** Literal JSON, or a binding where the descriptor marks the prop `x-kn-bindable`. */
   props: Record<string, unknown>;
   slots: { [key: string]: ViewDefinitionNodeList };
@@ -5527,6 +5530,13 @@ export type ViewDefinitionTextNode = {
   /** Escaped text: no HTML mode. */
   value: (string | ViewDefinitionBinding);
 };
+
+/**
+ * Kn-dev spec p8/24: a BOOLEAN formula (p2/16) over the record of the nearest enclosing `kn.record-detail` or `kn.record-form`, and nothing else: its context is the fields of that block's literal `collection`, the record as read on a detail and the live values on a form. The node draws only while this and `visible` are true; an error hides it (`VIEW_VISIBILITY_FAILED`). Refused outside a record block or under a bound `collection` (`VIEW_WHEN_SCOPE`), unless it is a BOOLEAN formula reading no protected field (`VIEW_WHEN_INVALID`), and, on a form, above a required field with no default or `applicableWhen` (`VIEW_WHEN_REQUIRED_HIDDEN`). Presentation only.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/when`.
+ */
+export type ViewDefinitionWhen = string;
 
 /**
  * Presentation only. The subtree mounts only for strict boolean true.

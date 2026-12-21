@@ -1012,7 +1012,7 @@ struct RecordFormNode: View {
             if let save = model["saveLabel"]?.string {
                 Button { session.dispatch(node.id, "submit") } label: {
                     HStack {
-                        if model["saving"]?.bool == true { ProgressView().controlSize(.small) }
+                        if model["saving"]?.bool == true { ProgressView().controlSize(.small).accessibilityHidden(true) }
                         Text(save)
                     }
                 }

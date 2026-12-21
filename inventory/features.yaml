@@ -3332,10 +3332,13 @@
   docs:
     - ".claude/docs/specs/_archive/app-platform/1-conditional-visibility.md"
     - ".claude/docs/specs/_archive/unified-record/6-client-event-rules.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/api/tests/metadata/related-lists.spec.ts"
+    - "kn-dev:acceptance/api/tests/config/plan-checks.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/record-pages.spec.ts"
   notes: |
-    planned: slice p8/24 (specs/p8/24-conditional-record-blocks.md); decision moved from `later` by the 2026-12-20 UI review
-    The field-level job (show a field, require it and accept a value only when a condition on the record holds) is `core.metadata.conditional-fields`, slice p8/13, enforced on the server. Layout-level rules (a section or component by rule) stay `later`: they wait for p2/34 Q2's `$form` binding.
+    built: slice p8/24 (specs/p8/24-conditional-record-blocks.md; Q1-Q6 decided 2026-12-21): the optional view node member `visibleWhen` and `relatedLists[].visibleWhen`, evaluated by kn-ui-core; no `layout_rule` table and no `layout-rules` collection (a rule is view or collection metadata). Decision moved from `later` by the 2026-12-20 UI review.
+    The field-level job (show a field, require it and accept a value only when a condition on the record holds) is `core.metadata.conditional-fields`, slice p8/13, enforced on the server.
 
 - id: core.ui-meta.list-views
   name: "Saved list views (shared)"

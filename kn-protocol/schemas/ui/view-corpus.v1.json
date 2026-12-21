@@ -7179,6 +7179,403 @@
       ],
       "schemaValid": true,
       "onlyErrors": true
+    },
+    {
+      "name": "visible-when-on-a-record-section",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "More"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "visibleWhen": "status == 'open'"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "visible-when-outside-a-record-block",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "more",
+            "type": "kn.record-section",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {},
+            "visibleWhen": "true"
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_SCOPE",
+          "pointer": "/nodes/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "visible-when-on-the-record-block-itself",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {},
+            "visibleWhen": "true"
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_SCOPE",
+          "pointer": "/nodes/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "visible-when-under-a-bound-collection",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "More"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "visibleWhen": "true"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_SCOPE",
+          "pointer": "/nodes/0/slots/tabs/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "visible-when-on-a-text-node",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "text",
+            "id": "note",
+            "value": "Hi",
+            "visibleWhen": "true"
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_INVALID",
+          "pointer": "/nodes/0/visibleWhen"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "visible-when-empty",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "More"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "visibleWhen": ""
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_INVALID",
+          "pointer": "/nodes/0/slots/tabs/0/visibleWhen"
+        }
+      ],
+      "schemaValid": false
+    },
+    {
+      "name": "visible-when-not-boolean",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "More"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "visibleWhen": "amount + 1"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_INVALID",
+          "pointer": "/nodes/0/slots/tabs/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true,
+      "serverOnly": true
+    },
+    {
+      "name": "visible-when-unknown-field",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "tabs": [
+                {
+                  "kind": "component",
+                  "id": "more",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "More"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "status",
+                        "type": "kn.record-field",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "field": "status"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {},
+                  "visibleWhen": "missing == 'x'"
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_WHEN_INVALID",
+          "pointer": "/nodes/0/slots/tabs/0/visibleWhen"
+        }
+      ],
+      "schemaValid": true,
+      "serverOnly": true
     }
   ]
 }

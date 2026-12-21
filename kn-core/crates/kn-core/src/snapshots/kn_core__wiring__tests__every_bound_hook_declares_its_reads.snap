@@ -76,8 +76,10 @@ collections on write keyFields: collections.systemCollection
 collections on write keyFields: fields.active
 collections on write keyFields: fields.classification
 collections on write keyFields: fields.collectionId
+collections on write keyFields: fields.columnName
 collections on write keyFields: fields.encrypted
 collections on write keyFields: fields.fieldType
+collections on write keyFields: fields.formula
 collections on write keyFields: fields.name
 collections on write keyFields: fields.referenceTarget
 collections on write keyFields: fields.relationshipType
@@ -144,8 +146,10 @@ collections on write relatedLists: collections.systemCollection
 collections on write relatedLists: fields.active
 collections on write relatedLists: fields.classification
 collections on write relatedLists: fields.collectionId
+collections on write relatedLists: fields.columnName
 collections on write relatedLists: fields.encrypted
 collections on write relatedLists: fields.fieldType
+collections on write relatedLists: fields.formula
 collections on write relatedLists: fields.name
 collections on write relatedLists: fields.referenceTarget
 collections on write relatedLists: fields.relationshipType

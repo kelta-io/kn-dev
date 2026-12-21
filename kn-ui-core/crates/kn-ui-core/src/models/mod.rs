@@ -28,6 +28,7 @@ pub(crate) mod record_input;
 pub(crate) mod record_list;
 pub(crate) mod record_list_views;
 pub(crate) mod record_page;
+pub(crate) mod record_when;
 pub(crate) mod record_write;
 pub(crate) mod row_actions;
 pub(crate) mod signature;

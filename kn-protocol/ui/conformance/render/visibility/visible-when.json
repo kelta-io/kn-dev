@@ -1,0 +1,1420 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-detail",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "id"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "body"
+        },
+        {
+          "multiple": true,
+          "name": "header"
+        },
+        {
+          "multiple": true,
+          "name": "rail"
+        },
+        {
+          "multiple": true,
+          "name": "tabs"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.4.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "avatarField": {
+            "type": "string"
+          },
+          "metaFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "titleFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-section",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collapsed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "columns": {
+            "default": 2,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.1"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-field",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "help": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "span": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.related-list",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "field": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sortDirection": {
+            "default": "asc",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "sortField": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection",
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "Kn-dev spec p8/24 R5, R9, R10: visible and visibleWhen are ANDed, a node waits hidden for the record, and a formula that fails to evaluate is a hidden VIEW_VISIBILITY_FAILED node.",
+  "manifest": {
+    "messages": {
+      "blocks.conflict.description": "Someone saved this record after you opened it.",
+      "blocks.conflict.keep": "Keep editing",
+      "blocks.conflict.reload": "Reload",
+      "blocks.conflict.title": "Changed elsewhere",
+      "blocks.delete.confirm": "Delete",
+      "blocks.delete.description": "This cannot be undone.",
+      "blocks.delete.done": "Deleted.",
+      "blocks.delete.title": "Delete this record?",
+      "blocks.detail.delete": "Delete",
+      "blocks.detail.details": "Details",
+      "blocks.detail.edit": "Edit",
+      "blocks.detail.editField": "Edit {field}",
+      "blocks.detail.loading": "Loading record",
+      "blocks.detail.moreActions": "More actions",
+      "blocks.detail.rail": "Record context",
+      "blocks.record.unknownField": "This field does not exist.",
+      "blocks.related.all": "All {collection}",
+      "blocks.related.empty": "None yet.",
+      "blocks.section.collapse": "Collapse {section}",
+      "blocks.section.expand": "Expand {section}"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canDelete": true,
+            "canEdit": true,
+            "canRead": true
+          },
+          "tasks": {
+            "canRead": true
+          },
+          "users": {
+            "canRead": true
+          }
+        }
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "items.edit",
+        "path": "/items/:id/edit",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-form"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.detail",
+        "path": "/r/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.list",
+        "path": "/r/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-list"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "items",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/items",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "detail",
+                        "key": "kn.record-detail",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "Loading record",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "items",
+                          "id": "r1",
+                          "routes": {
+                            "edit": "items.edit",
+                            "list": "records.list"
+                          }
+                        },
+                        "slots": {
+                          "body": []
+                        },
+                        "status": "ready",
+                        "testId": "view-node-detail",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "detail",
+                      "kind": "component",
+                      "props": {
+                        "collection": "items",
+                        "id": "r1",
+                        "routes": {
+                          "edit": "items.edit",
+                          "list": "records.list"
+                        }
+                      },
+                      "slots": {
+                        "body": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "holds",
+                            "kind": "component",
+                            "props": {
+                              "title": "holds"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-holds",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "name"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-field"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section",
+                            "visibleWhen": "true"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "both",
+                            "kind": "component",
+                            "props": {
+                              "title": "both"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-both",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "name"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-field"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section",
+                            "visible": false,
+                            "visibleWhen": "true"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "never",
+                            "kind": "component",
+                            "props": {
+                              "title": "never"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-never",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "name"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-field"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section",
+                            "visible": true,
+                            "visibleWhen": "false"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "broken",
+                            "kind": "component",
+                            "props": {
+                              "title": "broken"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-broken",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "name"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-field"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section",
+                            "visibleWhen": "1 / (amount - amount) > 0"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "text",
+                            "kind": "component",
+                            "props": {
+                              "title": "text"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-text",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "name"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-field"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section",
+                            "visibleWhen": "code"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-detail"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "datetime",
+                  "renderer": "datetime",
+                  "storageType": "datetime"
+                },
+                "id": "datetime",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "number",
+                  "renderer": "number",
+                  "storageType": "decimal"
+                },
+                "id": "number",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "reference",
+                  "renderer": "reference",
+                  "storageType": "uuid"
+                },
+                "id": "reference",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "string",
+                  "renderer": "text",
+                  "storageType": "text"
+                },
+                "id": "string",
+                "type": "field-types"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the field types answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/r1",
+            "query": [
+              [
+                "include",
+                "owner"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "detail",
+                  "key": "kn.record-detail",
+                  "kind": "component",
+                  "model": {
+                    "loadingText": "Loading record",
+                    "status": "loading"
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "edit": "items.edit",
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "body": []
+                  },
+                  "status": "ready",
+                  "testId": "view-node-detail",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Items",
+                "fields": [
+                  {
+                    "name": "name",
+                    "type": "string"
+                  },
+                  {
+                    "name": "code",
+                    "type": "string"
+                  },
+                  {
+                    "name": "amount",
+                    "type": "number"
+                  },
+                  {
+                    "name": "owner",
+                    "reference": {
+                      "target": "users"
+                    },
+                    "type": "reference"
+                  },
+                  {
+                    "name": "createdAt",
+                    "readOnly": true,
+                    "type": "datetime"
+                  }
+                ],
+                "name": "items",
+                "readOnly": false,
+                "relatedLists": [
+                  {
+                    "collection": "tasks",
+                    "field": "item"
+                  }
+                ]
+              },
+              "id": "items",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the definition answers: no node with a condition draws yet"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/users",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/actions",
+                "value": []
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/collection",
+                "value": "items"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/edit",
+                "value": {
+                  "label": "Edit",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r1"
+                    },
+                    "route": "items.edit"
+                  }
+                }
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/etag",
+                "value": "W/\"1\""
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": null
+              },
+              {
+                "id": "detail",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/menu",
+                "value": [
+                  {
+                    "key": "delete",
+                    "label": "Delete",
+                    "tone": "danger"
+                  }
+                ]
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/menuLabel",
+                "value": "More actions"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/rail",
+                "value": false
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/railLabel",
+                "value": "Record context"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/record",
+                "value": {
+                  "attributes": {
+                    "amount": 1234.5,
+                    "code": "A-1",
+                    "createdAt": "2026-11-01T09:30:00Z",
+                    "name": "Alpha"
+                  },
+                  "id": "r1",
+                  "relationships": {
+                    "owner": {
+                      "data": {
+                        "id": "u7",
+                        "type": "users"
+                      }
+                    }
+                  },
+                  "type": "items"
+                }
+              },
+              {
+                "id": "detail",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/systemCollection",
+                "value": false
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Alpha"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/trackHistory",
+                "value": false
+              },
+              {
+                "index": 0,
+                "node": {
+                  "a11y": {
+                    "label": "holds",
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "holds",
+                  "key": "kn.record-section",
+                  "kind": "component",
+                  "model": {
+                    "collapsed": false,
+                    "columns": 2,
+                    "shows": true,
+                    "title": "holds",
+                    "toggleLabel": "Collapse holds"
+                  },
+                  "props": {
+                    "title": "holds"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "f-holds",
+                        "key": "kn.record-field",
+                        "kind": "component",
+                        "model": {
+                          "editLabel": "Edit name",
+                          "editable": true,
+                          "field": "name",
+                          "help": null,
+                          "label": "name",
+                          "span": 1,
+                          "status": "ready",
+                          "value": {
+                            "text": "Alpha"
+                          }
+                        },
+                        "props": {
+                          "field": "name"
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-f-holds",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-holds",
+                  "version": "1.0.0"
+                },
+                "op": "insert",
+                "parent": "detail",
+                "slot": "body"
+              },
+              {
+                "index": 1,
+                "node": {
+                  "a11y": {
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "error": {
+                    "code": "VIEW_VISIBILITY_FAILED",
+                    "retryable": false
+                  },
+                  "events": [],
+                  "id": "broken",
+                  "key": "kn.record-section",
+                  "kind": "component",
+                  "props": {},
+                  "slots": {},
+                  "status": "error",
+                  "testId": "view-node-broken",
+                  "version": "1.0.0"
+                },
+                "op": "insert",
+                "parent": "detail",
+                "slot": "body"
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "none",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "detail",
+                  "key": "kn.record-detail",
+                  "kind": "component",
+                  "model": {
+                    "actions": [],
+                    "collection": "items",
+                    "edit": {
+                      "label": "Edit",
+                      "link": {
+                        "params": {
+                          "collection": "items",
+                          "id": "r1"
+                        },
+                        "route": "items.edit"
+                      }
+                    },
+                    "etag": "W/\"1\"",
+                    "favorite": null,
+                    "menu": [
+                      {
+                        "key": "delete",
+                        "label": "Delete",
+                        "tone": "danger"
+                      }
+                    ],
+                    "menuLabel": "More actions",
+                    "rail": false,
+                    "railLabel": "Record context",
+                    "record": {
+                      "attributes": {
+                        "amount": 1234.5,
+                        "code": "A-1",
+                        "createdAt": "2026-11-01T09:30:00Z",
+                        "name": "Alpha"
+                      },
+                      "id": "r1",
+                      "relationships": {
+                        "owner": {
+                          "data": {
+                            "id": "u7",
+                            "type": "users"
+                          }
+                        }
+                      },
+                      "type": "items"
+                    },
+                    "status": "ready",
+                    "systemCollection": false,
+                    "title": "Alpha",
+                    "trackHistory": false
+                  },
+                  "props": {
+                    "collection": "items",
+                    "id": "r1",
+                    "routes": {
+                      "edit": "items.edit",
+                      "list": "records.list"
+                    }
+                  },
+                  "slots": {
+                    "body": [
+                      {
+                        "a11y": {
+                          "label": "holds",
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "holds",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "model": {
+                          "collapsed": false,
+                          "columns": 2,
+                          "shows": true,
+                          "title": "holds",
+                          "toggleLabel": "Collapse holds"
+                        },
+                        "props": {
+                          "title": "holds"
+                        },
+                        "slots": {
+                          "children": [
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "f-holds",
+                              "key": "kn.record-field",
+                              "kind": "component",
+                              "model": {
+                                "editLabel": "Edit name",
+                                "editable": true,
+                                "field": "name",
+                                "help": null,
+                                "label": "name",
+                                "span": 1,
+                                "status": "ready",
+                                "value": {
+                                  "text": "Alpha"
+                                }
+                              },
+                              "props": {
+                                "field": "name"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-f-holds",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-holds",
+                        "version": "1.0.0"
+                      },
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "error": {
+                          "code": "VIEW_VISIBILITY_FAILED",
+                          "retryable": false
+                        },
+                        "events": [],
+                        "id": "broken",
+                        "key": "kn.record-section",
+                        "kind": "component",
+                        "props": {},
+                        "slots": {},
+                        "status": "error",
+                        "testId": "view-node-broken",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-node-detail",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": 1234.5,
+                "code": "A-1",
+                "createdAt": "2026-11-01T09:30:00Z",
+                "name": "Alpha"
+              },
+              "id": "r1",
+              "relationships": {
+                "owner": {
+                  "data": {
+                    "id": "u7",
+                    "type": "users"
+                  }
+                }
+              },
+              "type": "items"
+            },
+            "included": [
+              {
+                "attributes": {
+                  "name": "Uma"
+                },
+                "id": "u7",
+                "type": "users"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "the record answers: only holds draws; broken is a hidden error node"
+    }
+  ]
+}

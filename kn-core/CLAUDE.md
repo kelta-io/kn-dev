@@ -689,6 +689,12 @@ A record page is a view of `kn.record-detail` or `kn.record-form`; `ui-slot-assi
 `core_api::ui_manifest` resolves them for the caller (`docs/ui-routes.md`). A write of the type takes
 the tenant fence, like `ui-views`.
 
+A node's `visibleWhen` (kn-dev spec p8/24) is checked there too: it compiles against the record
+block's collection (`CollectionField.value_type`, `protected`), and a form may not hide a
+required field. `relatedLists[].visibleWhen` is checked at the collection save
+(`core_metadata::related_lists::when_problems`, the same compile as p8/23's action condition).
+`kn-mcp`'s `ViewCatalog` fills the same field facts from the served JSON Schema.
+
 ## Routes (spec p2/33)
 
 `ui-routes` rows are writable through the record API and take the tenant fence. `core_authz::routes`

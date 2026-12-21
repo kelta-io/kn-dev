@@ -259,6 +259,12 @@ expression: to_canonical_pretty(schema)
                 "member": "collection"
               }
             }
+          },
+          "visibleWhen": {
+            "description": "Kn-dev spec p8/24 R19: a BOOLEAN formula over this (the parent) collection's record; the generated page shows the list's tab only while it is true. It reads no protected field (`relatedListWhenInvalid`).",
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": [

@@ -96,6 +96,12 @@
         "default": 5,
         "description": "The rows the tab shows before `Show all`."
       },
+      "visibleWhen": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2000,
+        "description": "Kn-dev spec p8/24 R19: a BOOLEAN formula over this (the parent) collection's record; the generated page shows the list's tab only while it is true. It reads no protected field (`relatedListWhenInvalid`)."
+      },
       "edit": {
         "type": "object",
         "description": "The line grid's members (kn-dev spec p8/15): the list adds, edits and deletes rows in place with the parent prefilled. Served as written.",

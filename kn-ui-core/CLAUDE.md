@@ -106,6 +106,15 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `view.invalidated` `refresh` or `resync`; `access` and `view.denied` unmount. A root
   `VIEW_UNAVAILABLE` (not a local target's, but a record page's) is `retryable`: `$retry` on `$root`
   opens the view again.
+- **Conditional record blocks** (kn-dev spec p8/24, `models/record_when.rs`). A component
+  node's `visibleWhen` is a BOOLEAN formula over the record of its nearest `kn.record-detail`
+  or `kn.record-form`, the live values on a form. `Controller::visibility` ANDs it with
+  `visible`, so one decision covers drawing, source starts, tabs and wizards. It fails closed:
+  no record, a field the caller may not read, a non-`true` result are hidden; an error is a
+  hidden error node `VIEW_VISIBILITY_FAILED`. `record_when::holds` is shared with p8/23's action
+  `visibleWhen`. A default page's `relatedLists[].visibleWhen` is copied to the tab section (or
+  asked by `list_holds` when the detail has no body). On a form a hidden control keeps its value,
+  is still sent (a cleared one as `null`) and takes no client check.
 - **Host-run effects.** `recordAction {session, node, key, record}` is `kn.record-detail`'s
   `action {key}` of a record action its model lists: the host runs its own dialog with the
   record as read; it has no answer (a write reaches the page through realtime). In a preview it

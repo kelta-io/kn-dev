@@ -250,12 +250,17 @@ pub(crate) fn default_record_view(
                 "kn.related-list",
                 Value::Object(props),
             );
-            nodes.node(
+            let mut section = nodes.node(
                 &format!("related-{index}"),
                 "kn.record-section",
                 json!({"title": label(entry), "columns": 1, "count": count(index)}),
                 slot("children", vec![list]),
-            )
+            );
+            // P8/24 R19: the entry's condition is the tab's.
+            if let Some(when) = str_of(entry, "visibleWhen") {
+                section["visibleWhen"] = Value::from(when);
+            }
+            section
         })
         .collect();
 
@@ -522,6 +527,18 @@ mod tests {
             .map(|field| &field["props"]["field"])
             .collect();
         assert_eq!(info, ["createdAt", "createdBy", "updatedAt", "updatedBy"]);
+    }
+
+    /// Kn-dev spec p8/24 R19, R21: an entry's `visibleWhen` is its tab section's, and no other's.
+    #[test]
+    fn related_tab_copies_visible_when() {
+        let mut schema = staged();
+        schema["relatedLists"][0]["visibleWhen"] = json!("name <> ''");
+        let definition = default_record_view(&schema, Body::Fields, &catalog()).expect("built");
+        let tabs = &definition["nodes"][0]["slots"]["tabs"];
+        assert_eq!(tabs[0]["visibleWhen"], "name <> ''");
+        assert!(tabs[1].get("visibleWhen").is_none());
+        assert!(tabs[0]["slots"]["children"][0].get("visibleWhen").is_none());
     }
 
     /// Kn-dev spec p8/23 R4, R5: a collection that opted into no related list has no tabs and no

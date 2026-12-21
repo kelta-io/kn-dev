@@ -144,6 +144,8 @@ Only descriptor props marked `x-kn-bindable` accept bindings; literal-only props
 Binding's resolved value must validate against the original prop schema at runtime. Defaults
 apply only to absent props, never override explicit null; wrong type produces node-local error.
 Visibility is a separate boolean-or-binding node member, not injected into each props schema.
+Its sibling `visibleWhen` (kn-dev spec [p8/24](../p8/24-conditional-record-blocks.md)) is a
+formula over the enclosing record block's record, not a binding; both must hold.
 State is typed serializable page-local data as specified below; no tokens/user/grant mutation. Formula context
 and allowed functions must be explicitly added to the shared16 protocol/compiler, with same
 AST/type/runtime/budget rules in Core validation and WASM. Recommended context: explicit named

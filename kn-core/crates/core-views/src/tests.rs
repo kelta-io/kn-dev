@@ -78,6 +78,7 @@ fn fixture(corpus: &Value) -> Fixture {
     };
     let numeric = |name: &str| CollectionField {
         numeric: true,
+        value_type: Some(ValueType::Number),
         ..ordered(name)
     };
     let reference = |name: &str, target: &str| CollectionField {
@@ -2203,4 +2204,37 @@ fn label_path_needs_include() {
         found(&bound),
         [("VIEW_BINDING_UNKNOWN", "/nodes/0/value/path/2".to_owned())]
     );
+}
+
+/// Kn-dev spec p8/24 R1, R3: where a `visibleWhen` may stand, and that only a component node has
+/// one.
+#[test]
+fn visible_when_scope_and_text_node() {
+    let catalog = record_fixture();
+    let found = |definition: &Value| -> Vec<(&'static str, String)> {
+        record_codes(definition, true)
+            .into_iter()
+            .map(|(code, pointer, _)| (code, pointer))
+            .collect()
+    };
+    let section = json!({"kind": "component", "id": "s", "type": "kn.record-section",
+        "componentVersion": "1.0.0", "props": {}, "slots": {}, "events": {}, "visibleWhen": "true"});
+    assert_eq!(
+        found(&page(section.clone())),
+        [("VIEW_WHEN_SCOPE", "/nodes/0/visibleWhen".to_owned())]
+    );
+    let text = page(json!({"kind": "text", "id": "t", "value": "x", "visibleWhen": "true"}));
+    let report = run(&text, &catalog, true, Area::App, Limits::default());
+    assert_eq!(codes(&report), ["VIEW_INVALID"]);
+    assert_eq!(report.diagnostics[0].pointer, "/nodes/0/visibleWhen");
+}
+
+/// R23: a core that does not know a node member refuses the view.
+#[test]
+fn unknown_node_member_is_refused() {
+    let definition = page(json!({"kind": "component", "id": "s", "type": "kn.record-section",
+        "componentVersion": "1.0.0", "props": {}, "slots": {}, "events": {}, "shownWhen": "true"}));
+    let report = run(&definition, &record_fixture(), true, Area::App, Limits::default());
+    assert_eq!(codes(&report), ["VIEW_INVALID"]);
+    assert_eq!(report.diagnostics[0].pointer, "/nodes/0/shownWhen");
 }

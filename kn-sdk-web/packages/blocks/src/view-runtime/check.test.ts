@@ -235,3 +235,47 @@ describe('a value format prop (kn-dev spec p8/14 R16)', () => {
     expect(problems(stat({ kind: 'date', dateForm: 'time' }))).toEqual(at('/nodes/0/props/format/dateForm'));
   });
 });
+
+describe('visibleWhen (kn-dev spec p8/24 R1, R3)', () => {
+  const section = (more: Readonly<Record<string, unknown>>) => ({
+    kind: 'component',
+    id: 'more',
+    type: 'kn.record-section',
+    componentVersion: '1.0.0',
+    props: {},
+    slots: {},
+    events: {},
+    ...more,
+  });
+  const block = (type: string, collection: unknown, child: unknown) => ({
+    kind: 'component',
+    id: 'block',
+    type,
+    componentVersion: '1.0.0',
+    props: { collection },
+    slots: { children: [child] },
+    events: {},
+  });
+  const scope = (nodes: readonly unknown[]) =>
+    catalogProblems(definition({}, nodes), contractOf).filter((problem) => problem.code === 'VIEW_WHEN_SCOPE');
+
+  it('takes a condition under a record block that names its collection', () => {
+    const when = section({ visibleWhen: "status = 'open'" });
+    for (const type of ['kn.record-detail', 'kn.record-form']) {
+      const nodes = [block(type, 'tickets', when)];
+      expect(structureProblems(definition({}, nodes))).toEqual([]);
+      expect(scope(nodes)).toEqual([]);
+    }
+  });
+
+  it('refuses one anywhere else, and one that is not text', () => {
+    const when = section({ visibleWhen: 'true' });
+    expect(scope([when])).toEqual([{ code: 'VIEW_WHEN_SCOPE', pointer: '/nodes/0/visibleWhen' }]);
+    expect(scope([block('kn.record-detail', { $route: 'collection' }, when)])).toEqual([
+      { code: 'VIEW_WHEN_SCOPE', pointer: '/nodes/0/slots/children/0/visibleWhen' },
+    ]);
+    expect(structureProblems(definition({}, [section({ visibleWhen: ' ' })]))).toEqual([
+      { code: 'VIEW_INVALID', pointer: '/nodes/0/visibleWhen' },
+    ]);
+  });
+});

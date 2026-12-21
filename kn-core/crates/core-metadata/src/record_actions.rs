@@ -287,42 +287,68 @@ impl Rules {
         collection: &str,
         expression: &str,
     ) -> Result<Vec<FieldError>, WriteError> {
-        let fail = |detail: &str, diagnostics: Value| {
-            vec![
+        let problem = when_problem(&self.settings, context, tx, collection, expression, false).await?;
+        Ok(problem
+            .map(|(detail, diagnostics)| {
                 FieldError::new("visibleWhen", WHEN_INVALID, detail)
-                    .with_meta(Map::from_iter([("diagnostics".to_owned(), diagnostics)])),
-            ]
-        };
-        if !matches!(tx, Tx::Tenant(_)) {
-            return Ok(Vec::new());
-        }
-        let Some(mut user) = definition::load_by_name(tenant_tx(tx)?, collection, false).await? else {
-            return Ok(fail(
-                "visibleWhen needs a user collection: a system collection's fields are not formula sources",
-                json!([]),
-            ));
-        };
-        let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
-        user.field_types = catalog.entries().cloned().collect();
-        let options = FormulaOptions::resolve(&self.settings, tx.tenant()).await?;
-        let host = match tx.tenant() {
-            Some(tenant) => context.pipeline.host_data(tenant).await,
-            None => None,
-        };
-        let formulas = CollectionFormulas::compile_user_with(
-            &user,
-            context.registry,
-            crate::rules::stored_limits(),
-            host.as_ref(),
-        )
-        .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
-        Ok(
-            match crate::rules::compile_validation_rule(&formulas, expression, options.limits) {
-                Ok(_) => Vec::new(),
-                Err(diagnostic) => fail("The formula is invalid", json!([diagnostic])),
-            },
-        )
+                    .with_meta(Map::from_iter([("diagnostics".to_owned(), diagnostics)]))
+            })
+            .into_iter()
+            .collect())
     }
+}
+
+/// What is wrong with `expression` as a BOOLEAN formula over the fields of the user collection
+/// `collection`: a fixed sentence and its diagnostics. `refuse_protected` also refuses a
+/// formula that reads an encrypted field (kn-dev spec p8/24 R4). Shared by a record action's
+/// `visibleWhen` (p8/23 R14) and a related list's (p8/24 R19).
+pub(crate) async fn when_problem(
+    settings: &Settings,
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    collection: &str,
+    expression: &str,
+    refuse_protected: bool,
+) -> Result<Option<(&'static str, Value)>, WriteError> {
+    if !matches!(tx, Tx::Tenant(_)) {
+        return Ok(None);
+    }
+    let Some(mut user) = definition::load_by_name(tenant_tx(tx)?, collection, false).await? else {
+        return Ok(Some((
+            "visibleWhen needs a user collection: a system collection's fields are not formula sources",
+            json!([]),
+        )));
+    };
+    let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
+    user.field_types = catalog.entries().cloned().collect();
+    let options = FormulaOptions::resolve(settings, tx.tenant()).await?;
+    let host = match tx.tenant() {
+        Some(tenant) => context.pipeline.host_data(tenant).await,
+        None => None,
+    };
+    let formulas =
+        CollectionFormulas::compile_user_with(&user, context.registry, crate::rules::stored_limits(), host.as_ref())
+            .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
+    let program = match crate::rules::compile_validation_rule(&formulas, expression, options.limits) {
+        Ok(program) => program,
+        Err(diagnostic) => return Ok(Some(("The formula is invalid", json!([diagnostic])))),
+    };
+    if refuse_protected {
+        let reads = formulas.closure(&program);
+        if user
+            .fields
+            .iter()
+            .any(|field| field.attributes.encrypted && reads.contains(&field.name))
+        {
+            let diagnostic = core_formula::Diagnostic {
+                code: crate::conditions::PROTECTED_FIELD.to_owned(),
+                message: "A condition cannot read a protected field".to_owned(),
+                position: None,
+            };
+            return Ok(Some(("The formula is invalid", json!([diagnostic]))));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

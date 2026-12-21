@@ -392,6 +392,20 @@ pub fn resource() -> Value {
 // show_view (R2–R5)
 // ---------------------------------------------------------------------------------------------
 
+/// The type a `visibleWhen` reads a served property as (kn-dev spec p8/24 R2): a formula's
+/// declared return type and a money value are not told by their JSON `type`.
+fn condition_type(property: &Value) -> ValueType {
+    if let Ok(declared) =
+        serde_json::from_value::<ValueType>(property["x-kn-formula-return-type"].clone())
+    {
+        return declared;
+    }
+    if property["x-kn-money"] == Value::Bool(true) {
+        return ValueType::Money;
+    }
+    value_type(property)
+}
+
 /// The catalog `core-views` checks a definition against (R3): the view app's blocks, the caller's
 /// non-system readable collections with their fields and types, and nothing else (no routes,
 /// adapters, flows or module routes).
@@ -488,6 +502,10 @@ impl ViewCatalog {
                         stored: !formula && !flag("readOnly"),
                         formula,
                         references,
+                        value_type: Some(condition_type(property)),
+                        protected: flag("x-kn-encrypted"),
+                        // A field with an `applicableWhen` is in no `required` list.
+                        conditional: false,
                     });
                     types.insert(field.clone(), kind);
                 }
@@ -495,6 +513,7 @@ impl ViewCatalog {
             if !types.contains_key("id") {
                 list.push(CollectionField {
                     name: "id".to_owned(),
+                    value_type: Some(ValueType::Text),
                     ..CollectionField::default()
                 });
                 types.insert("id".to_owned(), ValueType::Text);

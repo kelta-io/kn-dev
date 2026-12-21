@@ -1,15 +1,14 @@
 # P8.24 — Conditional record-page blocks (layout rules as data)
 
-> **Status:** ⚪ Draft (2026-12-20). Build second, after p8/23 as built in #1109 (p8/23 §10): R19 amends its `relatedLists` entry. Not yet reviewed; §5 holds the decisions for Craig. Written from a read of the code (§0) by an
-> extractor session. Builds on [p8/23](23-record-page-work-surface.md) (its R14 `visibleWhen` evaluator, R1 `relatedLists`) and
-> [p8/13](13-conditional-fields.md) (the field-level job). Expected to touch no listed security path.
-> **Repos (directories of the kn-dev monorepo):** `kn-protocol/` (`view.v1`, `view-corpus`, `collection-definition`, fixtures),
-> `kn-core/` (`core-views` admission, collection-save check), `kn-ui-core/` (evaluation, the default record page, the mirror
-> `check.rs`), `kn-sdk-web/` (`@kn/blocks` check mirror, docs; no descriptor change), `kn-mcp/` (one docs paragraph),
+> **Status:** 🟡 Built in this PR (2026-12-21). Q1–Q6 accepted by the user (§5). Claims and file references were checked against kn-dev `main` at `e647f6185`; where the code differed, the rule below says so. The §6 acceptance cases passed on a local all-in-one stack built from this branch (2026-12-21); CI only counts them. Builds on [p8/23](23-record-page-work-surface.md) (its R14 `visibleWhen` evaluator, R1 `relatedLists`) and
+> [p8/13](13-conditional-fields.md) (the field-level job). Touches a security path: `kn-core/crates/core-authz/` (the view catalog's field facts).
+> **Repos (directories of the kn-dev monorepo):** `kn-protocol/` (`view.v1`, `view-corpus`, `view-validation.v1`, `related-lists.v1`, `collection-schema.v1`, `errors.yaml`, fixtures),
+> `kn-core/` (`core-views` admission, `core-authz` field facts, collection-save check), `kn-ui-core/` (evaluation, the default record page),
+> `kn-sdk-web/` (`@kn/blocks` check mirror, docs; no descriptor change), `kn-mcp/` (the same field facts, one docs paragraph),
 > `acceptance/` · **Extractor session:** the session that adds this file · **Implementer session:** a different session.
 > **Reference:** `kelta-io/kelta`'s client-only layout rules (`VisibilityRuleEditor.tsx:123`, `KC/LayoutRenderer/visibilityRule.ts:15`,
 > as p2/34 §4 records them): they stored a field id and read `record[name]`, so they never saw a value. Not copied (CLAUDE.md rule 2,
-> "same jobs, best design"). **Source checked:** kn-dev `main` at `b4af91a6f`.
+> "same jobs, best design"). **Source first checked:** kn-dev `main` at `b4af91a6f`.
 
 ## 0. Why
 
@@ -56,7 +55,7 @@ today.
 | R1 | A component node gains the optional member `visibleWhen`: a non-empty string, a BOOLEAN formula (p2/16 grammar). It is a node member beside `visible`, not a prop of any component. `view.v1` `$defs/node` declares it; `core-views` `check_component`'s member list (`definition.rs:1022`) accepts it. A text node refuses it (its own list, `definition.rs:1007`; wrap the text in a section). |
 | R2 | **The formula's context is closed:** the field names of the collection of the nearest enclosing `kn.record-detail` or `kn.record-form`, typed from the collection (`record_form::formula_schema`). No `$state`, `$route`, `$source`, `$user` or message, no other collection, no function beyond p2/16's. `core_formula::Limits` bound it. |
 | R3 | Scope, at publish and on an assigned view: `visibleWhen` is refused (`meta.diagnostic` `VIEW_WHEN_SCOPE`, at the member's pointer) on a node outside every `kn.record-detail` and `kn.record-form`, and under a block whose `collection` is a binding (it has no fields to check until it renders, `record.rs` header). |
-| R4 | The formula compiles against the block's collection with return type BOOLEAN. A parse error, a non-BOOLEAN result or an unknown field answers `422 VIEW_INVALID`, `meta.diagnostic` `VIEW_WHEN_INVALID`, with p2/16's `meta.diagnostics` and the pointer `…/visibleWhen`. A formula reading an encrypted or protected field is refused with the diagnostic `PROTECTED_FIELD`, as p8/13 R2. The check lives in `core-views/src/record.rs` (the rules that need the collection), runs at `plan_config` (p8/17 R11: it is part of the `ui-views` `ViewDefinition` hook), and is mirrored in `kn-ui-core` `check.rs` and `@kn/blocks` `check.ts` (p8/11). |
+| R4 | The formula compiles against the block's collection with return type BOOLEAN. A parse error, a non-BOOLEAN result or an unknown field answers `422 VIEW_INVALID`, `meta.diagnostic` `VIEW_WHEN_INVALID`, with p2/16's `meta.diagnostics` and the pointer `…/visibleWhen`. A formula reading an encrypted or protected field is refused with the diagnostic `PROTECTED_FIELD`, as p8/13 R2. The check lives in `core-views/src/record.rs` (the rules that need the collection), runs at `plan_config` (p8/17 R11: it is part of the `ui-views` `ViewDefinition` hook). `kn-ui-core` admits with `core-views` itself (there is no separate `check.rs` mirror); its catalog knows no fields, so formula and required-field checks are the server's. `@kn/blocks` `check.ts` mirrors the structure and scope (R1, R3) only. |
 | R5 | A node's two conditions compose by AND: it draws only when `visible` and `visibleWhen` are both strictly true. A `visible` that is false is not followed by evaluating `visibleWhen`. |
 | R6 | Where a node may sit: any component node at any depth in any slot of the two record blocks: `kn.record-section`, `kn.record-field`, `kn.record-control`, `kn.related-list`, `kn.card`, `kn.stat`, `kn.action-button`, `kn.button`, `kn.timeline`, `kn.record-header`, a `kn.tab`'s content. No descriptor lists them: it is a node member (§7). |
 
@@ -64,7 +63,7 @@ today.
 
 | # | Rule |
 |---|---|
-| R7 | **On a detail** the formula runs on the record the block read (`record_detail::record_ref`), in the collection's `formulaTimeZone` (the tenant zone when it has none) at `Env.now`, by `core_formula` through one function shared with p8/23 R14 (`kn-ui-core` `record_when::holds`). Compiled once per view and formula (the controller's `formulas` cache, `controller.rs:315`). |
+| R7 | **On a detail** the formula runs on the record the block read (`record_detail::record_ref`), in the collection's `formulaTimeZone` (UTC when the served schema has none, as the core's other formulas do) at `Env.now`, by `core_formula` through one function shared with p8/23 R14 (`kn-ui-core` `record_when::holds`). Compiled once per view and formula (the controller's `formulas` cache, `controller.rs:315`). |
 | R8 | **On a form** it runs on the form's live values, the same record p8/13 R17 evaluates (`record_form::rule_values`), after every change. A field a user clears or sets flips the block in the same frame. |
 | R9 | **Fail closed.** A result that is not strict `true` hides the node: false, null, non-BOOLEAN, an evaluation error (division by zero), a field read as missing. An error also leaves the node-local diagnostic `VIEW_VISIBILITY_FAILED`, as a failed `visible` does (`kn-protocol/ui/conformance/render/visibility/flips.json`), so a broken rule is findable and does not blank the page. |
 | R10 | **No record, no block.** Until the record is read, or when it fails to read, a node with `visibleWhen` is hidden, not drawn as chrome. The detail's own loading and error states cover the page. |
@@ -94,7 +93,7 @@ today.
 
 | # | Rule |
 |---|---|
-| R22 | **Parity.** The core decides; the render tree omits a hidden node (as for `visible`), so no renderer reads `visibleWhen`: no web, Apple or MCP code changes, and `kn.record-section` and the others keep their fixtures. A read-only session (the MCP view app, p8/10 R14) evaluates the same: `read_only` guards writes, not reads. |
+| R22 | **Parity.** The core decides; the render tree omits a hidden node (as for `visible`), so no renderer reads `visibleWhen`: no web, Apple or MCP renderer code changes, and `kn.record-section` and the others keep their fixtures. A read-only session (the MCP view app, p8/10 R14) evaluates the same: `read_only` guards writes, not reads. |
 | R23 | **An older core refuses the view.** A core that does not know `visibleWhen` fails admission on the unknown member (`definition.rs:1022`'s `INVALID`), so a renderer that lags never draws a section the rule hid; a `detail.page` falls back to the default page (p2/34 R12). `schemaVersion` stays 1: the member is optional and a view without it is unchanged. |
 | R24 | **Authoring.** `describe_config_type ui-views` shows the member (it reads `view.v1`, p8/17 R1); `plan_config` and `apply_config` give R4's diagnostics at their pointers; `kn-mcp/docs/agents/views.md`'s visibility section names `visibleWhen` with an example that `views_doc_examples_check` validates (p8/17 R6). The view builder (p2/35) edits it from the node's schema with the shared formula editor (`kn.formula-editor`) over the block's fields, with `POST /api/formula-checks`; it adds no bespoke page. |
 | R25 | The setup collection editor (p2/19, generated) edits R19's member from the schema. |
@@ -122,6 +121,8 @@ today.
 
 ## 5. Decisions needed
 
+**Decided 2026-12-21:** the user accepted the recommendation of every question, Q1–Q6.
+
 Extractor's recommendation first; each can be overturned without changing the rest.
 
 - **Q1. A node member, not a binding (C1).** Recommend yes. A binding would add `$record`/`$form` to the five tags of p2/29 and to
@@ -145,37 +146,37 @@ Extractor's recommendation first; each can be overturned without changing the re
 
 | Rule | Test | Where |
 |---|---|---|
-| R1, R3 | `core-views::tests::visible_when_scope_and_text_node` (corpus cases in `kn-protocol/schemas/ui/view-corpus.v1.json`) | kn-core unit |
+| R1, R3 | `core-views::tests::visible_when_scope_and_text_node` (corpus cases `visible-when-*` in `kn-protocol/schemas/ui/view-corpus.v1.json`) | kn-core unit |
 | R2, R4 | `core-views::record::tests::visible_when_compiles_against_the_collection` (unknown field, non-BOOLEAN, protected field, bound collection) | kn-core unit |
-| R4 | `kn-ui-core check::tests::mirrors_visible_when_corpus`; `@kn/blocks` `check.test.ts` | kn-ui-core, kn-sdk-web unit |
-| R5, R9, R10 | `kn-ui-core controller::tests::visible_when_and_visible_both_strict`, `…fails_closed`, `…waits_for_the_record`; fixture `render/visibility/visible-when.json` | unit, conformance |
-| R6 | fixture `render/models/kn.record-detail.visible-when.json` (a section, a field, a related list, a stat, a button) | conformance |
+| R4 | `kn-ui-core admission::tests::mirrors_visible_when_corpus`; `@kn/blocks` `check.test.ts`, `corpus.test.ts` | kn-ui-core, kn-sdk-web unit |
+| R5, R9, R10 | `kn-ui-core models::record_when::tests::{visible_when_and_visible_both_strict, visible_when_fails_closed, visible_when_waits_for_the_record}`; fixture `render/visibility/visible-when.json` | unit, conformance |
+| R6 | fixture `render/models/kn.record-detail.visible-when.json` | conformance |
 | R7 | `kn-ui-core models::record_when::tests::{zone, now, shared_with_actions}` | unit |
-| R8, R18 | `record_form::tests::visible_when_follows_live_values`, `…keeps_hidden_values`, fixture `render/models/kn.record-form.visible-when.json` | unit, conformance |
+| R8, R18 | `record_form::tests::{visible_when_follows_live_values, visible_when_keeps_hidden_values}`, fixture `render/models/kn.record-form.visible-when.json` | unit, conformance |
 | R11 | `acceptance/ui-runtime/tests/record-pages.spec.ts › a hidden related list and stat send no request` | Kelta Next suite |
-| R12 | `acceptance/ui-runtime/tests/record-pages.spec.ts › a conditional section follows inline edit and a record action` | Kelta Next suite |
-| R13 | `acceptance/ui-runtime/tests/record-pages.spec.ts › a condition on a field the caller cannot read hides the block and shows nothing` | Kelta Next suite |
-| R14, Q6 | `kn-ui-core controller::tests::context_has_only_the_record_fields` | unit |
-| R15, R16 | `record_page::tests::{hidden_section_is_no_tab, hidden_selected_tab_falls_to_first}`; fixture `render/models/kn.record-detail.visible-when-tabs.json` | unit, conformance |
+| R12 | `… record-pages.spec.ts › a conditional section follows inline edit and a record action` | Kelta Next suite |
+| R13 | `… record-pages.spec.ts › a condition on a field the caller cannot read hides the block and shows nothing`; `record_when::tests::a_field_the_caller_may_not_read_fails_closed` | suite, unit |
+| R14, Q6 | `record_when::tests::context_has_only_the_record_fields` | unit |
+| R15, R16 | `record_when::tests::{hidden_section_is_no_tab, a_default_list_follows_its_condition}`; fixture `render/models/kn.record-detail.visible-when-tabs.json` (the selected tab hides) | unit, conformance |
 | R17 | `core-views::record::tests::required_field_under_a_hidden_form_node_is_refused` | kn-core unit |
 | R19, R21 | `acceptance/api/tests/metadata/related-lists.spec.ts › visibleWhen compiles, the default page carries it`; `record_view::tests::related_tab_copies_visible_when` | suite, unit |
-| R20 | `acceptance/api/tests/metadata/related-lists.spec.ts › no section rules on a collection` (unknown member refused) | suite |
-| R22 | the fixtures above replayed by `tests/render_fixtures.rs`, `@kn/ui-core` `conformance.test.ts` and kn-apple's fixture replay; `@kn/mcp-view` `host.test.ts` | conformance, repos |
-| R23 | `core-views::tests::unknown_node_member_is_refused` (kept) | kn-core unit |
-| R24 | `kn-mcp resources::tests::views_doc_examples_check`; `acceptance/api/tests/config/plan.spec.ts › a bad visibleWhen is a plan problem at its pointer` | kn-mcp unit, suite |
-| R25 | covered by `acceptance/api/tests/metadata/related-lists.spec.ts` | suite |
+| R20 | `related-lists.spec.ts › no section rules on a collection` | suite |
+| R22 | the fixtures above replayed by `tests/render_fixtures.rs`, `@kn/ui-core` `conformance.test.ts` and kn-apple's fixture replay | conformance |
+| R23 | `core-views::tests::unknown_node_member_is_refused` | kn-core unit |
+| R24 | `kn-mcp resources::tests::views_doc_examples_check`; `acceptance/api/tests/config/plan-checks.spec.ts › a bad visibleWhen is a plan problem at its pointer` | kn-mcp unit, suite |
+| R25 | covered by `related-lists.spec.ts` | suite |
 | C1–C5 | covered by the rows above | |
 
 ## 7. Contracts touched
 
 `kn-protocol`: `schemas/ui/view.v1.schema.json` (`$defs/node` member `visibleWhen`, a `$defs/when` string with the closed-context
-description), `schemas/ui/view-corpus.v1.json` (cases), `schemas/metadata/collection-definition.v1.schema.json` and
-`collection-schema.v1` (p8/23's `relatedLists` entry gains `visibleWhen`), fixtures under `ui/conformance/render/` and
+description), `schemas/ui/view-corpus.v1.json` (cases), `schemas/metadata/related-lists.v1.schema.json` and
+`collection-schema.v1` (p8/23's `relatedLists` entry gains `visibleWhen`), `schemas/ui/view-validation.v1.schema.json` (the diagnostic codes), fixtures under `ui/conformance/render/` and
 `render/visibility/`. **Component descriptors: none changes, no `version` bump (K8).** `visibleWhen` is a node member, so no
 descriptor's `propsSchema`, `events`, `slots`, `placements` or `testIds` change; `pnpm run catalog:versions` is the check and should
-report nothing. Render-model schemas are unchanged because a hidden node is absent. `errors.yaml` gains nothing: the three codes
+report nothing. Render-model schemas are unchanged because a hidden node is absent. The three view codes
 (`VIEW_WHEN_SCOPE`, `VIEW_WHEN_INVALID`, `VIEW_WHEN_REQUIRED_HIDDEN`) are `meta.diagnostic` values of `VIEW_INVALID`, as p2/34 §8 does
-for record blocks; `relatedListWhenInvalid` is a field code like p8/23 R2's.
+for record blocks; `errors.yaml` gains only `relatedListWhenInvalid`, a field code like p8/23 R2's.
 
 ## 8. Docs to update
 
@@ -187,11 +188,14 @@ and notes), this status line.
 
 ## 9. Evidence not verified
 
-- Whether a `detail.tab` / `detail.rail` slot's view target receives the record block context (p2/34 C10 says "live record data"; not
-  read in the shell). R6 covers blocks inside a `kn.record-detail`, not a slot's own view.
-- The view builder's inspector (p2/35) was not read for how it types a formula input; R24 states the behavior wanted, not the code.
-- That `kn.record-header` and `kn.card` accept the member needs no descriptor flag: this rests on the node member list in
-  `definition.rs:1022` being descriptor-independent, which I read; no test was run.
-- That the detail's tab selection (not `kn.tabs`) falls through to the first shown tab: read for `kn.tabs` (`layout.rs:40`); the
-  detail's own selection is to be tested (R16).
-- `ui-runtime` suite names are proposals; `record-pages.spec.ts` exists, the cases do not.
+Checked at build (2026-12-21):
+
+- The node member is descriptor-independent: `kn.record-header`, `kn.card` and the rest take it with no descriptor change.
+- The detail's tab selection falls back to Details when the selected tab hides (the R16 fixture).
+
+Still not verified:
+
+- Whether a `detail.tab` / `detail.rail` slot's view target receives the record block context (p2/34 C10). R6 covers blocks inside a
+  `kn.record-detail`, not a slot's own view.
+- R24's builder claim and R25: the view builder's inspector (p2/35) and the generated collection editor were not opened on a running
+  app; no bespoke page was added for either.

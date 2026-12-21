@@ -138,3 +138,52 @@ test.describe('P8.23 related lists', forSlice('p8/23'), () => {
     expect([200, 204], show(gone)).toContain(gone.status);
   });
 });
+
+/**
+ * P8.24 a related list's tab shows by the parent record (specs/p8/24-conditional-record-blocks.md,
+ * R19, R20, R25): `visibleWhen` is a BOOLEAN formula over the parent collection, checked at the save.
+ */
+test.describe('P8.24 related list conditions', forSlice('p8/24'), () => {
+  const made: UserCollection[] = [];
+  test.afterEach(async ({ request }) => {
+    for (const collection of made.splice(0).reverse()) await deleteCollection(request, tenantA, collection);
+  });
+
+  async function family(request: Request): Promise<Pair> {
+    const parent = await createUserCollection(request, tenantA, [{ name: 'status', type: 'STRING' }]);
+    made.push(parent);
+    const child = await createUserCollection(request, tenantA, [
+      { name: 'owner', type: 'LOOKUP', relationships: targetOf(parent.id), relationshipName: 'Owner' },
+    ]);
+    made.push(child);
+    return { parent, child };
+  }
+
+  test('visibleWhen compiles, the default page carries it', async ({ request }) => {
+    const { parent, child } = await family(request);
+    const save = (visibleWhen: string) =>
+      patch(request, tenantA, 'collections', parent.id, { relatedLists: [{ collection: child.name, field: 'owner', visibleWhen }] });
+
+    for (const bad of ['missing == 1', "status & 'x'"]) {
+      const refused = await save(bad);
+      expect(refused.status, show(refused)).toBe(400);
+      errorAtPointer(refused, '/data/attributes/relatedLists/0/visibleWhen', 'relatedListWhenInvalid');
+    }
+
+    const saved = await save("status == 'open'");
+    expect(saved.status, show(saved)).toBe(200);
+    // What the default record page is built from.
+    const reply = await call(request, tenantA, 'GET', `/api/collection-definitions/${parent.name}`);
+    expect(definitionOf(reply).relatedLists).toEqual([
+      expect.objectContaining({ field: 'owner', visibleWhen: "status == 'open'" }),
+    ]);
+  });
+
+  test('no section rules on a collection', async ({ request }) => {
+    const { parent, child } = await family(request);
+    const unknown = await patch(request, tenantA, 'collections', parent.id, {
+      relatedLists: [{ collection: child.name, field: 'owner', sectionRules: [] }],
+    });
+    expect(unknown.status, show(unknown)).toBe(400);
+  });
+});

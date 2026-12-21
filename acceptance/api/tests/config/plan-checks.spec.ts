@@ -592,3 +592,28 @@ test.describe('P8.17 view and field checks at plan', forSlice('p8/17'), () => {
     expect(planned.digest).toMatch(/\S/);
   });
 });
+
+/**
+ * P8.24 R24 (specs/p8/24-conditional-record-blocks.md): a `visibleWhen` that does not compile is a
+ * plan problem at its own pointer.
+ */
+test.describe('P8.24 a condition is checked at plan', forSlice('p8/24'), () => {
+  gateOnRecordSlices();
+
+  test('a bad visibleWhen is a plan problem at its pointer', async ({ request }) => {
+    test.setTimeout(180_000);
+    const orders = await createNamedCollection(request, tenantA, uniqueName('p824_orders'), [{ name: 'title', type: 'STRING' }]);
+    try {
+      const key = viewKey();
+      const section = { kind: 'component', id: 'when', type: 'kn.record-section', componentVersion: '1.0.0', props: { title: 'When' }, slots: {}, events: {}, visibleWhen: 'missing == 1' };
+      const page = view(key, orders.name, 'title', [{ kind: 'component', id: 'page', type: 'kn.record-detail', componentVersion: '1.0.0',
+        props: { collection: orders.name, id: { $route: 'id' } }, slots: { body: [section] }, events: {} }]);
+      const errors = refusedErrors(await planItems(request, [page]));
+      const error = errorFor(errors, 'VIEW_INVALID', { type: 'ui-views', key });
+      expect(diagnosticOf(error)).toBe('VIEW_WHEN_INVALID');
+      expect(pointerOf(error)).toBe('/data/attributes/items/0/content/definition/nodes/0/slots/body/0/visibleWhen');
+    } finally {
+      await deleteCollection(request, tenantA, orders);
+    }
+  });
+});

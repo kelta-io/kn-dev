@@ -294,7 +294,9 @@ or a reset does (`core_views::is_reserved_view_name`). `categoryBlank` is a fiel
 `ui-setup-categories` write: a blank `displayName` or `group`.
 
 The record block rules (spec p2/34) add the diagnostics `VIEW_FIELD_UNKNOWN`,
-`VIEW_FIELD_DUPLICATE` and `VIEW_FORM_REQUIRED_FIELD_MISSING` under `VIEW_INVALID`.
+`VIEW_FIELD_DUPLICATE` and `VIEW_FORM_REQUIRED_FIELD_MISSING` under `VIEW_INVALID`. A node's
+`visibleWhen` (spec p8/24) adds `VIEW_WHEN_SCOPE`, `VIEW_WHEN_INVALID` (the formula diagnostics
+in `meta.diagnostics`), `VIEW_WHEN_REQUIRED_HIDDEN` and `PROTECTED_FIELD`.
 
 A stored definition over the current limit, or a broken admission proof, answers `503`. A caller
 without `API_ACCESS` gets `403`, and an unauthenticated one `401`, before any view is looked at.
@@ -699,6 +701,7 @@ The flow tools raise `Calendar.NotDefined`, `Calendar.NoWorkingDay`, `Calendar.R
 | `400` | `relatedListColumnUnknown` | a `columns` member or `sortField` that is no active field of the child, at `/data/attributes/relatedLists/<i>/columns/<j>` or `/sortField` |
 | `400` | `keyFieldInvalid` | a `keyFields` name that is unknown, inactive, of a long type, protected or repeated, at `/data/attributes/keyFields/<i>` |
 | `400` | `recordActionFieldUnknown` | a `ui-record-actions` row whose `$record` token, `update.set` name or `create-related` child field is no field of its collection (an audit field cannot be set), at the member's pointer under `/data/attributes/config` |
+| `400` | `relatedListWhenInvalid` | a `relatedLists` entry's `visibleWhen` does not compile as a BOOLEAN formula over this collection's fields or reads a protected field, at `/data/attributes/relatedLists/<i>/visibleWhen` (`meta.diagnostics`, spec p8/24 R19) |
 | `400` | `recordActionWhenInvalid` | a `visibleWhen` that does not compile as a BOOLEAN formula over the collection's fields, at `/data/attributes/visibleWhen` (`meta.diagnostics`) |
 
 ## Decision tables (kn-dev spec p10/05, `crates/core-decisions/`, `crates/core-metadata/src/decisions.rs`)

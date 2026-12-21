@@ -2,7 +2,7 @@
 import { memberToken, removeOwnSetting } from '../support/config';
 import { forSlice } from '../support/slices';
 import { api, attributes, definition, expect, required, resource, signIn, test, type Json } from '../support/runtime';
-import { Owned, expectFieldError, expectViewDiagnostic, expectNoReload, grantMemberRead, key, makeRecord, makeSlot, makeView, manifest, markDocument, profileName, rowsOf, shellPath, write } from '../support/routing';
+import { Owned, expectFieldError, expectViewDiagnostic, expectNoReload, grantMemberRead, key, makeRecord, makeSlot, makeView, manifest, markDocument, profileName, rowsOf, shellPath, update, write } from '../support/routing';
 
 const node = (id: string, type: string, props: Json = {}, slots: Json = {}): Json =>
   ({ kind: 'component', id, type, componentVersion: '1.0.0', props, slots, events: {} });
@@ -319,5 +319,112 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     expect(applied.body.meta).toMatchObject({ outcome: 'no-changes' });
     const after = await api(request, 'GET', `/api/ui-slot-assignments/${slot.id}`);
     expect(after.headers.etag).toBe(before.headers.etag);
+  });
+});
+
+/** A record page with sections that show by the record's own values (spec p8/24 R7, R11-R13). */
+const when = (rule: string, id: string, title: string, children: Json[]): Json =>
+  ({ ...node(id, 'kn.record-section', { title }, { children }), visibleWhen: rule });
+const fieldNode = (name: string) => node(`field-${name}`, 'kn.record-field', { field: name, label: name });
+const detailPage = (collection: string, body: Json[]): Json => definition([node('page', 'kn.record-detail',
+  { collection, id: { $route: 'id' } }, { body })]);
+
+test.describe('P8.24 conditional record blocks', forSlice('p8/24'), () => {
+  let owned: Owned;
+  test.beforeEach(({ request }) => { owned = new Owned(request); });
+  test.afterEach(async () => { await owned.drop(); });
+
+  /** `makeRecord` plus a STRING field `status`, set to `open` on the record. */
+  async function ticket(request: Parameters<typeof makeRecord>[0]) {
+    const made = await makeRecord(request, owned);
+    const added = await api(request, 'POST', '/api/fields', { data: { type: 'fields',
+      attributes: { name: 'status', displayName: 'Status', fieldType: 'STRING' },
+      relationships: { collectionId: { data: { type: 'collections', id: made.collectionId } } } } }, { timeout: 30_000 });
+    expect(added.status, JSON.stringify(added.body)).toBe(201);
+    expect((await update(request, made.collection, made.record, { status: 'open' })).status).toBe(200);
+    return { ...made, statusId: String(resource(added.body).id) };
+  }
+
+  async function place(request: Parameters<typeof makeRecord>[0], collection: string, body: Json[], sources: Json = {}) {
+    const view = await makeView(request, owned, { ...detailPage(collection, body), sources });
+    await makeSlot(request, owned, { slot: 'detail.page', collection, target: viewOf(view.name) });
+  }
+
+  test('a hidden related list and stat send no request', async ({ page, request }) => {
+    const parent = await ticket(request);
+    const child = await makeRecord(request, owned);
+    const link = await api(request, 'POST', '/api/fields', { data: { type: 'fields',
+      attributes: { name: 'parent', displayName: 'Parent', fieldType: 'LOOKUP' },
+      relationships: { collectionId: { data: { type: 'collections', id: child.collectionId } },
+        referenceCollectionId: { data: { type: 'collections', id: parent.collectionId } } } } }, { timeout: 30_000 });
+    expect(link.status, JSON.stringify(link.body)).toBe(201);
+    await place(request, parent.collection, [
+      when("status == 'closed'", 'closed', 'Closed work', [
+        node('kids', 'kn.related-list', { collection: child.collection, field: 'parent', columns: ['subject'], limit: 5, title: 'Kids' }),
+        node('count', 'kn.stat', { label: 'Kids counted', value: { $source: 'count', path: ['data', 'attributes', 'total'] } }),
+      ]),
+      when("status == 'open'", 'open', 'Open work', [fieldNode('subject')]),
+    ], { count: { kind: 'aggregate', collection: child.collection } });
+    const asked: string[] = [];
+    page.on('request', sent => {
+      if (new URL(sent.url()).pathname.includes(`/api/${child.collection}`)) asked.push(sent.url());
+    });
+    await signIn(page);
+    await page.goto(recordUrl(parent.collection, parent.record));
+    await expect(page.getByRole('heading', { name: 'Open work' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Closed work' })).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+
+  test('a conditional section follows inline edit and a record action', async ({ page, request }) => {
+    const { collection, record } = await ticket(request);
+    const made = await write(request, 'ui-record-actions', { name: `tenant.${key().slice('tenant.'.length)}`, collection,
+      label: 'Close it', kind: 'update', config: { set: { status: 'closed' } }, placement: 'primary', active: true });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    owned.add('ui-record-actions', String(resource(made.body).id));
+    await place(request, collection, [
+      node('main', 'kn.record-section', { title: 'Main' }, { children: [fieldNode('status')] }),
+      when("status == 'closed'", 'closed', 'Closed work', [fieldNode('subject')]),
+    ]);
+    await signIn(page);
+    await page.goto(recordUrl(collection, record));
+    const closed = page.getByRole('heading', { name: 'Closed work' });
+    await expect(page.getByTestId('record-detail')).toBeVisible();
+    await expect(closed).toHaveCount(0);
+    await markDocument(page);
+    await page.getByRole('button', { name: 'Edit status' }).click();
+    await page.getByLabel('status').fill('closed');
+    await page.keyboard.press('Enter');
+    await expect(closed).toBeVisible();
+    await page.getByRole('button', { name: 'Edit status' }).click();
+    await page.getByLabel('status').fill('open');
+    await page.keyboard.press('Enter');
+    await expect(closed).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close it' }).click();
+    await expect(closed).toBeVisible();
+    await expectNoReload(page);
+  });
+
+  test('a condition on a field the caller cannot read hides the block and shows nothing', async ({ page, request }) => {
+    const fixture = await ticket(request);
+    const { collection, record } = fixture;
+    await grantMemberRead(request, owned, fixture);
+    const fls = await api(request, 'POST', '/api/profile-field-permissions', { data: { type: 'profile-field-permissions', attributes: { visibility: 'HIDDEN' },
+      relationships: { profileId: { data: { type: 'profiles', id: required('MEMBER_PROFILE') } }, fieldId: { data: { type: 'fields', id: fixture.statusId } } } } });
+    expect(fls.status, JSON.stringify(fls.body)).toBe(201);
+    owned.add('profile-field-permissions', String(resource(fls.body).id));
+    await expect.poll(async () => {
+      const read = await api(request, 'GET', `/api/${collection}/${record}`, undefined, { token: required('MEMBER_TOKEN') });
+      return read.status === 200 && !('status' in attributes(read.body));
+    }, { message: 'the member reads the record without status', timeout: 15_000 }).toBe(true);
+    await place(request, collection, [
+      when("status != 'closed'", 'open', 'Open work', [fieldNode('subject')]),
+      node('main', 'kn.record-section', { title: 'Always' }, { children: [] }),
+    ]);
+    await signIn(page, true);
+    await page.goto(recordUrl(collection, record));
+    await expect(page.getByTestId('record-detail')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Open work' })).toHaveCount(0);
+    await expect(page.getByText('Acceptance subject')).toHaveCount(0);
   });
 });
