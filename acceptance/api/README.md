@@ -111,6 +111,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
 | `tests/derived-values.spec.ts` | `core.metadata.derived-values` |
 | `tests/config/plan-checks.spec.ts` | `mcp.admin-ui-tools` |
+| `tests/metadata/related-lists.spec.ts` | `core.ui-meta.layout-rules` |
 | `tests/views/related-list-grid.spec.ts` | `shell.related-list-editing` |
 | `tests/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
 | `tests/hierarchy.spec.ts` | `core.query.hierarchy` |

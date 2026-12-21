@@ -145,7 +145,7 @@ local run used its own (spec §9).
 | `tests/themes.spec.ts` | `core.ui-meta.saved-views-favorites` | @p2-23 |
 | `tests/list-views.spec.ts` | `core.ui-meta.list-views`, `core.ui-meta.saved-views-favorites`, `shell.list-view-modes` | @p2-28, @p8-18 |
 | `tests/routes.spec.ts` | `shell.routing` | @p2-33 |
-| `tests/record-pages.spec.ts` | `core.ui-meta.page-layouts`, `core.ui-meta.layout-tree-api`, `core.ui-meta.layout-assignments` | @p2-34 |
+| `tests/record-pages.spec.ts` | `core.ui-meta.page-layouts`, `core.ui-meta.layout-tree-api`, `core.ui-meta.layout-assignments`, `core.ui-meta.layout-rules` | @p2-34, @p8-24 |
 | `tests/builder.spec.ts` | `core.ui-meta.page-builder` | @p2-35 |
 | `tests/admin-as-views.spec.ts` | — | @p2-41 |
 | `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input` | @p2-43 |
