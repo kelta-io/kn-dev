@@ -1,6 +1,6 @@
 # P8.24 — Conditional record-page blocks (layout rules as data)
 
-> **Status:** ⚪ Draft (2026-12-20). Not yet reviewed; §5 holds the decisions for Craig. Written from a read of the code (§0) by an
+> **Status:** ⚪ Draft (2026-12-20). Build second, after p8/23 as built in #1109 (p8/23 §10): R19 amends its `relatedLists` entry. Not yet reviewed; §5 holds the decisions for Craig. Written from a read of the code (§0) by an
 > extractor session. Builds on [p8/23](23-record-page-work-surface.md) (its R14 `visibleWhen` evaluator, R1 `relatedLists`) and
 > [p8/13](13-conditional-fields.md) (the field-level job). Expected to touch no listed security path.
 > **Repos (directories of the kn-dev monorepo):** `kn-protocol/` (`view.v1`, `view-corpus`, `collection-definition`, fixtures),

@@ -1,6 +1,6 @@
 # P8.25 — Notes, tasks and attachments on the record timeline, with a composer
 
-> **Status:** ⚪ Draft (2026-12-20)
+> **Status:** ⚪ Draft (2026-12-20). Build third (p8/23 §10). **Before building, verify** the claims marked *(unverified)*: R5 (org node of a polymorphic parent), R10 (which profiles get `WRITE_RECORD_ENTRIES`), R22 (kn-files rows have no flat actor), Q8 (how the parity guard declares the operation) and Q9 (a read check as another user). A claim that fails changes the rule, in this file, in the build PR. R22 edits a `kn-protocol/modules/kn-files/` package file, a security path.
 > **Security:** the typed read scope and the write hook live in `kn-core/crates/core-authz/` and the access stage (listed paths, rule 10), and a
 > consumer for parent deletes is the kn-files pattern. The implementing PR waits for Craig's review. The composer reuses kn-files' routes and
 > `kn.upload-button`'s upload chain unchanged: it edits nothing under `kn-files/` or `kn-ui-core`'s `egress`.

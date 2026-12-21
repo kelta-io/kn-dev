@@ -1,6 +1,6 @@
 # P8.23 — The record page as a work surface: opt-in related lists, key fields, data-defined record actions, a working activity feed
 
-> **Status:** 🟡 Building (2026-12-20; PR to follow). Q1–Q6 decided by Craig (§5); the rest built from the draft, with the changes listed in the PR. Written from a walkthrough of a staging
+> **Status:** 🟡 Built in PR #1109 (2026-12-20). Q1–Q6 decided by Craig (§5). Package-level `relatedLists` and `keyFields` in `package.v1` are not built (a module's collection cannot ship them yet). Rules R12a, R15, R19 and R22 were corrected from the build. Written from a walkthrough of a staging
 > workspace and a read of the code (§0), by an extractor session.
 > Expected to touch no listed security path. If the manifest filter for record actions lands in
 > `kn-core/crates/core-authz/`, the implementing PR waits for Craig's review (rule 10).
@@ -93,11 +93,12 @@ the line grid, p8/19: member flow launches, p3/12: approval lock and badge.
 | R12 | `kind` is closed. `route`: `config {route, params}`, navigates like `kn.action-button`. `update`: `config {set}`, a map of field name to a literal or a relative token (p8/18's grammar), sent as one `PATCH` with the record's `If-Match`. `flow`: `config {flow}`, p8/19's `flow.launch` with this record. `module`: `config {action, parameters}`, one `POST /api/module-action-calls` (p6/06 C15) with this record's `collection` and `id`. `create-related`: `config {collection, field, values}`, opens the child's create form with `field` set to this record and `values` filled, and returns to this page on save. |
 | R13 | The binding token `{"$record": "<field>"}` reads a field of the page's record, where a token may stand: `route.params`, `update.set` values, `module.parameters` and `create-related.values`. It is checked at save: an unknown field is `recordActionFieldUnknown`. No other binding is allowed in `config`. |
 | R14 | `visibleWhen` is a BOOLEAN formula (p2/16) over the record's fields, compiled at save against the collection's schema (`recordActionWhenInvalid`). `kn-ui-core` evaluates it on the record as read, in the collection's `formulaTimeZone` at `Env.now`. A formula that fails or is not BOOLEAN **hides** the action (it fails closed, unlike p8/13's `applicableWhen`). |
-| R15 | An action shows for the caller only when every gate holds: `active`; the collection matches; `profile` is null or the caller's; `visibleWhen` is true; and its kind's gate: `update` — the caller may edit every field in `set`; `create-related` — the caller may create the child and read the field; `flow` — the flow is in `GET /api/launchable-flows` for the caller (read once per page, `filter[name][in]`); `module` — the module is installed and the caller holds the action's permission; `route` — the route is in the manifest. Hiding is presentation. Every write is still the normal API write, with its validation rules, field security and approval lock. |
+| R15 | An action shows for the caller only when every gate holds: `active`; the collection matches; `profile` is null or the caller's; `visibleWhen` is true; and its kind's gate: `update` — the caller may edit every field in `set`; `create-related` — the caller may create the child and read the field; `flow` — the flow is in `GET /api/launchable-flows` for the caller (one read of the first page of 200 per page, matched by name: the endpoint has no `filter[name][in]`, so a flow past 200 stays hidden until it does); `module` — the module is installed and the caller holds the action's permission; `route` — the route is in the manifest. Hiding is presentation. Every write is still the normal API write, with its validation rules, field security and approval lock. |
+| R12a | `route` and `create-related` are links the renderer follows (a route and params, with the query for the prefilled values), not presses the core runs: they have no `busy` and no re-read. |
 | R16 | Order is `sortOrder`, then `name`. At most 3 `placement: primary` actions draw as header buttons, the first with the primary style. Others go to **More actions**, after the code-registered record actions and before Delete, which stays last. |
 | R17 | The manifest gains the relationship `recordActions`, always included: only rows R15's first four gates apply to this caller, after `filter_manifest_targets`. The stamp and `manifest.changed` cover it (p2/33 R25), so an open shell applies a change within 5 seconds (p2/34 R25). |
 | R18 | `kn-ui-core` owns the run. A press is a core event, with no host-run dialog. `confirm`, when set, is the confirmation; for `flow`, p8/19's `displayName` confirmation applies when `confirm` is null. A double press while running is ignored and the control is busy. On success the page's record, its related lists and its sources are read again, and a toast `blocks.action.done` shows. On a refusal the toast shows the server's error `detail`. On `409 STALE_WRITE` it offers a reload. |
-| R19 | A locked record (`meta.approval.pending.locked`, p3/12) draws its write actions disabled, with the lock's reason. A read-only session (the MCP view app, p8/10 R14) draws every action inert. |
+| R19 | A locked record (`meta.approval.pending.locked`, p3/12) draws its write actions disabled, with the lock's reason. A read-only session (the MCP view app, p8/10 R14) draws every action inert. `read_only.rs` is a security path and this slice leaves it alone, so in a read-only session the detail's `menu` stays empty (code-registered and data actions alike) and the header's data actions draw disabled. |
 | R20 | `kn.record-header` 1.2.0's `actions` prop accepts a `ui-record-actions` name as well as a code key. A view can then place a data-defined action by name. |
 | R21 | The default page and a view draw an action the same way on web, Apple and watch: the render model of `kn.record-header` and the More menu carries the label, icon, tone, `busy` and `disabled` reason. No renderer has per-action code. |
 
@@ -105,7 +106,7 @@ the line grid, p8/19: member flow launches, p3/12: approval lock and badge.
 
 | # | Rule |
 |---|---|
-| R22 | kn-notify's `email-messages` `filter[record]` and `filter[flowRun]` accept the platform's record id grammar (the prefixed id and a UUID), not a UUID alone. p2/30's "ids are UUIDv7" is corrected. |
+| R22 | kn-notify's `email-messages` `filter[record]` and `filter[flowRun]` accept the platform's record id grammar (the prefixed id and a UUID), not a UUID alone. p2/30's "ids are UUIDv7" is corrected. kn-notify still stores bare UUIDs (p10/09 status: its served ids and `record` prefix are not built), so it decodes a prefixed id and keeps accepting a bare one; this is the one exception to p10/09 R26 until that lands. |
 | R23 | An activity source whose read the caller's permissions do not allow is not asked, and shows no error. A source's gate is its operation's `x-kn-agent` gate, read from the contract, never a list kept in the shell. |
 | R24 | When a source does fail, the timeline names it ("Email could not be loaded") with **Retry** for that source; the other sources' entries stay. |
 
@@ -211,3 +212,16 @@ composer; C is utility items and subtabs; D is hover cards and Related Record; E
 list view with workspace tabs; F is list-view mass actions; G has none (a separate scheduling
 product); H is nothing (a flow or custom code); I is Lightning page templates; J is Dynamic
 Forms and record types. Kelta does not copy these. It keeps what users need done, in fewer parts.
+
+## 10. Build order of p8/23–27
+
+p8/23 is built. p8/24, p8/25 and p8/26 each amend what it built; build them in this order, one PR each, each reading the previous one's code, not this text:
+
+| Order | Slice | What it changes in p8/23's work |
+|---|---|---|
+| 1 | p8/24 | `relatedLists` entry gains `visibleWhen` (its R19); `record_view` copies it. |
+| 2 | p8/25 | `ui-record-actions` gains kind `log-activity`; the activity feed moves into the core, replacing p8/23 D's per-source retry with the core's model. |
+| 3 | p8/26 | `ui-record-actions` gains `scope`; `kn.record-list` gains selection. |
+| 4 | p8/27 | independent of the others except its Home sections (p8/25's My tasks read). |
+
+A slice whose rule contradicts the built code fixes this spec in the same PR.
