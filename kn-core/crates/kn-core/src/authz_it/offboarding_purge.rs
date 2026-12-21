@@ -1613,6 +1613,12 @@ async fn seed_each_purged_table(h: &Harness, tree: &Tree, stored: i64) {
             Uuid::now_v7()
         ),
         format!(
+            "INSERT INTO record_entry (id, tenant_id, org_node_id, entry_type, record_collection, record_id, \
+             title) VALUES ('{}', '{t}', '{n}', 'note', 'cases', '{}', 'seeded')",
+            Uuid::now_v7(),
+            Uuid::now_v7()
+        ),
+        format!(
             "INSERT INTO audit_touch_window (id, tenant_id, actor_id, collection, record_id, window_id, \
              first_event_id, org_node_id, window_ends_at) VALUES ('{}', '{t}', '{u}', 'cases', '{}', '{}', '{}', \
              '{n}', now())",

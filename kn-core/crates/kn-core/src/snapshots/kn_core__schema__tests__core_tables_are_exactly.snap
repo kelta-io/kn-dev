@@ -215,6 +215,7 @@ rate_tenant_head
 rate_tenant_realm
 rate_tenant_receipt
 reach_relation
+record_entry
 record_tombstone
 record_transition
 record_version
