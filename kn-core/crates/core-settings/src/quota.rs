@@ -878,6 +878,7 @@ mod tests {
                 "quota.module-versions",
                 "quota.schedules-per-calendar",
                 "quota.ui-messages",
+                "quota.ui-record-actions",
                 "quota.ui-routes",
                 "quota.ui-slot-assignments",
             ]

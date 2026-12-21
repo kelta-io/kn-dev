@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-394 operations, 118 system collections.
+394 operations, 119 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -902,6 +902,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | ui-hierarchies | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | ui-menus | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | ui-messages | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| ui-record-actions | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | ui-routes | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | ui-setup-categories | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | ui-slot-assignments | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |

@@ -127,7 +127,7 @@
     },
     "relatedLists": {
       "type": "array",
-      "description": "Spec p2/34 R2: one entry per active `LOOKUP` or `MASTER_DETAIL` field of another collection that targets this one and that the caller's profile may read, so a member can build the record page's default related lists without setup access. By `collection`, then `field`. A generated definitions list (`GET /api/collection-definitions`) leaves it out.",
+      "description": "Kn-dev spec p8/23 R3: the collection's own `relatedLists` (the related lists its default record page draws), in its order, limited to the entries whose child collection and field the caller's profile may read, so a member can build the record page without setup access. A reverse reference the collection does not list is not served. A generated definitions list (`GET /api/collection-definitions`) leaves it out.",
       "items": {
         "type": "object",
         "required": [
@@ -142,14 +142,50 @@
           },
           "displayName": {
             "type": "string",
-            "description": "The child collection's label."
+            "description": "The tab's label: the entry's `label`, else the child collection's display name."
           },
           "field": {
             "type": "string",
             "description": "The child's reference field to this collection."
+          },
+          "label": {
+            "type": "string",
+            "description": "The entry's own label, as stored."
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The child's fields the list shows, in order."
+          },
+          "sortField": {
+            "type": "string",
+            "description": "The child's field the list sorts on."
+          },
+          "sortDirection": {
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "The rows shown before `Show all`; the page uses 5 when absent."
+          },
+          "edit": {
+            "type": "object",
+            "description": "The line grid's members (kn-dev spec p8/15), as stored.",
+            "additionalProperties": true
           }
         }
       }
+    },
+    "keyFields": {
+      "description": "Kn-dev spec p8/23 R8, R9: the fields the default record page's header shows after the title and the stage badge, in order, limited to those the caller may read. `[]` on a collection without any: the header shows the title and the stage badge only.",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json"
     },
     "validationRules": {
       "type": "array",

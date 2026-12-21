@@ -551,6 +551,11 @@
       "treeScope": "root"
     },
     {
+      "name": "ui-record-actions",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "ui-routes",
       "treeReads": null,
       "treeScope": "root"

@@ -673,6 +673,8 @@ mod tests {
         // Spec p2/34 R24.
         ("quota.ui-routes", r#"500"#, "P T N", "admin", true),
         ("quota.ui-slot-assignments", r#"1000"#, "P T N", "admin", true),
+        // Kn-dev spec p8/23 R11.
+        ("quota.ui-record-actions", r#"200"#, "P T N", "admin", true),
         // Spec p2/41 → Copy.
         ("quota.ui-messages", r#"5000"#, "P T N", "admin", true),
         // Spec p4/01 C16.

@@ -1,0 +1,2025 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-detail",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "id"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "body"
+        },
+        {
+          "multiple": true,
+          "name": "header"
+        },
+        {
+          "multiple": true,
+          "name": "rail"
+        },
+        {
+          "multiple": true,
+          "name": "tabs"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.4.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-header",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "avatarField": {
+            "type": "string"
+          },
+          "highlightFields": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "metaFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "statusField": {
+            "type": "string"
+          },
+          "titleFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-section",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collapsed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "columns": {
+            "default": 2,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "children"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.0.1"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-field",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "help": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "span": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.related-list",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "field": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sortDirection": {
+            "default": "asc",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "sortField": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection",
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "Kn-dev spec p8/23 R19: a read-only session draws the data-defined actions disabled, and a press is inert.",
+  "manifest": {
+    "messages": {
+      "blocks.action.done": "Done.",
+      "blocks.action.readOnly": "Read-only",
+      "blocks.conflict.description": "Someone saved this record after you opened it.",
+      "blocks.conflict.keep": "Keep editing",
+      "blocks.conflict.reload": "Reload",
+      "blocks.conflict.title": "Changed elsewhere",
+      "blocks.delete.confirm": "Delete",
+      "blocks.delete.description": "This cannot be undone.",
+      "blocks.delete.done": "Deleted.",
+      "blocks.delete.title": "Delete this record?",
+      "blocks.detail.approvalLocked": "Locked by approval",
+      "blocks.detail.delete": "Delete",
+      "blocks.detail.details": "Details",
+      "blocks.detail.edit": "Edit",
+      "blocks.detail.editField": "Edit {field}",
+      "blocks.detail.loading": "Loading record",
+      "blocks.detail.moreActions": "More actions",
+      "blocks.detail.rail": "Record context",
+      "blocks.record.unknownField": "This field does not exist.",
+      "blocks.related.all": "All {collection}",
+      "blocks.related.empty": "None yet.",
+      "blocks.section.collapse": "Collapse {section}",
+      "blocks.section.expand": "Expand {section}"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canDelete": true,
+            "canEdit": true,
+            "canRead": true
+          },
+          "tasks": {
+            "canCreate": true,
+            "canRead": true
+          },
+          "users": {
+            "canRead": true
+          }
+        }
+      }
+    },
+    "recordActions": [
+      {
+        "collection": "items",
+        "config": {
+          "set": {
+            "code": "READY"
+          }
+        },
+        "confirm": null,
+        "icon": "check",
+        "kind": "update",
+        "label": "Mark ready",
+        "name": "tenant.mark-ready",
+        "placement": "primary",
+        "sortOrder": 0,
+        "visibleWhen": null
+      },
+      {
+        "collection": "items",
+        "config": {
+          "params": {
+            "collection": "items"
+          },
+          "route": "records.list"
+        },
+        "confirm": null,
+        "icon": null,
+        "kind": "route",
+        "label": "Open list",
+        "name": "tenant.open-list",
+        "placement": "primary",
+        "sortOrder": 1,
+        "visibleWhen": null
+      },
+      {
+        "collection": "items",
+        "config": {
+          "collection": "tasks",
+          "field": "item",
+          "values": {
+            "title": {
+              "$record": "name"
+            }
+          }
+        },
+        "confirm": null,
+        "icon": null,
+        "kind": "create-related",
+        "label": "Add task",
+        "name": "tenant.add-task",
+        "placement": "menu",
+        "sortOrder": 2,
+        "visibleWhen": null
+      },
+      {
+        "collection": "items",
+        "config": {
+          "params": {
+            "collection": "items"
+          },
+          "route": "records.list"
+        },
+        "confirm": null,
+        "icon": null,
+        "kind": "route",
+        "label": "Never shown",
+        "name": "tenant.hidden",
+        "placement": "menu",
+        "sortOrder": 3,
+        "visibleWhen": "code = \"nope\""
+      }
+    ],
+    "routes": [
+      {
+        "area": "app",
+        "name": "items.edit",
+        "path": "/items/:id/edit",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-form"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.detail",
+        "path": "/r/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.list",
+        "path": "/r/:collection",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-list"
+        }
+      },
+      {
+        "area": "app",
+        "name": "records.new",
+        "path": "/r/:collection/new",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            }
+          },
+          "ref": "kn.record-form"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "readOnly": true,
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "items",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/items",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "detail",
+                        "key": "kn.record-detail",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "Loading record",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "items",
+                          "id": "r1",
+                          "routes": {
+                            "list": "records.list"
+                          }
+                        },
+                        "slots": {
+                          "body": [
+                            {
+                              "a11y": {
+                                "label": "Main",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "main",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "collapsed": false,
+                                "columns": 2,
+                                "shows": true,
+                                "title": "Main",
+                                "toggleLabel": "Collapse Main"
+                              },
+                              "props": {
+                                "title": "Main"
+                              },
+                              "slots": {
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "label": "Item name",
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-name",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "name",
+                                      "label": "Item name",
+                                      "span": 2
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-name",
+                                    "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-nope",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "nope"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-nope",
+                                    "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "tasks",
+                                    "key": "kn.related-list",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "collection": "tasks",
+                                      "columns": [
+                                        "title"
+                                      ],
+                                      "field": "item",
+                                      "limit": 3,
+                                      "sortDirection": "desc",
+                                      "sortField": "title"
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-tasks",
+                                    "version": "1.0.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-main",
+                              "version": "1.0.0"
+                            }
+                          ],
+                          "header": [
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "head",
+                              "key": "kn.record-header",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "actions": [
+                                  "tenant.mark-ready",
+                                  "tenant.open-list"
+                                ]
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-head",
+                              "version": "1.0.0"
+                            }
+                          ],
+                          "rail": [
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "f-owner",
+                              "key": "kn.record-field",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "owner"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-f-owner",
+                              "version": "1.0.0"
+                            }
+                          ],
+                          "tabs": [
+                            {
+                              "a11y": {
+                                "label": "More",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "more",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": true,
+                                "tab": "more",
+                                "title": "More"
+                              },
+                              "props": {
+                                "title": "More"
+                              },
+                              "slots": {
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "f-amount",
+                                    "key": "kn.record-field",
+                                    "kind": "component",
+                                    "model": {
+                                      "status": "loading"
+                                    },
+                                    "props": {
+                                      "field": "amount",
+                                      "readOnly": true
+                                    },
+                                    "slots": {},
+                                    "status": "ready",
+                                    "testId": "view-node-f-amount",
+                                    "version": "1.0.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-more",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Empty",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "empty",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "columns": 2,
+                                "shows": false,
+                                "tab": "empty",
+                                "title": "Empty"
+                              },
+                              "props": {
+                                "title": "Empty"
+                              },
+                              "slots": {
+                                "children": []
+                              },
+                              "status": "ready",
+                              "testId": "view-node-empty",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Related",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "related",
+                              "key": "kn.record-section",
+                              "kind": "component",
+                              "model": {
+                                "collapsed": false,
+                                "columns": 2,
+                                "groupTab": "g-one",
+                                "groupTabs": [
+                                  {
+                                    "label": "One",
+                                    "name": "g-one"
+                                  },
+                                  {
+                                    "label": "Two",
+                                    "name": "g-two"
+                                  }
+                                ],
+                                "shows": true,
+                                "title": "Related",
+                                "toggleLabel": "Collapse Related"
+                              },
+                              "props": {
+                                "title": "Related"
+                              },
+                              "slots": {
+                                "children": [
+                                  {
+                                    "a11y": {
+                                      "label": "One",
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "g-one",
+                                    "key": "kn.record-section",
+                                    "kind": "component",
+                                    "model": {
+                                      "columns": 2,
+                                      "shows": true,
+                                      "tab": "g-one",
+                                      "title": "One"
+                                    },
+                                    "props": {
+                                      "title": "One"
+                                    },
+                                    "slots": {
+                                      "children": [
+                                        {
+                                          "a11y": {
+                                            "role": "none",
+                                            "traits": []
+                                          },
+                                          "busy": false,
+                                          "events": [],
+                                          "id": "f-code",
+                                          "key": "kn.record-field",
+                                          "kind": "component",
+                                          "model": {
+                                            "status": "loading"
+                                          },
+                                          "props": {
+                                            "field": "code"
+                                          },
+                                          "slots": {},
+                                          "status": "ready",
+                                          "testId": "view-node-f-code",
+                                          "version": "1.0.0"
+                                        }
+                                      ]
+                                    },
+                                    "status": "ready",
+                                    "testId": "view-node-g-one",
+                                    "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "label": "Two",
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "g-two",
+                                    "key": "kn.record-section",
+                                    "kind": "component",
+                                    "model": {
+                                      "columns": 2,
+                                      "shows": true,
+                                      "tab": "g-two",
+                                      "title": "Two"
+                                    },
+                                    "props": {
+                                      "title": "Two"
+                                    },
+                                    "slots": {
+                                      "children": [
+                                        {
+                                          "a11y": {
+                                            "role": "none",
+                                            "traits": []
+                                          },
+                                          "busy": false,
+                                          "events": [],
+                                          "id": "f-created",
+                                          "key": "kn.record-field",
+                                          "kind": "component",
+                                          "model": {
+                                            "status": "loading"
+                                          },
+                                          "props": {
+                                            "field": "createdAt"
+                                          },
+                                          "slots": {},
+                                          "status": "ready",
+                                          "testId": "view-node-f-created",
+                                          "version": "1.0.0"
+                                        }
+                                      ]
+                                    },
+                                    "status": "ready",
+                                    "testId": "view-node-g-two",
+                                    "version": "1.0.0"
+                                  },
+                                  {
+                                    "a11y": {
+                                      "label": "Three",
+                                      "role": "none",
+                                      "traits": []
+                                    },
+                                    "busy": false,
+                                    "events": [],
+                                    "id": "g-three",
+                                    "key": "kn.record-section",
+                                    "kind": "component",
+                                    "model": {
+                                      "columns": 2,
+                                      "shows": false,
+                                      "tab": "g-three",
+                                      "title": "Three"
+                                    },
+                                    "props": {
+                                      "title": "Three"
+                                    },
+                                    "slots": {
+                                      "children": []
+                                    },
+                                    "status": "ready",
+                                    "testId": "view-node-g-three",
+                                    "version": "1.0.0"
+                                  }
+                                ]
+                              },
+                              "status": "ready",
+                              "testId": "view-node-related",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-detail",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "detail",
+                      "kind": "component",
+                      "props": {
+                        "collection": "items",
+                        "id": "r1",
+                        "routes": {
+                          "list": "records.list"
+                        }
+                      },
+                      "slots": {
+                        "body": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "main",
+                            "kind": "component",
+                            "props": {
+                              "title": "Main"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-name",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "name",
+                                    "label": "Item name",
+                                    "span": 2
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-field"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-nope",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "nope"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-field"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "tasks",
+                                  "kind": "component",
+                                  "props": {
+                                    "collection": "tasks",
+                                    "columns": [
+                                      "title"
+                                    ],
+                                    "field": "item",
+                                    "limit": 3,
+                                    "sortDirection": "desc",
+                                    "sortField": "title"
+                                  },
+                                  "slots": {},
+                                  "type": "kn.related-list"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section"
+                          }
+                        ],
+                        "header": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "head",
+                            "kind": "component",
+                            "props": {
+                              "actions": [
+                                "tenant.mark-ready",
+                                "tenant.open-list"
+                              ]
+                            },
+                            "slots": {},
+                            "type": "kn.record-header"
+                          }
+                        ],
+                        "rail": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "f-owner",
+                            "kind": "component",
+                            "props": {
+                              "field": "owner"
+                            },
+                            "slots": {},
+                            "type": "kn.record-field"
+                          }
+                        ],
+                        "tabs": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "more",
+                            "kind": "component",
+                            "props": {
+                              "title": "More"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "f-amount",
+                                  "kind": "component",
+                                  "props": {
+                                    "field": "amount",
+                                    "readOnly": true
+                                  },
+                                  "slots": {},
+                                  "type": "kn.record-field"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "empty",
+                            "kind": "component",
+                            "props": {
+                              "title": "Empty"
+                            },
+                            "slots": {
+                              "children": []
+                            },
+                            "type": "kn.record-section"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "related",
+                            "kind": "component",
+                            "props": {
+                              "title": "Related"
+                            },
+                            "slots": {
+                              "children": [
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "g-one",
+                                  "kind": "component",
+                                  "props": {
+                                    "title": "One"
+                                  },
+                                  "slots": {
+                                    "children": [
+                                      {
+                                        "componentVersion": "1.0.0",
+                                        "events": {},
+                                        "id": "f-code",
+                                        "kind": "component",
+                                        "props": {
+                                          "field": "code"
+                                        },
+                                        "slots": {},
+                                        "type": "kn.record-field"
+                                      }
+                                    ]
+                                  },
+                                  "type": "kn.record-section"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "g-two",
+                                  "kind": "component",
+                                  "props": {
+                                    "title": "Two"
+                                  },
+                                  "slots": {
+                                    "children": [
+                                      {
+                                        "componentVersion": "1.0.0",
+                                        "events": {},
+                                        "id": "f-created",
+                                        "kind": "component",
+                                        "props": {
+                                          "field": "createdAt"
+                                        },
+                                        "slots": {},
+                                        "type": "kn.record-field"
+                                      }
+                                    ]
+                                  },
+                                  "type": "kn.record-section"
+                                },
+                                {
+                                  "componentVersion": "1.0.0",
+                                  "events": {},
+                                  "id": "g-three",
+                                  "kind": "component",
+                                  "props": {
+                                    "title": "Three"
+                                  },
+                                  "slots": {
+                                    "children": []
+                                  },
+                                  "type": "kn.record-section"
+                                }
+                              ]
+                            },
+                            "type": "kn.record-section"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-detail"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "datetime",
+                  "renderer": "datetime"
+                },
+                "id": "datetime",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "number",
+                  "renderer": "number"
+                },
+                "id": "number",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "reference",
+                  "renderer": "reference"
+                },
+                "id": "reference",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "string",
+                  "renderer": "text"
+                },
+                "id": "string",
+                "type": "field-types"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the field types answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/r1",
+            "query": [
+              [
+                "include",
+                "owner"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Items",
+                "fields": [
+                  {
+                    "name": "name",
+                    "type": "string"
+                  },
+                  {
+                    "name": "code",
+                    "type": "string"
+                  },
+                  {
+                    "name": "amount",
+                    "type": "number"
+                  },
+                  {
+                    "name": "owner",
+                    "reference": {
+                      "target": "users"
+                    },
+                    "type": "reference"
+                  },
+                  {
+                    "name": "createdAt",
+                    "readOnly": true,
+                    "type": "datetime"
+                  }
+                ],
+                "name": "items",
+                "readOnly": false,
+                "relatedLists": [
+                  {
+                    "collection": "tasks",
+                    "field": "item"
+                  }
+                ]
+              },
+              "id": "items",
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the definition answers: the record reads"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/users",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e12",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/tasks",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/actions",
+                "value": []
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/collection",
+                "value": "items"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/edit",
+                "value": null
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/etag",
+                "value": "W/\"1\""
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": null
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/groups",
+                "value": [
+                  {
+                    "label": "Details",
+                    "name": "details"
+                  },
+                  {
+                    "label": "More",
+                    "name": "more"
+                  }
+                ]
+              },
+              {
+                "id": "detail",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/menu",
+                "value": []
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/menuLabel",
+                "value": "More actions"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/open",
+                "value": null
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/rail",
+                "value": true
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/railLabel",
+                "value": "Record context"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/record",
+                "value": {
+                  "attributes": {
+                    "amount": 1234.5,
+                    "code": "A-1",
+                    "createdAt": "2026-11-01T09:30:00Z",
+                    "name": "Alpha"
+                  },
+                  "id": "r1",
+                  "relationships": {
+                    "owner": {
+                      "data": {
+                        "id": "u7",
+                        "type": "users"
+                      }
+                    }
+                  },
+                  "type": "items"
+                }
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/relatedGroups",
+                "value": [
+                  "related"
+                ]
+              },
+              {
+                "id": "detail",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/systemCollection",
+                "value": false
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/tab",
+                "value": "details"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/tabsLabel",
+                "value": "blocks.detail.tabs"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Alpha"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/trackHistory",
+                "value": false
+              },
+              {
+                "id": "f-name",
+                "op": "add",
+                "path": "/model/editable",
+                "value": false
+              },
+              {
+                "id": "f-name",
+                "op": "add",
+                "path": "/model/field",
+                "value": "name"
+              },
+              {
+                "id": "f-name",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "f-name",
+                "op": "add",
+                "path": "/model/label",
+                "value": "Item name"
+              },
+              {
+                "id": "f-name",
+                "op": "add",
+                "path": "/model/span",
+                "value": 2
+              },
+              {
+                "id": "f-name",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "f-name",
+                "op": "add",
+                "path": "/model/value",
+                "value": {
+                  "text": "Alpha"
+                }
+              },
+              {
+                "id": "f-nope",
+                "op": "add",
+                "path": "/model/errorText",
+                "value": "This field does not exist."
+              },
+              {
+                "id": "f-nope",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "unknown"
+              },
+              {
+                "id": "head",
+                "op": "add",
+                "path": "/model/actions",
+                "value": [
+                  {
+                    "busy": false,
+                    "disabled": {
+                      "reason": "Read-only"
+                    },
+                    "icon": "check",
+                    "key": "tenant.mark-ready",
+                    "label": "Mark ready",
+                    "tone": "primary"
+                  },
+                  {
+                    "busy": false,
+                    "disabled": {
+                      "reason": "Read-only"
+                    },
+                    "key": "tenant.open-list",
+                    "label": "Open list",
+                    "tone": "primary"
+                  }
+                ]
+              },
+              {
+                "id": "head",
+                "op": "add",
+                "path": "/model/avatar",
+                "value": null
+              },
+              {
+                "id": "head",
+                "op": "add",
+                "path": "/model/meta",
+                "value": []
+              },
+              {
+                "id": "head",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "head",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Alpha"
+              },
+              {
+                "id": "f-owner",
+                "op": "add",
+                "path": "/model/editable",
+                "value": false
+              },
+              {
+                "id": "f-owner",
+                "op": "add",
+                "path": "/model/field",
+                "value": "owner"
+              },
+              {
+                "id": "f-owner",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "f-owner",
+                "op": "add",
+                "path": "/model/label",
+                "value": "owner"
+              },
+              {
+                "id": "f-owner",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "f-owner",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "f-owner",
+                "op": "add",
+                "path": "/model/value",
+                "value": {
+                  "link": {
+                    "params": {
+                      "collection": "users",
+                      "id": "u7"
+                    },
+                    "route": "records.detail"
+                  },
+                  "text": "Record"
+                }
+              },
+              {
+                "id": "f-amount",
+                "op": "add",
+                "path": "/model/editable",
+                "value": false
+              },
+              {
+                "id": "f-amount",
+                "op": "add",
+                "path": "/model/field",
+                "value": "amount"
+              },
+              {
+                "id": "f-amount",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "f-amount",
+                "op": "add",
+                "path": "/model/label",
+                "value": "amount"
+              },
+              {
+                "id": "f-amount",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "f-amount",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "f-amount",
+                "op": "add",
+                "path": "/model/value",
+                "value": {
+                  "numeric": true,
+                  "text": "⟦number:1234.5|digits=3⟧"
+                }
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/editable",
+                "value": false
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/field",
+                "value": "code"
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/label",
+                "value": "code"
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "f-code",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "f-code",
+                "op": "add",
+                "path": "/model/value",
+                "value": {
+                  "text": "A-1"
+                }
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/editable",
+                "value": false
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/field",
+                "value": "createdAt"
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/help",
+                "value": null
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/label",
+                "value": "createdAt"
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/span",
+                "value": 1
+              },
+              {
+                "id": "f-created",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "f-created",
+                "op": "add",
+                "path": "/model/value",
+                "value": {
+                  "text": "⟦datetime:2026-11-01T09:30:00Z|timeZone=Europe/Berlin⟧"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "amount": 1234.5,
+                "code": "A-1",
+                "createdAt": "2026-11-01T09:30:00Z",
+                "name": "Alpha"
+              },
+              "id": "r1",
+              "relationships": {
+                "owner": {
+                  "data": {
+                    "id": "u7",
+                    "type": "users"
+                  }
+                }
+              },
+              "type": "items"
+            },
+            "included": [
+              {
+                "attributes": {
+                  "name": "Uma"
+                },
+                "id": "u7",
+                "type": "users"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "the record answers: the header, fields and rail show; the users and tasks definitions read"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "action": "invoke",
+            "kind": "inert",
+            "session": "s1"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "action",
+        "node": "head",
+        "payload": {
+          "key": "tenant.mark-ready"
+        },
+        "session": "s1"
+      },
+      "note": "press Mark ready"
+    }
+  ]
+}

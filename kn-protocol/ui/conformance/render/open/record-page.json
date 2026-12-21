@@ -1072,22 +1072,6 @@
                           "rail": [
                             {
                               "a11y": {
-                                "role": "region",
-                                "traits": []
-                              },
-                              "busy": false,
-                              "events": [],
-                              "id": "count-0",
-                              "key": "kn.stat",
-                              "kind": "component",
-                              "props": {},
-                              "slots": {},
-                              "status": "pending",
-                              "testId": "view-node-count-0",
-                              "version": "1.2.0"
-                            },
-                            {
-                              "a11y": {
                                 "label": "Activity",
                                 "role": "accordion",
                                 "traits": []
@@ -1384,6 +1368,9 @@
                     "type": "TEXT"
                   }
                 ],
+                "keyFields": [
+                  "amount"
+                ],
                 "name": "deals",
                 "readOnly": false,
                 "relatedLists": [
@@ -1508,52 +1495,6 @@
           {
             "generation": "2",
             "ops": [
-              {
-                "id": "count-0",
-                "op": "add",
-                "path": "/a11y/label",
-                "value": "Tasks"
-              },
-              {
-                "id": "count-0",
-                "op": "add",
-                "path": "/model",
-                "value": {
-                  "compare": "none",
-                  "delta": null,
-                  "value": {
-                    "raw": 3,
-                    "readable": true,
-                    "text": "⟦integer:3⟧"
-                  }
-                }
-              },
-              {
-                "id": "count-0",
-                "op": "add",
-                "path": "/props/format",
-                "value": {
-                  "kind": "integer"
-                }
-              },
-              {
-                "id": "count-0",
-                "op": "add",
-                "path": "/props/label",
-                "value": "Tasks"
-              },
-              {
-                "id": "count-0",
-                "op": "add",
-                "path": "/props/value",
-                "value": 3
-              },
-              {
-                "id": "count-0",
-                "op": "replace",
-                "path": "/status",
-                "value": "ready"
-              },
               {
                 "id": "related-0",
                 "op": "add",
@@ -2496,38 +2437,6 @@
                       }
                     ],
                     "rail": [
-                      {
-                        "a11y": {
-                          "label": "Tasks",
-                          "role": "region",
-                          "traits": []
-                        },
-                        "busy": false,
-                        "events": [],
-                        "id": "count-0",
-                        "key": "kn.stat",
-                        "kind": "component",
-                        "model": {
-                          "compare": "none",
-                          "delta": null,
-                          "value": {
-                            "raw": 3,
-                            "readable": true,
-                            "text": "⟦integer:3⟧"
-                          }
-                        },
-                        "props": {
-                          "format": {
-                            "kind": "integer"
-                          },
-                          "label": "Tasks",
-                          "value": 3
-                        },
-                        "slots": {},
-                        "status": "ready",
-                        "testId": "view-node-count-0",
-                        "version": "1.2.0"
-                      },
                       {
                         "a11y": {
                           "label": "Activity",

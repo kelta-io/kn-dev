@@ -498,20 +498,26 @@ struct RecordDetailNode: View {
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("edit-button")
             }
+            RecordActionItems.primary(model["primaryActions"]?.array ?? [], nodeId: node.id, session: session)
             let menu = model["menu"]?.array ?? []
             if !menu.isEmpty {
                 let actions = Set((model["actions"]?.array ?? []).compactMap { $0["key"]?.string })
                 Menu {
                     ForEach(menu.compactMap { $0["key"]?.string }, id: \.self) { key in
                         let item = menu.first { $0["key"]?.string == key }
-                        Button(item?["label"]?.string ?? key, role: item?["tone"]?.string == "danger" ? .destructive : nil) {
-                            if actions.contains(key) {
-                                session.dispatch(node.id, "action", ["key": .string(key)])
-                            } else {
-                                session.dispatch(node.id, key)
+                        if let item, RecordActionItems.isData(item) {
+                            // Kn-dev spec p8/23 R21: a data-defined item is drawn from the core's item alone.
+                            RecordActionItems.menuButton(item, nodeId: node.id, session: session)
+                        } else {
+                            Button(item?["label"]?.string ?? key, role: item?["tone"]?.string == "danger" ? .destructive : nil) {
+                                if actions.contains(key) {
+                                    session.dispatch(node.id, "action", ["key": .string(key)])
+                                } else {
+                                    session.dispatch(node.id, key)
+                                }
                             }
+                            .accessibilityIdentifier(key == "delete" ? "delete-button" : "record-action-\(key)")
                         }
-                        .accessibilityIdentifier(key == "delete" ? "delete-button" : "record-action-\(key)")
                     }
                 } label: {
                     Label(model["menuLabel"]?.string ?? "", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
@@ -741,8 +747,10 @@ struct RecordHeaderHighlights: View {
     }
 }
 
-/// The header's record actions (R22): the first is prominent; each sends `action {key}`, which the core runs as the
-/// detail's record action (the host's `recordAction`).
+/// The header's record actions (R22; kn-dev spec p8/23 R21): the first is prominent. A code-registered action sends
+/// `action {key}`, which the core runs as the detail's record action (the host's `recordAction`); a data-defined one
+/// (an item with `busy`) is drawn from the core's item (label, icon, tone, busy, disabled reason, link) with no
+/// per-action code.
 struct RecordHeaderActions: View {
     let nodeId: String
     let actions: [JSONValue]
@@ -752,16 +760,79 @@ struct RecordHeaderActions: View {
         if !actions.isEmpty {
             HStack(spacing: 8) {
                 ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
-                    let key = action["key"]?.string ?? ""
-                    let button = Button(action["label"]?.string ?? key) {
-                        session.dispatch(nodeId, "action", ["key": .string(key)])
-                    }
-                    .accessibilityIdentifier("record-header-action")
-                    if index == 0 {
-                        button.buttonStyle(.borderedProminent)
-                    } else {
-                        button.buttonStyle(.bordered)
-                    }
+                    RecordActionItems.button(action, prominent: index == 0, nodeId: nodeId, session: session)
+                }
+            }
+        }
+    }
+}
+
+/// The core's data-defined record action items (kn-dev spec p8/23 R16, R18, R19, R21), one drawing for the header and
+/// the More menu on iPhone, iPad and Mac: `{key, label, tone, busy, icon?, disabled?: {reason}, link?}`. A press with a
+/// `link` follows it; any other sends `action {key}`, which the core runs. A busy or disabled item does neither.
+@MainActor
+enum RecordActionItems {
+    /// Only a data-defined item carries `busy`; a code-registered one has a key and a label.
+    static func isData(_ item: JSONValue) -> Bool { item["busy"]?.bool != nil }
+
+    static func press(_ item: JSONValue, nodeId: String, session: RenderSession) {
+        if let link = item["link"], link.object != nil {
+            session.follow(link)
+        } else {
+            session.dispatch(nodeId, "action", ["key": .string(item["key"]?.string ?? "")])
+        }
+    }
+
+    static func blocked(_ item: JSONValue) -> Bool {
+        item["busy"]?.bool == true || item["disabled"]?.object != nil
+    }
+
+    @ViewBuilder
+    static func button(_ item: JSONValue, prominent: Bool, nodeId: String, session: RenderSession) -> some View {
+        let key = item["key"]?.string ?? ""
+        let label = item["label"]?.string ?? key
+        let danger = item["tone"]?.string == "danger"
+        let isProminent = prominent || item["tone"]?.string == "primary"
+        let base = Button(role: danger ? .destructive : nil) {
+            if isData(item) { press(item, nodeId: nodeId, session: session) }
+            else { session.dispatch(nodeId, "action", ["key": .string(key)]) }
+        } label: {
+            if let icon = item["icon"]?.string {
+                Label { Text(label) } icon: { IconView(name: icon) }
+            } else {
+                Text(label)
+            }
+        }
+        .disabled(isData(item) && blocked(item))
+        .accessibilityIdentifier("record-header-action")
+        .accessibilityHint(item["disabled"]?["reason"]?.string ?? "")
+        if isProminent {
+            base.buttonStyle(.borderedProminent)
+        } else {
+            base.buttonStyle(.bordered)
+        }
+    }
+
+    @ViewBuilder
+    static func menuButton(_ item: JSONValue, nodeId: String, session: RenderSession) -> some View {
+        let key = item["key"]?.string ?? ""
+        let reason = item["disabled"]?["reason"]?.string
+        Button(role: item["tone"]?.string == "danger" ? .destructive : nil) {
+            press(item, nodeId: nodeId, session: session)
+        } label: {
+            Text(reason.map { "\(item["label"]?.string ?? key) (\($0))" } ?? item["label"]?.string ?? key)
+        }
+        .disabled(blocked(item))
+        .accessibilityIdentifier("record-action-\(key)")
+    }
+
+    /// The detail's own header buttons, for a page whose header slot holds no `kn.record-header` (R16).
+    @ViewBuilder
+    static func primary(_ items: [JSONValue], nodeId: String, session: RenderSession) -> some View {
+        if !items.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                    button(item, prominent: index == 0, nodeId: nodeId, session: session)
                 }
             }
         }

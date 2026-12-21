@@ -425,6 +425,10 @@ ui-messages normalize ui-message-rules
 ui-messages validator ui-message-rules
 ui-messages validator reference-guard
 ui-messages delete-guard reference-guard
+ui-record-actions validator ui-record-action-rules
+ui-record-actions validator icon-check
+ui-record-actions validator reference-guard
+ui-record-actions delete-guard reference-guard
 ui-routes normalize route-rules
 ui-routes validator route-rules
 ui-routes validator author-limits

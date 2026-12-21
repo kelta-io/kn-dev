@@ -304,6 +304,7 @@ fn config_types_opened_by_kn_mcps_grants() {
                     "ui-hierarchies",
                     "ui-menus",
                     "ui-messages",
+                    "ui-record-actions",
                     "ui-routes",
                     "ui-setup-categories",
                     "ui-slot-assignments",

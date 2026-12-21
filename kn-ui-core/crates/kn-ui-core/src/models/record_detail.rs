@@ -27,7 +27,7 @@ use crate::models::record_list::{
     deleting_model, error_of, link, read_reference_targets, route_name,
 };
 use crate::models::record_write::{self, SaveError};
-use crate::models::{defined_values, record_form, record_page};
+use crate::models::{defined_values, record_actions, record_form, record_page};
 
 pub(crate) const KEY: &str = "kn.record-detail";
 const RECORD_STEP: &str = "record";
@@ -399,6 +399,8 @@ pub(crate) fn answered(
             let page = page_of(controller, node);
             read_reference_targets(controller, io, node, &fields, &page);
             record_page::start_default_related(controller, io, env, node, &schema);
+            // Kn-dev spec p8/23 R15: the launchable flows the page's record actions need.
+            record_actions::start(controller, io, env, node);
         }
         _ if step.starts_with(DEFINED_SET_STEP) => {
             let id = &step[DEFINED_SET_STEP.len()..];
@@ -418,11 +420,20 @@ pub(crate) fn answered(
         }
         SAVE_STEP => save_answered(controller, io, env, node, &props, reply),
         DELETE_STEP => delete_answered(controller, io, env, node, &props, reply),
+        record_actions::STEP => record_actions::answered(controller, io, env, node, reply),
         _ if record_form::is_search_step(step) => {
             record_form::search_answered(controller, io, node, step, reply);
         }
         _ => crate::models::record_list::refs_answered(controller, io, node, step, reply),
     }
+}
+
+/// Whether the detail's `header` slot places a `kn.record-header`.
+fn has_header_block(controller: &Controller, node: &str) -> bool {
+    slot_nodes(controller, node, "header")
+        .unwrap_or_default()
+        .iter()
+        .any(|child| str_of(child, "type") == Some("kn.record-header"))
 }
 
 /// Whether the view fills the `body` slot (the default field list and related lists stay out).
@@ -455,7 +466,7 @@ pub(crate) fn schema_ref<'a>(
     Some((schema, controller.known_field_types()))
 }
 
-fn approval_pending(record: &Value) -> Option<&Value> {
+pub(crate) fn approval_pending(record: &Value) -> Option<&Value> {
     record["meta"]["approval"]["pending"]
         .as_object()
         .map(|_| &record["meta"]["approval"]["pending"])
@@ -1042,12 +1053,16 @@ pub(crate) fn event(
             true
         }
         "action" => {
-            // A route's record action (R25): the host runs it with the record as read; only a
-            // key the model lists is taken.
             let key = payload
                 .get("key")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
+            // A data-defined record action (kn-dev spec p8/23 R18): the core runs it.
+            if record_actions::press(controller, io, env, node, key) {
+                return true;
+            }
+            // A route's record action (R25): the host runs it with the record as read; only a
+            // key the model lists is taken.
             let listed = props
                 .get("actions")
                 .and_then(Value::as_array)
@@ -1268,7 +1283,12 @@ pub(crate) fn model(
     } else {
         Value::Null
     };
-    let mut menu = Vec::new();
+    // Kn-dev spec p8/23 R16: the code-registered actions, then the data-defined ones that are not
+    // header buttons, then Delete last.
+    let actions = record_actions(env, props);
+    let mut menu = actions.clone();
+    let data = record_actions::items(controller, env, node);
+    menu.extend(record_actions::menu_models(controller, node, &data));
     if can_delete(env, &schema, collection, &record, props) {
         menu.push(object([
             ("key", Value::from("delete")),
@@ -1276,10 +1296,14 @@ pub(crate) fn model(
             ("tone", Value::from("danger")),
         ]));
     }
-    let actions = record_actions(env, props);
-    menu.extend(actions.iter().cloned());
     model["menu"] = Value::Array(menu);
     model["actions"] = Value::Array(actions);
+    // The data-defined header buttons, for a page whose header slot has no `kn.record-header`
+    // to draw them (the header draws them itself, `record_page::header_model`).
+    if !data.is_empty() && !has_header_block(controller, node) {
+        model["primaryActions"] =
+            Value::Array(record_actions::primary_models(controller, node, &data));
+    }
     // What a host's record action dialog and the activity panel and history read (R25).
     model["record"] = record.clone();
     // The read's ETag: a host block in a slot that writes the record sends it as `If-Match`.

@@ -40,7 +40,7 @@ use crate::messages::render;
 use crate::pipeline::Request;
 use crate::store::{Record, Tx};
 use crate::tree_scope;
-use crate::{ledger, range_keys, unique_constraints};
+use crate::{ledger, range_keys, related_lists, unique_constraints};
 
 /// The longest collection name: a Postgres identifier (C8).
 pub const MAX_NAME_BYTES: usize = 63;
@@ -158,6 +158,7 @@ impl NormalizeHook for CollectionRules {
         unique_constraints::normalize(is_user_collection(before.unwrap_or(body)), api, before.is_none(), body)?;
         range_keys::normalize(is_user_collection(before.unwrap_or(body)), api, before.is_none(), body)?;
         ledger::normalize(is_user_collection(before.unwrap_or(body)), api, body)?;
+        related_lists::normalize(is_user_collection(before.unwrap_or(body)), api, before.is_none(), body)?;
         // Kn-dev spec p9/03 R13, R14. A system collection's settings are checked for an API
         // caller only: the package loader writes them.
         let user = is_user_collection(before.unwrap_or(body));
@@ -226,6 +227,13 @@ impl NormalizeHook for CollectionRules {
             COLLECTIONS,
             &["systemCollection"],
         ));
+        for attribute in [related_lists::RELATED_LISTS, related_lists::KEY_FIELDS] {
+            reads.extend(StoredRead::each(
+                &Trigger::Field(attribute.into()),
+                COLLECTIONS,
+                &["systemCollection"],
+            ));
+        }
         for field in ["name", "path", "currentVersion"] {
             reads.extend(StoredRead::each(
                 &Trigger::Field(field.into()),
@@ -269,6 +277,15 @@ impl ValidatorHook for CollectionRules {
                 let name = text(after, "name").unwrap_or_default().to_owned();
                 let limit = self.range_key_limit(tx).await?;
                 errors.extend(range_keys::problems(tx, &catalog, uuid(after, "id"), &name, after, limit).await?);
+            }
+            // Kn-dev spec p8/23 R2, R8.
+            let changed = |attribute: &str| before.map(|b| b.get(attribute)) != Some(after.get(attribute));
+            let (lists, keys) = (
+                changed(related_lists::RELATED_LISTS),
+                changed(related_lists::KEY_FIELDS),
+            );
+            if lists || keys {
+                errors.extend(related_lists::problems(tx, context.registry, after, lists, keys).await?);
             }
             // Kn-dev spec p10/04 R1.
             if before.map(|b| b.get(ledger::ATTRIBUTE)) != Some(after.get(ledger::ATTRIBUTE)) {
@@ -337,6 +354,27 @@ impl ValidatorHook for CollectionRules {
             &["systemCollection", "name", unique_constraints::ATTRIBUTE],
         );
         reads.extend(protected);
+        // Kn-dev spec p8/23 R2, R8: the related lists and key fields read the collections and
+        // fields they name.
+        for attribute in [related_lists::RELATED_LISTS, related_lists::KEY_FIELDS] {
+            let trigger = Trigger::Field(attribute.into());
+            reads.extend(StoredRead::each(&trigger, COLLECTIONS, &["systemCollection", "name"]));
+            reads.extend(StoredRead::each(
+                &trigger,
+                FIELDS,
+                &[
+                    "collectionId",
+                    "name",
+                    "active",
+                    "fieldType",
+                    "relationshipType",
+                    "referenceTarget",
+                    "systemMaintained",
+                    crate::protection::ENCRYPTED,
+                    crate::protection::CLASSIFICATION,
+                ],
+            ));
+        }
         // Kn-dev spec p2/48: the range keys' checks read the same.
         let range = Trigger::Field(range_keys::ATTRIBUTE.into());
         reads.extend(StoredRead::each(

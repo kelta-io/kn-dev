@@ -29,7 +29,7 @@ use crate::store::{self, Record, Tx};
 pub const RESOURCE_TYPE: &str = "collection-definitions";
 
 /// The collection keys a tenant may set.
-pub const COLLECTION_KEYS: [&str; 14] = [
+pub const COLLECTION_KEYS: [&str; 16] = [
     "name",
     "idPrefix",
     "displayName",
@@ -44,6 +44,9 @@ pub const COLLECTION_KEYS: [&str; 14] = [
     "uniqueConstraints",
     "rangeKeys",
     "ledger",
+    // Kn-dev spec p8/23 R1, R8.
+    "relatedLists",
+    "keyFields",
 ];
 
 /// The field keys a tenant may set.
@@ -687,6 +690,12 @@ pub async fn define(
     // Kn-dev spec p2/48: range keys name fields too.
     if let Some(ledger) = attributes.get("ledger").filter(|v| !v.is_null()) {
         change.insert("ledger".into(), ledger.clone());
+    }
+    // Kn-dev spec p8/23: related lists and key fields name fields too.
+    for key in ["relatedLists", "keyFields"] {
+        if let Some(value) = attributes.get(key).filter(|v| !v.is_null()) {
+            change.insert(key.into(), value.clone());
+        }
     }
     if let Some(keys) = attributes.get("rangeKeys").filter(|v| !v.is_null()) {
         change.insert("rangeKeys".into(), keys.clone());

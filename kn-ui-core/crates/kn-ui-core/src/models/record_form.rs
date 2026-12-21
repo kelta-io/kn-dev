@@ -354,6 +354,19 @@ fn start_value<'a>(props: &'a Map<String, Value>, field: &str) -> Option<&'a Val
         .and_then(|control| control.get("value"))
 }
 
+/// The starting values of a create that the page's URL names (kn-dev spec p8/23 R12 `create-related`,
+/// Q6): the query member `values`, a JSON object of field name to value. A view's own
+/// `fieldControls.<field>.value` wins over it.
+pub(crate) fn url_values(controller: &Controller) -> Map<String, Value> {
+    controller
+        .route_query()
+        .get("values")
+        .and_then(Value::as_str)
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default()
+}
+
 /// `valuesOf`: each editable field's control value, from the record or, on a create, the
 /// field's `fieldControls.<field>.value` or its default.
 fn reset_values(
@@ -368,6 +381,7 @@ fn reset_values(
     };
     let record = record_of(controller, node);
     let mut values = Map::new();
+    let from_url = url_values(controller);
     for field in form_fields(controller, env, node, &schema, props) {
         let name = name_of(&field).to_owned();
         let renderer = renderer_of(&field, &types);
@@ -379,7 +393,11 @@ fn reset_values(
             None => (
                 // A non-editable derived field takes no starting value (R26): it is derived.
                 (!is_fixed(&field))
-                    .then(|| start_value(props, &name).or_else(|| field.get("default")))
+                    .then(|| {
+                        start_value(props, &name)
+                            .or_else(|| from_url.get(&name))
+                            .or_else(|| field.get("default"))
+                    })
                     .flatten()
                     .cloned()
                     .unwrap_or(Value::Null),
@@ -408,7 +426,7 @@ fn reset_values(
         let given: Vec<String> = fields_of(&schema)
             .iter()
             .map(name_of)
-            .filter(|name| start_value(props, name).is_some())
+            .filter(|name| start_value(props, name).is_some() || from_url.contains_key(*name))
             .map(str::to_owned)
             .collect();
         let every: Vec<String> = fields_of(&schema)

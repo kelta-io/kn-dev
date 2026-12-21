@@ -3,7 +3,9 @@ import type { ComponentDescriptor } from '@kn/sdk';
 /**
  * `kn.record-header`: The page's h1 from chosen fields, with an avatar, a status badge, key fields
  * and meta values (kn-dev spec ops/ui-ledger R22: 1.2.0 adds `statusField`, `highlightFields`,
- * `actions`).
+ * `actions`; 1.3.0, kn-dev spec p8/23 R20: `actions` also names data-defined
+ * `ui-record-actions` rows, and a header with no `actions` prop draws the page's data-defined
+ * primary actions).
  */
 export const recordHeaderDescriptor: ComponentDescriptor = {
   key: 'kn.record-header',
@@ -12,7 +14,7 @@ export const recordHeaderDescriptor: ComponentDescriptor = {
     "The page's h1 from chosen fields, with an avatar, a status badge beside it, a strip of key fields and meta values.",
   category: 'data',
   icon: 'file',
-  version: '1.2.0',
+  version: '1.3.0',
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -69,7 +71,8 @@ export const recordHeaderDescriptor: ComponentDescriptor = {
       actions: {
         type: 'array',
         title: 'Actions',
-        description: 'Record actions of the page drawn as buttons beside the title; the first is primary.',
+        description:
+          "Record actions drawn as buttons beside the title, by code key or by the name of a record action defined as data (a `ui-record-actions` row); the first is primary. Without any, the page's data-defined primary actions draw here.",
         items: {
           type: 'string',
         },

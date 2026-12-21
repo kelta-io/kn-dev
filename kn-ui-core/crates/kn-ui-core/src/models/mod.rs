@@ -21,6 +21,7 @@ pub(crate) mod module_route_button;
 pub(crate) mod org_node_usage;
 pub(crate) mod own_setting;
 pub(crate) mod property_list;
+pub(crate) mod record_actions;
 pub(crate) mod record_detail;
 pub(crate) mod record_form;
 pub(crate) mod record_input;

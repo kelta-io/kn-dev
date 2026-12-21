@@ -7,13 +7,16 @@ import {
   type ActivityEntry,
   type ActivitySource,
   entryTitle,
+  mayAsk,
   mergeActivity,
   type SourcePages,
+  sourceLabel,
   sourceRequest,
   stampEntries,
   toEntry,
   toSource,
 } from './activity.ts';
+import { useBlocks } from './context.tsx';
 import { RecordContext } from './record-page.tsx';
 import { RecordVersion, useUserLabels } from './record-version.ts';
 
@@ -32,9 +35,19 @@ function isNotYours(error: unknown): boolean {
   return isApiError(error) && (error.status === 401 || error.status === 403 || error.status === 404);
 }
 
+/** A source that failed for a reason other than not being the caller's (kn-dev spec p8/23 R24). */
+interface Failure {
+  readonly source: string;
+  retry(): void;
+}
+
 interface Activity {
   readonly loading: boolean;
-  readonly failed: boolean;
+  /** The sources that failed, each with its own Retry; the other sources' entries stay. */
+  readonly failures: readonly Failure[];
+  /** The list of sources itself could not be read. */
+  readonly listFailed: boolean;
+  retryList(): void;
   readonly entries: readonly ActivityEntry[];
   readonly holder: string | null;
   fetchMore(source: string): void;
@@ -46,6 +59,7 @@ interface Activity {
  */
 function useActivity(collection: string, record: JsonApiResource, tracked: boolean): Activity {
   const client = useApi();
+  const { permissions } = useBlocks();
   const [pages, setPages] = useState(NO_PAGES);
   const rows = useQuery({
     queryKey: [...recordKeys.all(client.slug), 'activity-sources'],
@@ -59,8 +73,10 @@ function useActivity(collection: string, record: JsonApiResource, tracked: boole
           const source = 'attributes' in row ? toSource(row as JsonApiResource) : null;
           return source === null ? [] : [source];
         })
-        .filter((source) => source.kind !== 'versions' || tracked),
-    [rows.data, tracked],
+        .filter((source) => source.kind !== 'versions' || tracked)
+        // R23: a source whose operation's gate the caller lacks is not asked, and shows no error.
+        .filter((source) => mayAsk(source, permissions.systemPermissions)),
+    [rows.data, tracked, permissions.systemPermissions],
   );
   const wanted = sources.flatMap((source) =>
     Array.from({ length: pages[source.name] ?? 1 }, (_, index) => ({ source, page: index + 1 })),
@@ -93,10 +109,27 @@ function useActivity(collection: string, record: JsonApiResource, tracked: boole
       tracked ? bySource : [...bySource, { source: 'stamps', entries: stampEntries(record), more: false }],
     );
   }, [sources, wanted, results, tracked, record]);
-  const errors = [rows.error, ...results.map((result) => result.error)];
+  const failed = new Map<string, Failure>();
+  results.forEach((result, index) => {
+    const name = wanted[index]?.source.name;
+    if (name !== undefined && result.error !== null && !isNotYours(result.error) && !failed.has(name)) {
+      failed.set(name, {
+        source: name,
+        retry: () => {
+          for (const [at, other] of results.entries()) {
+            if (wanted[at]?.source.name === name && other.error !== null) {
+              void other.refetch();
+            }
+          }
+        },
+      });
+    }
+  });
   return {
     loading: rows.isPending || results.some((result) => result.isPending),
-    failed: errors.some((error) => error !== null && !isNotYours(error)),
+    failures: [...failed.values()],
+    listFailed: rows.error !== null && !isNotYours(rows.error),
+    retryList: () => void rows.refetch(),
     entries: merged.entries,
     holder: merged.holder,
     fetchMore: (source) => setPages((current) => ({ ...current, [source]: (current[source] ?? 1) + 1 })),
@@ -185,6 +218,7 @@ function Timeline({
   readonly tracked: boolean;
 }): ReactNode {
   const t = useT();
+  const messages = useMessages();
   const activity = useActivity(collection, record, tracked);
   const [shown, setShown] = useState(STEP);
   const visible = activity.entries.slice(0, shown);
@@ -204,7 +238,29 @@ function Timeline({
       className="kn-record-activity flex flex-col gap-2"
     >
       <h2 className="m-0 font-medium text-sm">{t('blocks.activity.title')}</h2>
-      {activity.failed ? <ErrorMessage title={t('blocks.activity.partial')} /> : null}
+      {activity.listFailed ? (
+        <ErrorMessage
+          testId="activity-failure"
+          title={t('blocks.activity.partial')}
+          retryLabel={t('blocks.activity.retry')}
+          onRetry={activity.retryList}
+        />
+      ) : null}
+      {activity.failures.map((failure) => (
+        // R24: the failing source is named, with its own Retry; the others' entries stay.
+        <div key={failure.source} data-source={failure.source}>
+          <ErrorMessage
+            testId="activity-failure"
+            title={t('blocks.activity.sourceFailed', {
+              source: Object.hasOwn(messages, `blocks.activity.source.${failure.source}`)
+                ? t(`blocks.activity.source.${failure.source}`)
+                : sourceLabel(failure.source),
+            })}
+            retryLabel={t('blocks.activity.retry')}
+            onRetry={failure.retry}
+          />
+        </div>
+      ))}
       {activity.loading && activity.entries.length === 0 ? (
         <Skeleton className="h-16 w-full" />
       ) : activity.entries.length === 0 ? (

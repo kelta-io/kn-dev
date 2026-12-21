@@ -542,24 +542,9 @@
     },
     "menu": {
       "type": "array",
+      "description": "The More menu: the code-registered record actions, the data-defined ones that are not header buttons (kn-dev spec p8/23 R16), then Delete last.",
       "items": {
-        "type": "object",
-        "required": [
-          "key",
-          "label"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "tone": {
-            "const": "danger"
-          }
-        }
+        "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-header.v1.schema.json#/$defs/action"
       }
     },
     "actions": {
@@ -719,6 +704,14 @@
     },
     "deleting": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json#/properties/deleting"
+    },
+    "primaryActions": {
+      "type": "array",
+      "maxItems": 3,
+      "description": "Kn-dev spec p8/23 R16: the data-defined `primary` actions (at most three, the first with tone `primary`) for a page whose header slot has no `kn.record-header` to draw them; absent otherwise.",
+      "items": {
+        "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-header.v1.schema.json#/$defs/action"
+      }
     }
   }
 }

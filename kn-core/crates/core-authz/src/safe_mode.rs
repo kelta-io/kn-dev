@@ -214,6 +214,7 @@ pub(crate) fn safe_document(
         &rows(registry, UI_SETUP_CATEGORIES),
         &menus,
         &slot_rows,
+        &[],
         None,
         held,
     )?;

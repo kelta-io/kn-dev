@@ -18,6 +18,12 @@
 //!   caller, [`applicable`] and then [`resolve`] around core-authz's view filter. Rows of area
 //!   `setup` come only to a caller who gets a setup route, and another profile's row never comes.
 //!
+//! - `recordActions` (kn-dev spec p8/23 R17): the `ui-record-actions` rows that apply to this
+//!   caller ([`record_actions_for`]: active, a collection the caller may read, no profile or the
+//!   caller's), by `sortOrder`, then `name`. `visibleWhen` reads a record, so the page's core
+//!   judges it; the kind's own gates (a launchable flow, an installed module) are the core's too.
+//!   The relationship is always present, empty when there is none.
+//!
 //! Kn-dev spec p4/16 C12 removed `moduleBundles` and `isolatedModules`: a module's UI is
 //! catalog views, which `routes` and `slotAssignments` already place.
 //!
@@ -81,6 +87,47 @@ pub const SLOT_ATTRIBUTES: [&str; 7] = ["name", "slot", "area", "collection", "t
 
 /// The collection of slot assignments.
 pub const UI_SLOT_ASSIGNMENTS: &str = "ui-slot-assignments";
+
+/// The attributes of an included record action: `profile` and `active` are decided before it is
+/// served.
+pub const RECORD_ACTION_ATTRIBUTES: [&str; 10] = [
+    "name",
+    "collection",
+    "label",
+    "icon",
+    "kind",
+    "config",
+    "visibleWhen",
+    "confirm",
+    "placement",
+    "sortOrder",
+];
+
+/// The collection of record actions (kn-dev spec p8/23 R11).
+pub const UI_RECORD_ACTIONS: &str = "ui-record-actions";
+
+/// The record actions that apply to a caller of `profile` (kn-dev spec p8/23 R15, R17): active,
+/// of a collection `readable` admits, with no profile or that one; by `sortOrder`, then `name`.
+pub fn record_actions_for(
+    rows: Vec<Map<String, Value>>,
+    profile: Option<&str>,
+    readable: impl Fn(&str) -> bool,
+) -> Vec<Map<String, Value>> {
+    let mut rows: Vec<Map<String, Value>> = rows
+        .into_iter()
+        .filter(|row| row.get("active").and_then(Value::as_bool).unwrap_or(true))
+        .filter(|row| readable(text(row, "collection")))
+        .filter(|row| {
+            let own = row
+                .get("profile")
+                .and_then(Value::as_str)
+                .filter(|name| !name.is_empty());
+            own.is_none() || own == profile
+        })
+        .collect();
+    rows.sort_by(by_order_then_name);
+    rows
+}
 
 /// The theme collection (spec p2/23).
 pub const UI_THEMES: &str = "ui-themes";
@@ -719,6 +766,7 @@ pub fn document(
     categories: &[Map<String, Value>],
     menus: &MenuRows<'_>,
     slots: &[Map<String, Value>],
+    record_actions: &[Map<String, Value>],
     theme: Option<&Map<String, Value>>,
     held: impl Fn(&str) -> bool,
 ) -> Result<Value, DocumentError> {
@@ -768,6 +816,10 @@ pub fn document(
         .iter()
         .map(|row| resource(UI_SLOT_ASSIGNMENTS, row, &SLOT_ATTRIBUTES, &links))
         .collect();
+    let actions: Vec<Resource> = record_actions
+        .iter()
+        .map(|row| resource(UI_RECORD_ACTIONS, row, &RECORD_ACTION_ATTRIBUTES, &links))
+        .collect();
     let theme = theme.map(|row| resource(UI_THEMES, row, &THEME_ATTRIBUTES, &links));
     let identifiers =
         |resources: &[Resource]| -> Vec<Identifier> { resources.iter().map(Resource::identifier).collect() };
@@ -780,6 +832,7 @@ pub fn document(
             Relationship::to_one(favorites.as_ref().map(Resource::identifier)),
         )
         .relationship("slotAssignments", Relationship::to_many(identifiers(&slots)))
+        .relationship("recordActions", Relationship::to_many(identifiers(&actions)))
         .relationship("theme", Relationship::to_one(theme.as_ref().map(Resource::identifier)))
         .self_link(links.path(&PATH))
         .build()?;
@@ -789,6 +842,7 @@ pub fn document(
         .chain(shared)
         .chain(favorites)
         .chain(slots)
+        .chain(actions)
         .chain(theme)
         .map(Resource::build)
         .collect::<Result<Vec<_>, _>>()?;

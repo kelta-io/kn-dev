@@ -804,13 +804,20 @@ fn readable_related(
                 Some(answers) => answers.get(*at).copied().unwrap_or(false),
                 None => modelled(item),
             })
-            .map(|(_, item)| json!({"collection": item.collection, "displayName": item.display_name, "field": item.field}))
+            .map(|(_, item)| {
+                // Kn-dev spec p8/23 R3: the entry's members as stored, then the resolved ones.
+                let mut entry = item.options.clone();
+                entry.insert("collection".to_owned(), json!(item.collection));
+                entry.insert("displayName".to_owned(), json!(item.display_name));
+                entry.insert("field".to_owned(), json!(item.field));
+                Value::Object(entry)
+            })
             .collect(),
     )
 }
 
 /// The attribute names of a `collection-definitions` resource (collection-schema.v1).
-const ATTRIBUTES: [&str; 17] = [
+const ATTRIBUTES: [&str; 18] = [
     "name",
     "idPrefix",
     "displayName",
@@ -824,6 +831,7 @@ const ATTRIBUTES: [&str; 17] = [
     "treeScope",
     "treeReads",
     "rangeKeys",
+    "keyFields",
     "fields",
     "schema",
     "schemaHash",

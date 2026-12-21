@@ -143,6 +143,9 @@ const MAX_KEPT_READS: usize = 64;
 const SCHEMA_BATCH: usize = 100;
 /// The first segments of first-party keys: never a module's operation.
 const FIRST_PARTY: [&str; 3] = ["kn", "shell", "core"];
+
+/// The shared catalog key of the caller's launchable flows.
+const LAUNCHABLE_FLOWS: &str = "launchable-flows";
 const FILTER_OPERATORS: [&str; 19] = [
     "eq",
     "neq",
@@ -2144,6 +2147,11 @@ impl Controller {
                     read.status = Catalog::Ready(Value::Array(std::mem::take(&mut read.rows)));
                 }
             }
+            // Kn-dev spec p8/23 R15: the caller's launchable flows, one page (the first 200); a flow
+            // beyond it is not known to be launchable, so its action stays hidden.
+            Some(document) if key == LAUNCHABLE_FLOWS => {
+                read.status = Catalog::Ready(document["data"].clone());
+            }
             Some(document) => {
                 read.status = Catalog::Ready(document["data"]["attributes"].clone());
                 let id = str_of(
@@ -2573,6 +2581,61 @@ impl Controller {
         }
     }
 
+    /// The caller's launchable flows (`GET /api/launchable-flows`, the first 200, `name` and
+    /// `displayName` only), read once per session for the record actions that launch one (kn-dev
+    /// spec p8/23 R15); a block waiting on it resumes when it answers.
+    pub(crate) fn launchable_flows(&mut self, io: &mut Io, node: &str) -> Catalog {
+        let query = vec![
+            ("page[size]".to_owned(), "200".to_owned()),
+            (
+                "fields[launchable-flows]".to_owned(),
+                "name,displayName".to_owned(),
+            ),
+        ];
+        self.catalog(
+            io,
+            node,
+            LAUNCHABLE_FLOWS,
+            "/api/launchable-flows".to_owned(),
+            query,
+        )
+    }
+
+    /// The launchable flows when read: each row's `id`, `name` and `displayName`.
+    pub(crate) fn launchable_flows_read(&self) -> Option<&[Value]> {
+        match self.catalog_status(LAUNCHABLE_FLOWS) {
+            Some(Catalog::Ready(rows)) => rows.as_array().map(Vec::as_slice),
+            _ => None,
+        }
+    }
+
+    /// Whether a write of a record action must not run: the builder's preview, or a read-only
+    /// session (kn-dev spec p8/23 R19). Reports the effect `inert` when so.
+    pub(crate) fn record_action_inert(&self, io: &mut Io) -> bool {
+        if self.preview || self.read_only {
+            self.inert(io, "invoke");
+            return true;
+        }
+        false
+    }
+
+    /// A record action's confirmation (kn-dev spec p8/23 R18): `prepared` is the request the
+    /// answer sends. False when another confirmation is open.
+    pub(crate) fn record_action_confirm(
+        &mut self,
+        io: &mut Io,
+        prompt: Value,
+        prepared: Value,
+    ) -> bool {
+        let pending = PendingKind::Confirm {
+            controller: self.id,
+            run: 0,
+            record: Some(prepared),
+            input: Value::Null,
+        };
+        io.confirm(self.session, prompt, pending).is_some()
+    }
+
     fn inputs_of(&self, values: Option<&Value>, env: &Env<'_>) -> Option<Map<String, Value>> {
         let mut resolved = Map::new();
         for (name, value) in members(values.filter(|values| values.is_object())) {
@@ -2992,6 +3055,10 @@ impl Controller {
         record: Option<Value>,
         input: Value,
     ) {
+        if run == 0 {
+            crate::models::record_actions::confirmed(self, io, yes, record.unwrap_or(Value::Null));
+            return;
+        }
         if !yes {
             io.jobs.push_back(Job::Resume {
                 controller: self.id,

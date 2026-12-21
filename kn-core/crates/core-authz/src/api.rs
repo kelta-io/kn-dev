@@ -973,6 +973,7 @@ async fn manifest(
         Some(slots),
         Some(themes),
         Some(views),
+        Some(record_actions),
     ) = (
         collections(UI_ROUTES),
         collections(UI_SETUP_CATEGORIES),
@@ -982,6 +983,7 @@ async fn manifest(
         collections(ui_manifest::UI_SLOT_ASSIGNMENTS),
         collections(ui_manifest::UI_THEMES),
         collections(crate::views::UI_VIEWS),
+        collections(ui_manifest::UI_RECORD_ACTIONS),
     )
     else {
         return Err(ApiError::internal(&"a collection of the manifest is missing"));
@@ -1021,6 +1023,8 @@ async fn manifest(
         let component_rows =
             store::list_fields(&mut Tx::Tenant(&mut tx), components, ui_manifest::COMPONENT_FIELDS).await?;
         let slot_rows = store::list(&mut Tx::Tenant(&mut tx), slots).await?;
+        // Kn-dev spec p8/23 R17.
+        let action_rows = store::list(&mut Tx::Tenant(&mut tx), record_actions).await?;
         let theme_row = match &theme_name {
             Some(name) => store::find_by(&mut Tx::Tenant(&mut tx), themes, "name", &Value::String(name.clone()))
                 .await?
@@ -1059,6 +1063,7 @@ async fn manifest(
             collection_rows,
             component_rows,
             slot_rows,
+            action_rows,
             theme_row,
             setup_views,
             watch_rows,
@@ -1078,6 +1083,7 @@ async fn manifest(
         collection_rows,
         component_rows,
         slot_rows,
+        action_rows,
         theme_row,
         setup_views,
         watch_rows,
@@ -1148,6 +1154,7 @@ async fn manifest(
         .collect();
     let (mut route_rows, mut category_rows, mut menu_rows) = (route_rows, category_rows, menu_rows);
     ui_manifest::overlay_labels(&mut route_rows, &mut category_rows, &mut menu_rows, &messages.messages);
+    let action_rows = ui_manifest::record_actions_for(action_rows, profile, |name| readable.contains(name));
     let menu_input = ui_manifest::MenuRows {
         shared: &menu_rows,
         favorites: own_rows.first(),
@@ -1162,6 +1169,7 @@ async fn manifest(
         &category_rows,
         &menu_input,
         &slot_rows,
+        &action_rows,
         theme_row.as_ref(),
         held,
     )

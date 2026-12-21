@@ -110,6 +110,22 @@
             }
           }
         },
+        "relatedLists": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "The related lists of the default record page (kn-dev spec p8/23 R1, `related-lists.v1`): the child collection's reference fields that target this collection, in order, each with its columns, sort and row limit; `null` means `[]`. Checked after the fields are written, so a child collection must exist first (a self-reference may name this collection's own fields).",
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json"
+        },
+        "keyFields": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "The fields the default record page's header shows after the title and the stage badge (kn-dev spec p8/23 R8, `key-fields.v1`); `null` means `[]`.",
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json"
+        },
         "rangeKeys": {
           "type": [
             "array",

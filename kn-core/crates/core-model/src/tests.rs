@@ -43,6 +43,7 @@ fn every_collection_is_served_at_api_name() {
             "ui-routes",
             "ui-setup-categories",
             "ui-menus",
+            "ui-record-actions",
             "ui-slot-assignments",
             "ui-themes",
             "ui-hierarchies",

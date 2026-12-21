@@ -98,6 +98,7 @@ fn phase1_types_snapshot() {
             "ui-hierarchies",
             "ui-menus",
             "ui-messages",
+            "ui-record-actions",
             "ui-routes",
             "ui-setup-categories",
             "ui-slot-assignments",

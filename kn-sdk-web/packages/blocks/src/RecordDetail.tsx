@@ -44,6 +44,7 @@ import { approvalState } from './approval.ts';
 import { BlockError } from './BlockError.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { type RecordAction, RouteLink, type RouteNames, useBlocks } from './context.tsx';
+import { ActionButtons, dataMenuItem, isDataAction } from './DataActions.tsx';
 import { FavoriteToggle } from './FavoriteToggle.tsx';
 import { FieldControl } from './FieldControl.tsx';
 import { FieldValue } from './FieldValue.tsx';
@@ -836,13 +837,18 @@ export function RecordDetailNode({
     ...(model.menu ?? [])
       .filter(({ key }) => !actionKeys.has(key))
       .map(
-        (item): MenuItem => ({
-          key: item.key,
-          label: item.label,
-          ...(item.key === 'delete' ? { icon: 'trash', testId: 'delete-button' } : {}),
-          ...(item.tone === undefined ? {} : { tone: item.tone }),
-          onSelect: () => dispatch(item.key),
-        }),
+        (item): MenuItem =>
+          isDataAction(item)
+            ? dataMenuItem(item, dispatch, (route, params, query) =>
+                navigation.navigate(route, params, query === undefined ? undefined : { query }),
+              )
+            : {
+                key: item.key,
+                label: item.label,
+                ...(item.key === 'delete' ? { icon: 'trash', testId: 'delete-button' } : {}),
+                ...(item.tone === 'danger' ? { tone: item.tone } : {}),
+                onSelect: () => dispatch(item.key),
+              },
       ),
     ...(model.actions ?? []).flatMap(({ key }): MenuItem[] => {
       const action = recordActions[key];
@@ -888,6 +894,11 @@ export function RecordDetailNode({
       )}
       {model.favorite === undefined || model.favorite === null ? null : (
         <FavoriteToggle route={model.favorite.route} params={model.favorite.params} />
+      )}
+      {(model.primaryActions ?? []).length === 0 ? null : (
+        // Kn-dev spec p8/23 R16: the data-defined primary actions of a page with no
+        // `kn.record-header` of its own to hold them.
+        <ActionButtons items={model.primaryActions ?? []} dispatch={dispatch} />
       )}
       {model.edit === undefined || model.edit === null ? null : (
         <Button asChild variant="secondary" testId="edit-button">

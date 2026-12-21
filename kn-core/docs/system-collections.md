@@ -45,6 +45,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`org-node-email-domains`](#org-node-email-domains) | `org_node_email_domain` | core package | `data` |
 | [`org-node-email-domain-checks`](#org-node-email-domain-checks) | `org_node_email_domain_check` | core package | `log` |
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
+| [`ui-record-actions`](#ui-record-actions) | `ui_record_action` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`currencies`](#currencies) | `currency` | core package | `config` |
 | [`fx-rates`](#fx-rates) | `fx_rate` | core package | `data` |
@@ -229,6 +230,8 @@ Immutable: `idPrefix`.
 | `rangeKeys` | `JSON` | `range_keys` | default `[]` | Range keys: a list of {"key": [names], "from": name, "to": name} whose records may not cover overlapping dates. |
 | `ledger` | `JSON` | `ledger` |  | Ledger: {"account", "amount", "effectiveDate", "dimensions"} names the fields of an append-only ledger of entries posted in balanced groups; empty when the collection is not a ledger. |
 | `erasureDeleteAllowed` | `BOOLEAN` | `erasure_delete_allowed` | default `true` | Whether an erasure may delete the collection's records; false anonymizes them instead. A ledger is always false. |
+| `relatedLists` | `JSON` | `related_lists` | default `[]` | The related lists of the collection's default record page, in order: each a reference field of a child collection that targets this one, with its columns, sort and row limit. A reverse reference is no related list until it is listed here. |
+| `keyFields` | `JSON` | `key_fields` | default `[]` | The fields the default record page's header shows after the title and the stage badge, in order: at most 6 active fields of the collection that are not of a long type. |
 | `ownerField` | `STRING` | `owner_field` | ≤ 100 chars | Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned. |
 | `ownerScope` | `STRING` | `owner_scope` | default `"NONE"`, one of NONE, PORTAL, ALL, ≤ 10 chars | Who sees and changes only their own records: NONE, PORTAL (portal members) or ALL (everyone without View/Modify All Data). |
 | `ownerScopeReads` | `BOOLEAN` | `owner_scope_reads` | default `true` | Whether owner scoping also hides other people's records from reads; false keeps reads open and limits only writes. |
@@ -1029,6 +1032,33 @@ Immutable: `key`, `locale`, `messageSet`.
 | `messageSet` | `STRING` | `message_set` | ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The message set (kn-dev spec p9/08 R11): empty is the base catalog. Immutable. |
 | `area` | `STRING` | `area` | required, default `"setup"`, one of setup, app, identity | setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9). |
 | `text` | `JSON` | `text` | required | Plain text, never HTML: a string, or a plural map (zero, one, two, few, many, other) that holds other; each text at most 2000 characters. A key with a packaged row keeps exactly the packaged text's {placeholders} (messagePlaceholders). |
+
+## `ui-record-actions`
+
+A button a collection's record page offers, as data (kn-dev spec p8/23): open a route, update fields, launch a flow, call a module action or create a related record, shown in the header or the More actions menu when the record and the caller allow it. A press runs through the normal record API, so validation, field security and the approval lock still decide. Members get the rows that apply to them through the manifest.
+
+UI record actions · table `ui_record_action` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key. A tenant's own rows start `tenant.`; a module's package apply may also create `<moduleId>.` names. Immutable. |
+| `collection` | `STRING` | `collection` | required, ≤ 100 chars | The collection whose record page offers the action. |
+| `profile` | `STRING` | `profile` | ≤ 100 chars | The one profile the action shows for; absent means every profile. |
+| `label` | `STRING` | `label` | required, ≤ 60 chars | The button's text, or an `app` message key. |
+| `icon` | `STRING` | `icon` | ≤ 50 chars | An icon name of the icon set. |
+| `kind` | `STRING` | `kind` | required, one of route, update, flow, module, create-related | What a press does; `config` has the shape of its kind (`ui-record-action-config.v1`). |
+| `config` | `JSON` | `config` | required | The kind's settings: `route` {route, params}; `update` {set}; `flow` {flow}; `module` {action, parameters}; `create-related` {collection, field, values}. A value may be `{"$record": "<field>"}`, the page record's field. |
+| `visibleWhen` | `STRING` | `visible_when` | ≤ 2000 chars | A BOOLEAN formula over the record's fields (spec p2/16); the action shows only while it is true. A formula that fails hides the action. |
+| `confirm` | `JSON` | `confirm` |  | A confirmation before the press runs: {title?, message}. Absent: none (a `flow` asks with the flow's display name). |
+| `placement` | `STRING` | `placement` | required, default `"menu"`, one of primary, menu | `primary`: a header button (at most 3 draw); `menu`: the More actions menu. |
+| `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The order within the page, then name. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | False keeps the row without applying it. |
 
 ## `ui-slot-assignments`
 

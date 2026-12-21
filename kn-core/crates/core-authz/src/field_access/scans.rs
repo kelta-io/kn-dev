@@ -419,6 +419,10 @@ fn direct_store_reads_are_the_checked_list() {
             "core-metadata/src/menus.rs",
             "core-metadata/src/picklists.rs",
             "core-metadata/src/pipeline.rs",
+            // Kn-dev spec p8/23 R1, R8: the save check of a collection's related lists and key
+            // fields reads the field rows (names, types, targets) to check what the author named;
+            // no record field is served.
+            "core-metadata/src/related_lists.rs",
             // Kn-dev spec p5/08 C4, C13: an app's merged item for its lifecycle and grant rules,
             // and the internal read's rows, which never hold `permissions` or a secret.
             "core-modules/src/connected_apps.rs",

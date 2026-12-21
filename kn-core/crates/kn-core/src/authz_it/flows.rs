@@ -487,9 +487,13 @@ async fn running_as_another_user_needs_their_rights(pool: PgPoolOptions, connect
     let (status, body) = h.post(&h.a, admin, "profiles", json!({"name": "Flow Author"})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let profile = body["data"]["id"].as_str().unwrap().to_owned();
-    let grant = json!({"profileId": profile, "permissionName": "MANAGE_WORKFLOWS"});
-    let (status, body) = h.post(&h.a, admin, "profile-system-permissions", grant).await;
-    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // Kn-dev spec p8/23 R11: a record action may name a flow, so a flow write reads record
+    // actions too, which needs `VIEW_SETUP`.
+    for permission in ["MANAGE_WORKFLOWS", "VIEW_SETUP"] {
+        let grant = json!({"profileId": profile, "permissionName": permission});
+        let (status, body) = h.post(&h.a, admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
     let flows = h.collection_id(&h.a, "flows").await;
     let object = json!({"profileId": profile, "collectionId": flows,
         "canCreate": true, "canRead": true, "canEdit": true});

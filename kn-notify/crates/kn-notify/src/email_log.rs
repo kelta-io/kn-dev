@@ -29,6 +29,16 @@ const FIELDS: [&str; 19] = [
     "sentBy",
     "flowRun",
 ];
+/// The UUID a `filter[record]` or `filter[flowRun]` value names (kn-dev spec p8/23 R22): the
+/// platform's wire id (`<prefix>_<body>`, p10/09 R1) of any prefix, as every other service serves
+/// and takes it, or a bare UUID, which this service still serves in `record.id`. Never nil.
+fn id_filter(value: &str) -> Option<Uuid> {
+    kn_wire_id::decode(value)
+        .map(|(_, id)| id)
+        .ok()
+        .or_else(|| Uuid::parse_str(value).ok())
+        .filter(|id| !id.is_nil())
+}
 const SELECT: &str = "id,recipient,template_key,locale,subject,status,suppression_reason,attempts,last_error,source,module,relay,reply_to,from_address,auto_submitted,record_type,record_id,sent_by,flow_run_id,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
 fn invalid(name: &str, text: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "INVALID_QUERY", text)
@@ -135,9 +145,7 @@ impl Query {
                                     || (index > 0 && (byte.is_ascii_digit() || byte == b'-'))
                             })
                     }
-                    "record" | "flowRun" => {
-                        Uuid::parse_str(value).ok().is_none_or(|id| id.is_nil())
-                    }
+                    "record" | "flowRun" => id_filter(value).is_none(),
                     "recordType" => !crate::admission::collection(value),
                     "relay" => !matches!(value.as_str(), "platform" | "tenant"),
                     _ => true,
@@ -185,7 +193,7 @@ impl Query {
                             if field == "to" {
                                 value.to_ascii_lowercase()
                             } else if field == "record" || field == "flowRun" {
-                                Uuid::parse_str(value)
+                                id_filter(value)
                                     .map(|id| id.to_string())
                                     .unwrap_or_default()
                             } else {
@@ -372,6 +380,32 @@ mod tests {
     use kn_jsonapi::Policy;
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
     const POLICY: Policy = Policy::new().fields().sort().page().filter();
+    /// kn-dev spec p8/23 R22: `filter[record]` and `filter[flowRun]` take the platform's wire id of
+    /// any prefix, and still a bare UUID; a nil id and a malformed one are refused.
+    #[test]
+    fn record_filter_takes_prefixed_ids() {
+        let id = Uuid::now_v7();
+        let wire = kn_wire_id::encode(kn_wire_id::Prefix::parse("abi").unwrap(), id);
+        for field in ["record", "flowRun"] {
+            for value in [wire.clone(), id.to_string()] {
+                let raw = format!("filter[{field}]={value}");
+                let params = kn_jsonapi::admit(Some(&raw), &POLICY).unwrap();
+                let query = Query::parse(&params, 20, 200).unwrap();
+                assert_eq!(query.filters[field], vec![value], "{raw}");
+                assert_eq!(id_filter(&query.filters[field][0]), Some(id));
+            }
+            for bad in [
+                Uuid::nil().to_string(),
+                "abi_short".to_owned(),
+                format!("ABI_{}", &wire[4..]),
+                "not-an-id".to_owned(),
+            ] {
+                let raw = format!("filter[{field}]={bad}");
+                let params = kn_jsonapi::admit(Some(&raw), &POLICY).unwrap();
+                assert!(Query::parse(&params, 20, 200).is_err(), "{raw}");
+            }
+        }
+    }
     #[test]
     fn closed_query_and_checked_pagination_reject_unsupported_members() {
         for raw in [

@@ -29,6 +29,14 @@ pub const LEDGER_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas
 pub const RANGE_KEYS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/range-keys.v1.schema.json";
 
+/// `related-lists.v1`: the value of `collections.relatedLists` (kn-dev spec p8/23 R1).
+pub const RELATED_LISTS_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json";
+
+/// `key-fields.v1`: the value of `collections.keyFields` (kn-dev spec p8/23 R8).
+pub const KEY_FIELDS_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json";
+
 /// `field-display.v1`: the value of `fields.display` (kn-dev spec p8/14 R17).
 pub const FIELD_DISPLAY_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/field-display.v1.schema.json";
@@ -45,7 +53,7 @@ pub const MONEY_FIELD_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/money-field.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 56] = [
+const FILES: [(&str, &str); 60] = [
     (
         "config/org-node-template-seed.v1.schema.json",
         include_str!("../../../schemas/config/org-node-template-seed.v1.schema.json"),
@@ -127,6 +135,14 @@ const FILES: [(&str, &str); 56] = [
         include_str!("../../../schemas/ui/list-view-modes.v1.schema.json"),
     ),
     (
+        "ui/ui-record-action-config.v1.schema.json",
+        include_str!("../../../schemas/ui/ui-record-action-config.v1.schema.json"),
+    ),
+    (
+        "ui/ui-record-action-confirm.v1.schema.json",
+        include_str!("../../../schemas/ui/ui-record-action-confirm.v1.schema.json"),
+    ),
+    (
         "ui/ui-slot-target.v1.schema.json",
         include_str!("../../../schemas/ui/ui-slot-target.v1.schema.json"),
     ),
@@ -138,6 +154,16 @@ const FILES: [(&str, &str); 56] = [
     (
         "metadata/range-keys.v1.schema.json",
         include_str!("../../../schemas/metadata/range-keys.v1.schema.json"),
+    ),
+    // Kn-dev spec p8/23 R1: `collections.relatedLists`.
+    (
+        "metadata/related-lists.v1.schema.json",
+        include_str!("../../../schemas/metadata/related-lists.v1.schema.json"),
+    ),
+    // Kn-dev spec p8/23 R8: `collections.keyFields`.
+    (
+        "metadata/key-fields.v1.schema.json",
+        include_str!("../../../schemas/metadata/key-fields.v1.schema.json"),
     ),
     // Kn-dev spec p10/04: `collections.ledger`.
     (

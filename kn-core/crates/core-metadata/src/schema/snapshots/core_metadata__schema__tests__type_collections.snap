@@ -4,6 +4,26 @@ expression: to_canonical_pretty(schema)
 ---
 {
   "$defs": {
+    "key-fields.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json",
+      "description": "A collection's `keyFields` (kn-dev spec p8/23 R8): the fields its default record page's header shows after the title and the stage badge, in order. Each is a name of an active field of the collection that is not of a long type (`TEXT`, `RICH_TEXT`, `JSON`, `ARRAY`, `ENTITLEMENTS`, `GEOLOCATION`) and not protected; anything else is `400 keyFieldInvalid` at the item's pointer. At most 6 distinct names. Each name is a config graph edge to a field of the same collection (`onDelete: restrict`: `409 IN_USE` while the list names it). Absent, the header shows the title and the stage badge only.",
+      "items": {
+        "maxLength": 100,
+        "minLength": 1,
+        "type": "string",
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "fields",
+          "within": "self"
+        }
+      },
+      "maxItems": 6,
+      "title": "Key fields v1",
+      "type": "array",
+      "uniqueItems": true
+    },
     "ledger.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json",
       "additionalProperties": false,
@@ -146,6 +166,111 @@ expression: to_canonical_pretty(schema)
       "title": "Range keys v1",
       "type": "array"
     },
+    "related-lists.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json",
+      "description": "A collection's `relatedLists` (kn-dev spec p8/23 R1): the lists of child records its default record page draws, one tab each, in this order. Each item names a reference field (`LOOKUP` or `MASTER_DETAIL`, active) of another collection, or of this one, that targets this collection. Nothing is drawn that the parent does not list: a reverse reference is not a related list until it is opted in. `collection` and `field` (and each `columns` and `sortField` name, a field of the child) are references of the config graph (`onDelete: restrict`): the child field or collection cannot be deleted, `409 IN_USE`, while a list names it. A save is refused with the member's pointer when the field is unknown (`relatedListFieldUnknown`), does not reference this collection (`relatedListTargetMismatch`), is listed twice (`relatedListDuplicate`) or a column is unknown (`relatedListColumnUnknown`). At most 20 items; a system collection takes none from an API caller.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "description": "The child collection's name. A config graph edge to that collection.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "collections"
+            }
+          },
+          "columns": {
+            "description": "The child's fields the list shows, in order; absent, the child's own default columns.",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "fields",
+                "within": {
+                  "member": "collection"
+                }
+              }
+            },
+            "maxItems": 20,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "edit": {
+            "additionalProperties": true,
+            "description": "The line grid's members (kn-dev spec p8/15): the list adds, edits and deletes rows in place with the parent prefilled. Served as written.",
+            "type": "object"
+          },
+          "field": {
+            "description": "The child's reference field that targets this collection. A config graph edge to that field of `collection`.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "fields",
+              "within": {
+                "member": "collection"
+              }
+            }
+          },
+          "label": {
+            "description": "The tab's label; absent, the child collection's display name.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "default": 5,
+            "description": "The rows the tab shows before `Show all`.",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "sortDirection": {
+            "default": "asc",
+            "description": "The sort direction.",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "sortField": {
+            "description": "The child's field the list sorts on; absent, the child's default order.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "fields",
+              "within": {
+                "member": "collection"
+              }
+            }
+          }
+        },
+        "required": [
+          "collection",
+          "field"
+        ],
+        "type": "object"
+      },
+      "maxItems": 20,
+      "title": "Related lists v1",
+      "type": "array"
+    },
     "unique-constraints.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json",
       "description": "A collection's `uniqueConstraints` (spec p2/05 → Unique constraints contract): composite unique keys, each a list of the collection's own field names whose values together must be unique. Each name is a reference to a field of the same collection (spec p2/08 → x-kn-ref `within: self`): a field a constraint names cannot be deleted (`409 IN_USE`). Each key has a `scope` (kn-dev spec p9/03 R31, §5 Q1): on a `treeScope: node` collection a `node` key (the default) holds per org node, its index on `(tenant_id, org_node_id, <columns>)`, so two nodes may hold the same value, and a `tenant` key holds tenant-wide, as before slice p9/03. A field's `unique: true` is a `node` key; a field that must be unique tenant-wide is a one-field item with `scope: tenant`. On a `tenant` collection every record sits at the root, so the scope changes nothing.",
@@ -282,7 +407,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 24
+      "x-kn-order": 26
     },
     "icon": {
       "description": "The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own.",
@@ -303,6 +428,14 @@ expression: to_canonical_pretty(schema)
       "x-kn-immutable": true,
       "x-kn-order": 1,
       "x-kn-unique": true
+    },
+    "keyFields": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json",
+      "default": [],
+      "description": "The fields the default record page's header shows after the title and the stage badge, in order: at most 6 active fields of the collection that are not of a long type.",
+      "title": "keyFields",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 21
     },
     "ledger": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json",
@@ -327,7 +460,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 20
+      "x-kn-order": 22
     },
     "ownerScope": {
       "default": "NONE",
@@ -342,7 +475,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 21
+      "x-kn-order": 23
     },
     "ownerScopeReads": {
       "default": true,
@@ -351,7 +484,7 @@ expression: to_canonical_pretty(schema)
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 22
+      "x-kn-order": 24
     },
     "path": {
       "description": "API path the collection's records are served at.",
@@ -369,6 +502,14 @@ expression: to_canonical_pretty(schema)
       "title": "rangeKeys",
       "x-kn-field-type": "JSON",
       "x-kn-order": 17
+    },
+    "relatedLists": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json",
+      "default": [],
+      "description": "The related lists of the collection's default record page, in order: each a reference field of a child collection that targets this one, with its columns, sort and row limit. A reverse reference is no related list until it is listed here.",
+      "title": "relatedLists",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 20
     },
     "systemCollection": {
       "default": false,
@@ -433,7 +574,7 @@ expression: to_canonical_pretty(schema)
       "type": "string",
       "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 23
+      "x-kn-order": 25
     }
   },
   "required": [

@@ -5279,7 +5279,7 @@
           "in": "query",
           "required": false,
           "family": "filter",
-          "description": "The id of the record the mail is about.",
+          "description": "The id of the record the mail is about: the platform's id (`<prefix>_<22 characters>`, of any prefix) or its UUID (kn-dev spec p8/23 R22). Another value is `400`.",
           "schema": {
             "type": "string"
           }
@@ -5309,7 +5309,7 @@
           "in": "query",
           "required": false,
           "family": "filter",
-          "description": "The id of the flow run whose email steps queued the mail (kn-dev spec p3/10 C12); one or a comma-separated list.",
+          "description": "The id of the flow run whose email steps queued the mail (kn-dev spec p3/10 C12), as the platform's id or a UUID (kn-dev spec p8/23 R22); one or a comma-separated list.",
           "schema": {
             "type": "string"
           }
@@ -15573,6 +15573,22 @@
                 }
               }
             },
+            "relatedLists": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "description": "The related lists of the default record page (kn-dev spec p8/23 R1, `related-lists.v1`): the child collection's reference fields that target this collection, in order, each with its columns, sort and row limit; `null` means `[]`. Checked after the fields are written, so a child collection must exist first (a self-reference may name this collection's own fields).",
+              "$ref": "schemas/metadata/related-lists.v1.schema.json#"
+            },
+            "keyFields": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "description": "The fields the default record page's header shows after the title and the stage badge (kn-dev spec p8/23 R8, `key-fields.v1`); `null` means `[]`.",
+              "$ref": "schemas/metadata/key-fields.v1.schema.json#"
+            },
             "rangeKeys": {
               "type": [
                 "array",
@@ -15983,6 +15999,22 @@
               }
             }
           }
+        },
+        "relatedLists": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "The related lists of the default record page (kn-dev spec p8/23 R1, `related-lists.v1`): the child collection's reference fields that target this collection, in order, each with its columns, sort and row limit; `null` means `[]`. Checked after the fields are written, so a child collection must exist first (a self-reference may name this collection's own fields).",
+          "$ref": "schemas/metadata/related-lists.v1.schema.json#"
+        },
+        "keyFields": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "The fields the default record page's header shows after the title and the stage badge (kn-dev spec p8/23 R8, `key-fields.v1`); `null` means `[]`.",
+          "$ref": "schemas/metadata/key-fields.v1.schema.json#"
         },
         "rangeKeys": {
           "type": [
@@ -16790,6 +16822,34 @@
         }
       ]
     },
+    "schemas/metadata/key-fields.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json",
+      "title": "Key fields v1",
+      "description": "A collection's `keyFields` (kn-dev spec p8/23 R8): the fields its default record page's header shows after the title and the stage badge, in order. Each is a name of an active field of the collection that is not of a long type (`TEXT`, `RICH_TEXT`, `JSON`, `ARRAY`, `ENTITLEMENTS`, `GEOLOCATION`) and not protected; anything else is `400 keyFieldInvalid` at the item's pointer. At most 6 distinct names. Each name is a config graph edge to a field of the same collection (`onDelete: restrict`: `409 IN_USE` while the list names it). Absent, the header shows the title and the stage badge only.",
+      "type": "array",
+      "maxItems": 6,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "x-kn-ref": {
+          "type": "fields",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "within": "self"
+        }
+      },
+      "examples": [
+        [
+          "status",
+          "owner",
+          "dueDate"
+        ]
+      ]
+    },
     "schemas/metadata/ledger.v1.schema.json#": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/ledger.v1.schema.json",
@@ -17409,6 +17469,126 @@
           "description": "An icon of the set (kn-dev spec p8/14 R3, R11), drawn before the value's label in place of its dot: a country's `flag:<code>`, say. Checked on write (`iconUnknown`)."
         }
       }
+    },
+    "schemas/metadata/related-lists.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json",
+      "title": "Related lists v1",
+      "description": "A collection's `relatedLists` (kn-dev spec p8/23 R1): the lists of child records its default record page draws, one tab each, in this order. Each item names a reference field (`LOOKUP` or `MASTER_DETAIL`, active) of another collection, or of this one, that targets this collection. Nothing is drawn that the parent does not list: a reverse reference is not a related list until it is opted in. `collection` and `field` (and each `columns` and `sortField` name, a field of the child) are references of the config graph (`onDelete: restrict`): the child field or collection cannot be deleted, `409 IN_USE`, while a list names it. A save is refused with the member's pointer when the field is unknown (`relatedListFieldUnknown`), does not reference this collection (`relatedListTargetMismatch`), is listed twice (`relatedListDuplicate`) or a column is unknown (`relatedListColumnUnknown`). At most 20 items; a system collection takes none from an API caller.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": [
+          "collection",
+          "field"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The child collection's name. A config graph edge to that collection.",
+            "x-kn-ref": {
+              "type": "collections",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The child's reference field that targets this collection. A config graph edge to that field of `collection`.",
+            "x-kn-ref": {
+              "type": "fields",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict",
+              "within": {
+                "member": "collection"
+              }
+            }
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The tab's label; absent, the child collection's display name."
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "description": "The child's fields the list shows, in order; absent, the child's own default columns.",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "x-kn-ref": {
+                "type": "fields",
+                "by": "key",
+                "scope": "tenant",
+                "onDelete": "restrict",
+                "within": {
+                  "member": "collection"
+                }
+              }
+            }
+          },
+          "sortField": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The child's field the list sorts on; absent, the child's default order.",
+            "x-kn-ref": {
+              "type": "fields",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict",
+              "within": {
+                "member": "collection"
+              }
+            }
+          },
+          "sortDirection": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "default": "asc",
+            "description": "The sort direction."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 5,
+            "description": "The rows the tab shows before `Show all`."
+          },
+          "edit": {
+            "type": "object",
+            "description": "The line grid's members (kn-dev spec p8/15): the list adds, edits and deletes rows in place with the parent prefilled. Served as written.",
+            "additionalProperties": true
+          }
+        }
+      },
+      "examples": [
+        [
+          {
+            "collection": "contacts",
+            "field": "account",
+            "columns": [
+              "name",
+              "email"
+            ],
+            "sortField": "name",
+            "limit": 10
+          }
+        ]
+      ]
     },
     "schemas/metadata/rollup.v1.schema.json#": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

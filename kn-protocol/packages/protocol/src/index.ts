@@ -519,7 +519,7 @@ export type CliConfig = {
 /**
  * UI manifest v1 (the ui-manifests singleton)
  *
- * The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. `menus` (`ui-menus`) holds the caller's visible shared menus, ordered by `sortOrder`, then `name`, and to-one `favorites` the caller's personal menu or null (spec p2/22 → Manifest): each `items` is filtered for the caller, sources are expanded and every link's `label` is filled in; `links.self` of `favorites` is its `/api/me/ui-menus` URL. Menus are presentation, not authorization. `slotAssignments` (`ui-slot-assignments`, kn-dev spec p2/34 R18) holds only the active rows that apply to this caller, resolved on the server: for `detail.page` and `form.page` the one winning row per area and collection, for every other slot each row with no profile or the caller's, by `sortOrder`, then `name`. A row whose view the caller may not render is absent and a single slot falls to its next candidate; rows of area `setup` come only to a caller the manifest gives a setup route; another profile's row never appears. `attributes.version` (kn-dev spec p2/33 R25) is a lowercase hex SHA-256 of this caller's canonical document without `version` and `links`: equal documents give equal stamps, and any change of a row the caller receives changes it, so a shell that sees an unchanged stamp does nothing. `routes` also holds a row only when its `area` is open to the caller's type (`INTERNAL`: `setup` and `app`; `PORTAL`: `portal`; `SERVICE`: none) and it passes the setup-code boundary (spec p2/33 R17, R19, R20). `attributes.messagesVersion` and `attributes.safeModeAvailable` (kn-dev spec p2/41) are the hash of the caller's message catalog and whether the caller may enter safe mode; `attributes.home` (kn-dev spec p5/10) the route the caller lands on. `theme` (`ui-themes`, kn-dev spec p2/23) is to-one: the row the caller's effective `ui.theme.active` names, read in the manifest's transaction, or null. Later slices add relationships (catalog); a client ignores members it does not know. `Cache-Control: private, no-cache`.
+ * The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. `menus` (`ui-menus`) holds the caller's visible shared menus, ordered by `sortOrder`, then `name`, and to-one `favorites` the caller's personal menu or null (spec p2/22 → Manifest): each `items` is filtered for the caller, sources are expanded and every link's `label` is filled in; `links.self` of `favorites` is its `/api/me/ui-menus` URL. Menus are presentation, not authorization. `slotAssignments` (`ui-slot-assignments`, kn-dev spec p2/34 R18) holds only the active rows that apply to this caller, resolved on the server: for `detail.page` and `form.page` the one winning row per area and collection, for every other slot each row with no profile or the caller's, by `sortOrder`, then `name`. A row whose view the caller may not render is absent and a single slot falls to its next candidate; rows of area `setup` come only to a caller the manifest gives a setup route; another profile's row never appears. `attributes.version` (kn-dev spec p2/33 R25) is a lowercase hex SHA-256 of this caller's canonical document without `version` and `links`: equal documents give equal stamps, and any change of a row the caller receives changes it, so a shell that sees an unchanged stamp does nothing. `routes` also holds a row only when its `area` is open to the caller's type (`INTERNAL`: `setup` and `app`; `PORTAL`: `portal`; `SERVICE`: none) and it passes the setup-code boundary (spec p2/33 R17, R19, R20). `attributes.messagesVersion` and `attributes.safeModeAvailable` (kn-dev spec p2/41) are the hash of the caller's message catalog and whether the caller may enter safe mode; `attributes.home` (kn-dev spec p5/10) the route the caller lands on. `recordActions` (`ui-record-actions`, kn-dev spec p8/23 R17) holds the record actions that apply to this caller (see the relationship). `theme` (`ui-themes`, kn-dev spec p2/23) is to-one: the row the caller's effective `ui.theme.active` names, read in the manifest's transaction, or null. Later slices add relationships (catalog); a client ignores members it does not know. `Cache-Control: private, no-cache`.
  *
  * Source: `schemas/ui/ui-manifest.v1.schema.json`.
  */
@@ -529,7 +529,7 @@ export type UiManifest = {
     [key: string]: unknown;
   };
   data: UiManifestManifest;
-  included: ((UiManifestRoute | UiManifestSetupCategory | UiManifestMenu | UiManifestSlotAssignment | UiManifestTheme))[];
+  included: ((UiManifestRoute | UiManifestSetupCategory | UiManifestMenu | UiManifestSlotAssignment | UiManifestRecordAction | UiManifestTheme))[];
   links?: UiManifestLinks;
   meta?: Record<string, unknown>;
 };
@@ -971,15 +971,28 @@ export type CollectionSchema = {
   schema?: unknown;
   /** Spec p2/10: SHA-256 (lower-case hex) of `schema`'s canonical compact serialization (schemas/config/README.md → Canonical serialization). It changes exactly when the schema does. */
   schemaHash?: string;
-  /** Spec p2/34 R2: one entry per active `LOOKUP` or `MASTER_DETAIL` field of another collection that targets this one and that the caller's profile may read, so a member can build the record page's default related lists without setup access. By `collection`, then `field`. A generated definitions list (`GET /api/collection-definitions`) leaves it out. */
-  relatedLists?: {
+  /** Kn-dev spec p8/23 R3: the collection's own `relatedLists` (the related lists its default record page draws), in its order, limited to the entries whose child collection and field the caller's profile may read, so a member can build the record page without setup access. A reverse reference the collection does not list is not served. A generated definitions list (`GET /api/collection-definitions`) leaves it out. */
+  relatedLists?: ({
     /** The child collection's name. */
     collection: string;
-    /** The child collection's label. */
+    /** The tab's label: the entry's `label`, else the child collection's display name. */
     displayName?: string;
     /** The child's reference field to this collection. */
     field: string;
-  }[];
+    /** The entry's own label, as stored. */
+    label?: string;
+    /** The child's fields the list shows, in order. */
+    columns?: string[];
+    /** The child's field the list sorts on. */
+    sortField?: string;
+    sortDirection?: "asc" | "desc";
+    /** The rows shown before `Show all`; the page uses 5 when absent. */
+    limit?: number;
+    /** The line grid's members (kn-dev spec p8/15), as stored. */
+    edit?: Record<string, unknown>;
+  })[];
+  /** Kn-dev spec p8/23 R8, R9: the fields the default record page's header shows after the title and the stage badge, in order, limited to those the caller may read. `[]` on a collection without any: the header shows the title and the stage badge only. */
+  keyFields?: unknown;
   /** Spec p2/26 C7: the active rules with `enforceOnClient`, without any rule that reads, directly or through a formula source, a field the caller cannot read, or that points at such a field. All of them are left out when the caller cannot read the collection. The server evaluates every rule regardless. */
   validationRules?: CollectionSchemaClientRule[];
   /** Spec p2/26: the tenant's `formula.time-zone`, for evaluating client rules. On `GET /api/collection-definitions/{name}` only. */
@@ -2422,11 +2435,8 @@ export type RenderModelRecordDetail = {
     label: string;
     link: RenderModelRecordListLink;
   } | null);
-  menu?: {
-    key: string;
-    label: string;
-    tone?: "danger";
-  }[];
+  /** The More menu: the code-registered record actions, the data-defined ones that are not header buttons (kn-dev spec p8/23 R16), then Delete last. */
+  menu?: RenderModelRecordHeaderAction[];
   /** The route's record actions alone (`props.actions`, else the record page's), which the host runs as `recordAction`; it decides each one's visibility from `record`. */
   actions?: {
     key: string;
@@ -2483,6 +2493,8 @@ export type RenderModelRecordDetail = {
       requestId: string | null;
     } | null);
   };
+  /** Kn-dev spec p8/23 R16: the data-defined `primary` actions (at most three, the first with tone `primary`) for a page whose header slot has no `kn.record-header` to draw them; absent otherwise. */
+  primaryActions?: RenderModelRecordHeaderAction[];
 };
 
 /**
@@ -2576,7 +2588,7 @@ export type RenderModelRecordForm = {
 /**
  * kn.record-header render model v1
  *
- * The `model` of a `kn.record-header` node (kn-dev spec p2/34 R5, ops/ui-ledger R22): the nearest detail's record. `title` is the non-empty `titleFields` joined by a space, else the display value; `avatar` the `avatarField`'s text; `meta` each non-empty readable `metaFields` entry's label and display text. With 1.2.0's props: `badge` the readable `statusField`'s label and display (null when empty or unreadable), `highlights` each non-empty readable `highlightFields` entry (six at most), `actions` each `actions` key the nearest detail lists as a record action, with its `recordActions.<key>` label; the renderer sends `action {key}`, which the detail runs as its own. Each is present only when its prop is.
+ * The `model` of a `kn.record-header` node (kn-dev spec p2/34 R5, ops/ui-ledger R22): the nearest detail's record. `title` is the non-empty `titleFields` joined by a space, else the display value; `avatar` the `avatarField`'s text; `meta` each non-empty readable `metaFields` entry's label and display text. With 1.2.0's props: `badge` the readable `statusField`'s label and display (null when empty or unreadable), `highlights` each non-empty readable `highlightFields` entry (six at most), `actions` each `actions` key the nearest detail lists as a record action, with its `recordActions.<key>` label, or names as a data-defined record action (1.3.0, kn-dev spec p8/23 R20; with no `actions` prop, the data-defined `primary` actions, at most three, the first with tone `primary`); the renderer sends `action {key}`, which the detail runs as its own or the core runs. Each is present only when its prop is.
  *
  * Source: `schemas/ui/render-models/kn.record-header.v1.schema.json`.
  */
@@ -2603,10 +2615,7 @@ export type RenderModelRecordHeader = ({
     label: string;
     value: RenderModelRecordListDisplay;
   }[];
-  actions?: {
-    key: string;
-    label: string;
-  }[];
+  actions?: RenderModelRecordHeaderAction[];
 });
 
 /**
@@ -5128,7 +5137,7 @@ export type UiManifestLinks = {
 
 /** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/identifier`. */
 export type UiManifestIdentifier = {
-  type: "ui-routes" | "ui-setup-categories" | "ui-menus" | "ui-slot-assignments" | "ui-themes";
+  type: "ui-routes" | "ui-setup-categories" | "ui-menus" | "ui-slot-assignments" | "ui-record-actions" | "ui-themes";
   id: string;
 };
 
@@ -5179,6 +5188,14 @@ export type UiManifestManifest = {
     slotAssignments: {
       data: (UiManifestIdentifier & {
         type?: "ui-slot-assignments";
+        [key: string]: unknown;
+      })[];
+      [key: string]: unknown;
+    };
+    /** Kn-dev spec p8/23 R17: the record actions that apply to this caller, always present (empty when none): active, of a collection the caller may read, with no profile or the caller's, by `sortOrder`, then `name`. `visibleWhen` and the kind's own gates are judged by the page's core, which reads the record. A client that does not know the member ignores it. */
+    recordActions?: {
+      data: (UiManifestIdentifier & {
+        type?: "ui-record-actions";
         [key: string]: unknown;
       })[];
       [key: string]: unknown;
@@ -5275,6 +5292,27 @@ export type UiManifestSlotAssignment = {
     collection: string | null;
     target: unknown;
     title: string | null;
+    sortOrder: number;
+  };
+  links: UiManifestLinks;
+};
+
+/** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/recordAction`. */
+export type UiManifestRecordAction = {
+  type: "ui-record-actions";
+  /** The row's wire id (`ura_` and 22 characters, schemas/wire-id.v1.schema.json). */
+  id: string;
+  /** The row without `profile` and `active`: both are decided before it is served (kn-dev spec p8/23 R17). */
+  attributes: {
+    name: string;
+    collection: string;
+    label: string;
+    icon: string | null;
+    kind: "route" | "update" | "flow" | "module" | "create-related";
+    config: unknown;
+    visibleWhen: string | null;
+    confirm: (null | unknown);
+    placement: "primary" | "menu";
     sortOrder: number;
   };
   links: UiManifestLinks;
@@ -8902,6 +8940,23 @@ export type RenderModelRecordFormControl = {
       exponent?: number | null;
     })[];
   };
+};
+
+/**
+ * One action of the header or the More menu. A code-registered record action has `key` and `label` only. A data-defined one (kn-dev spec p8/23 R11-R21, a `ui-record-actions` row) also has `tone`, `busy` and optionally `icon`, `disabled` (why a press does nothing now: read-only session, locked record) and `link` (a `route` or `create-related` action: the renderer follows the link; every other item sends `action {key}`, which the core runs).
+ *
+ * Source: `schemas/ui/render-models/kn.record-header.v1.schema.json#/$defs/action`.
+ */
+export type RenderModelRecordHeaderAction = {
+  key: string;
+  label: string;
+  icon?: string;
+  tone?: "primary" | "neutral" | "danger";
+  busy?: boolean;
+  disabled?: {
+    reason: string;
+  };
+  link?: RenderModelRecordListLink;
 };
 
 /**

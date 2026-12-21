@@ -265,9 +265,38 @@ the caller may not render, never reach the browser. For `detail.page` and `form.
 profile row wins, else the row with no profile; a lost view falls to the next candidate. Setup rows
 go only to a caller who opens a setup route. A row is served without its `profile`.
 
-`GET /api/collection-definitions/{name}` gains `relatedLists`: active reverse references from
-non-system collections, kept when the caller may read the child and its field. The audit fields
-are not related lists.
+`GET /api/collection-definitions/{name}` serves `relatedLists` and `keyFields` (kn-dev spec p8/23
+R1-R10). `relatedLists` is the parent's own opted-in list (the `collections.relatedLists`
+attribute), in the order written, each entry kept when the child is a user collection, the field is
+still an active reference field targeting the parent, and the caller may read the child and its
+field; an entry carries `collection`, `displayName`, `field`, and the author's `label`, `columns`,
+`sortField`, `sortDirection`, `limit` and `edit`. A reverse reference is **not** a related list
+until the parent names it (Craig, 2026-12-20, Q1, Q2). `keyFields` is the header strip's field
+names, with the ones the caller's view hides removed. Both are written by `PATCH
+/api/collections/{id}` and checked at save (`core-metadata` `related_lists`): the five codes
+`relatedListFieldUnknown`, `relatedListTargetMismatch`, `relatedListDuplicate`,
+`relatedListColumnUnknown` and `keyFieldInvalid`, each at the member's pointer. The child field,
+child collection and listed columns are restrict edges of the config graph (`x-kn-ref` in
+`related-lists.v1`), so one cannot be deleted while a list names it.
+
+## Record actions (spec p8/23)
+
+`ui-record-actions` is a tenant config type (natural key `name`, `VIEW_SETUP` to read,
+`CUSTOMIZE_APPLICATION` to write, quota `quota.ui-record-actions`). A row is a button of a
+collection's record page: `kind` is `route`, `update`, `flow`, `module` or `create-related`, with
+the `config` of that kind (`ui-record-action-config.v1`), an optional `confirm`, a `visibleWhen`
+formula and a `placement` (`primary` or `menu`). The hook `ui-record-action-rules` checks the config
+against the kind, the `$record` tokens and `set` names against the collection's fields (a
+`$`-key other than `$record` is refused, audit fields cannot be set), and compiles `visibleWhen` as
+a BOOLEAN formula (`recordActionFieldUnknown`, `recordActionWhenInvalid`). The collection, a
+`flow` target and a `create-related` child are restrict edges.
+
+The manifest's `recordActions` relationship is always present: the active rows of a collection the
+caller may read, with no profile or the caller's, by `sortOrder` then `name`, served without
+`profile` and `active`. The server cannot judge `visibleWhen` (it reads a record): the page's core
+does, and a press goes through the normal record API, where validation, field security and the
+approval lock still decide. A change to a row changes the manifest's stamp and fires
+`manifest.changed`.
 
 ## Seeded views
 

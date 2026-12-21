@@ -56,6 +56,7 @@ fn built_from_embedded_package_without_db() {
             "org-node-email-domains",
             "org-node-email-domain-checks",
             "ui-messages",
+            "ui-record-actions",
             "ui-slot-assignments",
             "currencies",
             "fx-rates",
