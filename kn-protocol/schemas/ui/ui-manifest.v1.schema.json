@@ -383,7 +383,7 @@
       "additionalProperties": false,
       "properties": {
         "type": { "const": "ui-record-actions" },
-        "id": { "type": "string", "format": "uuid" },
+        "id": { "type": "string", "pattern": "^ura_[0-9A-Za-z]{22}$", "description": "The row's wire id (`ura_` and 22 characters, schemas/wire-id.v1.schema.json)." },
         "attributes": {
           "type": "object",
           "description": "The row without `profile` and `active`: both are decided before it is served (kn-dev spec p8/23 R17).",

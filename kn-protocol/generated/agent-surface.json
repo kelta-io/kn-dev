@@ -5217,6 +5217,14 @@
       "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
     },
     {
+      "name": "ui-record-actions",
+      "kind": "config",
+      "readOnly": false,
+      "read": true,
+      "write": "direct",
+      "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+    },
+    {
       "name": "ui-routes",
       "kind": "config",
       "readOnly": false,

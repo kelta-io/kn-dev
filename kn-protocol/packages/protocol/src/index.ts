@@ -519,7 +519,7 @@ export type CliConfig = {
 /**
  * UI manifest v1 (the ui-manifests singleton)
  *
- * The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. `menus` (`ui-menus`) holds the caller's visible shared menus, ordered by `sortOrder`, then `name`, and to-one `favorites` the caller's personal menu or null (spec p2/22 → Manifest): each `items` is filtered for the caller, sources are expanded and every link's `label` is filled in; `links.self` of `favorites` is its `/api/me/ui-menus` URL. Menus are presentation, not authorization. `slotAssignments` (`ui-slot-assignments`, kn-dev spec p2/34 R18) holds only the active rows that apply to this caller, resolved on the server: for `detail.page` and `form.page` the one winning row per area and collection, for every other slot each row with no profile or the caller's, by `sortOrder`, then `name`. A row whose view the caller may not render is absent and a single slot falls to its next candidate; rows of area `setup` come only to a caller the manifest gives a setup route; another profile's row never appears. `attributes.version` (kn-dev spec p2/33 R25) is a lowercase hex SHA-256 of this caller's canonical document without `version` and `links`: equal documents give equal stamps, and any change of a row the caller receives changes it, so a shell that sees an unchanged stamp does nothing. `routes` also holds a row only when its `area` is open to the caller's type (`INTERNAL`: `setup` and `app`; `PORTAL`: `portal`; `SERVICE`: none) and it passes the setup-code boundary (spec p2/33 R17, R19, R20). `attributes.messagesVersion` and `attributes.safeModeAvailable` (kn-dev spec p2/41) are the hash of the caller's message catalog and whether the caller may enter safe mode; `attributes.home` (kn-dev spec p5/10) the route the caller lands on. `theme` (`ui-themes`, kn-dev spec p2/23) is to-one: the row the caller's effective `ui.theme.active` names, read in the manifest's transaction, or null. Later slices add relationships (catalog); a client ignores members it does not know. `Cache-Control: private, no-cache`.
+ * The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. `menus` (`ui-menus`) holds the caller's visible shared menus, ordered by `sortOrder`, then `name`, and to-one `favorites` the caller's personal menu or null (spec p2/22 → Manifest): each `items` is filtered for the caller, sources are expanded and every link's `label` is filled in; `links.self` of `favorites` is its `/api/me/ui-menus` URL. Menus are presentation, not authorization. `slotAssignments` (`ui-slot-assignments`, kn-dev spec p2/34 R18) holds only the active rows that apply to this caller, resolved on the server: for `detail.page` and `form.page` the one winning row per area and collection, for every other slot each row with no profile or the caller's, by `sortOrder`, then `name`. A row whose view the caller may not render is absent and a single slot falls to its next candidate; rows of area `setup` come only to a caller the manifest gives a setup route; another profile's row never appears. `attributes.version` (kn-dev spec p2/33 R25) is a lowercase hex SHA-256 of this caller's canonical document without `version` and `links`: equal documents give equal stamps, and any change of a row the caller receives changes it, so a shell that sees an unchanged stamp does nothing. `routes` also holds a row only when its `area` is open to the caller's type (`INTERNAL`: `setup` and `app`; `PORTAL`: `portal`; `SERVICE`: none) and it passes the setup-code boundary (spec p2/33 R17, R19, R20). `attributes.messagesVersion` and `attributes.safeModeAvailable` (kn-dev spec p2/41) are the hash of the caller's message catalog and whether the caller may enter safe mode; `attributes.home` (kn-dev spec p5/10) the route the caller lands on. `recordActions` (`ui-record-actions`, kn-dev spec p8/23 R17) holds the record actions that apply to this caller (see the relationship). `theme` (`ui-themes`, kn-dev spec p2/23) is to-one: the row the caller's effective `ui.theme.active` names, read in the manifest's transaction, or null. Later slices add relationships (catalog); a client ignores members it does not know. `Cache-Control: private, no-cache`.
  *
  * Source: `schemas/ui/ui-manifest.v1.schema.json`.
  */
@@ -529,7 +529,7 @@ export type UiManifest = {
     [key: string]: unknown;
   };
   data: UiManifestManifest;
-  included: ((UiManifestRoute | UiManifestSetupCategory | UiManifestMenu | UiManifestSlotAssignment | UiManifestTheme))[];
+  included: ((UiManifestRoute | UiManifestSetupCategory | UiManifestMenu | UiManifestSlotAssignment | UiManifestRecordAction | UiManifestTheme))[];
   links?: UiManifestLinks;
   meta?: Record<string, unknown>;
 };
@@ -5137,7 +5137,7 @@ export type UiManifestLinks = {
 
 /** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/identifier`. */
 export type UiManifestIdentifier = {
-  type: "ui-routes" | "ui-setup-categories" | "ui-menus" | "ui-slot-assignments" | "ui-themes";
+  type: "ui-routes" | "ui-setup-categories" | "ui-menus" | "ui-slot-assignments" | "ui-record-actions" | "ui-themes";
   id: string;
 };
 
@@ -5188,6 +5188,14 @@ export type UiManifestManifest = {
     slotAssignments: {
       data: (UiManifestIdentifier & {
         type?: "ui-slot-assignments";
+        [key: string]: unknown;
+      })[];
+      [key: string]: unknown;
+    };
+    /** Kn-dev spec p8/23 R17: the record actions that apply to this caller, always present (empty when none): active, of a collection the caller may read, with no profile or the caller's, by `sortOrder`, then `name`. `visibleWhen` and the kind's own gates are judged by the page's core, which reads the record. A client that does not know the member ignores it. */
+    recordActions?: {
+      data: (UiManifestIdentifier & {
+        type?: "ui-record-actions";
         [key: string]: unknown;
       })[];
       [key: string]: unknown;
@@ -5284,6 +5292,27 @@ export type UiManifestSlotAssignment = {
     collection: string | null;
     target: unknown;
     title: string | null;
+    sortOrder: number;
+  };
+  links: UiManifestLinks;
+};
+
+/** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/recordAction`. */
+export type UiManifestRecordAction = {
+  type: "ui-record-actions";
+  /** The row's wire id (`ura_` and 22 characters, schemas/wire-id.v1.schema.json). */
+  id: string;
+  /** The row without `profile` and `active`: both are decided before it is served (kn-dev spec p8/23 R17). */
+  attributes: {
+    name: string;
+    collection: string;
+    label: string;
+    icon: string | null;
+    kind: "route" | "update" | "flow" | "module" | "create-related";
+    config: unknown;
+    visibleWhen: string | null;
+    confirm: (null | unknown);
+    placement: "primary" | "menu";
     sortOrder: number;
   };
   links: UiManifestLinks;
