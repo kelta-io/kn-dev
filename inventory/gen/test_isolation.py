@@ -274,7 +274,7 @@ class LintTest(unittest.TestCase):
                         claim["operations"].remove(ref)
                     if ref == "getMe" and "openapi/core/me.yaml" in claim.get("operations", []):
                         claim["operations"].remove("openapi/core/me.yaml")
-                        claim["operations"] += ["listMyOrgAssignments", "getMyPermissions"]
+                        claim["operations"] += ["listMyOrgAssignments", "getMyPermissions", "updateMe"]  # p8/27: PATCH /api/me is also self-scoped
                     if ref == "listUsersAsNodeAdmin" and "openapi/core/org-admin.yaml" in claim.get("operations", []):
                         ops = [o for o in json.loads(OPERATIONS)["operations"] if o["file"] == "openapi/core/org-admin.yaml"]
                         claim["operations"].remove("openapi/core/org-admin.yaml")

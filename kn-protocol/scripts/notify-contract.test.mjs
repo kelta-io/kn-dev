@@ -219,7 +219,7 @@ test('published template schema resolves its embedded recursive resource and rej
 
 test('the relay page is a seeded setup view of the package (kn-dev spec p5/12 C13, Annex B)', () => {
   const routes = read(`${root}/records/ui-routes.json`).records
-  assert.equal(routes.length, 2)
+  assert.equal(routes.length, 1) // the inbox route moved to core in p8/27 (R16)
   const route = routes.find(r => r.name === 'kn-notify.email-relay')
   assert.equal(route.path, '/m/kn-notify/email-relay')
   assert.equal(route.area, 'setup')
