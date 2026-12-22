@@ -84,6 +84,9 @@ async fn packaged_system_collections_are_root(pool: PgPoolOptions, connect: PgCo
             | "llm-calls"
             | "org-assignment-nodes"
             | "record-transitions" => ("node", Some("down")),
+            // Kn-dev spec p8/25 R1, R5: a note or task sits at its record's node, so it is read down and
+            // up the tree as the record is.
+            "record-entries" => ("node", Some("down-and-up")),
             // Kn-dev spec p9/11 R29: `node-quotas` and `node-entitlements` fall here.
             _ => ("root", None),
         };

@@ -2775,8 +2775,8 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
     let entries = body["data"].as_array().unwrap();
     // Kn-dev spec p6/12 C34: GENERATE_DOCUMENTS and DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH;
     // p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE;
-    // p9/12: OFFBOARD_ORG_NODES.
-    assert_eq!(entries.len(), 49);
+    // p9/12: OFFBOARD_ORG_NODES; p8/25 R12: MANAGE_RECORD_ENTRIES.
+    assert_eq!(entries.len(), 50);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2801,8 +2801,8 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS;
         // p8/02 R52: one row of SEND_PUSH; p9/01 C9: System Administrator's MANAGE_ORG_TREE;
         // p9/10 R4: System Administrator's MANAGE_DOMAINS; p9/11 R25: its VIEW_NODE_USAGE;
-        // p9/12 R22: its OFFBOARD_ORG_NODES; the p10 slices' grants (spec p10/03 to p10/19).
-        61
+        // p9/12 R22: its OFFBOARD_ORG_NODES; the p10 slices' grants (spec p10/03 to p10/19); p8/25 R12: its MANAGE_RECORD_ENTRIES.
+        62
     );
 }
 
@@ -3025,8 +3025,8 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
     assert_eq!(
         system.len(),
-        49,
-        "48 grantable entries (spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; the p10 permissions besides; kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE; p9/12: OFFBOARD_ORG_NODES) and MANAGE_TENANTS: {system:?}"
+        50,
+        "49 grantable entries (spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; the p10 permissions besides; kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE; p9/12: OFFBOARD_ORG_NODES; p8/25 R12: MANAGE_RECORD_ENTRIES) and MANAGE_TENANTS: {system:?}"
     );
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));
     assert_eq!(system["MANAGE_USERS"], json!(false));

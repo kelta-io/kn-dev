@@ -77,7 +77,7 @@ pub const FROZEN: [&str; 9] = [
 
 /// The tables with an `org_node_id` column the trigger does not guard, each with its reason
 /// (R27). `freeze_trigger_covers_node_tables` fails on a table in neither list.
-pub const UNFROZEN: [(&str, &str); 36] = [
+pub const UNFROZEN: [(&str, &str); 37] = [
     (
         "flow_run",
         "work: none starts in a suspended subtree (06 R2), and work there may still end (06 R4, R17)",
@@ -172,6 +172,10 @@ pub const UNFROZEN: [(&str, &str); 36] = [
         "record_transition",
         "log: a transition's record, written with the record (p10/01)",
     ),
+    (
+        "record_entry",
+        "log: a note or task is written with its record's update, which a freeze already refuses (p8/25 R5, R12)",
+    ),
     ("audit_queue.outbox", "events: the audit queue's outbox, as the outbox"),
     (
         "audit_queue.outbox_dead",
@@ -201,7 +205,7 @@ pub mod phase {
 
 /// R46: each kn-core table with an `org_node_id` column whose rows at S the purge deletes, with
 /// the phase that deletes them. R51's last probe reads every one.
-pub const PURGED: [(&str, &str); 31] = [
+pub const PURGED: [(&str, &str); 32] = [
     ("job_queue", phase::WORK),
     ("job_queue_dead", phase::WORK),
     ("outbox_dead", phase::WORK),
@@ -229,6 +233,7 @@ pub const PURGED: [(&str, &str); 31] = [
     ("field_definition_set", phase::OTHER),
     ("llm_call", phase::OTHER),
     ("record_transition", phase::OTHER),
+    ("record_entry", phase::OTHER),
     ("audit_touch_window", phase::OTHER),
     ("org_assignment_node", phase::OTHER),
     ("org_node_usage", phase::NODES),
@@ -302,7 +307,7 @@ pub const KEPT: [(&str, &str); 9] = [
 
 /// R46: the tables with a typed record-id column (`record_id` beside a collection column), and
 /// what the purge does with a row naming a record of S: the phase that deletes it, or why it stays.
-pub const RECORD_IDS: [(&str, &str); 16] = [
+pub const RECORD_IDS: [(&str, &str); 17] = [
     (
         "data_record_version",
         "deleted: R43 for a purged record, R44 for one deleted before",
@@ -348,6 +353,10 @@ pub const RECORD_IDS: [(&str, &str); 16] = [
     (
         "record_transition",
         "deleted at S (R42): the row sits at the node of the record it names",
+    ),
+    (
+        "record_entry",
+        "deleted at S (R42): the row sits at the node of the record it names (p8/25)",
     ),
     (
         "erasure_request_item",

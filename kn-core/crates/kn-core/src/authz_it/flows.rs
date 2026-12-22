@@ -177,7 +177,15 @@ async fn field_checks_answer_400_and_definition_checks_422(pool: PgPoolOptions, 
     );
     let (status, body) = h.flows(Method::GET, "flows", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"], json!([]), "a refused write stores nothing");
+    // The seeded flows (p8/25: `core-record-entry-assigned`) are not the refused write's.
+    let stored: Vec<&str> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|flow| flow["attributes"]["name"].as_str())
+        .filter(|name| !name.starts_with("core-"))
+        .collect();
+    assert!(stored.is_empty(), "a refused write stores nothing: {stored:?}");
 }
 
 /// C12: the limits are settings; the tenant's value applies.

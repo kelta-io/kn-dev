@@ -40,6 +40,7 @@ fn catalog() -> Catalog {
                 fields: fields.into_iter().map(str::to_owned).collect(),
                 write_permission: Vec::new(),
                 writable_by_modules: false,
+                agent_writes_directly: false,
             },
         );
     }
