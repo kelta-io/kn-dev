@@ -460,6 +460,7 @@ struct RouteWindowScreen: View {
                 ProgressView()
             }
         }
+        .environment(\.confirmHost, session)
         .task(id: route) { await start() }
         .onChange(of: bindingCount) { _, _ in
             // A switch in place (kn-dev spec p9/13 R20) restarts this window's session too.

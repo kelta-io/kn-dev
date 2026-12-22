@@ -11,6 +11,18 @@ import { useShell } from '../shell/context.tsx';
 import type { RouteHandle } from './navigation.ts';
 import { isRebuilt } from './rebuild.ts';
 
+/**
+ * The query without a drawer's two parameters (kn-dev spec p8/28 R13): a change of only `panel` and
+ * `panelValue` on one path is the same page in a new state, whichever way the entry changed (push,
+ * back, forward).
+ */
+export function withoutPanel(search: string): string {
+  const query = new URLSearchParams(search);
+  query.delete('panel');
+  query.delete('panelValue');
+  return query.toString();
+}
+
 /** The page's title: the deepest route row's `title` (else its name), or the not-found title. */
 export function routeTitle(matches: readonly UIMatch[], t: Translate): string {
   for (let i = matches.length - 1; i >= 0; i -= 1) {
@@ -72,6 +84,7 @@ export function useRouteEffects(): string {
   const page = `${location.pathname}${location.search}`;
   const lastPage = useRef<string | null>(null);
   const lastPath = useRef<string | null>(null);
+  const lastBase = useRef<string | null>(null);
   const navigationType = useNavigationType();
   // A rebuild that moved the URL is not a navigation: the mounted page keeps focus (spec p2/33 R29).
   const rebuilt = isRebuilt(location.state);
@@ -81,13 +94,18 @@ export function useRouteEffects(): string {
     const previousPath = lastPath.current;
     lastPage.current = page;
     lastPath.current = location.pathname;
+    const base = withoutPanel(location.search);
+    const previousBase = lastBase.current;
+    lastBase.current = base;
+    // Only a drawer's `panel` and `panelValue` changed on one path (kn-dev spec p8/28 R13).
+    const panelOnly = previousPath === location.pathname && previousBase === base;
     // Same route, same params (one path), only the query changed, in place: the page's own state.
     const queryOnly = navigationType === 'REPLACE' && previousPath === location.pathname;
-    if (previous === null || previous === page || rebuilt || queryOnly) {
+    if (previous === null || previous === page || rebuilt || queryOnly || panelOnly) {
       return undefined;
     }
     setAnnouncement(title);
     return focusHeadingWhenReady(document);
-  }, [page, location.pathname, navigationType, title, t, workspace.name, rebuilt]);
+  }, [page, location.pathname, location.search, navigationType, title, t, workspace.name, rebuilt]);
   return announcement;
 }

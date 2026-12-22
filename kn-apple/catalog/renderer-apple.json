@@ -21,6 +21,7 @@
       "kn.choice-input",
       "kn.data-table",
       "kn.date-range-input",
+      "kn.drawer",
       "kn.empty-state",
       "kn.favorite-toggle",
       "kn.favorites",

@@ -394,7 +394,7 @@ struct InlineEditor: View {
                     .keyboardShortcut(.return, modifiers: .command)
                 Button(session.copy.text("blocks.form.cancel")) { send("cancelField", nil) }
                     .keyboardShortcut(.escape, modifiers: [])
-                if editing["busy"]?.bool == true { ProgressView().controlSize(.small) }
+                if editing["busy"]?.bool == true { ProgressView().controlSize(.small).accessibilityHidden(true) }
             }
             .disabled(editing["busy"]?.bool == true)
         }
@@ -960,6 +960,7 @@ struct RecordControlNode: View {
 struct RecordFormNode: View {
     let node: NodeRecord
     let session: RenderSession
+    @Environment(\.dialogNode) private var dialog
 
     var body: some View {
         let model = node.model ?? .null
@@ -1025,6 +1026,11 @@ struct RecordFormNode: View {
             }
             if let cancel = model["cancel"], let link = cancel["link"], link.object != nil {
                 Button(cancel["label"]?.string ?? session.copy.text("blocks.form.cancel")) { session.follow(link) }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("cancel-button")
+            } else if let cancel = model["cancel"], cancel["close"]?.bool == true, let dialog {
+                // In a drawer the form's Cancel closes the sheet it lives in (kn-dev spec p8/28 R20).
+                Button(cancel["label"]?.string ?? session.copy.text("blocks.form.cancel")) { session.dispatch(dialog, "$close") }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("cancel-button")
             }

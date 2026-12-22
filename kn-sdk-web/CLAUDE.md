@@ -314,3 +314,11 @@ In the mirror, a `mirror: kn-dev@<sha>` commit squashes kn-dev's history since t
 kn-dev's own run walked: its unreleased entries are the walk's starting point, not introductions
 (an entry raised to 1.1.0 before its first release passes there too).
 Shallow checkout history is fetched explicitly or verification fails, never guessed empty.
+
+## Drawers (kn-dev spec p8/28)
+
+- `kn.drawer` 1.0.0 (`@kn/blocks` `Drawer`, `src/drawer/Drawer.tsx`, descriptor `descriptors/drawer.ts`): props `title`, `size` (`sm|md|lg`), `openState`; slots `children`, `footer`. The core owns whether it is open and projects it with `dialog {presentation: "drawer", size}`; `view-runtime/CoreView.tsx` `DialogNode` draws that as `@kn/ui`'s `Dialog` with `presentation="drawer"` (a side panel from the inline end; with `sheet`, at the viewport's compact size class (`web/viewport.ts`), a full-height sheet with its own title bar whose downward swipe closes it). One Radix dialog, no new dependency: focus moves in and is trapped, `aria-modal`, named by the title; closing returns focus to the opener, or to the page `h1` when nothing had focus (a deep link). The close button, Escape and an outside click send `$close`; Radix's layering sends Escape to a menu or picker first. `DrawerCloseContext` (`view-runtime/runtime.ts`) gives a `kn.record-form` its `cancel {close: true}` button (`$close` on the drawer's node). Test `drawer/Drawer.test.tsx`.
+- URL and Back: the host handles the `routeQuery` effect's `history` (`ui-core/src/host`, a security path; `Host.routeQuery(session, query, history?)`, `RouteHistory`). The core sends `history` only for a drawer (`push` on open, `pop` on close, `replace` when one replaces another) and `query` holds only `panel` and `panelValue`; a list's write has none. `CoreView`'s `onQuery(query, history)` hands it to the page; kn-shell's `router/address.ts` executes it. Test `host.test.ts`. The MCP view app has no address: only state and actions open a drawer.
+- `view-runtime/check.ts` holds the drawer's publish rules (`VIEW_DRAWER_NESTED`, `VIEW_DRAWER_STATE_AND_ACTION`) as kn-core's `core-views`, by the corpus.
+- After a change to the core, `kn-ui-core/scripts/write-built.sh` rebuilds the WASM, and `packages/mcp-view` (`node scripts/build.ts`) the view bundle.
+

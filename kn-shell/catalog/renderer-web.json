@@ -89,6 +89,7 @@
       "kn.dependants-list",
       "kn.document-template-editor",
       "kn.documents",
+      "kn.drawer",
       "kn.email-test-send",
       "kn.empty-state",
       "kn.favorite-toggle",

@@ -226,5 +226,28 @@ import Testing
         let quiet = AccessibilitySnapshot.of(RootContent(session: RenderSession(store: hidden) { _, _, _ in }))
         #expect(quiet.find("favorites-block") == nil, "\(quiet)")
     }
+
+    // Kn-dev spec p8/28: the record drawer.
+    @Test func aDrawerNodeKeepsItsPresentationAndSizeAndHasAView() throws {
+        let drawer: JSONValue = [
+            "id": "drawer", "kind": "component", "key": "kn.drawer", "status": "ready", "testId": "view-node-drawer",
+            "props": ["title": "Edit", "size": "lg"], "model": nil, "a11y": ["role": "none", "traits": []], "events": [],
+            "dialog": ["title": "Edit", "presentation": "drawer", "size": "lg"], "slots": ["children": []],
+        ]
+        let store = try Self.store([drawer])
+        let record = try #require(store.node("drawer"))
+        #expect(record.dialog?["presentation"]?.string == "drawer")
+        #expect(record.dialog?["size"]?.string == "lg")
+        #expect(ComponentViews.table["kn.drawer"] != nil)
+        // A dialog from a core that predates the member has none: the plain sheet is drawn.
+        let plain = try Self.store([Self.node("d", "kn.stack")])
+        #expect(plain.node("d")?.dialog?["presentation"]?.string == nil)
+    }
+
+    @Test func aFormsCancelThatClosesIsReadFromTheModel() throws {
+        let model = try Self.json(#"{"cancel":{"label":"Discard","close":true,"link":null}}"#)
+        #expect(model["cancel"]?["close"]?.bool == true)
+        #expect(model["cancel"]?["link"]?.object == nil)
+    }
     #endif
 }

@@ -67,6 +67,10 @@ pub(crate) struct Walk<'a> {
     /// The `kn.record-form`s the walk is inside, innermost last, each with its literal
     /// `collection` (kn-dev spec p2/45 R5: a value input's `field` is one of the form's).
     forms: Vec<Option<String>>,
+    /// Kn-dev spec p8/28 R3, R5: how many `kn.drawer` nodes the walk is inside.
+    drawer_depth: u32,
+    /// Each `kn.drawer` node id, with whether it names an `openState`.
+    drawers: BTreeMap<String, bool>,
 }
 
 impl Walk<'_> {
@@ -107,6 +111,8 @@ pub fn validate(input: &Input<'_>) -> Report {
         nodes: 0,
         initialized: BTreeSet::new(),
         forms: Vec::new(),
+        drawer_depth: 0,
+        drawers: BTreeMap::new(),
     };
     for name in root.keys() {
         if !matches!(
@@ -1077,11 +1083,42 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
         walk.forms.push(collection);
     }
     control_rules(descriptor, members, at, walk);
+    let drawer = descriptor.key == DRAWER;
+    if drawer {
+        drawer_rules(members, at, walk);
+        walk.drawer_depth += 1;
+    }
     check_slots(descriptor, members.get("slots"), &child(at, "slots"), depth, walk);
+    if drawer {
+        walk.drawer_depth -= 1;
+    }
     if form {
         walk.forms.pop();
     }
     check_events(descriptor, members.get("events"), &child(at, "events"), walk);
+}
+
+/// The drawer block's catalog key (kn-dev spec p8/28 R1).
+const DRAWER: &str = "kn.drawer";
+
+/// Kn-dev spec p8/28 R3, R5: a drawer inside a drawer is refused, and the node's `openState`
+/// is remembered for the action check (an `openDialog` or `closeDialog` naming it is refused).
+fn drawer_rules(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    if walk.drawer_depth > 0 {
+        walk.report.error(
+            "VIEW_DRAWER_NESTED",
+            child(at, "type"),
+            "A drawer cannot be inside another drawer",
+        );
+    }
+    let has_state = members
+        .get("props")
+        .and_then(|props| props.get("openState"))
+        .and_then(Value::as_str)
+        .is_some_and(|entry| !entry.is_empty());
+    if let Some(id) = members.get("id").and_then(Value::as_str) {
+        walk.drawers.insert(id.to_owned(), has_state);
+    }
 }
 
 /// Kn-dev spec ops/ui-portability R6, R8, R9: a view of another area than setup names no
@@ -1694,6 +1731,17 @@ fn check_action(name: &str, action: &Value, walk: &mut Walk<'_>) {
         "toast" => toast(members, &at, walk),
         "invoke" => invoke(members, &at, walk),
         _ => {
+            if matches!(kind, "openDialog" | "closeDialog")
+                && members["nodeId"]
+                    .as_str()
+                    .is_some_and(|id| walk.drawers.get(id) == Some(&true))
+            {
+                walk.report.error(
+                    "VIEW_DRAWER_STATE_AND_ACTION",
+                    child(&at, "nodeId"),
+                    "A drawer with an openState opens and closes by that state, not by an action",
+                );
+            }
             if !members["nodeId"].as_str().is_some_and(|id| walk.ids.contains(id)) {
                 walk.reference(
                     "VIEW_ACTION_UNRESOLVED",

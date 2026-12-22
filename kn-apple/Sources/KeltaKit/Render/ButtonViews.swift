@@ -79,7 +79,7 @@ struct ModuleRouteButtonNode: View {
                     session.dispatch(node.id, "click")
                 } label: {
                     HStack {
-                        if model["busy"]?.bool == true { ProgressView().controlSize(.small) }
+                        if model["busy"]?.bool == true { ProgressView().controlSize(.small).accessibilityHidden(true) }
                         Text(label)
                     }
                 }
@@ -117,7 +117,7 @@ struct UploadButtonNode: View {
                     session.dispatch(node.id, "pick")
                 } label: {
                     HStack {
-                        if busy { ProgressView().controlSize(.small) }
+                        if busy { ProgressView().controlSize(.small).accessibilityHidden(true) }
                         Text(busy ? session.copy.text("blocks.upload.uploading") : node.props["label"]?.string ?? "")
                     }
                 }

@@ -34,6 +34,7 @@ import { DashboardNode, DashboardTileNode } from '../dashboard/Dashboard.tsx';
 import { DataTableNode } from '../data-table/DataTable.tsx';
 import { DateRangeInputNode } from '../date-range/DateRangeInput.tsx';
 import { DefinedValuesNode } from '../defined/DefinedValues.tsx';
+import { DrawerNode } from '../drawer/Drawer.tsx';
 import { FavoriteToggleNode } from '../FavoriteToggle.tsx';
 import { HtmlDocumentNode } from '../html-document/HtmlDocument.tsx';
 import { ImageNode } from '../image/Image.tsx';
@@ -283,6 +284,8 @@ const IMPLEMENTATIONS: Readonly<
   'kn.timeline': { Component: TimelineNode as never },
   'kn.record-composer': { Component: RecordComposerNode as never },
   'kn.inbox': { Component: InboxNode as never },
+  // Kn-dev spec p8/28: the core projects it as a drawer dialog; the block places its slots.
+  'kn.drawer': { Component: DrawerNode as never },
   'kn.recent-items': { Component: RecentItemsNode as never },
   'kn.favorites': { Component: FavoritesNode as never },
   'kn.org-node-usage': { Component: OrgNodeUsageNode as never },

@@ -130,6 +130,28 @@ asks the person to confirm before the flow runs. Placing one needs `MANAGE_WORKF
 }
 ```
 
+### A drawer (`kn.drawer`)
+
+A drawer is a panel over the page holding any blocks. Give it an `openState` and a list's `selectState` the same string entry: choosing a row opens the record, closing writes `null`.
+
+```json
+{
+  "state": {"picked": {"schema": {"type": ["string", "null"], "maxLength": 64}, "default": null}},
+  "nodes": [
+    {"kind": "component", "id": "orders", "type": "kn.record-list", "componentVersion": "1.0.0",
+     "props": {"collection": "orders", "views": true, "selectState": "picked"}, "slots": {}, "events": {}},
+    {"kind": "component", "id": "side", "type": "kn.drawer", "componentVersion": "1.0.0",
+     "props": {"title": "Order", "openState": "picked"},
+     "slots": {"children": [
+       {"kind": "component", "id": "detail", "type": "kn.record-detail", "componentVersion": "1.0.0",
+        "props": {"collection": "orders", "id": {"$state": "picked"}}, "slots": {}, "events": {}}]},
+     "events": {}}
+  ]
+}
+```
+
+Without `openState` an `openDialog` / `closeDialog` action naming the drawer opens and closes it; with it, those actions are refused (`VIEW_DRAWER_STATE_AND_ACTION`). A drawer inside a drawer is refused (`VIEW_DRAWER_NESTED`). In this View app a drawer opens and closes by state and actions only, with no address.
+
 ## 5. Visibility
 
 `visible` on a node is `true` or a binding; the subtree shows only when it is strictly `true`.

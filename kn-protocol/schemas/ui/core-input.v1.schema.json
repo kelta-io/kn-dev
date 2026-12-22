@@ -84,6 +84,7 @@
                     "collection": { "type": "string", "minLength": 1 }
                   }
                 },
+                "query": { "$ref": "#/$defs/query" },
                 "area": { "enum": ["app", "setup"] },
                 "params": {
                   "type": "object",
@@ -203,7 +204,7 @@
       "type": "object",
       "required": ["kind", "session", "query"],
       "additionalProperties": false,
-      "description": "The address changed and the core did not cause it (kn-dev spec p8/34 R3: back, forward, a link to the same list). The session takes the query; its views-mode lists read their URL state again. A query whose list state equals the one a list last wrote or applied does nothing.",
+      "description": "The address changed and the core did not cause it (kn-dev spec p8/34 R3: back, forward, a link to the same list). The session takes the query; its views-mode lists read their URL state again. A query whose list state equals the one a list last wrote or applied does nothing. Kn-dev spec p8/28 R14: the core also validates `panel` and `panelValue` as at open and opens or closes its drawer; the session is not reopened, and a list compares only its own parameters.",
       "properties": {
         "kind": { "const": "routeQuery" },
         "session": { "$ref": "render-tree.v1.schema.json#/$defs/sessionId" },

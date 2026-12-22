@@ -2238,3 +2238,41 @@ fn unknown_node_member_is_refused() {
     assert_eq!(codes(&report), ["VIEW_INVALID"]);
     assert_eq!(report.diagnostics[0].pointer, "/nodes/0/shownWhen");
 }
+
+/// Kn-dev spec p8/28 R1, R3, R5 (the corpus holds the same cases for the clients' mirrors).
+#[test]
+fn drawer_admission() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let drawer = |id: &str, props: Value, children: Vec<Value>| {
+        json!({"kind": "component", "id": id, "type": "kn.drawer", "componentVersion": "1.0.0",
+               "props": props, "slots": {"children": children}, "events": {}})
+    };
+    let state = json!({"picked": {"schema": {"type": ["string", "null"], "maxLength": 64}, "default": null}});
+    let with = |nodes: Value, actions: Value| json!({"schemaVersion": 1, "state": state, "sources": {}, "actions": actions, "nodes": nodes});
+    let check = |definition: &Value| {
+        let report = run(definition, &catalog, true, Area::App, Limits::default());
+        codes(&report)
+    };
+    // State and action both: refused, whichever action names it.
+    for kind in ["openDialog", "closeDialog"] {
+        let definition = with(
+            json!([drawer("side", json!({"title": "T", "openState": "picked"}), vec![])]),
+            json!({"go": {"kind": kind, "nodeId": "side"}}),
+        );
+        assert!(check(&definition).contains(&"VIEW_DRAWER_STATE_AND_ACTION"), "{kind}");
+    }
+    // Without openState the actions are how it opens.
+    let definition = with(
+        json!([drawer("side", json!({"title": "T"}), vec![])]),
+        json!({"go": {"kind": "openDialog", "nodeId": "side"}}),
+    );
+    assert_eq!(check(&definition), Vec::<&str>::new());
+    // Nested.
+    let inner = drawer("inner", json!({"title": "I"}), vec![]);
+    let definition = with(json!([drawer("outer", json!({"title": "O"}), vec![inner])]), json!({}));
+    assert_eq!(check(&definition), vec!["VIEW_DRAWER_NESTED"]);
+    // The title is required.
+    let definition = with(json!([drawer("side", json!({}), vec![])]), json!({}));
+    assert!(check(&definition).contains(&"VIEW_PROP_REQUIRED"));
+}

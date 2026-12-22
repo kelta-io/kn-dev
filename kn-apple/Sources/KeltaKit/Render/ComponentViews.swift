@@ -135,6 +135,8 @@ enum ComponentViews {
         "kn.favorites": entry { node, session in
             LinkListNode(node: node, session: session, testId: "favorites-block", emptyId: "favorites-empty", fallbackIcon: "star")
         },
+        // Kn-dev spec p8/28: the record drawer (its dialog frame is NodeView's DialogNode).
+        "kn.drawer": entry { node, _ in DrawerNode(node: node) },
         "kn.record-composer": entry { node, session in RecordComposerNode(node: node, session: session) },
         "kn.record-detail": entry { node, session in RecordDetailNode(node: node, session: session) },
         "kn.record-header": entry { node, session in RecordHeaderNode(node: node, session: session) },

@@ -122,14 +122,6 @@
   ],
   "steps": [
     {
-      "note": "open",
-      "input": {
-        "kind": "open",
-        "sizeClass": "regular",
-        "target": {
-          "view": "acme.page"
-        }
-      },
       "expect": {
         "effects": [
           {
@@ -174,19 +166,17 @@
             }
           }
         ]
-      }
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
     },
     {
-      "note": "the ack",
-      "input": {
-        "frame": {
-          "sequence": "1",
-          "subscriptionId": "00000000-0000-4000-8000-000000000001",
-          "type": "view.subscribed",
-          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
-        },
-        "kind": "realtime"
-      },
       "expect": {
         "effects": [
           {
@@ -205,127 +195,19 @@
           }
         ],
         "patches": []
-      }
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
     },
     {
-      "note": "the render",
-      "input": {
-        "id": "e2",
-        "kind": "answer",
-        "result": {
-          "body": {
-            "data": {
-              "attributes": {
-                "area": "app",
-                "contentHash": "50faca57d0e089c9f1de642073ac4d8a8271d2aef8f6ac9b56305c064fccfbc7",
-                "contractVersion": 1,
-                "definition": {
-                  "actions": {},
-                  "nodes": [
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "web",
-                      "kind": "component",
-                      "props": {
-                        "alt": "A site",
-                        "aspect": "16:9",
-                        "url": "https://images.example.test/a.png"
-                      },
-                      "slots": {},
-                      "type": "kn.image"
-                    },
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "plain",
-                      "kind": "component",
-                      "props": {
-                        "alt": "Plain",
-                        "url": "http://insecure.example.test/a.png"
-                      },
-                      "slots": {},
-                      "type": "kn.image"
-                    },
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "deco",
-                      "kind": "component",
-                      "props": {
-                        "decorative": true,
-                        "url": "https://images.example.test/b.png"
-                      },
-                      "slots": {},
-                      "type": "kn.image"
-                    },
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "att",
-                      "kind": "component",
-                      "props": {
-                        "alt": "Upload",
-                        "attachment": "0190a0c0-0000-7000-8000-0000000000f1",
-                        "zoom": true
-                      },
-                      "slots": {},
-                      "type": "kn.image"
-                    },
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "doc",
-                      "kind": "component",
-                      "props": {
-                        "alt": "A document",
-                        "attachment": "0190a0c0-0000-7000-8000-0000000000f2"
-                      },
-                      "slots": {},
-                      "type": "kn.image"
-                    }
-                  ],
-                  "schemaVersion": 1,
-                  "sources": {},
-                  "state": {}
-                },
-                "viewVersion": 1
-              },
-              "id": "acme.page",
-              "meta": {
-                "effectiveLimits": {
-                  "maxActions": 64,
-                  "maxActionsPerEvent": 8,
-                  "maxBindingSegments": 16,
-                  "maxBytes": 262144,
-                  "maxDepth": 32,
-                  "maxNodes": 500,
-                  "maxSourceConcurrency": 4,
-                  "maxSourcePageSize": 200,
-                  "maxSources": 12,
-                  "sourceTimeoutMs": 5000
-                },
-                "viewStamp": {
-                  "authzRevision": "1",
-                  "catalogGeneration": "1",
-                  "globalGeneration": "1",
-                  "limitGeneration": "1",
-                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
-                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
-                }
-              },
-              "type": "view-renders"
-            },
-            "jsonapi": {
-              "version": "1.1"
-            }
-          },
-          "headers": {
-            "Content-Type": "application/vnd.api+json"
-          },
-          "status": 200
-        }
-      },
       "expect": {
         "effects": [],
         "patches": [
@@ -643,17 +525,127 @@
             "name": "acme.page"
           }
         }
-      }
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "50faca57d0e089c9f1de642073ac4d8a8271d2aef8f6ac9b56305c064fccfbc7",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "web",
+                      "kind": "component",
+                      "props": {
+                        "alt": "A site",
+                        "aspect": "16:9",
+                        "url": "https://images.example.test/a.png"
+                      },
+                      "slots": {},
+                      "type": "kn.image"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "plain",
+                      "kind": "component",
+                      "props": {
+                        "alt": "Plain",
+                        "url": "http://insecure.example.test/a.png"
+                      },
+                      "slots": {},
+                      "type": "kn.image"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "deco",
+                      "kind": "component",
+                      "props": {
+                        "decorative": true,
+                        "url": "https://images.example.test/b.png"
+                      },
+                      "slots": {},
+                      "type": "kn.image"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "att",
+                      "kind": "component",
+                      "props": {
+                        "alt": "Upload",
+                        "attachment": "0190a0c0-0000-7000-8000-0000000000f1",
+                        "zoom": true
+                      },
+                      "slots": {},
+                      "type": "kn.image"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "doc",
+                      "kind": "component",
+                      "props": {
+                        "alt": "A document",
+                        "attachment": "0190a0c0-0000-7000-8000-0000000000f2"
+                      },
+                      "slots": {},
+                      "type": "kn.image"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render"
     },
     {
-      "note": "the attachment comes near the view: read through kn-files",
-      "input": {
-        "generation": "2",
-        "kind": "event",
-        "name": "show",
-        "node": "att",
-        "session": "s1"
-      },
       "expect": {
         "effects": [
           {
@@ -687,10 +679,38 @@
             "session": "s1"
           }
         ]
-      }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "show",
+        "node": "att",
+        "session": "s1"
+      },
+      "note": "the attachment comes near the view: read through kn-files"
     },
     {
-      "note": "a stored PNG: ask for its download link",
+      "expect": {
+        "effects": [
+          {
+            "headers": {
+              "Accept": "application/vnd.api+json"
+            },
+            "id": "e6",
+            "kind": "http",
+            "method": "POST",
+            "path": "/modules/kn-files/attachments/0190a0c0-0000-7000-8000-0000000000f1/download-links",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
       "input": {
         "id": "e4",
         "kind": "answer",
@@ -714,53 +734,9 @@
           "status": 200
         }
       },
-      "expect": {
-        "effects": [
-          {
-            "headers": {
-              "Accept": "application/vnd.api+json"
-            },
-            "id": "e6",
-            "kind": "http",
-            "method": "POST",
-            "path": "/modules/kn-files/attachments/0190a0c0-0000-7000-8000-0000000000f1/download-links",
-            "query": [],
-            "timeoutMs": 30000
-          },
-          {
-            "afterMs": 30000,
-            "id": "e7",
-            "kind": "timer"
-          }
-        ],
-        "patches": []
-      }
+      "note": "a stored PNG: ask for its download link"
     },
     {
-      "note": "the link: the src, and its expiry timer",
-      "input": {
-        "id": "e6",
-        "kind": "answer",
-        "result": {
-          "body": {
-            "data": {
-              "attributes": {
-                "expiresAt": "2026-03-31T12:05:00Z",
-                "url": "https://store.example.test/b/k?sig=1"
-              },
-              "id": "l1",
-              "type": "download-links"
-            },
-            "jsonapi": {
-              "version": "1.1"
-            }
-          },
-          "headers": {
-            "Content-Type": "application/vnd.api+json"
-          },
-          "status": 201
-        }
-      },
       "expect": {
         "effects": [
           {
@@ -943,17 +919,33 @@
             "name": "acme.page"
           }
         }
-      }
-    },
-    {
-      "note": "the link expires",
+      },
       "input": {
-        "id": "e8",
+        "id": "e6",
         "kind": "answer",
         "result": {
-          "fired": true
+          "body": {
+            "data": {
+              "attributes": {
+                "expiresAt": "2026-03-31T12:05:00Z",
+                "url": "https://store.example.test/b/k?sig=1"
+              },
+              "id": "l1",
+              "type": "download-links"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 201
         }
       },
+      "note": "the link: the src, and its expiry timer"
+    },
+    {
       "expect": {
         "effects": [],
         "patches": [
@@ -970,17 +962,17 @@
             "session": "s1"
           }
         ]
-      }
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      },
+      "note": "the link expires"
     },
     {
-      "note": "shown again: a new link",
-      "input": {
-        "generation": "2",
-        "kind": "event",
-        "name": "show",
-        "node": "att",
-        "session": "s1"
-      },
       "expect": {
         "effects": [
           {
@@ -1001,17 +993,17 @@
           }
         ],
         "patches": []
-      }
-    },
-    {
-      "note": "the document comes near the view",
+      },
       "input": {
         "generation": "2",
         "kind": "event",
         "name": "show",
-        "node": "doc",
+        "node": "att",
         "session": "s1"
       },
+      "note": "shown again: a new link"
+    },
+    {
       "expect": {
         "effects": [
           {
@@ -1045,33 +1037,17 @@
             "session": "s1"
           }
         ]
-      }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "show",
+        "node": "doc",
+        "session": "s1"
+      },
+      "note": "the document comes near the view"
     },
     {
-      "note": "a stored PDF: the fallback, no link",
-      "input": {
-        "id": "e11",
-        "kind": "answer",
-        "result": {
-          "body": {
-            "data": {
-              "attributes": {
-                "contentType": "application/pdf",
-                "status": "STORED"
-              },
-              "id": "0190a0c0-0000-7000-8000-0000000000f2",
-              "type": "attachments"
-            },
-            "jsonapi": {
-              "version": "1.1"
-            }
-          },
-          "headers": {
-            "Content-Type": "application/vnd.api+json"
-          },
-          "status": 200
-        }
-      },
       "expect": {
         "effects": [],
         "patches": [
@@ -1242,7 +1218,31 @@
             "name": "acme.page"
           }
         }
-      }
+      },
+      "input": {
+        "id": "e11",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "contentType": "application/pdf",
+                "status": "STORED"
+              },
+              "id": "0190a0c0-0000-7000-8000-0000000000f2",
+              "type": "attachments"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "a stored PDF: the fallback, no link"
     }
   ]
 }

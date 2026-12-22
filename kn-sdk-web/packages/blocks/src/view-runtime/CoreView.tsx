@@ -7,7 +7,7 @@
  */
 
 import { Button, Dialog, ErrorMessage, Skeleton, useT } from '@kn/ui';
-import type { NodeRecord, OpenOptions, OpenTarget, TreeStore } from '@kn/ui-core';
+import type { NodeRecord, OpenOptions, OpenTarget, RouteHistory, TreeStore } from '@kn/ui-core';
 import {
   Component,
   createContext,
@@ -21,8 +21,9 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { useViewportSizeClass } from '../web/viewport.ts';
 import { createViewRegistry, type TableContext, type TableRole, type ViewRegistry } from './registry.tsx';
-import { ChildNodeContext, CoreRuntimeContext } from './runtime.ts';
+import { ChildNodeContext, CoreRuntimeContext, DrawerCloseContext } from './runtime.ts';
 import { ViewError, ViewLoading, ViewNotFound } from './states.tsx';
 
 // Built on first use: blocks such as `kn.record-detail` import `NodeView` from here, and the
@@ -245,6 +246,25 @@ function ComponentNode({ node }: { readonly node: NodeRecord }): ReactNode {
 function DialogNode({ node, children }: { readonly node: NodeRecord; readonly children: ReactNode }): ReactNode {
   const { dispatch } = useSession();
   const t = useT();
+  const viewport = useViewportSizeClass();
+  const close = useCallback(() => dispatch(node.id, '$close'), [dispatch, node.id]);
+  if (node.dialog?.presentation === 'drawer') {
+    return (
+      <Dialog
+        open
+        presentation="drawer"
+        size={node.dialog.size ?? 'md'}
+        sheet={viewport === 'compact'}
+        testId={`${node.testId}-drawer`}
+        onOpenChange={(open) => {
+          if (!open) dispatch(node.id, '$close');
+        }}
+        title={node.dialog.title ?? t('blocks.view.dialog')}
+      >
+        <DrawerCloseContext.Provider value={close}>{children}</DrawerCloseContext.Provider>
+      </Dialog>
+    );
+  }
   return (
     <Dialog
       open
@@ -362,7 +382,7 @@ export interface CoreViewProps {
    * keeping what the list does not own. With it, the target's `query` is kept in step: a change the
    * core did not cause is sent to the session (R3).
    */
-  readonly onQuery?: ((query: Readonly<Record<string, string>>) => void) | undefined;
+  readonly onQuery?: ((query: Readonly<Record<string, string>>, history?: RouteHistory) => void) | undefined;
   /** The open session's store, for a host that reads across nodes (`null` once it closes). */
   readonly onStore?: ((store: TreeStore | null) => void) | undefined;
   /** Drawn in place of every root failure (the setup chrome's fallback frame); `notFound` and `refused` then go unused. */
@@ -402,7 +422,9 @@ export function CoreView({
     if (runtime === null) return;
     sent.current = queryKey;
     const next = runtime.open(target, options);
-    const stopQuery = runtime.onRouteQuery(next.session, (written) => queryListener.current?.(written));
+    const stopQuery = runtime.onRouteQuery(next.session, (written, history) =>
+      queryListener.current?.(written, history),
+    );
     const stop = runtime.onInert(next.session, (action) => inert.current?.(action));
     setOpened(next);
     storeListener.current?.(next.store);

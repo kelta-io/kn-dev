@@ -8,9 +8,10 @@ import { CoreView, memoryDrafts, ViewDraftContext, ViewNotFound } from '@kn/bloc
 import type { ViewBlocksProps } from '@kn/shell-api/setup';
 import type { TreeStore } from '@kn/ui-core';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
-import { useMatches, useParams } from 'react-router';
+import { useMatches, useParams, useSearchParams } from 'react-router';
 import { SafeModeLink } from '../chrome/safeMode.tsx';
 import { PreviewOutletContext } from '../chrome/setupOutlet.tsx';
+import { useAddressWriter } from '../router/address.ts';
 import { type PageProps, text } from '../router/params.ts';
 import { WithRecordActions } from '../router/recordActions.tsx';
 import type { ViewBlockLoader, ViewTargetProps } from '../router/targets.ts';
@@ -70,9 +71,19 @@ interface ViewHostProps {
   /** Shown in place of the view when the caller has none; default the not-found page. */
   readonly notFound?: ReactNode;
   readonly blocks: ViewBlockLoader | undefined;
+  /** The page's own session: it has the address (kn-dev spec p8/28 R14a). */
+  readonly addressed?: boolean | undefined;
 }
 
-function ViewHost({ name, routeParams, setupRoute, notFound, blocks }: ViewHostProps): ReactNode {
+/** The address's query as one string per parameter, as `URLSearchParams.get` reads it. */
+function useAddressQuery(): Readonly<Record<string, string>> {
+  const [search] = useSearchParams();
+  return Object.fromEntries([...search.keys()].map((name) => [name, search.get(name) ?? '']));
+}
+
+function ViewHost({ name, routeParams, setupRoute, notFound, blocks, addressed }: ViewHostProps): ReactNode {
+  const query = useAddressQuery();
+  const writeAddress = useAddressWriter();
   const { addMessages } = useShell();
   const [store, setStore] = useState<TreeStore | null>(null);
   // A setup block's draft lives with this host, so it survives the view's close (spec p2/41).
@@ -90,12 +101,13 @@ function ViewHost({ name, routeParams, setupRoute, notFound, blocks }: ViewHostP
   );
   const view = (
     <CoreView
-      target={{ view: name, params }}
+      target={addressed === true ? { view: name, params, query } : { view: name, params }}
       options={{ area: setupRoute ? 'setup' : 'app' }}
       registry={registry}
       notFound={notFound}
       refused={<SafeModeLink />}
       onStore={setStore}
+      onQuery={addressed === true ? writeAddress : undefined}
     />
   );
   const page = setup ? (
@@ -123,7 +135,8 @@ function MountedView({
   setupRoute,
   notFound,
   blocks,
-}: Pick<ViewHostProps, 'name' | 'setupRoute' | 'notFound'> & {
+  addressed,
+}: Pick<ViewHostProps, 'name' | 'setupRoute' | 'notFound' | 'addressed'> & {
   readonly params?: ViewTargetProps['params'] | undefined;
   readonly blocks?: ViewBlockLoader | undefined;
 }): ReactNode {
@@ -140,6 +153,7 @@ function MountedView({
       setupRoute={setupRoute}
       notFound={notFound}
       blocks={blocks}
+      addressed={addressed}
     />
   );
 }
@@ -151,7 +165,13 @@ export function ViewPage(props: PageProps): ReactNode {
   }
   const target = props.target as ViewTargetProps | undefined;
   return (
-    <MountedView name={name} params={target?.params} setupRoute={target?.setup === true} blocks={target?.blocks} />
+    <MountedView
+      name={name}
+      params={target?.params}
+      setupRoute={target?.setup === true}
+      blocks={target?.blocks}
+      addressed
+    />
   );
 }
 
@@ -161,13 +181,17 @@ export function SlotView({
   area,
   notFound,
   params,
+  addressed,
 }: {
+  readonly addressed?: boolean;
   readonly name: string;
   readonly params?: Readonly<Record<string, string>>;
   readonly area: string;
   readonly notFound?: ReactNode;
 }): ReactNode {
-  return <MountedView name={name} params={params} setupRoute={area === 'setup'} notFound={notFound} />;
+  return (
+    <MountedView name={name} params={params} setupRoute={area === 'setup'} notFound={notFound} addressed={addressed} />
+  );
 }
 
 /**
@@ -188,10 +212,13 @@ export function DefaultRecordView({
   readonly fallback: ReactNode;
 }): ReactNode {
   const registry = useMemo(() => withShellBlocks(), []);
+  const query = useAddressQuery();
+  const writeAddress = useAddressWriter();
   return (
     <CoreView
       key={JSON.stringify([collection, id])}
-      target={{ recordPage: { collection }, area: 'app', params: { collection, id } }}
+      target={{ recordPage: { collection }, area: 'app', params: { collection, id }, query }}
+      onQuery={writeAddress}
       options={{ area: 'app' }}
       registry={registry}
       notFound={fallback}

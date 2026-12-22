@@ -2,6 +2,7 @@
 import { forSlice } from '../support/slices';
 import { api, attributes, expect, required, resource, signIn, test, type Json } from '../support/runtime';
 import { enableComposer, entryRows } from '../support/entries';
+import { createCollection, dropCollection } from '../support/config';
 import { Owned, expectFieldError, key, makeRecord, manifest, profileName, rowsOf, shellPath, update, write } from '../support/routing';
 
 const recordUrl = (collection: string, id: string) => shellPath(`/app/o/${collection}/${id}`);
@@ -139,3 +140,44 @@ test.describe('P8.25 the log-activity record action', forSlice('p8/25'), () => {
     expect(rows[0]?.attributes.dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });
+
+// Kn-dev spec p8/28 R15-R16: create related opens a drawer on the page; saving closes it and the related list updates.
+test.describe('P8.28 create related in a drawer', forSlice('p8/28'), () => {
+  let owned: Owned;
+  test.beforeEach(({ request }) => { owned = new Owned(request); });
+  test.afterEach(async () => { await owned.drop(); });
+
+  test('create related stays on the page and the list updates', async ({ page, request }) => {
+    const parent = await makeRecord(request, owned);
+    const child = await createCollection(request, [{ name: 'title', type: 'STRING', required: true },
+      { name: 'parent', type: 'LOOKUP', referenceCollectionId: parent.collectionId }]);
+    try {
+      await enableRelatedList(request, parent.collectionId, child.name);
+      await makeAction(request, owned, actionRow(parent.collection, 'Add child', { kind: 'create-related', placement: 'primary',
+        config: { collection: child.name, field: 'parent', values: { title: 'From the parent' } } }));
+      await signIn(page);
+      await page.goto(recordUrl(parent.collection, parent.record));
+      const before = page.url();
+      await page.getByRole('button', { name: 'Add child' }).click();
+      const drawer = page.getByRole('dialog', { name: 'Add child' });
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByLabel('Title')).toHaveValue('From the parent');
+      expect(new URL(page.url()).searchParams.get('panel')).toMatch(/^action:/);
+      await drawer.getByLabel('Title').fill('Child one');
+      await drawer.getByTestId('save-button').click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      // Nothing navigated: the page is the parent's, and its related list shows the new row.
+      expect(new URL(page.url()).pathname).toBe(new URL(before).pathname);
+      await expect(page.getByText('Child one')).toBeVisible();
+    } finally {
+      await dropCollection(request, child);
+    }
+  });
+});
+
+/** Opts the parent collection into a related list of the child's `parent` lookup (p8/23). */
+async function enableRelatedList(request: Parameters<typeof write>[0], collectionId: string, child: string): Promise<void> {
+  const reply = await api(request, 'PATCH', `/api/collections/${collectionId}`,
+    { data: { type: 'collections', id: collectionId, attributes: { relatedLists: [{ collection: child, field: 'parent' }] } } }, { timeout: 30_000 });
+  expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+}

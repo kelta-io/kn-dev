@@ -1316,6 +1316,58 @@
   },
   {
     "events": [],
+    "key": "kn.drawer",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "openState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        },
+        "size": {
+          "default": "md",
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ],
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 500,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      },
+      {
+        "multiple": true,
+        "name": "footer"
+      }
+    ],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.empty-state",
     "placements": [
       "view"

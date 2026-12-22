@@ -4,7 +4,7 @@
  * never sees an effect. Sessions are the core's (`s<n>`), learnt from the open's own patch.
  */
 import { type CoreHandle, createDriver, type Driver } from './driver.ts';
-import type { Host } from './host/index.ts';
+import type { Host, RouteHistory } from './host/index.ts';
 import { TreeStore } from './store.ts';
 import type { CoreInput, RenderPatch, RenderTree } from './types.ts';
 
@@ -42,6 +42,8 @@ export type OpenTarget =
        */
       readonly recordPage: { readonly collection: string };
       readonly params: { readonly collection: string; readonly id: string } & Readonly<Record<string, string>>;
+      /** The page's address query, as for a view (kn-dev spec p8/28 R14a). */
+      readonly query?: Readonly<Record<string, string>>;
       readonly area?: 'app' | 'setup';
     };
 
@@ -70,7 +72,10 @@ export class CoreRuntime {
   private readonly driver: Driver;
   private readonly stores = new Map<string, TreeStore>();
   private readonly inertListeners = new Map<string, (action: string) => void>();
-  private readonly queryListeners = new Map<string, (query: Readonly<Record<string, string>>) => void>();
+  private readonly queryListeners = new Map<
+    string,
+    (query: Readonly<Record<string, string>>, history?: RouteHistory) => void
+  >();
   private readonly core: CoreRuntimeOptions['core'];
 
   constructor(options: CoreRuntimeOptions) {
@@ -139,7 +144,10 @@ export class CoreRuntime {
   }
 
   /** Hears a session's lists write their address query (p8/34 R2); the returned function stops it. */
-  onRouteQuery(session: string, listener: (query: Readonly<Record<string, string>>) => void): () => void {
+  onRouteQuery(
+    session: string,
+    listener: (query: Readonly<Record<string, string>>, history?: RouteHistory) => void,
+  ): () => void {
     this.queryListeners.set(session, listener);
     return () => {
       if (this.queryListeners.get(session) === listener) this.queryListeners.delete(session);
@@ -147,8 +155,8 @@ export class CoreRuntime {
   }
 
   /** The host's `routeQuery` effect, handed to the session's listener. */
-  writeQuery(session: string, query: Readonly<Record<string, string>>): void {
-    this.queryListeners.get(session)?.(query);
+  writeQuery(session: string, query: Readonly<Record<string, string>>, history?: RouteHistory): void {
+    this.queryListeners.get(session)?.(query, history);
   }
 
   /** The address changed and the core did not cause it (p8/34 R3). */

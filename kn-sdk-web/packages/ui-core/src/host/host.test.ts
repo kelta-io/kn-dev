@@ -199,3 +199,41 @@ describe('location.locate (kn-dev spec p2/45 R2)', () => {
     expect(await ask({ getCurrentPosition: () => {} })).toEqual({ refused: 'timeout' });
   });
 });
+
+describe('routeQuery history (kn-dev spec p8/28 R13)', () => {
+  const run = (fields: Record<string, unknown>) => {
+    const routeQuery = vi.fn();
+    execute(host({ routeQuery }), effect({ kind: 'routeQuery', session: 's1', ...fields }), signal());
+    return routeQuery;
+  };
+
+  it('hands a list write to the host with no history (replace)', () => {
+    expect(run({ query: { sort: 'name' } })).toHaveBeenCalledWith('s1', { sort: 'name' });
+  });
+
+  it('hands a drawer open as a push, with only its two parameters', () => {
+    expect(run({ query: { panel: 'side', panelValue: 'r1' }, history: 'push' })).toHaveBeenCalledWith(
+      's1',
+      { panel: 'side', panelValue: 'r1' },
+      'push',
+    );
+  });
+
+  it('hands a drawer close as a pop', () => {
+    expect(run({ query: {}, history: 'pop' })).toHaveBeenCalledWith('s1', {}, 'pop');
+  });
+
+  it('hands a drawer replacing another as a replace', () => {
+    expect(run({ query: { panel: 'other' }, history: 'replace' })).toHaveBeenCalledWith(
+      's1',
+      { panel: 'other' },
+      'replace',
+    );
+  });
+
+  it('does nothing on a host with no address', () => {
+    expect(() =>
+      execute(host(), effect({ kind: 'routeQuery', session: 's1', query: {}, history: 'pop' }), signal()),
+    ).not.toThrow();
+  });
+});

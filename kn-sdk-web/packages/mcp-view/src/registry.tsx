@@ -36,6 +36,7 @@ import { DashboardNode, DashboardTileNode } from '../../blocks/src/dashboard/Das
 import { DataTableNode } from '../../blocks/src/data-table/DataTable.tsx';
 import { DateRangeInputNode } from '../../blocks/src/date-range/DateRangeInput.tsx';
 import { DefinedValuesNode } from '../../blocks/src/defined/DefinedValues.tsx';
+import { DrawerNode } from '../../blocks/src/drawer/Drawer.tsx';
 import { IntervalTreeNode } from '../../blocks/src/interval-tree/IntervalTree.tsx';
 import { AccordionItemNode, AccordionNode } from '../../blocks/src/layout/Accordion.tsx';
 import { AlertNode } from '../../blocks/src/layout/Alert.tsx';
@@ -223,6 +224,8 @@ export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
   'kn.recent-items': RecentItemsNode as never,
   'kn.favorites': FavoritesNode as never,
   'kn.progress': ProgressNode as never,
+  // Kn-dev spec p8/28: open and close by state and actions only; the View has no address.
+  'kn.drawer': DrawerNode as never,
 };
 
 /** The view app's registry: one entry per kept catalog key, in the shape `CoreView` reads. */

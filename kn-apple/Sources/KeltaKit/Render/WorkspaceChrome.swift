@@ -127,19 +127,8 @@ public struct WorkspaceChrome<UserMenu: View>: View {
             }
             session.navigation = nil
         }
-        .confirmationDialog(
-            session.confirming?.prompt.title ?? "",
-            isPresented: Binding(get: { session.confirming != nil }, set: { if !$0 { session.answerConfirm(false) } }),
-            titleVisibility: .visible,
-            presenting: session.confirming
-        ) { pending in
-            Button(pending.prompt.confirm, role: .destructive) { session.answerConfirm(true) }
-                .accessibilityIdentifier("\(pending.prompt.testId)-confirm")
-            Button(pending.prompt.cancel, role: .cancel) { session.answerConfirm(false) }
-                .accessibilityIdentifier("\(pending.prompt.testId)-cancel")
-        } message: { pending in
-            Text(verbatim: pending.prompt.name)
-        }
+        .modifier(ConfirmDialog(session: session, active: session.sheets == 0))
+        .environment(\.confirmHost, session)
     }
 
     private var copy: RendererCopy {

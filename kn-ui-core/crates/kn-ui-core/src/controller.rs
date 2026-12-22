@@ -296,6 +296,10 @@ pub(crate) struct Controller {
     /// A collection's id by name, from its definition's `relationships.collection`.
     collection_ids: BTreeMap<String, String>,
     dialog_targets: BTreeSet<String>,
+    /// Kn-dev spec p8/28: the drawers (`controller/drawer.rs`).
+    pub(crate) drawers: drawer::Drawers,
+    /// The session has an address of its own (`open`'s `target.query` is present, p8/28 R14a).
+    pub(crate) addressed: bool,
     running: BTreeSet<(String, String)>,
     failures: BTreeMap<String, FailureEntry>,
     runs: BTreeMap<u64, Run>,
@@ -467,6 +471,8 @@ impl Controller {
             collection_ids: BTreeMap::new(),
             area: "app",
             dialog_targets,
+            drawers: drawer::Drawers::default(),
+            addressed: false,
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
             runs: BTreeMap::new(),
@@ -485,6 +491,12 @@ impl Controller {
             formulas: std::cell::RefCell::new(BTreeMap::new()),
         };
         controller.initialize(env);
+        controller.drawers.nodes = controller
+            .nodes
+            .iter()
+            .filter(|(_, node)| str_of(node, "type") == Some("kn.drawer"))
+            .map(|(id, _)| id.clone())
+            .collect();
         controller
     }
 
@@ -1014,6 +1026,7 @@ impl Controller {
         if !self.live {
             return;
         }
+        self.sync_drawers(io, env);
         let needed = self.needed();
         let mut moved = false;
         for name in self.order.clone() {
@@ -2525,13 +2538,17 @@ impl Controller {
     }
 
     pub(crate) fn is_dialog_target(&self, node: &str) -> bool {
-        self.dialog_targets.contains(node)
+        self.dialog_targets.contains(node) || self.is_drawer(node)
     }
 
     pub(crate) fn dialog_open(&self, node: &str) -> bool {
+        if self.is_drawer(node) {
+            return self.drawer_open(node);
+        }
         self.dialogs.contains(node)
     }
 
+    /// A plain dialog's close (a drawer's goes through [`Controller::user_close`]).
     pub(crate) fn close_dialog(&mut self, io: &mut Io, node: &str) {
         if self.dialogs.remove(node) {
             self.changed(io);
@@ -2838,11 +2855,13 @@ impl Controller {
             Some("openDialog") => {
                 self.dialogs
                     .insert(str_of(action, "nodeId").unwrap_or_default().to_owned());
+                self.changed(io);
                 Some(StepOutcome::Done)
             }
             Some("closeDialog") => {
                 self.dialogs
                     .remove(str_of(action, "nodeId").unwrap_or_default());
+                self.changed(io);
                 Some(StepOutcome::Done)
             }
             Some("toast") => match self.resolve(action.get("message").unwrap_or(&Value::Null), env)
@@ -3173,6 +3192,14 @@ impl Controller {
         record: Option<Value>,
         input: Value,
     ) {
+        if run == 0
+            && record
+                .as_ref()
+                .is_some_and(|record| record.get("$unsaved").is_some())
+        {
+            self.unsaved_answered(io, yes);
+            return;
+        }
         if run == 0 {
             crate::models::record_actions::confirmed(self, io, yes, record.unwrap_or(Value::Null));
             return;
@@ -3949,6 +3976,8 @@ fn pairs_of(query: Option<&Value>) -> Vec<(String, String)> {
         .collect()
 }
 
+mod drawer;
+pub(crate) use drawer::{PANEL, PANEL_FORM, Panel, PanelSpec};
 #[cfg(test)]
 mod tests;
 
