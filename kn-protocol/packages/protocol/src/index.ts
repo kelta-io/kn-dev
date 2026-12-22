@@ -950,6 +950,8 @@ export type CollectionSchema = {
   icon?: string | null;
   /** The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated`; the API is unchanged. Absent means false. */
   deprecated?: boolean;
+  /** The collection is offered in the app's New menu (kn-dev spec p8/27 R10). Core always sends it; false on a system collection. */
+  inNewMenu?: boolean;
   /** The name of the field that labels a record (a user collection's displayFieldId, a system collection's displayField); null when there is none, and a record's display value is then its id. */
   displayField: string | null;
   /** Whether the collection's records keep versions (spec p2/30). The shell shows a record's History tab from it. */

@@ -7,6 +7,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 import { WAITS, admin, call, member, need, resourcesOf } from '../support/tenancy';
 
 const VALUES = '/api/me/setting-values';
@@ -14,7 +15,7 @@ const VALUES = '/api/me/setting-values';
 test.describe('P8.27 recent records', forSlice('p8/27'), () => {
   test('a user stores and reads their own recent list (R6)', async ({ request }) => {
     const someone = need(member, WAITS.member);
-    const list = [{ collection: 'accounts', id: '00000000-0000-7000-8000-000000000001' }];
+    const list = [{ collection: 'accounts', id: wire('rec', '00000000-0000-7000-8000-000000000001') }];
     const written = await call(request, someone, 'POST', VALUES, {
       data: { type: 'setting-values', attributes: { key: 'ui.recent', value: list } },
     });

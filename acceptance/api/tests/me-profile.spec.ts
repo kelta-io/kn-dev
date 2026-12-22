@@ -9,6 +9,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { forSlice } from '../support/slices';
+import { wire } from '../../support/wire';
 import { WAITS, admin, call, member, need, resourceOf } from '../support/tenancy';
 
 function patch(attributes: Record<string, unknown>, id: string): Record<string, unknown> {
@@ -58,7 +59,7 @@ test.describe('P8.27 own profile', forSlice('p8/27'), () => {
     expect(zone.status).toBe(400);
     const locale = await call(request, someone, 'PATCH', '/api/me', patch({ locale: 'xx_YY' }, id));
     expect(locale.status).toBe(400);
-    const foreign = await call(request, someone, 'PATCH', '/api/me', patch({ firstName: 'X' }, '00000000-0000-7000-8000-000000000000'));
+    const foreign = await call(request, someone, 'PATCH', '/api/me', patch({ firstName: 'X' }, wire('usr', '00000000-0000-7000-8000-000000000000')));
     expect([403, 404, 409]).toContain(foreign.status);
   });
 
