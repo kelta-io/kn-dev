@@ -90,6 +90,24 @@ pub(crate) fn answered(
     reply: &Reply,
     update: &dyn Fn(&Value) -> Value,
 ) -> Outcome {
+    answered_if(controller, io, node, prefix, key, step, reply, &|stored| {
+        Some(update(stored))
+    })
+}
+
+/// `answered` where `update` may answer `None`: nothing to write, so the stored value stands
+/// (`Stored`, no `PATCH` or `POST`: kn-dev spec p8/27 R7's "already first").
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn answered_if(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    prefix: &str,
+    key: &str,
+    step: &str,
+    reply: &Reply,
+    update: &dyn Fn(&Value) -> Option<Value>,
+) -> Outcome {
     let kept = format!("{prefix}:value");
     let suffix = step.rsplit(':').next().unwrap_or_default();
     match suffix {
@@ -105,7 +123,9 @@ pub(crate) fn answered(
             match (row, suffix) {
                 (Some(row), _) => {
                     let id = str_of(row, "id").unwrap_or_default().to_owned();
-                    let value = update(&row["attributes"]["value"]);
+                    let Some(value) = update(&row["attributes"]["value"]) else {
+                        return Outcome::Stored(row["attributes"]["value"].clone());
+                    };
                     controller.set_local(io, node, &kept, value.clone());
                     if patch(controller, io, node, prefix, &id, &value) {
                         Outcome::Running
@@ -115,7 +135,9 @@ pub(crate) fn answered(
                 }
                 (None, "reread") => Outcome::Failed,
                 (None, _) => {
-                    let value = update(&Value::Null);
+                    let Some(value) = update(&Value::Null) else {
+                        return Outcome::Stored(Value::Null);
+                    };
                     controller.set_local(io, node, &kept, value.clone());
                     let body = object([(
                         "data",

@@ -480,9 +480,20 @@ final class AppModel: PushSink {
     func openPush(_ payload: PushPayload) async {
         pushRoute = PendingRoute(workspace: payload.workspace, route: payload.route)
         lastPushRoute = payload.route
-        if case let .signedIn(current) = phase, current == payload.workspace { return }
+        if case let .signedIn(current) = phase, current == payload.workspace {
+            await markPushRead(payload)
+            return
+        }
         phase = .checking(payload.workspace)
         await open(payload.workspace)
+        if case let .signedIn(current) = phase, current == payload.workspace { await markPushRead(payload) }
+    }
+
+    /// The tapped push's inbox row is read (kn-dev spec p8/27 R17), once a session exists.
+    private func markPushRead(_ payload: PushPayload) async {
+        guard let signedIn = await sessions.session(for: payload.workspace.description) else { return }
+        let http = WorkspaceHttp(workspace: payload.workspace, auth: signedIn, app: app, configure: auth.configureHttp)
+        await PushReadMark.send(notificationId: payload.notificationId, workspace: payload.workspace, http: http)
     }
 
     /// The waiting push route of `workspace`, taken once.

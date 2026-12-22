@@ -43,6 +43,9 @@ final class ManualClock: ClockPort {
                 ]),
                 menu("home", region: "app", order: 1, items: [["key": "start", "label": "Start", "route": "core.home"]]),
                 menu("me", region: "user", order: 1, items: [["key": "out", "label": "Sign out", "action": "shell.sign-out"]]),
+                menu("bar", region: "bar", order: 1, items: [
+                    ["key": "bell", "label": "Inbox", "icon": "bell", "route": "core.app.inbox", "count": ["collection": "notifications", "filters": [["field": "readAt", "op": "isnull", "value": true]]]],
+                ]),
             ],
         ]
         return HttpResponse(status: 200, headers: ["Content-Type": "application/vnd.api+json"], body: document.data)
@@ -88,6 +91,19 @@ final class ManualClock: ClockPort {
         #expect(manifest.document["data"]?["attributes"]?["settings"] == ["calendar.week-start": 0])
         #expect(http.reads(Self.manifestPath) == 1)
         #expect(session.runtime != nil)
+    }
+
+    /// Kn-dev spec p8/27 R14, R15: the `bar` region's links are toolbar buttons, at most five, with
+    /// no badge; they are not the app's or the user's menus.
+    @Test func theBarRegionIsItsOwnMenu() async throws {
+        let (session, _, _) = Self.make()
+        try await session.start()
+        defer { session.stop() }
+        let manifest = try #require(session.manifest)
+        #expect(manifest.barMenus.map(\.name) == ["bar"])
+        #expect(manifest.barLinks.map(\.id) == ["bell"])
+        #expect(manifest.appMenus.map(\.name) == ["home", "sales"])
+        #expect(manifest.userMenus.map(\.name) == ["me"])
     }
 
     /// Kn-dev spec p8/14 R29: the principal's `locale` wins over the device's; null keeps the

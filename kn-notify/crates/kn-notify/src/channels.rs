@@ -34,7 +34,7 @@ pub const SEND_NOTIFICATIONS: &str = "SEND_NOTIFICATIONS";
 /// The permission that reads the log and the usage (R43, R52).
 pub const VIEW_NOTIFICATION_LOG: &str = "VIEW_NOTIFICATION_LOG";
 /// The `ui-routes` key an inbox push opens when the template names none (R35, R37).
-pub const INBOX_ROUTE: &str = "kn-notify.inbox";
+pub const INBOX_ROUTE: &str = "core.app.inbox";
 /// The category a transactional template with none names (R13).
 pub const DEFAULT_TRANSACTIONAL_CATEGORY: &str = "account";
 /// The category a bulk template with none names (R13).

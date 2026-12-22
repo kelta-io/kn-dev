@@ -24,6 +24,8 @@ export interface Basics {
   readonly active: boolean;
   /** What the collection's record pages take (kn-dev spec p8/25 R9); a new one takes notes and tasks. */
   readonly composer?: readonly ComposerType[];
+  /** Offer the collection in the app header's New menu (kn-dev spec p8/27 R10). */
+  readonly inNewMenu?: boolean;
 }
 
 export type ComposerType = 'note' | 'task';
@@ -36,6 +38,7 @@ export const EMPTY_BASICS: Basics = {
   description: '',
   active: true,
   composer: COMPOSER_TYPES,
+  inNewMenu: true,
 };
 
 /** Spec 07: a collection's API name. */
@@ -105,6 +108,7 @@ export function defineBody(
         ...(description === '' ? {} : { description }),
         active: basics.active,
         composer: basics.composer ?? COMPOSER_TYPES,
+        inNewMenu: basics.inNewMenu ?? true,
         ...(displayField === '' ? {} : { displayField }),
         fields: fields.map((field) => ({
           name: field.name,
@@ -136,7 +140,7 @@ export const NO_DEFINE_ERRORS: DefineErrors = { basics: {}, rows: {}, summary: [
 
 const ATTRIBUTES = '/data/attributes/';
 const FIELD_ROW = /^\/data\/attributes\/fields\/(\d+)(\/|$)/;
-const BASICS_KEYS = new Set(['name', 'displayName', 'description', 'active', 'composer']);
+const BASICS_KEYS = new Set(['name', 'displayName', 'description', 'active', 'composer', 'inNewMenu']);
 
 const join = (current: string | undefined, message: string): string =>
   current === undefined ? message : `${current} ${message}`;

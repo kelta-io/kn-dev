@@ -204,3 +204,30 @@ fn counts_are_counted_per_menu() {
     ]);
     assert_eq!(counts(&items), 2);
 }
+
+/// Kn-dev spec p8/27 R14: the `bar` region's bell counts the unread rows with `isnull`, which
+/// takes a boolean; `shell.profile` is an action; `eq` keeps its tokens.
+#[test]
+fn bar_region_and_isnull_count() {
+    let count = |filter: Value| json!([{ "key": "bell", "route": "core.app.home", "count": { "collection": "notifications", "filters": [filter] } }]);
+    let at = "items/0/count/filters/0/value";
+    assert_eq!(
+        coded(&count(json!({ "field": "readAt", "op": "isnull", "value": true }))),
+        vec![]
+    );
+    assert_eq!(
+        coded(&count(json!({ "field": "readAt", "op": "isnull", "value": false }))),
+        vec![]
+    );
+    assert_eq!(
+        coded(&count(json!({ "field": "readAt", "op": "isnull", "value": "yes" }))),
+        vec![(at.to_owned(), "menuItem".to_owned())]
+    );
+    assert_eq!(
+        coded(&count(json!({ "field": "readAt", "op": "isnull" }))),
+        vec![(at.to_owned(), "menuItem".to_owned())]
+    );
+    let profile = json!([{ "key": "profile", "action": "shell.profile" }]);
+    assert_eq!(pointers(&profile, false), Vec::<String>::new());
+    assert!(ACTIONS.contains(&"shell.profile"));
+}

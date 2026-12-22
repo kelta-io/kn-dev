@@ -1,0 +1,546 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "list"
+      },
+      "bundle": null,
+      "events": [
+        "open"
+      ],
+      "key": "kn.recent-items",
+      "props": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.recent-items (kn-dev spec p8/27 R5, R6): ui.recent read fresh when drawn; titles are one read per collection (filter[id][in]); an entry the read does not return is hidden and stays stored; the item links to the collection's record route. `open {key}` navigates.",
+  "manifest": {
+    "principal": {
+      "id": "u1",
+      "orgNode": "n1"
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "core.app.record",
+        "path": "/core.app.record",
+        "permissions": [],
+        "target": {
+          "kind": "view",
+          "ref": "x"
+        }
+      }
+    ],
+    "settings": {}
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/setting-values",
+            "query": [
+              [
+                "filter[key]",
+                "ui.recent"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "list",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "recent",
+                        "key": "kn.recent-items",
+                        "kind": "component",
+                        "model": {
+                          "status": "loading",
+                          "title": "blocks.recentItems.title"
+                        },
+                        "props": {},
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-recent",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "recent",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.recent-items"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "name": "home.fixture",
+          "params": {}
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "items",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "frame": {
+              "collection": "other",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions",
+            "query": [
+              [
+                "filter[name][in]",
+                "items,other"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "key": "ui.recent",
+                  "value": [
+                    {
+                      "collection": "items",
+                      "id": "r1"
+                    },
+                    {
+                      "collection": "items",
+                      "id": "gone"
+                    },
+                    {
+                      "collection": "other",
+                      "id": "o1"
+                    }
+                  ]
+                },
+                "id": "sv1",
+                "type": "setting-values"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/me/setting-values answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e5",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "filter[id][in]",
+                "gone,r1"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e6",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e7",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/other",
+            "query": [
+              [
+                "filter[id][in]",
+                "o1"
+              ],
+              [
+                "page[size]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e8",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e3",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "displayField": "title",
+                  "displayName": "Items",
+                  "fields": [
+                    {
+                      "name": "title",
+                      "type": "STRING"
+                    }
+                  ],
+                  "name": "items"
+                },
+                "id": "items",
+                "type": "collection-definitions"
+              },
+              {
+                "attributes": {
+                  "displayField": "title",
+                  "displayName": "Other",
+                  "fields": [
+                    {
+                      "name": "title",
+                      "type": "STRING"
+                    }
+                  ],
+                  "name": "other"
+                },
+                "id": "other",
+                "type": "collection-definitions"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/collection-definitions answers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "recent",
+                "op": "add",
+                "path": "/model/items",
+                "value": [
+                  {
+                    "icon": "file",
+                    "key": "items:r1",
+                    "label": "Alpha",
+                    "link": {
+                      "params": {
+                        "collection": "items",
+                        "id": "r1"
+                      },
+                      "route": "core.app.record"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "recent",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "title": "Alpha"
+                },
+                "id": "r1",
+                "type": "items"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/items answers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "recent",
+                "op": "add",
+                "path": "/model/items/-",
+                "value": {
+                  "icon": "file",
+                  "key": "other:o1",
+                  "label": "Omega",
+                  "link": {
+                    "params": {
+                      "collection": "other",
+                      "id": "o1"
+                    },
+                    "route": "core.app.record"
+                  }
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e7",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "title": "Omega"
+                },
+                "id": "o1",
+                "type": "other"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/other answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "navigate",
+            "params": {
+              "collection": "other",
+              "id": "o1"
+            },
+            "replace": false,
+            "route": "core.app.record"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "recent",
+                  "key": "kn.recent-items",
+                  "kind": "component",
+                  "model": {
+                    "items": [
+                      {
+                        "icon": "file",
+                        "key": "items:r1",
+                        "label": "Alpha",
+                        "link": {
+                          "params": {
+                            "collection": "items",
+                            "id": "r1"
+                          },
+                          "route": "core.app.record"
+                        }
+                      },
+                      {
+                        "icon": "file",
+                        "key": "other:o1",
+                        "label": "Omega",
+                        "link": {
+                          "params": {
+                            "collection": "other",
+                            "id": "o1"
+                          },
+                          "route": "core.app.record"
+                        }
+                      }
+                    ],
+                    "status": "ready",
+                    "title": "blocks.recentItems.title"
+                  },
+                  "props": {},
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-recent",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "open",
+        "node": "recent",
+        "payload": {
+          "key": "other:o1"
+        },
+        "session": "s1"
+      },
+      "note": "open an item: navigate to its record route"
+    }
+  ]
+}

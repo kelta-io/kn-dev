@@ -70,7 +70,8 @@
       "enum": [
         "app",
         "setup",
-        "user"
+        "user",
+        "bar"
       ],
       "default": "app",
       "description": "The chrome region a shared row drives; null on a personal row."

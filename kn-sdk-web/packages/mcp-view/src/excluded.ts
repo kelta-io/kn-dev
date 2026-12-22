@@ -18,6 +18,7 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   'kn.record-form': 'writes records',
   'kn.record-composer': 'writes notes and tasks and uploads files',
   'kn.action-button': 'runs actions that write or navigate',
+  'kn.inbox': 'writes /api/notifications and /api/notify/inbox-reads',
   'kn.favorite-toggle': 'writes /api/me/ui-menus',
   'kn.menu-tree': 'writes /api/ui-menus/{id}',
   // A block that writes by itself, with no view action. `kn.record-detail` and `kn.record-list`

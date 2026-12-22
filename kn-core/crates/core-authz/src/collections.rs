@@ -817,7 +817,7 @@ fn readable_related(
 }
 
 /// The attribute names of a `collection-definitions` resource (collection-schema.v1).
-const ATTRIBUTES: [&str; 19] = [
+const ATTRIBUTES: [&str; 20] = [
     "name",
     "idPrefix",
     "displayName",
@@ -825,6 +825,7 @@ const ATTRIBUTES: [&str; 19] = [
     "readOnly",
     "icon",
     "deprecated",
+    "inNewMenu",
     "displayField",
     "kind",
     "tenancy",

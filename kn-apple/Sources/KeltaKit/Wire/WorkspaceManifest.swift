@@ -126,6 +126,8 @@ public struct WorkspaceManifest: Sendable, Equatable {
     public var appMenus: [AppMenu]
     /// The personal menu's (`user` region, or none) items, for the user menu.
     public var userMenus: [AppMenu]
+    /// The `bar` region's menus (kn-dev spec p8/27 R14): links drawn as toolbar buttons.
+    public var barMenus: [AppMenu]
     public var settings: [String: JSONValue]
     /// Each route's path by its name (`ui-routes` of `included`).
     public var routePaths: [String: String]
@@ -193,6 +195,15 @@ public struct WorkspaceManifest: Sendable, Equatable {
         }
         appMenus = menus.filter { $0.region == "app" }
         userMenus = menus.filter { $0.region == "user" || $0.region == nil }
+        barMenus = menus.filter { $0.region == "bar" }
+    }
+
+    /// The most `bar` links the toolbar draws (kn-dev spec p8/27 R14).
+    public static let barLimit = 5
+
+    /// The links of the `bar` region in order, at most `barLimit`: each a toolbar button.
+    public var barLinks: [MenuEntry] {
+        Array(barMenus.flatMap(\.items).filter { if case .link = $0 { true } else { false } }.prefix(Self.barLimit))
     }
 
     /// The core's `open` target of a route (p2/46 R37), as kn-shell's router builds it from the

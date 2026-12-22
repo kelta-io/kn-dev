@@ -1,0 +1,481 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "list"
+      },
+      "bundle": null,
+      "events": [
+        "open"
+      ],
+      "key": "kn.favorites",
+      "props": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.favorites (kn-dev spec p8/27 R5, p2/22): the personal ui-menus row's links in stored order; a link whose route the manifest does not list is dropped; a record favorite is titled by one read per collection and hidden, but kept, when the read does not return it.",
+  "manifest": {
+    "principal": {
+      "id": "u1",
+      "orgNode": "n1"
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "core.app.record",
+        "path": "/core.app.record",
+        "permissions": [],
+        "target": {
+          "kind": "view",
+          "ref": "x"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.inbox",
+        "path": "/core.app.inbox",
+        "permissions": [],
+        "target": {
+          "kind": "view",
+          "ref": "x"
+        }
+      }
+    ],
+    "settings": {}
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/ui-menus",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "list",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "fav",
+                        "key": "kn.favorites",
+                        "kind": "component",
+                        "model": {
+                          "status": "loading",
+                          "title": "blocks.favorites.title"
+                        },
+                        "props": {},
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-fav",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "fav",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.favorites"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "name": "home.fixture",
+          "params": {}
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "items",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/items",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "fav",
+                "op": "add",
+                "path": "/model/items",
+                "value": [
+                  {
+                    "icon": "star",
+                    "key": "favorite-3",
+                    "label": "Inbox",
+                    "link": {
+                      "params": {},
+                      "route": "core.app.inbox"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "fav",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "items": [
+                    {
+                      "key": "favorite-1",
+                      "params": {
+                        "collection": "items",
+                        "id": "r1"
+                      },
+                      "route": "core.app.record"
+                    },
+                    {
+                      "key": "favorite-2",
+                      "params": {
+                        "collection": "items",
+                        "id": "hidden"
+                      },
+                      "route": "core.app.record"
+                    },
+                    {
+                      "key": "favorite-3",
+                      "label": "Inbox",
+                      "route": "core.app.inbox"
+                    },
+                    {
+                      "key": "favorite-4",
+                      "route": "unlisted.route"
+                    }
+                  ]
+                },
+                "id": "m1",
+                "type": "ui-menus"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/me/ui-menus answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e5",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "filter[id][in]",
+                "hidden,r1"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e6",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e3",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "title",
+                "displayName": "Items",
+                "fields": [
+                  {
+                    "name": "title",
+                    "type": "STRING"
+                  }
+                ],
+                "name": "items"
+              },
+              "id": "items",
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/collection-definitions/items answers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "fav",
+                "op": "replace",
+                "path": "/model/items",
+                "value": [
+                  {
+                    "icon": "star",
+                    "key": "favorite-1",
+                    "label": "Alpha",
+                    "link": {
+                      "params": {
+                        "collection": "items",
+                        "id": "r1"
+                      },
+                      "route": "core.app.record"
+                    }
+                  },
+                  {
+                    "icon": "star",
+                    "key": "favorite-3",
+                    "label": "Inbox",
+                    "link": {
+                      "params": {},
+                      "route": "core.app.inbox"
+                    }
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "title": "Alpha"
+                },
+                "id": "r1",
+                "type": "items"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/items answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "navigate",
+            "params": {},
+            "replace": false,
+            "route": "core.app.inbox"
+          }
+        ],
+        "patches": [],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "fav",
+                  "key": "kn.favorites",
+                  "kind": "component",
+                  "model": {
+                    "items": [
+                      {
+                        "icon": "star",
+                        "key": "favorite-1",
+                        "label": "Alpha",
+                        "link": {
+                          "params": {
+                            "collection": "items",
+                            "id": "r1"
+                          },
+                          "route": "core.app.record"
+                        }
+                      },
+                      {
+                        "icon": "star",
+                        "key": "favorite-3",
+                        "label": "Inbox",
+                        "link": {
+                          "params": {},
+                          "route": "core.app.inbox"
+                        }
+                      }
+                    ],
+                    "status": "ready",
+                    "title": "blocks.favorites.title"
+                  },
+                  "props": {},
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-fav",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "open",
+        "node": "fav",
+        "payload": {
+          "key": "favorite-3"
+        },
+        "session": "s1"
+      },
+      "note": "open a route favorite"
+    }
+  ]
+}

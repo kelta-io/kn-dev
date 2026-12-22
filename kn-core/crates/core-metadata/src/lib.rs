@@ -44,6 +44,7 @@ pub mod hierarchy;
 pub mod history;
 pub mod hooks;
 pub mod icons;
+pub mod inbox;
 pub mod input;
 pub mod ledger;
 pub mod ledger_group;

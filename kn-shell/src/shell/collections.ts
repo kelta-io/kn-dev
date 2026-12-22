@@ -16,6 +16,8 @@ export interface CollectionSummary {
   readonly description: string | null;
   readonly active: boolean;
   readonly systemCollection: boolean;
+  /** Offered in the app header's New menu (spec p8/27 R10). */
+  readonly inNewMenu: boolean;
 }
 
 export type CollectionScope = 'app' | 'all';
@@ -49,6 +51,7 @@ export function toCollectionSummary(resource: JsonApiResource): CollectionSummar
     description: typeof a.description === 'string' ? a.description : null,
     active: a.active !== false,
     systemCollection: a.systemCollection === true,
+    inNewMenu: a.inNewMenu === true,
   };
 }
 

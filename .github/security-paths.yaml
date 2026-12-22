@@ -189,6 +189,9 @@ paths:
   - path: /kn-core/crates/core-metadata/src/placement.rs
     spec: p9/03
     reason: "where a record is placed and moved, its references' reach and its children's moves (R24–R29)"
+  - path: /kn-core/crates/core-metadata/src/inbox.rs
+    spec: p8/27
+    reason: "the inbox's write limits: no create, only readAt and archivedAt change, no future readAt (R28)"
   - path: /kn-core/crates/kn-core/src/schema.rs
     spec: p9/03
     reason: "the catalog exception lists: each entry waives the reach policy for a table"

@@ -218,6 +218,11 @@ impl NormalizeHook for CollectionRules {
             &["systemCollection"],
         );
         reads.extend(StoredRead::each(
+            &Trigger::Field("inNewMenu".into()),
+            COLLECTIONS,
+            &["systemCollection"],
+        ));
+        reads.extend(StoredRead::each(
             &Trigger::Field(range_keys::ATTRIBUTE.into()),
             COLLECTIONS,
             &["systemCollection"],
@@ -262,7 +267,16 @@ impl ValidatorHook for CollectionRules {
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
             if !is_user_collection(before.unwrap_or(after)) {
-                return Ok(Vec::new());
+                // Kn-dev spec p8/27 R10: a system collection cannot be in the New menu.
+                return Ok(if after.get("inNewMenu") == Some(&Value::Bool(true)) {
+                    vec![FieldError::new(
+                        "inNewMenu",
+                        "systemCollection",
+                        "A system collection is not offered in the New menu",
+                    )]
+                } else {
+                    Vec::new()
+                });
             }
             // Spec p2/05 → Unique constraints contract.
             let mut errors = Vec::new();

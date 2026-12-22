@@ -325,7 +325,7 @@ the lockout guard, the manifest's expansion, the seeded rows, `MenuItems` and `k
 | `apply_menu` MCP tool | One apply of a config file replaces a tool per type (Cut or merged). | spec p2 |
 | Nav-item `policies[]` | Never enforced. Route permissions do the job. | NAV §1 |
 | `/chat` shape | Telehealth owns its route (Guiding rule 9). | inventory `!ui-nav-grammar:chat` |
-| Recents on the server | They stay in the browser: spec p1/11 kept them there, and a write per navigation buys little. | inventory note; `1-user-preferences.md` §8 |
+| Recents on the server | Reversed by p8/27 C2: recents are the own setting `ui.recent`, written at once when a record page opens (p8/27 R6–R9). Before that they stayed in the browser. | inventory note; `1-user-preferences.md` §8 |
 
 ## 5. Resolved product decisions — Craig, 2026-11-06
 

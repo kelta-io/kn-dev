@@ -1874,6 +1874,7 @@
   notes: |
     planned: slice p8/27 (specs/p8/27-workspace-home-notifications.md); decision moved from `later` by the 2026-12-20 UI review
     Allow-list is a code constant today (should become a setting). Security — not auto-merged.
+    built (server, p8/27 R20–R26): `PATCH /api/me` (`firstName`, `lastName`, `locale`, `timezone`; a signed-in session only, `403` for a token or an impersonation), `GET /api/me`'s `firstName`, `lastName`, `timezone`, `ownLocale` and `meta.editable`, the settings `users.self-edit.fields` (narrows the fixed list; `[]` turns editing off) and `ui.locales`. Kelta Next serves it on `/api/me` as a `principals` resource, not `/api/me/profile`. Tests: `acceptance/api/tests/me-profile.spec.ts` (`forSlice('p8/27')`, not yet run on a stack), kn-core `core-authz` `api` tests.
 
 - id: core.identity-data.anonymization
   name: "User anonymization (GDPR erasure of a user)"
@@ -4971,6 +4972,7 @@
   notes: ""
   notes: |
     planned: slice p8/27; decision moved from `later` by the 2026-12-20 UI review
+    built (server, p8/27 R13, R16, R27–R29): the inbox is the `notifications` collection (`personalRead: self`: a member reads, reads-marks and archives only their own rows, an admin reaches none; `inbox.rs` refuses a create and any write but `readAt`/`archivedAt`), every inbox write emits a `notifications` record event only the recipient's sockets receive (the bell updates by realtime, no polling), the `core.inbox` page and `core.app.inbox` route in core's package (kn-notify's own inbox page is gone, module 3.2.0), the `bar` menu region's bell with an `isnull` count, and the sender's `params` on a notification. Tests: `acceptance/api/tests/notify-inbox.spec.ts`, `acceptance/platform/tests/notify-inbox-realtime.spec.ts` (`forSlice('p8/27')`, not yet run on a stack), kn-notify `each_inbox_write_emits_one_record_event`.
 
 - id: notify.push
   name: "Push notifications (Web Push, FCM, APNs) and device registry"

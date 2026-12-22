@@ -1,6 +1,6 @@
 # P8.27 — Workspace: a default home, recents, global create, in-app notifications and the member's own profile
 
-> **Status:** ⚪ Draft (2026-12-21). Q1–Q14 decided on Craig's delegation (§5); ready to build; not built.
+> **Status:** 🟡 Built, PR open for Craig's review (2026-12-22). Q1–Q14 decided on Craig's delegation (§5). Deviations: the PR description. Not run end to end: the Playwright acceptance specs and the Swift build and tests (PR description).
 > **Security slice:** the PR waits for Craig's review (rule 10); paths in §9.
 > **Repos:** `kn-core/`, `kn-notify/`, `kn-ui-core/`, `kn-sdk-web/`, `kn-shell/`, `kn-apple/`,
 > `kn-protocol/`, `acceptance/`. One PR · **Implementer session:** a different session.

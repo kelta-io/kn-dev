@@ -29,7 +29,7 @@ use crate::store::{self, Record, Tx};
 pub const RESOURCE_TYPE: &str = "collection-definitions";
 
 /// The collection keys a tenant may set.
-pub const COLLECTION_KEYS: [&str; 17] = [
+pub const COLLECTION_KEYS: [&str; 18] = [
     "name",
     "idPrefix",
     "displayName",
@@ -37,6 +37,8 @@ pub const COLLECTION_KEYS: [&str; 17] = [
     "active",
     "icon",
     "deprecated",
+    // Kn-dev spec p8/27 R10.
+    "inNewMenu",
     "treeScope",
     "treeReads",
     "displayField",
@@ -612,6 +614,7 @@ pub async fn define(
         "active",
         "icon",
         "deprecated",
+        "inNewMenu",
         "treeScope",
         "treeReads",
         // Kn-dev spec p8/25 R9.

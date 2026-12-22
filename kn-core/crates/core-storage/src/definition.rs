@@ -392,6 +392,7 @@ impl UserCollection {
             read_permission: None,
             write_permission: None,
             personal_field: None,
+            personal_read: None,
             node_field: None,
             grants: false,
             read_through: None,

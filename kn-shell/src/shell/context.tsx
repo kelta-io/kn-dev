@@ -83,6 +83,11 @@ export interface ShellValue {
   readonly startImpersonation: (request: ImpersonationRequest, targetName: string) => Promise<StartOutcome>;
   /** Ends the impersonation this tab holds and boots again as the person (R44). */
   readonly endImpersonation: () => Promise<boolean>;
+  /**
+   * Reads `/api/me` again and replaces the principal and its permissions (kn-dev spec p8/27 R25):
+   * the views' zone, locale and week start follow without a reload.
+   */
+  readonly refreshMe: () => Promise<void>;
 }
 
 const ShellContext = createContext<ShellValue | null>(null);

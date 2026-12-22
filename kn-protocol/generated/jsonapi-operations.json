@@ -4042,6 +4042,24 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/me",
+      "operationId": "updateMe",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/me.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "caller-credential",
+        "detail": "Kn-dev spec p8/27 R24: a person edits their own profile in a signed-in session; a token or an agent never does."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/me/list-views",
       "operationId": "listOwnListViews",

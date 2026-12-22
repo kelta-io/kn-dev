@@ -7,7 +7,6 @@ import {
   CALLBACK_PROCESSED_KEY,
   justLoggedOutKey,
   loginAttemptsKey,
-  recentRecordsKey,
   removeKey,
   returnToKey,
   sessionKey,
@@ -31,7 +30,6 @@ export interface SignOutDeps extends OidcDeps {
 /** Removes every key of the workspace this tab or browser holds, then sets the signed-out flag. */
 export function clearWorkspaceKeys(slug: string, local: Storage, session: Storage): void {
   removeKey(local, sessionKey(slug));
-  removeKey(local, recentRecordsKey(slug));
   removeKey(local, themeKey(slug));
   removeKey(local, assignmentSwitchKey(slug));
   removeKey(session, transactionKey(slug));

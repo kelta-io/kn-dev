@@ -6,8 +6,6 @@
 export const sessionKey = (slug: string): string => `kelta_auth_tokens:${slug}`;
 /** `localStorage`: the workspace's last theme, painted before mount (kn-dev spec p2/23), cleared by sign-out. */
 export const themeKey = (slug: string): string => `kelta_theme:${slug}`;
-/** `localStorage`: the recent records of the workspace, cleared by sign-out. */
-export const recentRecordsKey = (slug: string): string => `kelta:recent-records:${slug}`;
 /**
  * `localStorage`: when this browser last switched the workspace's assignment (kn-dev spec p9/02
  * C16); its `storage` event reboots the other tabs. A time, never an id or a token.

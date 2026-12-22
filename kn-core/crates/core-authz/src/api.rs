@@ -346,6 +346,7 @@ where
 {
     routes
         .get_api("/{slug}/api/me", &ME, enveloped(me))
+        .patch_api("/{slug}/api/me", &Policy::NONE, enveloped(patch_me))
         .get_api("/{slug}/api/me/permissions", &NONE, enveloped(me_permissions))
         .get_api("/{slug}/api/me/org-assignments", &ME, enveloped(me_org_assignments))
         .get_api("/{slug}/api/ui/manifest", &NONE, enveloped(manifest))
@@ -700,12 +701,22 @@ async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkB
     .map_err(|e| ApiError::internal(&e))
 }
 
-/// The caller's time zone (kn-dev spec p2/43 Q1) and locale (p8/14 R29): the user's own
-/// `timezone` and `locale`, else the tenant's `users.timezone.default` and `users.locale.default`
-/// (the locale as BCP 47); `None` when neither is set, and the client falls back to the device.
-/// The settings are read before the transaction (a cached snapshot), the row in the caller's
-/// `TenantTx`.
-async fn zone_and_locale(state: &AuthzState, caller: &Caller) -> Result<(Option<String>, Option<String>), ApiError> {
+/// The caller's own profile row and the values the runtime resolves from it (kn-dev spec p2/43
+/// Q1, p8/14 R29, p8/27 R20): the user's own `timezone` and `locale` (`None` when unset), and the
+/// zone and locale in force: the own value, else the tenant's `users.timezone.default` and
+/// `users.locale.default` (the locale as BCP 47); `None` when neither is set, and the client falls
+/// back to the device. The settings are read before the transaction (a cached snapshot), the row
+/// in the caller's `TenantTx`.
+struct Own {
+    first_name: Option<String>,
+    last_name: Option<String>,
+    own_zone: Option<String>,
+    own_locale: Option<String>,
+    zone: Option<String>,
+    locale: Option<String>,
+}
+
+async fn own_profile(state: &AuthzState, caller: &Caller) -> Result<Own, ApiError> {
     let settings = state
         .settings
         .tenant(caller.tenant.id)
@@ -721,17 +732,272 @@ async fn zone_and_locale(state: &AuthzState, caller: &Caller) -> Result<(Option<
         .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
         .await
         .map_err(|e| ApiError::busy(&e.to_string()))?;
-    let own: Option<(Option<String>, Option<String>)> =
-        sqlx::query_as("SELECT timezone, locale FROM platform_user WHERE tenant_id = $1 AND id = $2")
-            .bind(caller.tenant.id.as_uuid())
-            .bind(caller.principal.user_id)
-            .fetch_optional(tx.conn())
+    let row = read_own(&mut tx, caller).await?;
+    tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
+    let (first_name, last_name, own_zone, own_locale) = row;
+    let locale = core_api::ui_manifest::principal_locale(own_locale.as_deref(), locale_default.as_deref());
+    let zone = own_zone.clone().filter(|zone| !zone.trim().is_empty()).or(fallback);
+    Ok(Own {
+        first_name,
+        last_name,
+        own_zone,
+        own_locale,
+        zone,
+        locale,
+    })
+}
+
+type OwnColumns = (Option<String>, Option<String>, Option<String>, Option<String>);
+
+async fn read_own(tx: &mut kn_db::TenantTx<'_>, caller: &Caller) -> Result<OwnColumns, ApiError> {
+    let own: Option<OwnColumns> = sqlx::query_as(
+        "SELECT first_name, last_name, timezone, locale FROM platform_user WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(caller.tenant.id.as_uuid())
+    .bind(caller.principal.user_id)
+    .fetch_optional(tx.conn())
+    .await
+    .map_err(|e| ApiError::internal(&e))?;
+    Ok(own.unwrap_or_default())
+}
+
+/// The profile fields a member may change with `PATCH /api/me` (kn-dev spec p8/27 R20): the one
+/// fixed list. `users.self-edit.fields` narrows it, never widens it (R22).
+const SELF_FIELDS: [&str; 4] = ["firstName", "lastName", "locale", "timezone"];
+/// The setting that narrows [`SELF_FIELDS`] (R22).
+const SELF_EDIT_KEY: &str = "users.self-edit.fields";
+/// The locales a member may choose (R23).
+const LOCALES_KEY: &str = "ui.locales";
+
+/// The fields of [`SELF_FIELDS`] this tenant lets a member change, in the list's order.
+async fn editable_fields(state: &AuthzState, caller: &Caller) -> Result<Vec<&'static str>, ApiError> {
+    let settings = state
+        .settings
+        .tenant(caller.tenant.id)
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
+    let allowed: Vec<String> = settings
+        .get::<Vec<String>>(SELF_EDIT_KEY)
+        .unwrap_or_else(|_| SELF_FIELDS.iter().map(|f| (*f).to_owned()).collect());
+    Ok(SELF_FIELDS
+        .into_iter()
+        .filter(|field| allowed.iter().any(|a| a == field))
+        .collect())
+}
+
+/// Whether the credential may edit the profile (R24): a signed-in session, never a token and
+/// never an impersonation.
+fn may_edit_profile(caller: &Caller) -> bool {
+    caller.amr == Some(kn_service::assertion::Amr::Oidc) && caller.principal.staff.is_none()
+}
+
+fn invalid_field(field: &str, detail: &str) -> ApiError {
+    ApiError::at(
+        StatusCode::BAD_REQUEST,
+        "VALIDATION_FAILED",
+        detail,
+        &format!("/data/attributes/{field}"),
+    )
+}
+
+/// R21, R22: every member is a known field the tenant lets the member edit.
+fn check_keys(attributes: &Map<String, Value>, editable: &[&str]) -> Result<(), ApiError> {
+    for key in attributes.keys() {
+        if !SELF_FIELDS.contains(&key.as_str()) {
+            return Err(ApiError::at(
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_FAILED",
+                format!("'{key}' cannot be changed here"),
+                &format!("/data/attributes/{key}"),
+            ));
+        }
+        if !editable.contains(&key.as_str()) {
+            return Err(ApiError::forbidden(&format!("'{key}' is not editable in this tenant"))
+                .with_meta(std::iter::once(("field".to_owned(), Value::String(key.clone()))).collect()));
+        }
+    }
+    Ok(())
+}
+
+type Fields = (Option<String>, Option<String>, Option<String>, Option<String>);
+
+/// R20, R23: the checked, cleaned values over `current` (`first`, `last`, `zone`, `locale`), and
+/// the members written.
+fn apply_values(
+    attributes: &Map<String, Value>,
+    current: (&Option<String>, &Option<String>, &Option<String>, &Option<String>),
+    locales: &[String],
+) -> Result<(Fields, Vec<String>), ApiError> {
+    let (first, last, zone, locale) = current;
+    let mut next: Fields = (first.clone(), last.clone(), zone.clone(), locale.clone());
+    let mut written: Vec<String> = Vec::new();
+    for (key, value) in attributes {
+        let text = match value {
+            Value::Null => None,
+            Value::String(text) => Some(text.as_str()),
+            _ => return Err(invalid_field(key, "must be a string or null")),
+        };
+        match key.as_str() {
+            "firstName" | "lastName" => {
+                let cleaned = text.map(core_identity_data::users::service_display_name);
+                if cleaned.as_deref().is_some_and(|c| c.chars().count() > 100) {
+                    return Err(invalid_field(key, "must be at most 100 characters"));
+                }
+                let cleaned = cleaned.filter(|c| !c.is_empty());
+                if key == "firstName" {
+                    next.0 = cleaned;
+                } else {
+                    next.1 = cleaned;
+                }
+            }
+            "timezone" => {
+                let zone_name = text.map(str::trim).filter(|t| !t.is_empty());
+                if let Some(name) = zone_name
+                    && (name.len() > 50 || jiff::tz::TimeZone::get(name).is_err())
+                {
+                    return Err(invalid_field(key, "must be an IANA time zone name"));
+                }
+                next.2 = zone_name.map(str::to_owned);
+            }
+            _ => {
+                let choice = text.map(str::trim).filter(|t| !t.is_empty());
+                if let Some(code) = choice
+                    && Some(code) != locale.as_deref()
+                    && !locales.iter().any(|l| l == code)
+                {
+                    return Err(invalid_field(key, "is not one of the tenant's locales"));
+                }
+                next.3 = choice.map(str::to_owned);
+            }
+        }
+        written.push(key.clone());
+    }
+    Ok((next, written))
+}
+
+/// `PATCH /{slug}/api/me` (kn-dev spec p8/27 R20–R26): the caller changes their own `firstName`,
+/// `lastName`, `locale` and `timezone`. Answers the `principals` document `GET /api/me` serves.
+async fn patch_me(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let caller = state.auth.signed_in(&head).await?;
+    // R24: before the body is read.
+    if !may_edit_profile(&caller) {
+        return Err(ApiError::forbidden(
+            "A profile is edited in a signed-in session, not with a token or an impersonation",
+        ));
+    }
+    let prefixes = state.pipeline.registry().prefixes();
+    let wire_id = prefixes.wire("users", &caller.principal.user_id.to_string());
+    let attributes = resource_object(&body, Target::Update("principals", &wire_id))?;
+    let attributes = match attributes.get("attributes") {
+        None => Map::new(),
+        Some(Value::Object(map)) => map.clone(),
+        Some(_) => {
+            return Err(ApiError::at(
+                StatusCode::BAD_REQUEST,
+                "INVALID_PAYLOAD",
+                "attributes must be an object",
+                "/data/attributes",
+            ));
+        }
+    };
+    let editable = editable_fields(&state, &caller).await?;
+    check_keys(&attributes, &editable)?;
+    let settings = state
+        .settings
+        .tenant(caller.tenant.id)
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
+    let locales: Vec<String> = settings.get::<Vec<String>>(LOCALES_KEY).unwrap_or_default();
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope(), kn_db::NodeBinding::root("core-authz:api"))
+        .await
+        .map_err(|e| ApiError::busy(&e.to_string()))?;
+    // A name is an identity-security column: the exclusive metadata guard comes before any row.
+    tx.security_metadata_exclusive(caller.tenant.id)
+        .await
+        .map_err(|e| ApiError::busy(&e.to_string()))?;
+    let (first, last, zone, locale) = read_own(&mut tx, &caller).await?;
+    let (next, written) = apply_values(&attributes, (&first, &last, &zone, &locale), &locales)?;
+    let changed = next != (first, last, zone, locale);
+    if changed {
+        let users = state
+            .pipeline
+            .registry()
+            .get("users")
+            .ok_or_else(|| ApiError::internal(&"no users collection"))?;
+        let id = caller.principal.user_id;
+        let before = store::find(&mut Tx::Tenant(&mut tx), users, id, false)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(|| ApiError::not_found("user not found"))?;
+        sqlx::query(
+            "UPDATE platform_user SET first_name = $3, last_name = $4, timezone = $5, locale = $6, \
+             updated_at = now(), updated_by = $2 WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(caller.tenant.id.as_uuid())
+        .bind(id)
+        .bind(&next.0)
+        .bind(&next.1)
+        .bind(&next.2)
+        .bind(&next.3)
+        .execute(tx.conn())
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+        let after = store::find(&mut Tx::Tenant(&mut tx), users, id, false)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(|| ApiError::internal(&"the user vanished"))?;
+        let context = kn_nats::EventContext {
+            correlation_id: None,
+            user_id: Some(id),
+            org_node: None,
+        };
+        let receipt = state
+            .pipeline
+            .emitter()
+            .emit_record_changed(
+                &mut tx,
+                &context,
+                core_outbox::RecordWrite {
+                    collection: "users",
+                    record_id: id,
+                    change: core_outbox::RecordChange::Updated {
+                        before: &before,
+                        after: &after,
+                        written: &written,
+                    },
+                    withheld: &[],
+                    written_protected: &[],
+                    contains_masked_fields: false,
+                    owner_scoped: false,
+                    flow_run: None,
+                    approval_request: None,
+                    bulk_job: None,
+                    via: None,
+                    org_node: None,
+                    previous_org_node: None,
+                },
+            )
             .await
             .map_err(|e| ApiError::internal(&e))?;
-    tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
-    let (zone, locale) = own.unwrap_or_default();
-    let locale = core_api::ui_manifest::principal_locale(locale.as_deref(), locale_default.as_deref());
-    Ok((zone.filter(|zone| !zone.trim().is_empty()).or(fallback), locale))
+        let receipts = state
+            .pipeline
+            .emitter()
+            .outbox()
+            .commit(tx, vec![receipt])
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        state.echo(&receipts).await;
+    } else {
+        tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
+    }
+    me_document(&state, &caller, &slug, &[]).await
 }
 
 /// `GET /{slug}/api/me` (spec p2/40 → `/api/me`): the caller as a `principals` resource; with
@@ -754,7 +1020,12 @@ async fn me(
         ));
     }
     let caller = state.auth.signed_in(&head).await?;
-    let links = LinkBuilder::new(&slug);
+    me_document(&state, &caller, &slug, &include).await
+}
+
+/// The `principals` document of `caller` (`GET` and `PATCH /api/me`).
+async fn me_document(state: &AuthzState, caller: &Caller, slug: &str, include: &[&str]) -> Result<Response, ApiError> {
+    let links = LinkBuilder::new(slug);
     let principal = &caller.principal;
     let registry = state.pipeline.registry();
     let prefixes = registry.prefixes();
@@ -762,10 +1033,23 @@ async fn me(
     let profile = principal
         .profile_id
         .map(|id| Identifier::new("profiles", prefixes.wire("profiles", &id.to_string())));
-    let (zone, locale) = zone_and_locale(&state, &caller).await?;
+    let own = own_profile(state, caller).await?;
+    let (zone, locale) = (own.zone.clone(), own.locale.clone());
+    let editable = if may_edit_profile(caller) {
+        editable_fields(state, caller).await?
+    } else {
+        Vec::new()
+    };
     let data = Resource::new("principals", user_id.clone())
         .attribute("email", principal.email.clone())
-        .attribute("displayName", principal.display_name.clone())
+        .attribute(
+            "displayName",
+            core_identity_data::me::display_name(
+                own.first_name.as_deref(),
+                own.last_name.as_deref(),
+                principal.email.as_deref().unwrap_or_default(),
+            ),
+        )
         .attribute("userType", principal.user_type.clone())
         .attribute("status", principal.status.clone())
         .attribute("platformAdmin", principal.platform_admin)
@@ -775,6 +1059,12 @@ async fn me(
         .attribute("timeZone", zone)
         // Kn-dev spec p8/14 R29: the locale the runtime formats in.
         .attribute("locale", locale)
+        // Kn-dev spec p8/27 R20: the profile's own values (`ownLocale` is unset while the
+        // tenant's default applies, so the dialog can show "default").
+        .attribute("firstName", own.first_name.clone())
+        .attribute("lastName", own.last_name.clone())
+        .attribute("timezone", own.own_zone.clone())
+        .attribute("ownLocale", own.own_locale.clone())
         .relationship(
             "user",
             Relationship::to_one(Some(Identifier::new("users", user_id.clone()))),
@@ -812,9 +1102,11 @@ async fn me(
         .map_err(|e| ApiError::internal(&e))?;
     let mut document_ = Document::resource(data);
     if !include.is_empty() {
-        document_ = document_.include([permissions_resource(&state, &caller, &links).await?]);
+        document_ = document_.include([permissions_resource(state, caller, &links).await?]);
     }
     let mut body = document_.to_value();
+    // Kn-dev spec p8/27 R20: which profile fields this credential may change here.
+    body["meta"] = json!({ "editable": editable });
     // Kn-dev spec p10/14 R50: on an impersonation token, who acts and how. `expiresAt` is the
     // token's own, which only the opener's answer carries (deviation D1: no assertion names it).
     if let Some(staff) = caller.principal.staff {
@@ -831,11 +1123,9 @@ async fn me(
         .await
         .map_err(|e| ApiError::internal(&e))?;
         tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
-        body["meta"] = serde_json::json!({
-            "impersonation": {
-                "by": {"id": staff.actor, "displayName": by.map(|p| p.display_name)},
-                "mode": if staff.read_only { "read-only" } else { "read-write" },
-            }
+        body["meta"]["impersonation"] = serde_json::json!({
+            "by": {"id": staff.actor, "displayName": by.map(|p| p.display_name)},
+            "mode": if staff.read_only { "read-only" } else { "read-write" },
         });
     }
     Ok(document(StatusCode::OK, body))
@@ -2111,5 +2401,94 @@ mod tests {
             .unwrap();
         assert_eq!(receipts, 0);
         tx.rollback().await.unwrap();
+    }
+
+    fn attrs(value: Value) -> Map<String, Value> {
+        value.as_object().unwrap().clone()
+    }
+
+    fn none() -> (Option<String>, Option<String>, Option<String>, Option<String>) {
+        (None, None, None, None)
+    }
+
+    fn pointer(error: &ApiError) -> String {
+        error.errors()[0]["source"]["pointer"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    fn apply(value: Value, current: &Fields, locales: &[&str]) -> Result<(Fields, Vec<String>), ApiError> {
+        let locales: Vec<String> = locales.iter().map(|l| (*l).to_owned()).collect();
+        apply_values(
+            &attrs(value),
+            (&current.0, &current.1, &current.2, &current.3),
+            &locales,
+        )
+    }
+
+    /// Kn-dev spec p8/27 R21: an unknown member is `400` at its pointer; R22: a known one the
+    /// tenant narrowed away is `403`.
+    #[test]
+    fn patch_me_keys_are_checked() {
+        let all = ["firstName", "lastName", "locale", "timezone"];
+        let error = check_keys(&attrs(json!({"email": "x@example.com"})), &all).unwrap_err();
+        assert_eq!(
+            (error.status(), pointer(&error).as_str()),
+            (StatusCode::BAD_REQUEST, "/data/attributes/email")
+        );
+        let error = check_keys(&attrs(json!({"firstName": "A"})), &["locale", "timezone"]).unwrap_err();
+        assert_eq!(error.status(), StatusCode::FORBIDDEN);
+        assert!(check_keys(&attrs(json!({"locale": "fr"})), &["locale", "timezone"]).is_ok());
+        assert!(check_keys(&attrs(json!({"firstName": "A"})), &[]).is_err());
+        assert!(check_keys(&attrs(json!({})), &[]).is_ok());
+    }
+
+    /// R20, R23: names are cleaned and capped, a blank clears, a zone and a locale are checked.
+    #[test]
+    fn patch_me_values_are_checked_and_cleaned() {
+        let (next, written) = apply(
+            json!({"firstName": "  Ada\u{7} ", "lastName": "", "timezone": "Europe/Paris", "locale": "fr_FR"}),
+            &none(),
+            &["fr_FR", "en_US"],
+        )
+        .unwrap();
+        assert_eq!(
+            next,
+            (
+                Some("Ada".into()),
+                None,
+                Some("Europe/Paris".into()),
+                Some("fr_FR".into())
+            )
+        );
+        assert_eq!(written.len(), 4);
+        let error = apply(json!({"timezone": "Mars/Olympus"}), &none(), &[]).unwrap_err();
+        assert_eq!(
+            (error.status(), pointer(&error).as_str()),
+            (StatusCode::BAD_REQUEST, "/data/attributes/timezone")
+        );
+        let error = apply(json!({"locale": "xx_YY"}), &none(), &["en_US"]).unwrap_err();
+        assert_eq!(pointer(&error), "/data/attributes/locale");
+        // A locale the profile already holds stays valid after the tenant drops it from the list.
+        let held = (None, None, None, Some("de_DE".to_owned()));
+        assert!(apply(json!({"locale": "de_DE"}), &held, &["en_US"]).is_ok());
+        // A long name is cut by the shared cleaner, never stored past its cap.
+        let (next, _) = apply(json!({"firstName": "a".repeat(101)}), &none(), &[]).unwrap();
+        assert!(next.0.unwrap().chars().count() <= 100);
+        let error = apply(json!({"firstName": 5}), &none(), &[]).unwrap_err();
+        assert_eq!(pointer(&error), "/data/attributes/firstName");
+        // Null clears.
+        let held = (Some("A".to_owned()), None, Some("UTC".to_owned()), None);
+        let (next, _) = apply(json!({"timezone": null, "firstName": null}), &held, &[]).unwrap();
+        assert_eq!(next, none());
+    }
+
+    /// R23: the same values change nothing, so the handler writes and emits nothing.
+    #[test]
+    fn patch_me_no_op_is_equal() {
+        let held = (Some("Ada".to_owned()), Some("L".to_owned()), None, None);
+        let (next, _) = apply(json!({"firstName": "Ada", "lastName": " L "}), &held, &[]).unwrap();
+        assert_eq!(next, held);
     }
 }

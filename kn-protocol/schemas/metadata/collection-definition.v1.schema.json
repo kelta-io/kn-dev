@@ -67,6 +67,10 @@
           "type": "boolean",
           "description": "The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated` and the definition serves the flag. Nothing else changes."
         },
+        "inNewMenu": {
+          "type": "boolean",
+          "description": "Whether the app's New menu offers the collection (kn-dev spec p8/27 R10): a button beside search that opens its create page. Off unless set; the wizard's last step offers it ticked. A system collection refuses `true`."
+        },
         "displayField": {
           "type": "string",
           "description": "The name of one of its fields, or an audit field."

@@ -15,6 +15,7 @@
     "scope": "ALL"
   },
   "personalField": "recipient",
+  "personalRead": "self",
   "treeScope": "root-write",
   "agent": {
     "read": true,

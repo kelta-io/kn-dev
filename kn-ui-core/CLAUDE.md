@@ -182,6 +182,26 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   an entry action, and the record detail's own save. `record_view.rs` puts both blocks in
   `kn.record-detail`'s `footer` slot when the definition's `composer` is not empty. Tests:
   `models::activity::tests`, `models::record_composer::tests` (both on `models/entry_harness.rs`).
+- **The home page's blocks** (kn-dev spec p8/27). `models/inbox.rs` is `kn.inbox` (`render-models/kn.inbox.v1`):
+  `/api/notifications` newest first without archived rows (`filter[archivedAt][isnull]`), props `limit` (1–20,
+  adds "View all" to `core.app.inbox`) and `unreadOnly`, "Show more" by `links.next` without a limit, a held
+  `notifications` collection so a frame reads the first page again. `open {key}` `PATCH`es an unread row's
+  `readAt` (the host's `now`) and navigates after the answer to the row's `route` and `params` when the
+  manifest lists the route; `markAll` is one `POST /api/notify/inbox-reads` with `before` the newest shown
+  `createdAt` and is hidden with nothing unread or after a `404`. Opening the page marks nothing read.
+  `models/record_links.rs` is `kn.recent-items` and `kn.favorites` (one model each, web and Apple): recents
+  are the own setting `ui.recent` read fresh when drawn, favorites the first `/api/me/ui-menus` row; titles
+  are one `filter[id][in]` read per collection (`chip_title`), an entry that read does not return is hidden
+  and stays stored. The same file writes recents (R7): when a `kn.record-detail` has read the record of the
+  page's route params `collection` and `id` (so never a drawer, peek or card, nor a read-only session) it
+  moves the entry to the front of `ui.recent` through `own_setting::answered_if` (no `PATCH` when already
+  first, cut to the client setting `ui.recent.max`, default 10; a failure is dropped). A `403` or `404` of
+  a block's source, and of a `kn.record-list` with `limit` (`record_list::limit_of`), is `status: hidden`:
+  draw nothing, no error; `project::only_hidden_children` drops a `kn.section` whose children are all
+  hidden. A `kn.record-list` with `limit` has no search, filters, create, favorite, pager, selection, sort or
+  row actions, reads `page[size]=limit` and carries `viewAll` (`routes.list`). Tests:
+  `inbox::tests`, `record_links::tests` (on `models/home_harness.rs`), `record_list::tests::limit_tests`,
+  fixtures `render/models/kn.{inbox,inbox.quiet,recent-items,favorites,record-list.limit}.json`.
 - **Device effects** (kn-dev spec p2/45 R2): a block asks a device port through
   `Controller::block_device` (`io::PendingKind::Device`), offered only when `Env::capable`
   finds the port in the context's `capabilities`; the answer is `{value}`, back to the block's

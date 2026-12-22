@@ -221,6 +221,8 @@ async fn each_region_serves_its_own_row(pool: PgPoolOptions, connect: PgConnectO
     assert_eq!(
         keys,
         [
+            // Kn-dev spec p8/27 R17: the profile dialog is the first item.
+            "profile",
             "switch",
             "password",
             "tokens",

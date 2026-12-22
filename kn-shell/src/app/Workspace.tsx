@@ -24,7 +24,7 @@ import { createTokenChanges } from '../auth/tokenChanges.ts';
 import { type SignedInSessionDeps, useSignedInSession } from '../auth/useSignedInSession.ts';
 import { BUNDLE_MAP, SHARED_MODULES } from '../boot/bundleMap.ts';
 import { createBundleLoader } from '../boot/bundles.ts';
-import { reloadManifest } from '../boot/loads.ts';
+import { readMe, reloadManifest } from '../boot/loads.ts';
 import type { BootState } from '../boot/machine.ts';
 import { forgetSafeMode, withSafeModeParam } from '../boot/safeMode.ts';
 import { workspaceRoot } from '../boot/tenant.ts';
@@ -203,8 +203,12 @@ export function Workspace({
         switchAssignment(config, slug, assignmentId, { ...sessionDeps, tokenChanges: tokenFeed }),
       startImpersonation: (request, targetName) => startImpersonation(issuer, request, targetName),
       endImpersonation: () => endImpersonation(issuer),
+      refreshMe: async () => {
+        const me = await client.get<unknown>('/api/me', { query: { include: 'permissions' } });
+        setLoads((current) => ({ ...current, ...readMe(me.data) }));
+      },
     }),
-    [config, workspace, loads, slug, deps, catalog, sessionDeps, tokenFeed, issuer],
+    [config, workspace, loads, slug, deps, catalog, sessionDeps, tokenFeed, issuer, client],
   );
 
   // One loader per workspace: its manifests and modules are kept for the page's life (spec p2/09a).

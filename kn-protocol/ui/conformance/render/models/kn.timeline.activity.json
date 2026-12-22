@@ -1770,12 +1770,31 @@
       "expect": {
         "effects": [
           {
+            "headers": {},
+            "id": "e15",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/setting-values",
+            "query": [
+              [
+                "filter[key]",
+                "ui.recent"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e16",
+            "kind": "timer"
+          },
+          {
             "id": "e13",
             "kind": "cancel"
           },
           {
             "headers": {},
-            "id": "e15",
+            "id": "e17",
             "kind": "http",
             "method": "GET",
             "path": "/api/users",
@@ -1793,7 +1812,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e16",
+            "id": "e18",
             "kind": "timer"
           }
         ],
@@ -2149,39 +2168,37 @@
     },
     {
       "expect": {
-        "effects": [],
-        "patches": [
+        "effects": [
           {
-            "generation": "2",
-            "ops": [
-              {
-                "id": "activity-timeline",
-                "op": "replace",
-                "path": "/model/entries/0/actor",
-                "value": "Ada One"
-              },
-              {
-                "id": "activity-timeline",
-                "op": "replace",
-                "path": "/model/entries/1/actor",
-                "value": "two@example.com"
-              },
-              {
-                "id": "activity-timeline",
-                "op": "replace",
-                "path": "/model/entries/1/note/task/assignee",
-                "value": "Ada One"
-              },
-              {
-                "id": "activity-timeline",
-                "op": "replace",
-                "path": "/model/entries/2/actor",
-                "value": "two@example.com"
+            "body": {
+              "data": {
+                "attributes": {
+                  "key": "ui.recent",
+                  "value": [
+                    {
+                      "collection": "items",
+                      "id": "r1"
+                    }
+                  ]
+                },
+                "type": "setting-values"
               }
-            ],
-            "session": "s1"
+            },
+            "headers": {},
+            "id": "e19",
+            "kind": "http",
+            "method": "POST",
+            "path": "/api/me/setting-values",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e20",
+            "kind": "timer"
           }
-        ]
+        ],
+        "patches": []
       },
       "input": {
         "id": "e15",
@@ -2370,7 +2387,7 @@
               "Accept": "application/vnd.api+json",
               "Content-Type": "application/vnd.api+json"
             },
-            "id": "e17",
+            "id": "e21",
             "kind": "http",
             "method": "PATCH",
             "path": "/api/record-entries/t1",
@@ -2379,7 +2396,7 @@
           },
           {
             "afterMs": 30000,
-            "id": "e18",
+            "id": "e22",
             "kind": "timer"
           }
         ],

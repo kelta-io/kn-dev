@@ -41,11 +41,12 @@ export function maxMenuCounts(settings: Readonly<Record<string, unknown>>): numb
 
 export interface MenuCountFilter {
   readonly field: string;
-  readonly op: 'eq';
+  /** `eq`, or `isnull` whose `value` is a boolean (spec p8/27 R14). */
+  readonly op: 'eq' | 'isnull';
   readonly value: string | number | boolean | UserToken;
 }
 
-/** A link's `count` (`ui-menu-items.v1`): one collection, one to three `eq` filters. */
+/** A link's `count` (`ui-menu-items.v1`): one collection, one to three `eq` or `isnull` filters. */
 export interface MenuItemCount {
   readonly collection: string;
   readonly filters: readonly MenuCountFilter[];
@@ -55,10 +56,16 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function countFilter(value: unknown): MenuCountFilter | null {
-  if (!isObject(value) || typeof value.field !== 'string' || value.field === '' || value.op !== 'eq') {
+  if (!isObject(value) || typeof value.field !== 'string' || value.field === '') {
     return null;
   }
   const operand = value.value;
+  if (value.op === 'isnull') {
+    return typeof operand === 'boolean' ? { field: value.field, op: 'isnull', value: operand } : null;
+  }
+  if (value.op !== 'eq') {
+    return null;
+  }
   if (typeof operand === 'string' || typeof operand === 'number' || typeof operand === 'boolean') {
     return { field: value.field, op: 'eq', value: operand };
   }
@@ -95,7 +102,7 @@ export function countQuery(count: MenuItemCount, userId: string | null): QueryPa
     if (value === undefined) {
       return null;
     }
-    pairs.push([`filter[${filter.field}][eq]`, String(value)]);
+    pairs.push([`filter[${filter.field}][${filter.op}]`, String(value)]);
   }
   return pairs;
 }

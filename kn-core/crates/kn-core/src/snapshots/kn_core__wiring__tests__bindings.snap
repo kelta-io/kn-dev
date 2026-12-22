@@ -286,6 +286,7 @@ notification-categories validator reference-guard
 notification-categories delete-guard reference-guard
 notification-channels validator reference-guard
 notification-channels delete-guard reference-guard
+notifications access inbox-writes
 oidc-providers normalize oidc-provider-rules
 oidc-providers defaults node-bound-name
 oidc-providers validator oidc-provider-rules

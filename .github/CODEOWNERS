@@ -125,6 +125,8 @@
 /kn-core/crates/core-metadata/src/tree_scope.rs @cklinker
 # spec p9/03: where a record is placed and moved, its references' reach and its children's moves (R24–R29)
 /kn-core/crates/core-metadata/src/placement.rs @cklinker
+# spec p8/27: the inbox's write limits: no create, only readAt and archivedAt change, no future readAt (R28)
+/kn-core/crates/core-metadata/src/inbox.rs @cklinker
 # spec p9/03: the catalog exception lists: each entry waives the reach policy for a table
 /kn-core/crates/kn-core/src/schema.rs @cklinker
 # spec p9/03: the catalog exception lists: each entry waives the reach policy for a table

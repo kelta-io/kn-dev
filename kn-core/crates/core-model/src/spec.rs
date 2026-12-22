@@ -1080,6 +1080,12 @@ pub struct CollectionSpec {
     /// (spec p2/08).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal_field: Option<String>,
+    /// With `personalField` (kn-dev spec p8/27 R27): `self` makes the generic reads serve exactly
+    /// the rows whose personal field is the caller, to every caller (no `VIEW_ALL_DATA` reach),
+    /// and a write reaches no other row. Absent: the generic routes serve shared rows only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = "^self$"))]
+    pub personal_read: Option<String>,
     /// A `LOOKUP` to `org-nodes`: an item with a value there is one org node's data, never in a
     /// config tree, an export, a plan or the config graph (kn-dev spec p9/08 C14).
     #[serde(default, skip_serializing_if = "Option::is_none")]

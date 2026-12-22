@@ -206,6 +206,104 @@ async fn collapse_replaces_the_unread_row_only(pool: PgPoolOptions, connect: PgC
     stack.db.close().await;
 }
 
+/// Kn-dev spec p8/27 R13: an insert, a collapse and each row `inbox-reads` changes emit one
+/// `record.changed` event each, in the writing transaction, naming the recipient.
+#[sqlx::test(migrations = false)]
+async fn each_inbox_write_emits_one_record_event(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = setup(pool, connect).await;
+    let who = user(&stack, &stack.a).await;
+    let context = kn_nats::EventContext::default();
+    let params = json!({});
+    let write = |id: Uuid, title: &'static str| {
+        let params = params.clone();
+        let (db, scope, outbox) = (stack.db.clone(), stack.a.clone(), stack.outbox.clone());
+        let context = context.clone();
+        async move {
+            let mut t = db
+                .begin_tenant(&scope, kn_db::NodeBinding::root("test"))
+                .await
+                .unwrap();
+            let got = store::inbox_write(
+                &mut t,
+                &store::Inbox {
+                    id,
+                    recipient: who,
+                    title,
+                    body: "b",
+                    route: None,
+                    params: &params,
+                    category: "account",
+                    template_key: "a.b",
+                    collapse_key: Some("k"),
+                    delivery: Uuid::now_v7(),
+                    sent_by: None,
+                },
+            )
+            .await
+            .unwrap();
+            let change = if got == id {
+                events::Change::Created
+            } else {
+                events::Change::Collapsed
+            };
+            let receipt = events::emit(&mut t, &outbox, &context, got, change)
+                .await
+                .unwrap();
+            outbox.commit(t, vec![receipt]).await.unwrap();
+            got
+        }
+    };
+    let first = write(Uuid::now_v7(), "one").await;
+    let second = write(Uuid::now_v7(), "two").await;
+    assert_eq!(first, second);
+    let mut t = tx(&stack, &stack.a).await;
+    let receipt = {
+        sqlx::query("UPDATE public.notification SET read_at=now() WHERE id=$1")
+            .bind(first)
+            .execute(t.conn())
+            .await
+            .unwrap();
+        events::emit(&mut t, &stack.outbox, &context, first, events::Change::Read)
+            .await
+            .unwrap()
+    };
+    stack.outbox.commit(t, vec![receipt]).await.unwrap();
+    let mut admin = stack.tdb.admin().await;
+    let events: Vec<(Vec<u8>,)> = sqlx::query_as("SELECT payload FROM notify.outbox ORDER BY seq")
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(events.len(), 3, "an insert, a collapse and a read");
+    let kinds: Vec<(String, String, String)> = events
+        .iter()
+        .map(|(body,)| {
+            let event: Value = serde_json::from_slice(body).unwrap();
+            (
+                event["eventType"].as_str().unwrap().to_owned(),
+                event["payload"]["collectionName"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+                event["payload"]["data"]["recipient"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+            )
+        })
+        .collect();
+    let who = who.to_string();
+    assert_eq!(
+        kinds[0],
+        ("record.created".into(), "notifications".into(), who.clone())
+    );
+    assert_eq!(kinds[1].0, "record.updated");
+    assert_eq!(
+        kinds[2],
+        ("record.updated".into(), "notifications".into(), who)
+    );
+    stack.db.close().await;
+}
+
 /// R28 `idempotency`: a key answers its first answer within the window; an expired one is gone.
 #[sqlx::test(migrations = false)]
 async fn a_key_replays_its_first_answer(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -500,15 +598,30 @@ async fn retention_is_dry_until_armed(pool: PgPoolOptions, connect: PgConnectOpt
 #[test]
 fn the_record_route_takes_the_record() {
     let id = uuid::Uuid::now_v7();
+    let none = std::collections::BTreeMap::new();
+    let sent: std::collections::BTreeMap<String, String> =
+        [("tab".to_owned(), "notes".to_owned())].into();
+    // R29: the sender's params ride along; the record's own win.
     assert_eq!(
-        route_params("core.app.record", Some(("orders", id))),
+        route_params("core.app.record", Some(("orders", id)), &sent),
+        serde_json::json!({"collection": "orders", "id": id, "tab": "notes"})
+    );
+    assert_eq!(
+        route_params("core.app.inbox", None, &sent),
+        serde_json::json!({"tab": "notes"})
+    );
+    assert_eq!(
+        route_params("core.app.record", Some(("orders", id)), &none),
         serde_json::json!({"collection": "orders", "id": id})
     );
     assert_eq!(
-        route_params("core.inbox", Some(("orders", id))),
+        route_params("core.inbox", Some(("orders", id)), &none),
         serde_json::json!({})
     );
-    assert_eq!(route_params("core.app.record", None), serde_json::json!({}));
+    assert_eq!(
+        route_params("core.app.record", None, &none),
+        serde_json::json!({})
+    );
 }
 
 /// Kn-dev spec p8/25 R19: a flow passes what its run state holds, wire ids.

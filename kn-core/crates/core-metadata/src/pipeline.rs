@@ -2338,7 +2338,7 @@ impl Pipeline {
             .await?
             .ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
-        personal::check_reach(collection, &before, self.personal_owner)?;
+        personal::check_reach(collection, &before, self.personal_owner, request.actor)?;
         let checked = precondition(&before);
         // Kn-dev spec p10/08 R31, R32, R37: a held record, an erased one.
         if !matches!(checked, Err(WriteError::NotFound)) {
@@ -2633,7 +2633,7 @@ impl Pipeline {
                 return Err(WriteError::number_retained(field.name()));
             }
         }
-        personal::check_reach(collection, &before, self.personal_owner)?;
+        personal::check_reach(collection, &before, self.personal_owner, request.actor)?;
         // Kn-dev spec p9/12 R25: a record at a frozen node is not deleted (but by the purge).
         crate::placement::stored_frozen(tx, collection, &before, true).await?;
         let checked = precondition(&before);

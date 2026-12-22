@@ -71,6 +71,7 @@ collections on write displayFieldId: fields.collectionId
 collections on write displayFieldId: fields.encrypted
 collections on write displayFieldId: fields.fieldType
 collections on write icon: collections.icon
+collections on write inNewMenu: collections.systemCollection
 collections on write keyFields: collections.name
 collections on write keyFields: collections.systemCollection
 collections on write keyFields: fields.active
@@ -1663,6 +1664,17 @@ notification-categories on Delete: message-templates.category
 notification-categories on Delete: message-templates.key
 notification-categories on Delete: message-templates.locale
 notification-categories on Delete: notification-categories.key
+notifications on AnyUpdate: notifications.archivedAt
+notifications on AnyUpdate: notifications.body
+notifications on AnyUpdate: notifications.category
+notifications on AnyUpdate: notifications.collapseKey
+notifications on AnyUpdate: notifications.deliveryId
+notifications on AnyUpdate: notifications.params
+notifications on AnyUpdate: notifications.readAt
+notifications on AnyUpdate: notifications.recipient
+notifications on AnyUpdate: notifications.route
+notifications on AnyUpdate: notifications.templateKey
+notifications on AnyUpdate: notifications.title
 bulk-jobs on AnyUpdate: bulk-jobs.status
 bulk-jobs on Delete: bulk-jobs.status
 document-templates on write body: document-assets.key

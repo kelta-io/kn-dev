@@ -322,8 +322,26 @@
         "error",
         "misconfigured",
         "noUser",
-        "ready"
-      ]
+        "ready",
+        "hidden"
+      ],
+      "description": "`hidden` (kn-dev spec p8/27 R3): a list with `limit` whose definition or rows answered `403` or `404`: draw nothing, no error."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "Kn-dev spec p8/27 R3: present when the `limit` prop is set. The model then has no `create`, `search` (null), `filters` (empty), `favorite`, `pagination`, `selection` or row actions, and `viewAll`."
+    },
+    "viewAll": {
+      "type": "object",
+      "required": ["label", "link"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string" },
+        "link": { "oneOf": [{ "$ref": "#/$defs/link" }, { "type": "null" }] }
+      },
+      "description": "Kn-dev spec p8/27 R3: with `limit`, the \"View all\" link to `routes.list` with the `collection` (null when the manifest does not list it: draw no link)."
     },
     "title": {
       "type": "string"

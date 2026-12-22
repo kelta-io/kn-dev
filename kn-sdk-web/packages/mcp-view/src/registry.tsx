@@ -52,6 +52,7 @@ import { RecordHeaderNode } from '../../blocks/src/RecordHeader.tsx';
 import { RecordInputNode } from '../../blocks/src/RecordInput.tsx';
 import { RecordSectionNode } from '../../blocks/src/RecordSection.tsx';
 import { RelatedListNode } from '../../blocks/src/RelatedList.tsx';
+import { FavoritesNode, RecentItemsNode } from '../../blocks/src/record-links/RecordLinks.tsx';
 import { SliderInputNode } from '../../blocks/src/slider/SliderInput.tsx';
 import { SplitViewNode } from '../../blocks/src/split-view/SplitView.tsx';
 import { StatNode } from '../../blocks/src/stat/Stat.tsx';
@@ -218,6 +219,9 @@ export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
   'kn.card': CardNode as never,
   'kn.alert': AlertNode as never,
   'kn.timeline': TimelineNode as never,
+  // Kn-dev spec p8/27 R5: reads of the caller's own setting and menu; a click only navigates.
+  'kn.recent-items': RecentItemsNode as never,
+  'kn.favorites': FavoritesNode as never,
   'kn.progress': ProgressNode as never,
 };
 

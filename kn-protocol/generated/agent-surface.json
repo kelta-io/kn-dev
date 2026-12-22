@@ -1384,6 +1384,16 @@
     {
       "area": "core/me",
       "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/me",
+      "operationId": "updateMe",
+      "expose": "never",
+      "reason": "caller-credential",
+      "detail": "Kn-dev spec p8/27 R24: a person edits their own profile in a signed-in session; a token or an agent never does."
+    },
+    {
+      "area": "core/me",
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/me/org-assignments",
       "operationId": "listMyOrgAssignments",

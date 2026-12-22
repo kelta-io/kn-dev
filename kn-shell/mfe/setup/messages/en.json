@@ -1268,6 +1268,7 @@
   "core.wizard.failed": "The collection was not created",
   "core.wizard.fieldErrors": "Some fields need changes: see the Fields step.",
   "core.wizard.fields": "Fields",
+  "core.wizard.inNewMenu": "Show in the New menu",
   "core.wizard.name": "API name",
   "core.wizard.nameHint": "Lower-case letters, digits, _ and -, starting with a letter. It cannot change later.",
   "core.wizard.next": "Next",

@@ -988,6 +988,8 @@ fn build(
         "idPrefix": collection.get("idPrefix").cloned().unwrap_or(Value::Null),
         // Kn-dev spec p10/15 R28: a flag, `false` when unset.
         "deprecated": collection.get("deprecated").and_then(Value::as_bool).unwrap_or(false),
+        // Kn-dev spec p8/27 R10: a flag, `false` when unset (a system collection's always).
+        "inNewMenu": collection.get("inNewMenu").and_then(Value::as_bool).unwrap_or(false),
         "displayField": display_field,
         "trackHistory": collection.get("trackHistory").and_then(Value::as_bool).unwrap_or(false),
         "kind": kind,

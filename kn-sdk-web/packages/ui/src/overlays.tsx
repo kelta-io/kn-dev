@@ -67,7 +67,12 @@ export function Menu({ trigger, items, children, align = 'end', testId }: MenuPr
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content data-testid={testId} align={align} sideOffset={4} className={cn(floating, 'min-w-44')}>
+        <DropdownMenu.Content
+          data-testid={testId}
+          align={align}
+          sideOffset={4}
+          className={cn(floating, 'max-h-[70vh] min-w-44 overflow-y-auto')}
+        >
           {items.map((item) => (
             <DropdownMenu.Item
               key={item.key}

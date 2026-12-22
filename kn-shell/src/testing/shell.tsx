@@ -519,6 +519,7 @@ export function testShell(options: ShellOptions = {}) {
     switchAssignment,
     startImpersonation,
     endImpersonation,
+    refreshMe: vi.fn(async () => undefined),
   };
   const queryClient = createQueryClient();
   return {

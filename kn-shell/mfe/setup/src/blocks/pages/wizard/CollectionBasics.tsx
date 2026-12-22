@@ -18,7 +18,9 @@ export function CollectionBasics({ nodeId }: ViewComponentProps): ReactNode {
     return null;
   }
   const { basics, errors, touched } = draft;
-  const basicsError = (key: 'displayName' | 'name' | 'description' | 'active' | 'composer'): string | undefined => {
+  const basicsError = (
+    key: 'displayName' | 'name' | 'description' | 'active' | 'composer' | 'inNewMenu',
+  ): string | undefined => {
     const own = key === 'displayName' || key === 'name' ? problems[key] : undefined;
     return errors.basics[key] ?? (touched && own !== undefined ? t(own) : undefined);
   };
@@ -99,6 +101,15 @@ export function CollectionBasics({ nodeId }: ViewComponentProps): ReactNode {
             onCheckedChange={(checked) => edit({ active: checked === true }, 'active')}
           />
           <Label htmlFor="wizard-active">{t('core.wizard.active')}</Label>
+        </div>
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="wizard-in-new-menu"
+            testId="wizard-in-new-menu-checkbox"
+            checked={basics.inNewMenu ?? true}
+            onCheckedChange={(checked) => edit({ inNewMenu: checked === true }, 'inNewMenu')}
+          />
+          <Label htmlFor="wizard-in-new-menu">{t('core.wizard.inNewMenu')}</Label>
         </div>
         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
           <legend className="font-medium text-sm">{t('core.wizard.composer')}</legend>

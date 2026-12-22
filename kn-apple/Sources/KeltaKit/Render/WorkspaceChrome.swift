@@ -191,7 +191,10 @@ public struct WorkspaceChrome<UserMenu: View>: View {
         NavigationStack(path: Binding(get: { paths[id] ?? [] }, set: { paths[id] = $0 })) {
             content()
                 .navigationDestination(for: ChromeRoute.self) { screen($0, runtime) }
-                .toolbar { ToolbarItem(placement: .automatic) { userMenu } }
+                .toolbar {
+                    ToolbarItem(placement: .automatic) { BarButtons(session: session) }
+                    ToolbarItem(placement: .automatic) { userMenu }
+                }
         }
     }
 
@@ -221,7 +224,10 @@ public struct WorkspaceChrome<UserMenu: View>: View {
                 }
                 .navigationDestination(for: ChromeRoute.self) { screen($0, runtime) }
             }
-            .toolbar { ToolbarItem(placement: .automatic) { userMenu } }
+            .toolbar {
+                    ToolbarItem(placement: .automatic) { BarButtons(session: session) }
+                    ToolbarItem(placement: .automatic) { userMenu }
+                }
         }
     }
 
@@ -289,6 +295,27 @@ struct MenuList: View {
 }
 
 /// A menu's entries as navigation rows: a link opens its route, a group is a section.
+/// The `bar` region's links as toolbar buttons, with no badge (kn-dev spec p8/27 R15): a press opens
+/// the link's route through the session's navigation, as the user menu's links do.
+struct BarButtons: View {
+    let session: WorkspaceSession
+
+    var body: some View {
+        ForEach(session.manifest?.barLinks ?? []) { entry in
+            if case let .link(key, label, icon, route, params) = entry {
+                Button {
+                    session.navigation = (RouteRef(route: route, params: params), false)
+                } label: {
+                    Label { Text(label) } icon: { IconView(name: icon ?? "circle") }
+                        .labelStyle(.iconOnly)
+                }
+                .accessibilityLabel(Text(label))
+                .accessibilityIdentifier("bar-item-\(key)")
+            }
+        }
+    }
+}
+
 struct MenuRows: View {
     let entries: [MenuEntry]
 

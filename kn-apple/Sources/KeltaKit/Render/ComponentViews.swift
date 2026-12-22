@@ -127,6 +127,14 @@ enum ComponentViews {
         "kn.card": entry { node, session in CardNode(node: node, session: session) },
         "kn.stage-path": entry { node, session in StagePathNode(node: node, session: session) },
         "kn.timeline": entry { node, session in TimelineNode(node: node, session: session) },
+        // Kn-dev spec p8/27: Home's sections (HomeViews).
+        "kn.inbox": entry { node, session in InboxNode(node: node, session: session) },
+        "kn.recent-items": entry { node, session in
+            LinkListNode(node: node, session: session, testId: "recent-items-block", emptyId: "recent-empty", fallbackIcon: "file")
+        },
+        "kn.favorites": entry { node, session in
+            LinkListNode(node: node, session: session, testId: "favorites-block", emptyId: "favorites-empty", fallbackIcon: "star")
+        },
         "kn.record-composer": entry { node, session in RecordComposerNode(node: node, session: session) },
         "kn.record-detail": entry { node, session in RecordDetailNode(node: node, session: session) },
         "kn.record-header": entry { node, session in RecordHeaderNode(node: node, session: session) },

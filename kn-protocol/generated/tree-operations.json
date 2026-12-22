@@ -2297,6 +2297,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/me",
+      "method": "PATCH",
+      "operationId": "updateMe",
+      "file": "openapi/core/me.yaml",
+      "tree": {
+        "scope": "self"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/me/list-views",
       "method": "GET",
       "operationId": "listOwnListViews",

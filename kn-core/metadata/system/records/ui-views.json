@@ -9037,6 +9037,211 @@
         ]
       },
       "systemView": true
+    },
+    {
+      "name": "core.home",
+      "displayName": "Home",
+      "description": "The default home page: what waits on the caller, their notifications, recently opened records and favorites (kn-dev spec p8/27 R2).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.page-header",
+            "componentVersion": "1.2.0",
+            "props": {
+              "title": {
+                "$message": "core.home.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "waiting",
+            "type": "kn.section",
+            "componentVersion": "1.2.0",
+            "props": {
+              "title": {
+                "$message": "core.home.waiting"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "waiting-list",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.13.0",
+                  "props": {
+                    "collection": "approval-assignments",
+                    "fixedFilters": [
+                      {
+                        "field": "approver",
+                        "op": "eq",
+                        "value": {
+                          "$user": "id"
+                        }
+                      },
+                      {
+                        "field": "status",
+                        "op": "eq",
+                        "value": "PENDING"
+                      }
+                    ],
+                    "columns": [
+                      "collection",
+                      "step",
+                      "submittedBy",
+                      "createdAt"
+                    ],
+                    "defaultSort": "createdAt",
+                    "rowActions": [],
+                    "routes": {
+                      "list": "core.app.approvals",
+                      "detail": "core.app.record"
+                    },
+                    "rowParams": {
+                      "collection": "collection",
+                      "id": "record"
+                    },
+                    "limit": 5
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "notifications",
+            "type": "kn.section",
+            "componentVersion": "1.2.0",
+            "props": {
+              "title": {
+                "$message": "core.home.notifications"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "inbox",
+                  "type": "kn.inbox",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "limit": 5,
+                    "unreadOnly": true
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "recent",
+            "type": "kn.section",
+            "componentVersion": "1.2.0",
+            "props": {
+              "title": {
+                "$message": "core.home.recent"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "recent-items",
+                  "type": "kn.recent-items",
+                  "componentVersion": "1.1.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "favorites-section",
+            "type": "kn.section",
+            "componentVersion": "1.2.0",
+            "props": {
+              "title": {
+                "$message": "core.home.favorites"
+              }
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "favorites",
+                  "type": "kn.favorites",
+                  "componentVersion": "1.1.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
+      "name": "core.inbox",
+      "displayName": "Inbox",
+      "description": "The signed-in user's notifications (kn-dev spec p8/27 R16).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.page-header",
+            "componentVersion": "1.2.0",
+            "props": {
+              "title": {
+                "$message": "core.inbox.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "inbox",
+            "type": "kn.inbox",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
     }
   ]
 }

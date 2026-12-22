@@ -8,9 +8,9 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    activity, defined_values, favorites, image, layout, map, menu_tree, module_route_button,
-    org_node_usage, record_composer, record_detail, record_form, record_input, record_list,
-    record_page, row_actions, signature, split_view, stage_path, timeline, tree_block,
+    activity, defined_values, favorites, image, inbox, layout, map, menu_tree, module_route_button,
+    org_node_usage, record_composer, record_detail, record_form, record_input, record_links,
+    record_list, record_page, row_actions, signature, split_view, stage_path, timeline, tree_block,
     upload_button, value_input, wizard,
 };
 
@@ -55,6 +55,10 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | record_composer::KEY
             // Kn-dev spec p9/13 R10: a node's usage and health.
             | org_node_usage::KEY
+            // Kn-dev spec p8/27: the home page's recents, favorites and inbox.
+            | record_links::RECENT
+            | record_links::FAVORITES
+            | inbox::KEY
     ) || value_input::KEYS.contains(&key)
 }
 
@@ -96,6 +100,8 @@ pub(crate) fn block_model(
         "kn.timeline" => timeline::model(controller, node, props, env),
         record_composer::KEY => record_composer::model(controller, node, props, env),
         org_node_usage::KEY => org_node_usage::model(controller, node, props, env),
+        key if record_links::is_key(key) => record_links::model(controller, node, key, env),
+        inbox::KEY => inbox::model(controller, node, props, env),
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => layout::model(controller, node, key, props, env).unwrap_or(Value::Null),
     }
@@ -118,6 +124,9 @@ pub(crate) fn restarts(key: &str) -> bool {
             | image::KEY
             | "kn.stage-path"
             | org_node_usage::KEY
+            | record_links::RECENT
+            | record_links::FAVORITES
+            | inbox::KEY
     )
 }
 
@@ -167,6 +176,8 @@ pub(crate) fn start(
         org_node_usage::KEY => org_node_usage::start(controller, io, env, node, props),
         "kn.timeline" => activity::start(controller, io, env, node),
         record_composer::KEY => record_composer::start(controller, io, env, node, props),
+        key if record_links::is_key(key) => record_links::start(controller, io, env, node, key),
+        inbox::KEY => inbox::start(controller, io, env, node, props),
         _ => {}
     }
 }
@@ -210,6 +221,10 @@ pub(crate) fn answered(
         record_composer::KEY => {
             record_composer::answered(controller, io, env, node, step, reply);
         }
+        key if record_links::is_key(key) => {
+            record_links::answered(controller, io, env, node, key, step, reply);
+        }
+        inbox::KEY => inbox::answered(controller, io, env, node, step, reply),
         _ => layout::answered(controller, io, env, node, key, step, reply),
     }
 }
@@ -235,6 +250,7 @@ pub(crate) fn resume(
         "kn.tree" => tree_block::resume(controller, io, env, node),
         "kn.timeline" => activity::advance(controller, io, env, node),
         record_composer::KEY => record_composer::resume(controller, io, env, node, &props),
+        key if record_links::is_key(key) => record_links::resume(controller, io, env, node),
         _ => {}
     }
 }
@@ -255,6 +271,8 @@ pub(crate) fn changed(
         "kn.record-detail" => record_detail::changed(controller, io, env, node, record),
         "kn.related-list" => record_page::related_resume(controller, io, env, node),
         "kn.timeline" => activity::changed(controller, io, node, record),
+        key if record_links::is_key(key) => record_links::changed(controller, io, node, collection),
+        inbox::KEY => inbox::changed(controller, io, env, node, collection),
         _ => {}
     }
 }
@@ -412,6 +430,10 @@ pub(crate) fn event(
         org_node_usage::KEY => {
             org_node_usage::event(controller, io, env, node, props, name, payload)
         }
+        key if record_links::is_key(key) => {
+            record_links::event(controller, io, env, node, key, name, payload)
+        }
+        inbox::KEY => inbox::event(controller, io, env, node, props, name, payload),
         _ => layout::event(controller, io, env, node, key, props, name, payload),
     }
 }

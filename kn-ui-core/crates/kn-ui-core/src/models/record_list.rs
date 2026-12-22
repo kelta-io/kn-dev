@@ -295,7 +295,23 @@ pub(crate) fn resume(
 /// `views: true`: saved views and list modes (spec p2/28), `record_list_views`; never in a
 /// read-only session (kn-dev spec p8/17 R17, `read_only::list_views`).
 pub(crate) fn views_on(env: &Env<'_>, props: &Map<String, Value>) -> bool {
-    crate::read_only::list_views(env, props.get("views") == Some(&Value::Bool(true)))
+    limit_of(props).is_none()
+        && crate::read_only::list_views(env, props.get("views") == Some(&Value::Bool(true)))
+}
+
+/// Kn-dev spec p8/27 R3: the `limit` prop (1–20) of a home-page list: the first `limit` rows, no
+/// toolbar, filters, pager or favorite toggle, a "View all" link, and a `403` or `404` draws
+/// nothing. Anything else is no limit.
+pub(crate) fn limit_of(props: &Map<String, Value>) -> Option<u64> {
+    props
+        .get("limit")
+        .and_then(Value::as_u64)
+        .filter(|limit| (1..=20).contains(limit))
+}
+
+/// Whether a limited list's failed read is one it hides: `403` or `404`.
+fn quiet_status(status: &Value) -> bool {
+    matches!(status.as_u64(), Some(403 | 404))
 }
 
 /// Whether the list draws its table now (a selection exists only there): always without views,
@@ -520,6 +536,9 @@ fn read(
         .and_then(Value::as_u64)
         .unwrap_or(1);
     query.push(("page[number]".to_owned(), page.to_string()));
+    if let Some(limit) = limit_of(props) {
+        query.push(("page[size]".to_owned(), limit.to_string()));
+    }
     let include: BTreeSet<&str> = related
         .values()
         .map(|(relationship, _, _)| relationship.as_str())
@@ -1049,13 +1068,15 @@ pub(crate) fn model(
             return model;
         }
         "error" => {
-            model["error"] = object([(
-                "status",
-                controller
-                    .local(node, "schemaError")
-                    .cloned()
-                    .unwrap_or(Value::Null),
-            )]);
+            let schema_status = controller
+                .local(node, "schemaError")
+                .cloned()
+                .unwrap_or(Value::Null);
+            if limit_of(props).is_some() && quiet_status(&schema_status) {
+                model["status"] = Value::from("hidden");
+                return model;
+            }
+            model["error"] = object([("status", schema_status)]);
             return model;
         }
         _ => {}
@@ -1063,13 +1084,23 @@ pub(crate) fn model(
     let Some(schema) = schema else {
         return model;
     };
-    model["favorite"] = favorite_of(env, props, collection);
+    let limit = limit_of(props);
+    if limit.is_none() {
+        model["favorite"] = favorite_of(env, props, collection);
+    }
     crate::read_only::record_list(env, &mut model);
     if views_on(env, props) {
         return record_list_views::model(controller, node, props, env, schema, model);
     }
     let types = controller.known_field_types();
-    let permitted = allowed(env, props, schema, collection);
+    let mut permitted = allowed(env, props, schema, collection);
+    if limit.is_some() {
+        permitted = Allowed {
+            create: false,
+            edit: false,
+            delete: false,
+        };
+    }
     model["create"] = if permitted.create {
         let target = link(
             env,
@@ -1166,6 +1197,33 @@ pub(crate) fn model(
         .local(node, "listStatus")
         .and_then(Value::as_str)
         .unwrap_or("loading");
+    if let Some(limit) = limit {
+        // Kn-dev spec p8/27 R3: no toolbar, filters or favorite; "View all" instead.
+        model["search"] = Value::Null;
+        model["filters"] = Value::Array(Vec::new());
+        model["limit"] = Value::from(limit);
+        model["viewAll"] = object([
+            ("label", text("blocks.list.viewAll")),
+            (
+                "link",
+                link(
+                    env,
+                    route_name(props, "list"),
+                    Map::from_iter([("collection".to_owned(), Value::from(collection))]),
+                ),
+            ),
+        ]);
+        if list_status == "error"
+            && quiet_status(
+                &controller
+                    .local(node, "listError")
+                    .map_or(Value::Null, |e| e["status"].clone()),
+            )
+        {
+            model["status"] = Value::from("hidden");
+            return model;
+        }
+    }
     model["list"] = object([
         ("status", Value::from(list_status)),
         (
@@ -1265,7 +1323,10 @@ pub(crate) fn model(
                             headings.get(name).map(String::as_str),
                         )),
                     ),
-                    ("sortable", Value::Bool(is_sortable(Some(field)))),
+                    (
+                        "sortable",
+                        Value::Bool(limit.is_none() && is_sortable(Some(field))),
+                    ),
                     ("sort", direction),
                 ])
             })
@@ -1300,6 +1361,9 @@ pub(crate) fn model(
     );
     if permitted.edit || permitted.delete {
         model["actionsLabel"] = text("blocks.list.actions");
+    }
+    if limit.is_some() {
+        return model;
     }
     if let Some(pagination) = pagination_model(&document) {
         model["pagination"] = pagination;
@@ -1919,6 +1983,8 @@ pub(crate) fn deleting_model(controller: &Controller, env: &Env<'_>, node: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod limit_tests;
 
     #[test]
     fn row_params_fill_from_attributes_relationships_and_the_id() {

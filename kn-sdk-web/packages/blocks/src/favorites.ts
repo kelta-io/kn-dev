@@ -100,7 +100,7 @@ export async function toggleFavorite(client: ApiClient, row: FavoritesRow | null
   }
 }
 
-export interface Favorites {
+export interface FavoritesState {
   readonly row: FavoritesRow | null;
   readonly ready: boolean;
   readonly pending: boolean;
@@ -108,7 +108,7 @@ export interface Favorites {
 }
 
 /** The caller's favorites; every reader shares one query, so a toggle shows everywhere. */
-export function useFavorites(enabled = true): Favorites {
+export function useFavorites(enabled = true): FavoritesState {
   const client = useApi();
   const queries = useQueryClient();
   const key = favoritesKey(client.slug);

@@ -19,9 +19,7 @@ import { bulkJobCancelDescriptor, bulkJobDownloadDescriptor } from './bulk-jobs.
 import { changePasswordDescriptor } from './change-password.ts';
 import { deviceApprovalDescriptor, deviceSessionsDescriptor } from './device-sessions.ts';
 import { documentsDescriptor } from './documents.ts';
-import { favoritesDescriptor } from './favorites.ts';
 import { fileInputDescriptor } from './file-input.ts';
-import { recentItemsDescriptor } from './recent-items.ts';
 import { searchResultsDescriptor } from './search-results.ts';
 import { viewDescriptor } from './view.ts';
 import { workHereDescriptor } from './work-here.ts';
@@ -42,9 +40,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   bulkJobDownloadDescriptor,
   changePasswordDescriptor,
   documentsDescriptor,
-  favoritesDescriptor,
   fileInputDescriptor,
-  recentItemsDescriptor,
   searchResultsDescriptor,
   viewDescriptor,
   workHereDescriptor,

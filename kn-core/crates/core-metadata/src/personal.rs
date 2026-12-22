@@ -38,7 +38,20 @@ pub(crate) fn refuse_named_owner(collection: &Collection, body: &Record) -> Resu
 
 /// P1, P2: a pipeline reaches the shared rows without an owner, and only that owner's rows with
 /// one. Anything else answers as a missing row, so an id reveals nothing.
-pub(crate) fn check_reach(collection: &Collection, stored: &Record, reader: Option<Uuid>) -> Result<(), WriteError> {
+///
+/// With `personalRead: self` (kn-dev spec p8/27 R27) a signed-in actor also reaches the rows that
+/// name them, and no one reaches another's, whatever they hold.
+pub(crate) fn check_reach(
+    collection: &Collection,
+    stored: &Record,
+    reader: Option<Uuid>,
+    actor: &crate::actor::Actor,
+) -> Result<(), WriteError> {
+    let own = collection.spec.personal_read.as_deref() == Some("self");
+    let reader = match (reader, actor) {
+        (None, crate::actor::Actor::User { user_id, .. }) if own => Some(*user_id),
+        (reader, _) => reader,
+    };
     let reachable = match (owner(collection, stored), reader) {
         (None, None) => true,
         (Some(owner), Some(reader)) => Uuid::parse_str(owner).is_ok_and(|owner| owner == reader),
@@ -55,6 +68,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::actor::Actor;
     use crate::testing::registry_with;
 
     fn core_registry() -> SystemCollectionRegistry {
@@ -77,14 +91,17 @@ mod tests {
         let registry = core_registry();
         let menus = menus(&registry);
         let (mine, theirs) = (Uuid::now_v7(), Uuid::now_v7());
-        assert!(check_reach(menus, &row(None), None).is_ok());
-        assert!(check_reach(menus, &row(Some(mine)), Some(mine)).is_ok());
+        assert!(check_reach(menus, &row(None), None, &Actor::MIGRATE).is_ok());
+        assert!(check_reach(menus, &row(Some(mine)), Some(mine), &Actor::MIGRATE).is_ok());
         for (stored, reader) in [
             (row(Some(mine)), None),
             (row(Some(mine)), Some(theirs)),
             (row(None), Some(mine)),
         ] {
-            assert!(matches!(check_reach(menus, &stored, reader), Err(WriteError::NotFound)));
+            assert!(matches!(
+                check_reach(menus, &stored, reader, &Actor::MIGRATE),
+                Err(WriteError::NotFound)
+            ));
         }
     }
 

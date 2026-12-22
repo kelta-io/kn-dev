@@ -14,9 +14,11 @@ import { parseTarget } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 import { ChromeSlots } from '../slots/slots.tsx';
 import { removeOwnSetting, writeOwnSetting } from '../theme/settings.ts';
+import { BarMenu } from './BarMenu.tsx';
 import { MenuCountsProvider, MenuCountTotal } from './MenuCount.tsx';
 import { MenuItems, useRegionItems } from './MenuItems.tsx';
 import { appChromeArea } from './menus.ts';
+import { NewMenu } from './NewMenu.tsx';
 import { Brand, Main, SkipLinks } from './parts.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
@@ -100,7 +102,9 @@ export function AppChrome(): ReactNode {
           </MenuCountsProvider>
         </nav>
         <CommandPalette items={items} />
+        {area === 'app' ? <NewMenu /> : null}
         <ChromeSlots slot="shell.header" area="app" />
+        <BarMenu area={area} />
         <UserMenu area={area} />
       </header>
       {hierarchy ? (

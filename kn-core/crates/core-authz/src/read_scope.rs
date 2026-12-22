@@ -35,7 +35,7 @@ pub fn read_scope(caller: &RecordCaller, collection: &Collection) -> Option<Read
     if !admits(needed(collection, Operation::Read), |name| principal.has(name)) {
         return None;
     }
-    let mut rows = personal_rows(collection);
+    let mut rows = personal_rows(collection, Some(principal.user_id));
     if collection.spec.read_through.is_some() {
         rows.get_or_insert_with(Vec::new).push(Condition::Nothing);
     }
@@ -44,9 +44,22 @@ pub fn read_scope(caller: &RecordCaller, collection: &Collection) -> Option<Read
 
 /// The `personal-rows` narrowing hook (spec p2/22 P1): the generic routes serve shared rows only,
 /// to every caller. `/api/me/<type>` is the one way to a personal row.
-fn personal_rows(collection: &Collection) -> Option<Vec<Condition>> {
+///
+/// With `personalRead: self` (kn-dev spec p8/27 R27) the generic reads serve exactly the caller's
+/// own rows, to every caller; a caller that is no user (`None`) reads none.
+fn personal_rows(collection: &Collection, user: Option<uuid::Uuid>) -> Option<Vec<Condition>> {
     let field = collection.spec.personal_field.as_deref()?;
     let field = query_field(collection, field)?;
+    if collection.spec.personal_read.as_deref() == Some("self") {
+        return Some(vec![match user {
+            Some(user) => Condition::Compare {
+                field,
+                op: core_query::Operator::Eq,
+                value: core_query::Typed::Uuid(user),
+            },
+            None => Condition::Nothing,
+        }]);
+    }
     Some(vec![Condition::IsNull { field, null: true }])
 }
 
@@ -226,7 +239,15 @@ pub fn cedar_access(
         return Err(ApiError::forbidden(operation.action(), collection.name()));
     }
     let personal = matches!(operation, Operation::Read)
-        .then(|| personal_rows(collection))
+        .then(|| {
+            personal_rows(
+                collection,
+                match subject {
+                    crate::compiler::Subject::User(principal) => Some(principal.user_id),
+                    crate::compiler::Subject::Guest => None,
+                },
+            )
+        })
         .flatten();
     let mut rows = match (personal, removed_rows(collection, &decided.removed_rows)) {
         (Some(mut personal), Some(removed)) => {
@@ -685,6 +706,34 @@ mod tests {
         let open = collection(None);
         assert!(read_scope(&principal(&[]), &open).is_some());
         assert!(read_scope(&RecordCaller::Anonymous, &open).is_none());
+    }
+
+    /// Kn-dev spec p8/27 R27: `personalRead: self` serves the caller's own rows to every caller;
+    /// no user reads none; without it `recipient IS NULL` stays.
+    #[test]
+    fn personal_read_self_is_the_caller_only() {
+        let mut inbox = collection(None);
+        inbox.spec.personal_field = Some("createdBy".into());
+        let shared = personal_rows(&inbox, Some(Uuid::nil())).unwrap();
+        assert!(matches!(shared.as_slice(), [Condition::IsNull { null: true, .. }]));
+        inbox.spec.personal_read = Some("self".into());
+        let user = Uuid::now_v7();
+        match personal_rows(&inbox, Some(user)).unwrap().as_slice() {
+            [
+                Condition::Compare {
+                    op: core_query::Operator::Eq,
+                    value,
+                    ..
+                },
+            ] => {
+                assert_eq!(*value, core_query::Typed::Uuid(user));
+            }
+            other => panic!("not the caller's rows: {other:?}"),
+        }
+        assert_eq!(personal_rows(&inbox, None).unwrap(), vec![Condition::Nothing]);
+        // A caller with VIEW_ALL_DATA gets the same condition.
+        let scope = read_scope(&principal(&["VIEW_ALL_DATA", "MODIFY_ALL_DATA"]), &inbox).unwrap();
+        assert!(!scope.is_all());
     }
 
     fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

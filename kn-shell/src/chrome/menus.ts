@@ -9,6 +9,7 @@ const LAST_RESORT: Readonly<Record<MenuRegion, UiMenuItems>> = {
   app: [{ key: 'home', route: 'core.app.home' }],
   setup: [{ key: 'setup', route: SETUP_HUB }],
   user: [{ key: 'sign-out', action: SIGN_OUT }],
+  bar: [],
 };
 
 /**

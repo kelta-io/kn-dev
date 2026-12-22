@@ -34,6 +34,7 @@ import { useTheme } from '../theme/provider.tsx';
 import { AssignmentDialog } from './AssignmentDialog.tsx';
 import { boundedAssignments, MENU_ITEMS_SETTING, menuItemsLimit, useAssignments, useSwitchTo } from './assignments.ts';
 import { useRegionItems } from './MenuItems.tsx';
+import { ProfileDialog } from './ProfileDialog.tsx';
 import { IMPERSONATE_READ, StartImpersonationDialog } from './StartImpersonationDialog.tsx';
 import { SETUP_HUB, setupEntry } from './setupEntry.ts';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
@@ -76,6 +77,7 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
   const [switching, setSwitching] = useState(false);
   const [allPlaces, setAllPlaces] = useState(false);
   const [impersonating, setImpersonating] = useState(false);
+  const [profile, setProfile] = useState(false);
   const who = shell.email ?? shell.workspace.name;
   const apiTokens = useApiTokensEntry();
 
@@ -131,6 +133,14 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
             onSelect: () => window.setTimeout(() => setImpersonating(true), 0),
           }
         : null,
+    // Kn-dev spec p8/27 R20: the member's own profile; the web draws it, Apple ignores the action.
+    'shell.profile': {
+      key: 'profile',
+      label: t('shell.menu.profile'),
+      icon: 'user-round',
+      // Open after the menu has closed and handed focus back, so the dialog keeps it.
+      onSelect: () => window.setTimeout(() => setProfile(true), 0),
+    },
     'shell.sign-out': { key: 'sign-out', label: t('auth.signOut'), icon: 'log-out', onSelect: shell.signOut },
   };
 
@@ -241,6 +251,7 @@ export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
       </Menu>
       <WorkspaceSwitcher open={switching} onOpenChange={setSwitching} />
       <StartImpersonationDialog open={impersonating} onOpenChange={setImpersonating} />
+      <ProfileDialog open={profile} onOpenChange={setProfile} />
       <AssignmentDialog open={allPlaces} onOpenChange={setAllPlaces} assignments={assignments} />
     </>
   );

@@ -2005,6 +2005,125 @@
       "userEditable": true
     },
     {
+      "key": "ui.recent",
+      "label": "Recently opened records",
+      "description": "The records a user opened last (kn-dev spec p8/27 R6), newest first, no duplicates: {collection, id}. The record pages write it when they read their route's record; the Home block reads it. No titles are stored. It follows the user to every device.",
+      "category": "ui",
+      "schema": {
+        "type": "array",
+        "maxItems": 50,
+        "items": {
+          "type": "object",
+          "required": [
+            "collection",
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
+      "key": "ui.recent.max",
+      "label": "Recent records kept",
+      "description": "How many recently opened records a user's list keeps (kn-dev spec p8/27 R6); the writer cuts the list to it.",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.locales",
+      "label": "Locales a member may choose",
+      "description": "The locales the profile dialog offers and PATCH /api/me accepts (kn-dev spec p8/27 R23), as the locale grammar; a value a user already has stays valid.",
+      "category": "ui",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "maxLength": 35,
+          "pattern": "^[a-z]{2,3}(_[A-Z]{2})?$"
+        }
+      },
+      "default": [
+        "en_US",
+        "en_GB",
+        "es_ES",
+        "fr_FR",
+        "de_DE",
+        "it_IT",
+        "pt_BR",
+        "nl_NL",
+        "ja_JP",
+        "zh_CN"
+      ],
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "users.self-edit.fields",
+      "label": "Profile fields a member may edit",
+      "description": "Which of their own firstName, lastName, locale and timezone a signed-in member may change with PATCH /api/me (kn-dev spec p8/27 R22). A tenant whose identity provider owns names turns them off; an empty list turns editing off.",
+      "category": "users",
+      "schema": {
+        "type": "array",
+        "maxItems": 4,
+        "uniqueItems": true,
+        "items": {
+          "enum": [
+            "firstName",
+            "lastName",
+            "locale",
+            "timezone"
+          ]
+        }
+      },
+      "default": [
+        "firstName",
+        "lastName",
+        "locale",
+        "timezone"
+      ],
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "ui.icons.recent",
       "label": "Recent icons",
       "description": "The icons a user picked last in the icon picker (kn-dev spec p8/14 R13), newest first: up to 12 names of the icon set. The picker keeps it; it follows the user to every device.",
