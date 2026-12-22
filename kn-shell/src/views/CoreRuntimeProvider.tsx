@@ -6,6 +6,7 @@
 import { clientHttp, UploadPickContext, useBlocks } from '@kn/blocks';
 import { CoreRuntimeContext } from '@kn/blocks/view-runtime';
 import blocksCompiled from '@kn/blocks/view-runtime/compiled.json' with { type: 'json' };
+import { type ApiClient, ApiError, type ApiPath } from '@kn/sdk';
 import { primeCollectionSchemas, useApi } from '@kn/sdk/react';
 import { Button, Dialog, type ToastTone, toast } from '@kn/ui';
 import {
@@ -109,6 +110,33 @@ function saveBytes(bytes: ArrayBuffer, type: string, name: string): void {
   } finally {
     link.remove();
     URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * A list's export or a bulk job's results (kn-dev spec p8/26 R26): `GET` the `/api/…` path with the
+ * effect's query and `Accept`, through the client's own token and timeout, and save the body named
+ * by `Content-Disposition`, else `effect.name`. An error answer is the JSON:API errors, as a
+ * request's; the file's bytes never reach the core.
+ */
+async function saveApiFile(client: ApiClient, effect: FilesSaveEffect, signal: AbortSignal): Promise<AnswerResult> {
+  try {
+    const file = await client.download(effect.path as ApiPath, {
+      accept: effect.accept ?? 'application/octet-stream',
+      query: effect.query ?? [],
+      signal,
+    });
+    if (file.blob.size > effect.maxBytes) return { failure: 'network' } as AnswerResult;
+    // `fileName` is already the header's name; separators and control characters never name a file.
+    const name = file.fileName?.replace(/[\\/\p{Cc}]/gu, '').trim();
+    saveBytes(await file.blob.arrayBuffer(), file.blob.type, name === undefined || name === '' ? effect.name : name);
+    return { status: file.status, headers: {} } as AnswerResult;
+  } catch (error) {
+    if (signal.aborted) return { failure: 'cancelled' } as AnswerResult;
+    if (error instanceof ApiError && error.status !== null) {
+      return { status: error.status, headers: {}, body: { errors: error.errors } } as AnswerResult;
+    }
+    return { failure: error instanceof ApiError && error.kind === 'timeout' ? 'timeout' : 'network' } as AnswerResult;
   }
 }
 
@@ -261,6 +289,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
           : chooseFiles(accept, multiple, signal);
       },
       saveFile: async (effect: FilesSaveEffect, signal): Promise<AnswerResult> => {
+        if (effect.path.startsWith('/api/')) return saveApiFile(client, effect, signal);
         const response = await client.moduleRoute({
           method: 'GET',
           path: `/${client.slug}${effect.path}`,

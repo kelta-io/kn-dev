@@ -2,7 +2,7 @@
 //! on every answer: the owner sees what they wrote; another reader gets `fileName` `null`, no
 //! column or error entry that names a field hidden from them on the job's collection, no
 //! `rule` unless they may read `validation-rules`, and `recordId` `null` for a record outside
-//! their read scope (one read per page).
+//! their read scope (one read per page). `runId`, the run a flow row launched, is the owner's.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -162,7 +162,7 @@ impl RecordExtension for ResultsExtension {
             let rules = reader.hidden(tx, VALIDATION_RULES).await?.is_some();
             // One read per collection of the records non-owners would see.
             let mut asked: BTreeMap<String, Vec<Uuid>> = BTreeMap::new();
-            for (_, owner, record, _, collection) in &rows {
+            for (_, owner, record, _, collection, _) in &rows {
                 if let Some(record) = record
                     && !(owner.is_some() && *owner == reader.user())
                 {
@@ -177,15 +177,27 @@ impl RecordExtension for ResultsExtension {
             for id in ids {
                 computed.insert(
                     *id,
-                    Map::from_iter([("recordId".into(), Value::Null), ("errors".into(), json!([]))]),
+                    Map::from_iter([
+                        ("recordId".into(), Value::Null),
+                        ("errors".into(), json!([])),
+                        ("runId".into(), Value::Null),
+                    ]),
                 );
             }
-            for (id, owner, record, errors, collection) in rows {
+            for (id, owner, record, errors, collection, run) in rows {
                 // Kn-dev spec p10/09 R27: the record's id is served as its collection's wire id.
                 let record_wire = match record {
                     Some(r) => Some(reader.wire_id(tx, &collection, r).await?),
                     None => None,
                 };
+                // Kn-dev spec p8/26 R19: the run a flow row launched is the owner's to see.
+                let run_wire = match run {
+                    Some(r) if owner.is_some() && owner == reader.user() => {
+                        Some(reader.wire_id(tx, "flow-runs", r).await?)
+                    }
+                    _ => None,
+                };
+                let run_id = run_wire.map_or(Value::Null, Value::String);
                 let attributes = if owner.is_some() && owner == reader.user() {
                     Map::from_iter([
                         (
@@ -193,6 +205,7 @@ impl RecordExtension for ResultsExtension {
                             record_wire.clone().map_or(Value::Null, Value::String),
                         ),
                         ("errors".into(), errors),
+                        ("runId".into(), run_id),
                     ])
                 } else {
                     let visible = record.filter(|r| readable.get(&collection).is_some_and(|set| set.contains(r)));
@@ -208,6 +221,7 @@ impl RecordExtension for ResultsExtension {
                                 .map_or(Value::Null, Value::String),
                         ),
                         ("errors".into(), errors),
+                        ("runId".into(), Value::Null),
                     ])
                 };
                 computed.insert(id, attributes);

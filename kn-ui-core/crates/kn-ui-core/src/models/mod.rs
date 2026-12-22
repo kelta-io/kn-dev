@@ -18,6 +18,7 @@ pub(crate) mod image;
 pub(crate) mod interval_tree;
 pub(crate) mod layout;
 pub(crate) mod line_grid;
+pub(crate) mod list_selection;
 pub(crate) mod map;
 pub(crate) mod menu_tree;
 pub(crate) mod module_call;

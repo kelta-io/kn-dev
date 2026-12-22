@@ -18,6 +18,7 @@ export {
   pathAllowed,
   type ScanRequest,
   type ScanResult,
+  saveAllowed,
   scannerAvailable,
   sendUpload,
   uploadAllowed,

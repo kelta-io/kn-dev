@@ -58,6 +58,18 @@ export interface JobInput {
   readonly dryRun?: boolean;
 }
 
+/** A selection job (kn-dev spec p8/26 R13): one record action over a list's selection. */
+export interface SelectionInput {
+  readonly action: string;
+  readonly source: { readonly ids: readonly string[] } | { readonly query: string };
+  readonly dryRun?: boolean;
+}
+
+/** POST a selection job; asserts nothing. */
+export function postSelection(request: APIRequestContext, client: Client, input: SelectionInput | Record<string, unknown>): Promise<ApiResult> {
+  return create(request, client, JOBS, 'bulk-jobs', { ...input });
+}
+
 /** POST a job; asserts nothing. */
 export function postJob(request: APIRequestContext, client: Client, input: JobInput): Promise<ApiResult> {
   return create(request, client, JOBS, 'bulk-jobs', { ...input });
@@ -184,7 +196,7 @@ export interface BulkMember {
   readonly grant: string;
 }
 
-export async function bulkMember(request: APIRequestContext, admin: Client): Promise<BulkMember> {
+export async function bulkMember(request: APIRequestContext, admin: Client, permission: string = PERMISSION): Promise<BulkMember> {
   const created = await create(request, admin, '/api/profiles', 'profiles', {
     name: uniqueName('Acc bulk member'),
     description: 'kn-dev acceptance p6/09',
@@ -194,7 +206,7 @@ export async function bulkMember(request: APIRequestContext, admin: Client): Pro
   const relationships = { profileId: { data: { type: 'profiles', id: profile } } };
   const access = await create(request, admin, '/api/profile-system-permissions', 'profile-system-permissions', { permissionName: 'API_ACCESS' }, relationships);
   expect(access.status, show(access)).toBe(201);
-  const grant = await create(request, admin, '/api/profile-system-permissions', 'profile-system-permissions', { permissionName: PERMISSION }, relationships);
+  const grant = await create(request, admin, '/api/profile-system-permissions', 'profile-system-permissions', { permissionName: permission }, relationships);
   expect(grant.status, show(grant)).toBe(201);
   const email = `${uniqueName('acc-bulk-member').replace(/_/g, '-')}@example.test`;
   const user = await create(

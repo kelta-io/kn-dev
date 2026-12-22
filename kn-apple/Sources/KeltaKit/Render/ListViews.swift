@@ -26,6 +26,7 @@ struct RecordListNode: View {
                 ErrorNotice(testId: "list-misconfigured", title: model["errorText"]?.string ?? "", copy: session.copy)
             case "ready":
                 ListHeader(model: model, session: session, node: node.id)
+                ListBulk(model: model, session: session, node: node.id)
                 if model["views"]?.object == nil {
                     PlainList(model: model, session: session, node: node.id)
                 } else {
@@ -174,6 +175,7 @@ struct PlainList: View {
                     groups: [],
                     fetching: list["fetching"]?.bool == true,
                     numbered: false,
+                    selection: model["selection"],
                     session: session,
                     node: node
                 )
@@ -239,19 +241,28 @@ struct ListTable: View {
     let groups: [JSONValue]
     let fetching: Bool
     let numbered: Bool
+    /// The list's `selection` (kn-dev spec p8/26): a checkbox column when wide, an Edit mode when compact.
+    var selection: JSONValue?
     let session: RenderSession
     let node: String
     @State private var width: CGFloat = 0
+    @State private var editing = false
+
+    private var selecting: JSONValue? { selection?.object == nil ? nil : selection }
 
     var body: some View {
         let items = rows.enumerated().map { ListRow(value: $1, at: $0) }
-        Group {
-            if width >= 840 && groups.isEmpty {
-                wide(items)
-            } else if groups.isEmpty {
-                narrow(items)
-            } else {
-                grouped(items)
+        let isWide = width >= 840 && groups.isEmpty
+        VStack(alignment: .leading, spacing: 4) {
+            selectionHeader(isWide: isWide)
+            Group {
+                if isWide {
+                    wide(items)
+                } else if groups.isEmpty {
+                    narrow(items)
+                } else {
+                    grouped(items)
+                }
             }
         }
         .opacity(fetching ? 0.6 : 1)
@@ -260,6 +271,28 @@ struct ListTable: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
         .accessibilityIdentifier("data-table")
+    }
+
+    /// Wide: the header checkbox above the columns. Compact: an Edit button that turns the leading
+    /// circles on (R29); leaving it clears the selection so no choice stays hidden.
+    @ViewBuilder
+    private func selectionHeader(isWide: Bool) -> some View {
+        if let selecting {
+            HStack(spacing: 8) {
+                if isWide {
+                    SelectAllBox(selection: selecting, session: session, node: node)
+                    Text(selecting["headerLabel"]?.string ?? "").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Button(session.copy.text(editing ? "blocks.selection.done" : "blocks.selection.edit")) {
+                        editing.toggle()
+                        if !editing, (selecting["count"]?.number ?? 0) > 0 { session.dispatch(node, "clearSelection") }
+                    }
+                    .accessibilityIdentifier("select-edit")
+                    if editing { SelectAllBox(selection: selecting, session: session, node: node, circle: true) }
+                }
+                Spacer()
+            }
+        }
     }
 
     private var sortOrder: Binding<[FieldOrder]> {
@@ -284,6 +317,10 @@ struct ListTable: View {
     private func wide(_ items: [ListRow]) -> some View {
         let fields = columns.indices.map { ColumnRef(at: $0, field: columns[$0]["field"]?.string ?? "", label: columns[$0]["label"]?.string ?? "") }
         return Table(items, sortOrder: sortOrder) {
+            TableColumn("") { (row: ListRow) in
+                if let selecting { RowSelectionBox(row: row, selection: selecting, session: session, node: node) }
+            }
+            .width(min: selecting == nil ? 0 : 32, ideal: selecting == nil ? 0 : 36, max: selecting == nil ? 0 : 44)
             TableColumnForEach(fields) { column in
                 TableColumn(column.label, sortUsing: FieldOrder(field: column.field)) { (row: ListRow) in
                     let cells = row.value["cells"]?.array ?? []
@@ -304,7 +341,7 @@ struct ListTable: View {
 
     private func narrow(_ items: [ListRow]) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(items) { row in CompactRow(row: row, session: session, node: node) }
+            ForEach(items) { row in CompactRow(row: row, selection: editing ? selecting : nil, session: session, node: node) }
         }
     }
 
@@ -330,7 +367,7 @@ struct ListTable: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("group-\(group["key"]?.string ?? "")")
                 ForEach(keys, id: \.self) { key in
-                    if let row = byKey[key] { CompactRow(row: row, session: session, node: node) }
+                    if let row = byKey[key] { CompactRow(row: row, selection: editing ? selecting : nil, session: session, node: node) }
                 }
             }
         }
@@ -347,14 +384,17 @@ struct ColumnRef: Identifiable {
 /// A row at compact width: its first cell, the next two under it, and its actions.
 struct CompactRow: View {
     let row: ListRow
+    /// Set in Edit mode: a leading circle and a tap that chooses the row instead of opening it.
+    var selection: JSONValue?
     let session: RenderSession
     let node: String
 
     var body: some View {
         let cells = row.value["cells"]?.array ?? []
         HStack(alignment: .center) {
+            if let selection { RowSelectionBox(row: row, selection: selection, session: session, node: node, circle: true) }
             Button {
-                session.dispatch(node, "open", ["key": .string(row.id)])
+                session.dispatch(node, selection == nil ? "open" : "select", ["key": .string(row.id)])
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     DisplayValue(value: cells.first, session: session, linked: false).font(.body)
@@ -602,6 +642,7 @@ struct ViewsBody: View {
                 groups: shown["groups"]?.array ?? [],
                 fetching: shown["fetching"]?.bool == true,
                 numbered: true,
+                selection: model["selection"],
                 session: session,
                 node: node
             )

@@ -251,7 +251,7 @@ pub(crate) fn changed(
 ) {
     match key {
         "kn.tree" => tree_block::changed(controller, io, env, node, collection, record),
-        "kn.record-list" => record_list::changed(controller, io, env, node),
+        "kn.record-list" => record_list::changed(controller, io, env, node, collection),
         "kn.record-detail" => record_detail::changed(controller, io, env, node, record),
         "kn.related-list" => record_page::related_resume(controller, io, env, node),
         "kn.timeline" => activity::changed(controller, io, node, record),

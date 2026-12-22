@@ -9,7 +9,7 @@ export const recordListDescriptor: ComponentDescriptor = {
     "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
   category: 'data',
   icon: 'table',
-  version: '1.11.0',
+  version: '1.12.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -257,6 +257,14 @@ export const recordListDescriptor: ComponentDescriptor = {
         'x-kn-state': 'string',
         'x-kn-order': 13,
       },
+      selectable: {
+        type: 'boolean',
+        title: 'Row selection',
+        description:
+          'Since 1.12.0 (kn-dev spec p8/26): lets the list draw a leading checkbox column, the bulk bar and the job panel when the caller has a selection action; the Export menu does not need it. The core draws them only when there is something to do with a selection, so a route list may pass true everywhere; default false.',
+        default: false,
+        'x-kn-order': 14,
+      },
     },
     additionalProperties: false,
     required: ['collection', 'routes'],
@@ -266,6 +274,75 @@ export const recordListDescriptor: ComponentDescriptor = {
   testIds: {
     root: 'record-list',
     parts: [
+      {
+        id: 'bulk-action-{key}',
+        description:
+          'With `selectable`: a selection action of the bulk bar (the first three; the rest are in the menu).',
+      },
+      {
+        id: 'bulk-bar',
+        description: 'With `selectable`: the labelled region with the selected count and the actions.',
+      },
+      {
+        id: 'bulk-cancel',
+        description: "With `selectable`: the confirmation's cancel button.",
+      },
+      {
+        id: 'bulk-check',
+        description: 'With `selectable`: runs the action as a dry run first.',
+      },
+      {
+        id: 'bulk-clear',
+        description: 'With `selectable`: clears the selection.',
+      },
+      {
+        id: 'bulk-confirm',
+        description: 'With `selectable`: the confirmation of a selection action.',
+      },
+      {
+        id: 'bulk-confirm-run',
+        description: 'With `selectable`: runs the action.',
+      },
+      {
+        id: 'bulk-job',
+        description: "With `selectable`: the job's progress and result panel.",
+      },
+      {
+        id: 'bulk-job-cancel',
+        description: 'With `selectable`: cancels the running job.',
+      },
+      {
+        id: 'bulk-job-dismiss',
+        description: 'With `selectable`: closes the result panel.',
+      },
+      {
+        id: 'bulk-job-download',
+        description: "With `selectable`: saves the job's results as a CSV.",
+      },
+      {
+        id: 'bulk-job-failures',
+        description: 'With `selectable`: the failed records of the job.',
+      },
+      {
+        id: 'bulk-job-retry',
+        description: 'With `selectable`: runs the action again on the failed records.',
+      },
+      {
+        id: 'bulk-job-run-for-real',
+        description: 'With `selectable`: after a dry run, runs the action for real.',
+      },
+      {
+        id: 'bulk-menu',
+        description: "With `selectable`: the bulk bar's menu of the remaining actions.",
+      },
+      {
+        id: 'bulk-more-failures',
+        description: 'With `selectable`: shows more failed records.',
+      },
+      {
+        id: 'bulk-select-all',
+        description: 'With `selectable`: selects every matching record.',
+      },
       {
         id: 'calendar-day-{date}',
         description: "With `views`: a day of the calendar's month grid, `yyyy-mm-dd`.",
@@ -329,6 +406,11 @@ export const recordListDescriptor: ComponentDescriptor = {
       {
         id: 'error-message',
         description: 'The load error, with Retry.',
+      },
+      {
+        id: 'export-menu',
+        description:
+          "With `EXPORT_RECORDS`: the toolbar's Export menu (the view or the selected rows, as CSV or JSON).",
       },
       {
         id: 'filter-add',
@@ -461,6 +543,14 @@ export const recordListDescriptor: ComponentDescriptor = {
       {
         id: 'search-input',
         description: 'Searches the display field.',
+      },
+      {
+        id: 'select-page',
+        description: 'With `selectable`: the header checkbox of the selection column (checked, mixed or unchecked).',
+      },
+      {
+        id: 'select-row-{index}',
+        description: 'With `selectable`: the checkbox of a row.',
       },
       {
         id: 'view-actions',

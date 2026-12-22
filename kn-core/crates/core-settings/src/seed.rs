@@ -678,6 +678,10 @@ mod tests {
         // Kn-dev spec p8/25 R4, R7: record entries.
         ("entries.max-body-bytes", r#"32768"#, "P T N", "admin", false),
         ("entries.max-per-record", r#"500"#, "P T N", "admin", false),
+        // Kn-dev spec p8/26 R23, R28: list selection and export limits.
+        ("list.selection.max", r#"10000"#, "P T N", "client", false),
+        ("data-export.max-rows", r#"50000"#, "P T N", "admin", false),
+        ("data-export.deadline-seconds", r#"60"#, "P T N", "admin", false),
         ("quota.record-entries", r#"100000"#, "P T N", "admin", true),
         // Spec p2/41 → Copy.
         ("quota.ui-messages", r#"5000"#, "P T N", "admin", true),
@@ -1531,6 +1535,31 @@ mod tests {
         for key in ["quota.llm-tokens-per-month", "quota.llm-models", "quota.llm-prompts"] {
             assert!(find(&defs, key).is_some(), "{key} is not seeded");
         }
+    }
+
+    /// Kn-dev spec p8/26 R23, R28: the export and selection limits, bounded, lowered only, and
+    /// the selection's readable by members (exposure `client`).
+    #[test]
+    fn export_and_list_settings() {
+        let defs = embedded();
+        for (key, high, default) in [
+            ("list.selection.max", 100_000, 10_000),
+            ("data-export.max-rows", 1_000_000, 50_000),
+            ("data-export.deadline-seconds", 600, 60),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(
+                (d.schema["minimum"].as_u64(), d.schema["maximum"].as_u64()),
+                (Some(1), Some(high)),
+                "{key}"
+            );
+            assert_eq!(d.default, json!(default), "{key} default");
+            assert_eq!(d.schema["x-kn-check"], json!("at-most-inherited"), "{key}");
+            assert!(!violations(d, json!(0)).is_empty(), "{key} below");
+            assert!(!violations(d, json!(high + 1)).is_empty(), "{key} above");
+            assert!(violations(d, json!(default)).is_empty(), "{key} default is valid");
+        }
+        assert_eq!(find(&defs, "list.selection.max").unwrap().exposure, Exposure::Client);
     }
 
     /// Kn-dev spec p10/20 R2, R28: the calendar knobs have their ranges and defaults, only

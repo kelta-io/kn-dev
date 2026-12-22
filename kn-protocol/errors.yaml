@@ -2385,7 +2385,13 @@ codes:
     detail: "The file has more rows than bulk jobs allow"
     source: pointer
     since: p6/09
-    description: "A bulk job create whose file has more data rows than `bulk.max-rows` (kn-dev spec p6/09 C8). Pointer `/data/attributes/file/content`; `meta.limit` is the limit. Nothing is written."
+    description: "A bulk job create whose file has more data rows than `bulk.max-rows` (kn-dev spec p6/09 C8). Pointer `/data/attributes/file/content`; `meta.limit` is the limit. A selection job (kn-dev spec p8/26 R15) over `list.selection.max` records answers the same, at `/data/attributes/source`, with `meta.limit` and `meta.count`. Nothing is written."
+  - code: DATA_EXPORT_TOO_LARGE
+    status: 422
+    title: Unprocessable Content
+    detail: "The export has more rows than may be exported"
+    since: p8/26
+    description: "An export (`GET /api/{collection}/_export`) of more rows than `data-export.max-rows` (kn-dev spec p8/26 R23). `meta.count` is the rows the filter matches and `meta.limit` the limit. Nothing is sent: the check is before the first byte."
   - code: BULK_JOB_LIMIT
     status: 409
     title: Conflict

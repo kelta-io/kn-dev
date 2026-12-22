@@ -4667,6 +4667,9 @@ pub struct BulkCall<'a> {
     pub operation: ToolOperation,
     /// The job: a write's `bulkJob` and `correlationId` (C19).
     pub job: Uuid,
+    /// The write's `If-Match`: the version a selection job read at create (kn-dev spec p8/26
+    /// R16), so a row changed since answers `409 STALE_WRITE`. `None` sends none.
+    pub if_match: Option<&'a str>,
 }
 
 /// **The record entry's part for one bulk row** (C3): `call` as `identity` (the job's owner, a
@@ -4697,6 +4700,7 @@ pub async fn bulk_call<G: Gate>(
         request_id_of(call.job),
         origin,
         EntryExtra {
+            if_match: call.if_match,
             checks: call.operation.is_write(),
             ..EntryExtra::default()
         },

@@ -29,9 +29,10 @@ export interface Host {
    */
   pickFiles?(accept: string | undefined, multiple: boolean, signal: AbortSignal): Promise<readonly File[]>;
   /**
-   * `GET`s a module route's file (`effect.path`, workspace-relative under `/modules/`) through the
-   * host's client, no more than `maxBytes`, and saves it on the device; resolves the answer as a
-   * request's. A host without one answers `network`.
+   * `GET`s a file through the host's client, no more than `maxBytes`, and saves it on the device;
+   * resolves the answer as a request's. `effect.path` is a module route's (workspace-relative under
+   * `/modules/`) or, with `query` and `accept`, a list's export or a bulk job's results under `/api/`
+   * (kn-dev spec p8/26 R26: {@link saveAllowed}). A host without one answers `network`.
    */
   saveFile?(effect: FilesSaveEffect, signal: AbortSignal): Promise<AnswerResult>;
   /** Sends a presigned upload. Absent: `sendUpload`, the policy's own `fetch`. */
@@ -135,6 +136,32 @@ export interface FilesSaveEffect {
   readonly name: string;
   readonly maxBytes: number;
   readonly timeoutMs: number;
+  /** An `/api/…` file: the request's query pairs, in order. */
+  readonly query?: ReadonlyArray<readonly [string, string]>;
+  /** An `/api/…` file: the one media type asked for, `Accept` and required of the answer. */
+  readonly accept?: string;
+}
+
+/** The two workspace files `files.save` may read besides a module route's (spec p8/26 R26). */
+const API_FILE_PATH = /^\/api\/(?:[A-Za-z][A-Za-z0-9_-]*\/_export|bulk-jobs\/[A-Za-z0-9_-]+\/results)$/;
+const API_FILE_TYPES: readonly string[] = ['text/csv', 'application/json'];
+
+/**
+ * Whether `files.save` of `effect` may reach the host: a module route's file (`/modules/…`), or an
+ * `/api/<collection>/_export` or `/api/bulk-jobs/<id>/results` file asked for as `text/csv` or
+ * `application/json` with its query pairs. Anything else under `/api/` is refused.
+ */
+export function saveAllowed(effect: FilesSaveEffect): boolean {
+  if (!pathAllowed(effect.path)) return false;
+  if (effect.path.startsWith('/modules/')) return true;
+  return (
+    API_FILE_PATH.test(effect.path) &&
+    effect.accept !== undefined &&
+    API_FILE_TYPES.includes(effect.accept) &&
+    (effect.query ?? []).every(
+      (pair) => Array.isArray(pair) && pair.length === 2 && pair.every((v) => typeof v === 'string'),
+    )
+  );
 }
 
 /**
@@ -349,7 +376,7 @@ export function execute(
     case 'files.save': {
       const save = effect as unknown as FilesSaveEffect;
       const answer =
-        host.saveFile !== undefined && save.path.startsWith('/modules/') && pathAllowed(save.path)
+        host.saveFile !== undefined && saveAllowed(save)
           ? host.saveFile(save, signal).catch(failed)
           : Promise.resolve<AnswerResult>({ failure: 'network' });
       return { id: save.id, answer };

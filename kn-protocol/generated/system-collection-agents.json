@@ -155,7 +155,8 @@
       "name": "bulk-job-results",
       "readOnly": true,
       "readPermission": [
-        "BULK_RECORD_JOBS"
+        "BULK_RECORD_JOBS",
+        "RUN_BULK_ACTIONS"
       ],
       "source": "collections/bulk-job-results.json"
     },
@@ -170,7 +171,8 @@
       "name": "bulk-jobs",
       "readOnly": false,
       "readPermission": [
-        "BULK_RECORD_JOBS"
+        "BULK_RECORD_JOBS",
+        "RUN_BULK_ACTIONS"
       ],
       "source": "collections/bulk-jobs.json"
     },

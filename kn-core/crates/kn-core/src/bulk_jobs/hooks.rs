@@ -282,6 +282,12 @@ impl Stamp {
         ] {
             body.insert(name.to_owned(), value(name));
         }
+        // Kn-dev spec p8/26 R13: a selection job's action and where its rows came from.
+        for (name, field) in [(input::ACTION, "action"), (input::SOURCE_KIND, "sourceKind")] {
+            if input.get(name).is_some() {
+                body.insert(field.to_owned(), value(name));
+            }
+        }
         body.insert("status".to_owned(), json!("QUEUED"));
         for counter in ["rowsProcessed", "rowsSucceeded", "rowsFailed"] {
             body.insert(counter.to_owned(), json!(0));
@@ -293,9 +299,12 @@ impl Stamp {
         let tx = tenant_tx(tx)?;
         let limits = BulkSettings::of(&self.settings, tx.tenant()).await;
         // C6's last step: the tenant's bulk lock, then the count again.
+        // The key is bound as text, as `flow_launch` binds the same statement: sqlx caches a
+        // prepared statement by its SQL, so a `Uuid` here and a `String` there would answer the
+        // second caller on a pooled connection `incorrect binary data format` (kn-dev spec p8/26).
         sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
             .bind(LOCK_CLASS)
-            .bind(tx.tenant().as_uuid())
+            .bind(tx.tenant().as_uuid().to_string())
             .execute(tx.conn())
             .await
             .map_err(internal("the bulk lock"))?;
@@ -476,6 +485,15 @@ impl StartOrCancel {
             .execute(t.conn())
             .await
             .map_err(internal("the job's file columns"))?;
+        if let Some(config) = input.get(input::ACTION_CONFIG) {
+            sqlx::query("UPDATE bulk_job SET action_config = $3 WHERE tenant_id = $1 AND id = $2")
+                .bind(t.tenant().as_uuid())
+                .bind(job)
+                .bind(config.expose())
+                .execute(t.conn())
+                .await
+                .map_err(internal("the job's action"))?;
+        }
         super::store::insert_rows(t, job, rows.as_array().map_or(&[][..], Vec::as_slice))
             .await
             .map_err(internal("the job's rows"))?;
@@ -498,6 +516,9 @@ impl StartOrCancel {
             "rowsTotal": stored.get("rowsTotal"),
             "fileBytes": stored.get("fileBytes"),
             "dryRun": stored.get("dryRun").cloned().unwrap_or(json!(false)),
+            // Kn-dev spec p8/26 R20: the action's name and the source's kind, never an id.
+            "action": stored.get("action"),
+            "source": stored.get("sourceKind"),
         });
         audit(context, tx, CREATED, &job.to_string(), &details).await
     }

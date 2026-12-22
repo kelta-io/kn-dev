@@ -71,17 +71,17 @@ impl Op {
 }
 
 /// A `400` with one field error at `/data/attributes/<field>`.
-fn invalid(field: &str, code: &str, message: impl Into<String>) -> ApiError {
+pub(crate) fn invalid(field: &str, code: &str, message: impl Into<String>) -> ApiError {
     ApiError::from(WriteError::Validation(vec![FieldError::new(field, code, message)]))
 }
 
-fn invalid_with(field: &str, code: &str, message: impl Into<String>, meta: Map<String, Value>) -> ApiError {
+pub(crate) fn invalid_with(field: &str, code: &str, message: impl Into<String>, meta: Map<String, Value>) -> ApiError {
     ApiError::from(WriteError::Validation(vec![
         FieldError::new(field, code, message).with_meta(meta),
     ]))
 }
 
-fn meta(pairs: &[(&str, Value)]) -> Map<String, Value> {
+pub(crate) fn meta(pairs: &[(&str, Value)]) -> Map<String, Value> {
     pairs.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect()
 }
 
@@ -122,15 +122,45 @@ pub(crate) struct Request {
     pub(crate) rest: Value,
 }
 
-/// Parses the body's shape (C5, C6 step 1).
-pub(crate) fn request(bytes: &[u8]) -> Result<Request, ApiError> {
-    let mut body: Value = serde_json::from_slice(bytes).map_err(|_| {
+/// What a create's body is: a file's rows, or a list's selection (kn-dev spec p8/26 R13).
+pub(crate) enum Kind {
+    File(Box<Request>),
+    Selection(Box<super::selection::SelectionRequest>),
+}
+
+fn json_body(bytes: &[u8]) -> Result<Value, ApiError> {
+    serde_json::from_slice(bytes).map_err(|_| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
             "INVALID_PAYLOAD",
             "the body is not a JSON document",
         )
-    })?;
+    })
+}
+
+/// The body's kind: a `source` or an `action` makes it a selection (exactly one of file or
+/// source, `bulkSourceOrFile`).
+pub(crate) fn kind(bytes: &[u8]) -> Result<Kind, ApiError> {
+    let mut document = json_body(bytes)?;
+    let selects = document
+        .pointer("/data/attributes")
+        .and_then(Value::as_object)
+        .is_some_and(|a| a.contains_key("source") || a.contains_key("action"));
+    if selects {
+        super::selection::request(document).map(|r| Kind::Selection(Box::new(r)))
+    } else {
+        request_of(&mut document).map(|r| Kind::File(Box::new(r)))
+    }
+}
+
+/// Parses the body's shape (C5, C6 step 1).
+#[cfg(test)]
+pub(crate) fn request(bytes: &[u8]) -> Result<Request, ApiError> {
+    let mut body = json_body(bytes)?;
+    request_of(&mut body)
+}
+
+fn request_of(body: &mut Value) -> Result<Request, ApiError> {
     let attributes = body
         .pointer_mut("/data/attributes")
         .and_then(Value::as_object_mut)
@@ -202,7 +232,7 @@ pub(crate) fn request(bytes: &[u8]) -> Result<Request, ApiError> {
         delimiter,
         name,
         content,
-        rest: body,
+        rest: body.take(),
     })
 }
 
@@ -263,7 +293,7 @@ fn match_field(op: Op, given: Option<&str>, collection: &Collection, read: &Read
 /// `cpid`), `{kind: "app", id: <client id>}` for a connected app's token (its `capp`), `null`
 /// for a browser session. The create route is tagged `credential-source`, so the edge signs the
 /// id; a PAT or app caller whose assertion names none is refused rather than stored unchecked.
-fn credential_of(amr: Option<Amr>, pat: Option<Uuid>, app: Option<&str>) -> Result<Value, ApiError> {
+pub(crate) fn credential_of(amr: Option<Amr>, pat: Option<Uuid>, app: Option<&str>) -> Result<Value, ApiError> {
     match amr {
         Some(Amr::Oidc) | None => Ok(Value::Null),
         Some(Amr::App) => app
@@ -301,6 +331,11 @@ async fn checks(state: &BulkJobs, head: &RequestHead, request: &Request) -> Resu
         .collection
         .clone();
     gate.access(&caller, &mut tx, &jobs, Operation::Create).await?;
+    // Kn-dev spec p8/26 R9: the collection also admits `RUN_BULK_ACTIONS`, which starts a
+    // selection job only; a file job needs its own permission.
+    if !gate.permission_result(&caller, super::BULK_RECORD_JOBS)? {
+        return Err(ApiError::forbidden("create", BULK_JOBS));
+    }
     // C6 step 2: a user collection the caller may read; one that does not exist answers alike.
     let unknown = || invalid("collection", "reference", "no collection of that name can be read");
     let collection = match engine.resolve(&mut tx, &request.collection, Fresh::Registry).await {
@@ -390,12 +425,11 @@ fn file_error(error: ParseError) -> ApiError {
 }
 
 /// C8, C23: every column against what the caller may see and write.
-pub(crate) fn check_columns(op: Op, columns: &[String], checked: &Checked) -> Result<(), ApiError> {
-    const AT: &str = "file/content";
+pub(crate) fn check_columns(op: Op, columns: &[String], checked: &Checked, at: &str) -> Result<(), ApiError> {
     let collection = &checked.collection;
     let refuse = |code: &str, column: &str, message: &str| {
         Err(invalid_with(
-            AT,
+            at,
             code,
             message.to_owned(),
             meta(&[("column", json!(column))]),
@@ -462,7 +496,7 @@ pub(crate) fn check_columns(op: Op, columns: &[String], checked: &Checked) -> Re
     }
     if op != Op::Insert && !columns.contains(&checked.match_field) {
         return Err(invalid_with(
-            AT,
+            at,
             "bulkMatchColumnMissing",
             "the file needs the match field's column",
             meta(&[("column", json!(checked.match_field))]),
@@ -489,7 +523,7 @@ fn stored_rows(parsed: &Parsed) -> Vec<Value> {
 }
 
 /// The slot of one parse in this process (C5): released when dropped.
-struct Slot(Arc<std::sync::atomic::AtomicU64>);
+pub(crate) struct Slot(Arc<std::sync::atomic::AtomicU64>);
 
 impl Drop for Slot {
     fn drop(&mut self) {
@@ -528,7 +562,7 @@ pub(crate) async fn create(
         Ok(bytes) => bytes,
         Err(_) => return ctx.error(ApiError::payload_too_large(MAX_BODY_BYTES as u64)),
     };
-    match prepare(&state, &head, &bytes).await {
+    match prepare_any(&state, &request_id, &head, &bytes).await {
         Ok((input, rest)) => {
             let records = state.records.with_input_only(Arc::new(input));
             core_api::records::create(
@@ -544,8 +578,13 @@ pub(crate) async fn create(
     }
 }
 
-/// Everything before the write: the checks, the decode, the parse, the column checks.
-async fn prepare(state: &BulkJobs, head: &RequestHead, bytes: &[u8]) -> Result<(InputOnly, Bytes), ApiError> {
+/// Everything before the write, for either body.
+async fn prepare_any(
+    state: &BulkJobs,
+    request_id: &RequestId,
+    head: &RequestHead,
+    bytes: &[u8],
+) -> Result<(InputOnly, Bytes), ApiError> {
     // A caller with no subject is refused before the body is parsed, like every record route.
     let gate = state.records.gate();
     if gate.subject(&gate.identify(head).await?).is_none() {
@@ -555,7 +594,14 @@ async fn prepare(state: &BulkJobs, head: &RequestHead, bytes: &[u8]) -> Result<(
             &[],
         ));
     }
-    let request = request(bytes)?;
+    match kind(bytes)? {
+        Kind::File(request) => prepare(state, head, *request).await,
+        Kind::Selection(request) => super::selection::prepare(state, request_id, head, *request).await,
+    }
+}
+
+/// A file job's checks, the decode, the parse, the column checks.
+async fn prepare(state: &BulkJobs, head: &RequestHead, request: Request) -> Result<(InputOnly, Bytes), ApiError> {
     let checked = checks(state, head, &request).await?;
     // C5: the decode and the size, with no transaction open.
     let decoded = base64::engine::general_purpose::STANDARD
@@ -582,7 +628,7 @@ async fn prepare(state: &BulkJobs, head: &RequestHead, bytes: &[u8]) -> Result<(
         .await
         .map_err(|e| ApiError::internal(&e))?
         .map_err(file_error)?;
-    check_columns(request.op, &parsed.columns, &checked)?;
+    check_columns(request.op, &parsed.columns, &checked, "file/content")?;
     let collection_ref = checked
         .collection
         .id

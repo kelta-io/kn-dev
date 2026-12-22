@@ -57,7 +57,7 @@
  * ui-hierarchies: 213405785759a297a17f6424f1bda76698375ca2b2cf5fad5cce76c6ad52b9bf
  * ui-menus: 9a29b2b157efec5181e8a523a77ed201998bee16461e490a7e760bede482ad4a
  * ui-messages: 014215f84cfba00ec3d6d61a6b818ae7ff2b5348964b2d1b6b861a44d16185cd
- * ui-record-actions: d6b153fc5ea9f2166fc5551b3e276eb6902fac1ff4040ef710374f2f74a2cbb1
+ * ui-record-actions: d630f79b85ec68233956756b667a738a7a002bc083744fb29460b0f660da529e
  * ui-routes: 8a98d1f18a2921df08e6c09e4e534c1496a0cfe0ed13496d532c55964bdecfb1
  * ui-setup-categories: 9cc30e627bab06c0f171255909a89ccb3c56b3813ef3225659a40a652910a0c4
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
@@ -10467,6 +10467,12 @@ export interface UiRecordActionsAttributes {
    */
   readonly collection: string;
   /**
+   * scope
+   * `record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job (kn-dev spec p8/26 R8). A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value.
+   * @default "record"
+   */
+  readonly scope: "record" | "selection" | null;
+  /**
    * profile
    * The one profile the action shows for; absent means every profile.
    * @maxLength 100
@@ -10553,6 +10559,12 @@ export interface UiRecordActionsCreate {
    */
     readonly collection: string;
   /**
+   * scope
+   * `record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job (kn-dev spec p8/26 R8). A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value.
+   * @default "record"
+   */
+    readonly scope?: "record" | "selection" | null;
+  /**
    * profile
    * The one profile the action shows for; absent means every profile.
    * @maxLength 100
@@ -10624,6 +10636,12 @@ export interface UiRecordActionsUpdate {
    * @maxLength 100
    */
     readonly collection?: string;
+  /**
+   * scope
+   * `record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job (kn-dev spec p8/26 R8). A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value.
+   * @default "record"
+   */
+    readonly scope?: "record" | "selection" | null;
   /**
    * profile
    * The one profile the action shows for; absent means every profile.

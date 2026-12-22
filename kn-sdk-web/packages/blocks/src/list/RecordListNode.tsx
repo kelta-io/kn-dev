@@ -39,6 +39,7 @@ import { ColumnChooserPanel } from './ColumnChooser.tsx';
 import { FilterBuilderPanel } from './FilterBuilder.tsx';
 import { ListModeMenu } from './ListModePicker.tsx';
 import { apiErrorOf, CalendarBody, GalleryBody, KanbanBody, type Pager, TableBody } from './ModelBodies.tsx';
+import { BulkBar, BulkConfirm, BulkJob, ExportMenu, SelectionAnnouncer } from './Selection.tsx';
 import { isListMode } from './state.ts';
 import { ViewSelector } from './ViewSelector.tsx';
 
@@ -181,6 +182,18 @@ function DeleteDialog({ model, dispatch }: { readonly model: Model; readonly dis
   );
 }
 
+/** The bulk bar or the job panel, the live region and the confirmation (kn-dev spec p8/26). */
+function BulkParts({ model, dispatch }: { readonly model: Model; readonly dispatch: Dispatch }): ReactNode {
+  return (
+    <>
+      <SelectionAnnouncer selection={model.selection} />
+      <BulkBar model={model} dispatch={dispatch} />
+      <BulkJob model={model} dispatch={dispatch} />
+      <BulkConfirm model={model} dispatch={dispatch} />
+    </>
+  );
+}
+
 function pager(model: Model, dispatch: Dispatch, pagination: Model['pagination']): Pager | undefined {
   if (pagination === undefined) return undefined;
   return { pagination, list: model.title, dispatch };
@@ -208,21 +221,29 @@ function PlainList({ model, dispatch }: { readonly model: Model; readonly dispat
         fetching={list.fetching}
         numbered={false}
         pager={pager(model, dispatch, model.pagination)}
+        selection={model.selection}
         dispatch={dispatch}
       />
     );
   }
+  const exporting = model.export !== undefined;
   return (
     <>
-      {(model.search ?? null) === null && filters.length === 0 && toolbar === undefined ? null : (
+      {(model.search ?? null) === null && filters.length === 0 && toolbar === undefined && !exporting ? null : (
         <Toolbar label={model.filtersLabel ?? ''} className="flex flex-wrap items-end gap-3">
           <Search model={model} dispatch={dispatch} />
           {filters.map((filter) => (
             <FilterControl key={filter.field} filter={filter} dispatch={dispatch} />
           ))}
-          {toolbar === undefined ? null : <div className="ml-auto flex flex-wrap items-center gap-2">{toolbar}</div>}
+          {toolbar === undefined && !exporting ? null : (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <ExportMenu model={model} dispatch={dispatch} />
+              {toolbar}
+            </div>
+          )}
         </Toolbar>
       )}
+      <BulkParts model={model} dispatch={dispatch} />
       {body}
     </>
   );
@@ -355,6 +376,7 @@ function ViewsBody({ model, dispatch }: { readonly model: Model; readonly dispat
           groups={body.groups}
           groupNotice={body.groupNotice}
           pager={pager(model, dispatch, body.pagination)}
+          selection={model.selection}
           dispatch={dispatch}
         />
       );
@@ -532,6 +554,7 @@ function ViewsList({ model, dispatch }: { readonly model: Model; readonly dispat
                 onChange={(fields) => dispatch('columns', { fields })}
               />
             )}
+            <ExportMenu model={model} dispatch={dispatch} />
             {toolbar}
           </div>
         </Toolbar>
@@ -563,6 +586,7 @@ function ViewsList({ model, dispatch }: { readonly model: Model; readonly dispat
           {model.notice}
         </p>
       )}
+      <BulkParts model={model} dispatch={dispatch} />
       <ViewsBody model={model} dispatch={dispatch} />
       <ViewDialog model={model} dispatch={dispatch} />
       <ViewDeleteDialog model={model} dispatch={dispatch} />

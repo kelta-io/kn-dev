@@ -399,6 +399,7 @@
             "visibleWhen": { "type": ["string", "null"] },
             "confirm": { "oneOf": [{ "type": "null" }, { "$ref": "ui-record-action-confirm.v1.schema.json" }] },
             "placement": { "enum": ["primary", "menu"] },
+            "scope": { "enum": ["record", "selection"], "description": "Kn-dev spec p8/26 R8: `record` (absent means this) is a record page's action; `selection` is a list's bulk action (kinds `update` and `flow` only, no `visibleWhen`, no `$record` token), served only to a caller who holds `RUN_BULK_ACTIONS` and drawn only in the list's bar; a record page ignores it." },
             "sortOrder": { "type": "integer" }
           }
         },

@@ -1,0 +1,398 @@
+{
+  "$comment": "Kn-dev spec p8/26 R22: the export's value table, one set of vectors for core_api::export (Rust). The UI never formats an export. Each case: a collection `field` as `collection-definitions` serves it, one record's stored `value` (JSON:API: attribute, or `{id,title}` for a reference, `{amount,currency}` for money, `{fileName}` for a file), the `options` of the request, and the `expected` columns in order, each `{header, cell}` (the header is the field's display name with `headerLabels`, else its API name); `expected: null` with `options.refused` means the field is refused as an export column (`400 INVALID_QUERY`). A CSV cell is quoted per RFC 4180 by the writer; `cell` is the text before quoting.",
+  "version": 1,
+  "formulaStarts": [
+    "=",
+    "+",
+    "-",
+    "@",
+    "\t",
+    "\r"
+  ],
+  "formulaPrefix": "'",
+  "cases": [
+    {
+      "name": "integer is a plain numeral",
+      "field": {
+        "name": "qty",
+        "displayName": "Quantity",
+        "type": "integer"
+      },
+      "value": 1234567,
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Quantity",
+          "cell": "1234567"
+        }
+      ]
+    },
+    {
+      "name": "decimal keeps its scale with a dot",
+      "field": {
+        "name": "price",
+        "displayName": "Price",
+        "type": "decimal"
+      },
+      "value": "1234.50",
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Price",
+          "cell": "1234.50"
+        }
+      ]
+    },
+    {
+      "name": "boolean",
+      "field": {
+        "name": "on",
+        "displayName": "On",
+        "type": "boolean"
+      },
+      "value": true,
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "On",
+          "cell": "true"
+        }
+      ]
+    },
+    {
+      "name": "date is ISO 8601",
+      "field": {
+        "name": "due",
+        "displayName": "Due",
+        "type": "date"
+      },
+      "value": "2026-03-04",
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Due",
+          "cell": "2026-03-04"
+        }
+      ]
+    },
+    {
+      "name": "date-time is RFC 3339 UTC",
+      "field": {
+        "name": "at",
+        "displayName": "At",
+        "type": "datetime"
+      },
+      "value": "2026-03-04T10:00:00+01:00",
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "At",
+          "cell": "2026-03-04T09:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "picklist is its label",
+      "field": {
+        "name": "state",
+        "displayName": "State",
+        "type": "picklist",
+        "picklist": {
+          "values": [
+            {
+              "value": "open",
+              "label": "Open"
+            }
+          ]
+        }
+      },
+      "value": "open",
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "State",
+          "cell": "Open"
+        }
+      ]
+    },
+    {
+      "name": "picklist is its stored value without header labels",
+      "field": {
+        "name": "state",
+        "displayName": "State",
+        "type": "picklist",
+        "picklist": {
+          "values": [
+            {
+              "value": "open",
+              "label": "Open"
+            }
+          ]
+        }
+      },
+      "value": "open",
+      "options": {
+        "headerLabels": false,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "state",
+          "cell": "open"
+        }
+      ]
+    },
+    {
+      "name": "multi-picklist is joined by semicolons",
+      "field": {
+        "name": "tags",
+        "displayName": "Tags",
+        "type": "multipicklist",
+        "picklist": {
+          "values": [
+            {
+              "value": "a",
+              "label": "Alpha"
+            },
+            {
+              "value": "b",
+              "label": "Beta"
+            }
+          ]
+        }
+      },
+      "value": [
+        "a",
+        "b"
+      ],
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Tags",
+          "cell": "Alpha;Beta"
+        }
+      ]
+    },
+    {
+      "name": "reference is the target's title, and its id in an extra column with includeIds",
+      "field": {
+        "name": "owner",
+        "displayName": "Owner",
+        "type": "reference"
+      },
+      "value": {
+        "id": "u1",
+        "title": "Ada"
+      },
+      "options": {
+        "headerLabels": true,
+        "includeIds": true
+      },
+      "expected": [
+        {
+          "header": "Owner",
+          "cell": "Ada"
+        },
+        {
+          "header": "owner.id",
+          "cell": "u1"
+        }
+      ]
+    },
+    {
+      "name": "reference without includeIds has no id column",
+      "field": {
+        "name": "owner",
+        "displayName": "Owner",
+        "type": "reference"
+      },
+      "value": {
+        "id": "u1",
+        "title": "Ada"
+      },
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Owner",
+          "cell": "Ada"
+        }
+      ]
+    },
+    {
+      "name": "currency is the amount and its code column",
+      "field": {
+        "name": "fee",
+        "displayName": "Fee",
+        "type": "currency"
+      },
+      "value": {
+        "amount": "12.30",
+        "currency": "EUR"
+      },
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Fee",
+          "cell": "12.30"
+        },
+        {
+          "header": "fee_currency_code",
+          "cell": "EUR"
+        }
+      ]
+    },
+    {
+      "name": "rich text is plain text",
+      "field": {
+        "name": "notes",
+        "displayName": "Notes",
+        "type": "rich_text"
+      },
+      "value": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Hello"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Notes",
+          "cell": "Hello"
+        }
+      ]
+    },
+    {
+      "name": "a file is its file name",
+      "field": {
+        "name": "scan",
+        "displayName": "Scan",
+        "type": "file"
+      },
+      "value": {
+        "fileName": "a.pdf"
+      },
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Scan",
+          "cell": "a.pdf"
+        }
+      ]
+    },
+    {
+      "name": "a null is an empty cell",
+      "field": {
+        "name": "qty",
+        "displayName": "Quantity",
+        "type": "integer"
+      },
+      "value": null,
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Quantity",
+          "cell": ""
+        }
+      ]
+    },
+    {
+      "name": "a formula cell is neutralized",
+      "field": {
+        "name": "title",
+        "displayName": "Title",
+        "type": "string"
+      },
+      "value": "=1+1",
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Title",
+          "cell": "'=1+1"
+        }
+      ]
+    },
+    {
+      "name": "plus, minus, at, tab and carriage return too",
+      "field": {
+        "name": "title",
+        "displayName": "Title",
+        "type": "string"
+      },
+      "value": "@x",
+      "options": {
+        "headerLabels": true,
+        "includeIds": false
+      },
+      "expected": [
+        {
+          "header": "Title",
+          "cell": "'@x"
+        }
+      ]
+    },
+    {
+      "name": "an encrypted field is no column",
+      "field": {
+        "name": "secret",
+        "displayName": "Secret",
+        "type": "string",
+        "encrypted": true
+      },
+      "value": "x",
+      "options": {
+        "headerLabels": true,
+        "includeIds": false,
+        "refused": "encrypted"
+      },
+      "expected": null
+    }
+  ]
+}

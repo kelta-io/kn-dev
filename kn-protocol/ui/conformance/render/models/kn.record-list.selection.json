@@ -1,0 +1,3023 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "table"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-list",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "columnLayout": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "defaultSort": {
+            "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "filters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "control": {
+                  "enum": [
+                    "select",
+                    "text",
+                    "toggle"
+                  ]
+                },
+                "field": {
+                  "type": "string"
+                },
+                "filterValue": {},
+                "label": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "filterValue": {},
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "whenOff": {}
+              },
+              "required": [
+                "control",
+                "field",
+                "label",
+                "op"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "fixedFilters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "value": {
+                  "x-kn-bindable": true
+                }
+              },
+              "required": [
+                "field",
+                "op",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "hierarchy": {
+            "enum": [
+              "tree",
+              "scoped"
+            ],
+            "type": "string"
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "rowActions": {
+            "items": {
+              "enum": [
+                "delete",
+                "edit"
+              ]
+            },
+            "type": "array"
+          },
+          "rowParams": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "selectable": {
+            "default": false,
+            "type": "boolean"
+          },
+          "slots": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "tree": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "view": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "views": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "routes"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.8.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.record-list `selectable` (kn-dev spec p8/26 R1–R7, R9–R11, R26): the page's rows chosen, the selection kept across a page, one bulk job over the ids with its progress, the failed row kept selected, the results saved by the host (`files.save`), and the list's Export.",
+  "manifest": {
+    "messages": {
+      "blocks.mode.kanban": "Board",
+      "blocks.views.saved": "View saved.",
+      "tenant.record-list.items.state": "Stage"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canDelete": false,
+            "canEdit": true,
+            "canRead": true
+          }
+        },
+        "systemPermissions": {
+          "EXPORT_RECORDS": true,
+          "RUN_BULK_ACTIONS": true
+        }
+      }
+    },
+    "recordActions": [
+      {
+        "collection": "items",
+        "config": {
+          "set": {
+            "state": "closed"
+          }
+        },
+        "kind": "update",
+        "label": "Publish",
+        "name": "publish",
+        "scope": "selection",
+        "sortOrder": 1
+      },
+      {
+        "collection": "items",
+        "config": {
+          "flow": "notify-flow"
+        },
+        "kind": "flow",
+        "label": "Notify",
+        "name": "notify",
+        "scope": "selection",
+        "sortOrder": 2
+      },
+      {
+        "collection": "items",
+        "config": {
+          "set": {
+            "state": "closed"
+          }
+        },
+        "kind": "update",
+        "label": "Close",
+        "name": "close-one",
+        "sortOrder": 3
+      },
+      {
+        "collection": "items",
+        "config": {
+          "set": {
+            "state": "closed"
+          }
+        },
+        "kind": "update",
+        "label": "Bad",
+        "name": "bad-when",
+        "scope": "selection",
+        "sortOrder": 4,
+        "visibleWhen": "true"
+      }
+    ],
+    "routes": [
+      {
+        "area": "app",
+        "name": "items.detail",
+        "path": "/items/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "items.new",
+        "path": "/items/new",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-form"
+        }
+      },
+      {
+        "area": "app",
+        "name": "items.list",
+        "path": "/items",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-list"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "items",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/items",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "table",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "list",
+                        "key": "kn.record-list",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.list.loading",
+                          "status": "loading",
+                          "title": ""
+                        },
+                        "props": {
+                          "collection": "items",
+                          "routes": {
+                            "detail": "items.detail",
+                            "list": "items.list",
+                            "new": "items.new"
+                          },
+                          "selectable": true,
+                          "views": true
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-list",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "list",
+                "kind": "component",
+                "props": {
+                  "collection": "items",
+                  "routes": {
+                    "detail": "items.detail",
+                    "list": "items.list",
+                    "new": "items.new"
+                  },
+                  "selectable": true,
+                  "views": true
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "params": {}
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/title",
+                "value": "Items"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Items",
+                "fields": [
+                  {
+                    "name": "name",
+                    "operators": [
+                      {
+                        "name": "eq"
+                      },
+                      {
+                        "name": "icontains"
+                      }
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "name": "amount",
+                    "operators": [
+                      {
+                        "name": "eq"
+                      },
+                      {
+                        "name": "gt"
+                      }
+                    ],
+                    "type": "number"
+                  },
+                  {
+                    "name": "state",
+                    "picklist": {
+                      "values": [
+                        {
+                          "label": "Open",
+                          "value": "open"
+                        },
+                        {
+                          "label": "Closed",
+                          "value": "closed"
+                        }
+                      ]
+                    },
+                    "type": "picklist"
+                  },
+                  {
+                    "name": "due",
+                    "type": "date"
+                  }
+                ],
+                "name": "items",
+                "readOnly": false
+              },
+              "id": "items",
+              "relationships": {
+                "collection": {
+                  "data": {
+                    "id": "c1",
+                    "type": "collections"
+                  }
+                }
+              },
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e5",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/launchable-flows",
+            "query": [
+              [
+                "page[size]",
+                "200"
+              ],
+              [
+                "fields[launchable-flows]",
+                "name,displayName"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e6",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e7",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/list-views",
+            "query": [
+              [
+                "filter[collectionId][eq]",
+                "c1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e8",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e9",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/list-views",
+            "query": [
+              [
+                "filter[collectionId][eq]",
+                "c1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e10",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body",
+                "value": {
+                  "kind": "busy",
+                  "text": "blocks.list.loading"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/chips",
+                "value": []
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/columnChooser",
+                "value": {
+                  "hidden": [],
+                  "shown": [
+                    {
+                      "label": "name",
+                      "value": "name"
+                    },
+                    {
+                      "label": "amount",
+                      "value": "amount"
+                    },
+                    {
+                      "label": "state",
+                      "value": "state"
+                    },
+                    {
+                      "label": "due",
+                      "value": "due"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/create",
+                "value": {
+                  "label": "blocks.list.new",
+                  "link": {
+                    "params": {
+                      "collection": "items"
+                    },
+                    "route": "items.new"
+                  }
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/export",
+                "value": {
+                  "disabled": null,
+                  "formats": [
+                    {
+                      "label": "blocks.export.csv",
+                      "value": "csv"
+                    },
+                    {
+                      "label": "blocks.export.json",
+                      "value": "json"
+                    }
+                  ],
+                  "items": [
+                    {
+                      "key": "view",
+                      "label": "blocks.export.view"
+                    }
+                  ],
+                  "label": "blocks.export.label",
+                  "notice": null
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": {
+                  "params": {
+                    "collection": "items"
+                  },
+                  "route": "items.list"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/filterBuilder",
+                "value": {
+                  "fields": [
+                    {
+                      "boolean": false,
+                      "label": "name",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.icontains",
+                          "value": "icontains"
+                        }
+                      ],
+                      "options": [],
+                      "value": "name"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "amount",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gt",
+                          "value": "gt"
+                        }
+                      ],
+                      "options": [],
+                      "value": "amount"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "state",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.neq",
+                          "value": "neq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gt",
+                          "value": "gt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lt",
+                          "value": "lt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.isnull",
+                          "value": "isnull"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.contains",
+                          "value": "contains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAny",
+                          "value": "containsAny"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAll",
+                          "value": "containsAll"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.starts",
+                          "value": "starts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ends",
+                          "value": "ends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.icontains",
+                          "value": "icontains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.istarts",
+                          "value": "istarts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.iends",
+                          "value": "iends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ieq",
+                          "value": "ieq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.in",
+                          "value": "in"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ancestorsOf",
+                          "value": "ancestorsOf"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.descendantOf",
+                          "value": "descendantOf"
+                        }
+                      ],
+                      "options": [
+                        {
+                          "label": "Open",
+                          "value": "open"
+                        },
+                        {
+                          "label": "Closed",
+                          "value": "closed"
+                        }
+                      ],
+                      "value": "state"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "due",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.neq",
+                          "value": "neq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gt",
+                          "value": "gt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lt",
+                          "value": "lt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.isnull",
+                          "value": "isnull"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.contains",
+                          "value": "contains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAny",
+                          "value": "containsAny"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAll",
+                          "value": "containsAll"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.starts",
+                          "value": "starts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ends",
+                          "value": "ends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.icontains",
+                          "value": "icontains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.istarts",
+                          "value": "istarts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.iends",
+                          "value": "iends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ieq",
+                          "value": "ieq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.in",
+                          "value": "in"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ancestorsOf",
+                          "value": "ancestorsOf"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.descendantOf",
+                          "value": "descendantOf"
+                        }
+                      ],
+                      "options": [],
+                      "relative": "date",
+                      "value": "due"
+                    }
+                  ],
+                  "label": "blocks.filterBuilder.label",
+                  "rows": []
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/group",
+                "value": {
+                  "label": "blocks.list.groupBy",
+                  "options": [
+                    {
+                      "label": "blocks.list.noGroup",
+                      "value": ""
+                    },
+                    {
+                      "label": "name",
+                      "value": "name"
+                    },
+                    {
+                      "label": "amount",
+                      "value": "amount"
+                    },
+                    {
+                      "label": "state",
+                      "value": "state"
+                    },
+                    {
+                      "label": "due",
+                      "value": "due"
+                    }
+                  ],
+                  "value": ""
+                }
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/mode",
+                "value": {
+                  "options": [
+                    {
+                      "label": "blocks.mode.table",
+                      "value": "table"
+                    },
+                    {
+                      "label": "Board",
+                      "value": "kanban"
+                    },
+                    {
+                      "label": "blocks.mode.calendar",
+                      "value": "calendar"
+                    },
+                    {
+                      "label": "blocks.mode.gallery",
+                      "value": "gallery"
+                    }
+                  ],
+                  "value": "table"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/search",
+                "value": {
+                  "label": "blocks.list.search",
+                  "placeholder": "blocks.list.searchPlaceholder",
+                  "text": ""
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/views",
+                "value": {
+                  "actions": [],
+                  "current": null,
+                  "error": null,
+                  "personal": [],
+                  "publish": null,
+                  "save": null,
+                  "shared": [],
+                  "status": "loading",
+                  "toolbarLabel": "blocks.views.toolbar"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e3",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "date",
+                  "renderer": "date"
+                },
+                "id": "date",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "number",
+                  "renderer": "number"
+                },
+                "id": "number",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "picklist",
+                  "renderer": "picklist"
+                },
+                "id": "picklist",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "string",
+                  "renderer": "text"
+                },
+                "id": "string",
+                "type": "field-types"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "displayName": "Notify",
+                  "name": "notify-flow"
+                },
+                "id": "f1",
+                "type": "launchable-flows"
+              }
+            ],
+            "links": {}
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e7",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [],
+            "links": {}
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e11",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e12",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/views/publish",
+                "value": "blocks.views.publish"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/views/save",
+                "value": "blocks.views.saveAs"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/views/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e9",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "NOT_FOUND",
+                "status": "404"
+              }
+            ]
+          },
+          "headers": {},
+          "status": 404
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/columns",
+                "value": [
+                  {
+                    "field": "name",
+                    "label": "name",
+                    "sort": null,
+                    "sortLevel": null,
+                    "sortable": true
+                  },
+                  {
+                    "field": "amount",
+                    "label": "amount",
+                    "sort": null,
+                    "sortLevel": null,
+                    "sortable": true
+                  },
+                  {
+                    "field": "state",
+                    "label": "Stage",
+                    "sort": null,
+                    "sortLevel": null,
+                    "sortable": true
+                  },
+                  {
+                    "field": "due",
+                    "label": "due",
+                    "sort": null,
+                    "sortLevel": null,
+                    "sortable": true
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/fetching",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/kind",
+                "value": "table"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/pagination",
+                "value": {
+                  "clampedSize": null,
+                  "page": 1,
+                  "pages": 3,
+                  "size": 2,
+                  "sizes": [
+                    10,
+                    25,
+                    50,
+                    100
+                  ],
+                  "total": 5
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/rows",
+                "value": [
+                  {
+                    "cells": [
+                      {
+                        "text": "Alpha"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:1|digits=3⟧"
+                      },
+                      {
+                        "badges": [
+                          {
+                            "text": "Open",
+                            "tone": "neutral"
+                          }
+                        ],
+                        "text": "Open"
+                      },
+                      {
+                        "text": "⟦date:2026-03-04⟧"
+                      }
+                    ],
+                    "key": "r1",
+                    "link": {
+                      "params": {
+                        "collection": "items",
+                        "id": "r1"
+                      },
+                      "route": "items.detail"
+                    },
+                    "selected": false,
+                    "title": "Alpha"
+                  },
+                  {
+                    "cells": [
+                      {
+                        "text": "Beta"
+                      },
+                      {
+                        "numeric": true,
+                        "text": "⟦number:1|digits=3⟧"
+                      },
+                      {
+                        "badges": [
+                          {
+                            "text": "Open",
+                            "tone": "neutral"
+                          }
+                        ],
+                        "text": "Open"
+                      },
+                      {
+                        "text": "⟦date:2026-03-04⟧"
+                      }
+                    ],
+                    "key": "r2",
+                    "link": {
+                      "params": {
+                        "collection": "items",
+                        "id": "r2"
+                      },
+                      "route": "items.detail"
+                    },
+                    "selected": false,
+                    "title": "Beta"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/text"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/selection",
+                "value": {
+                  "allOnPage": false,
+                  "announce": null,
+                  "count": 0,
+                  "headerLabel": "blocks.selection.page",
+                  "headerState": "unchecked",
+                  "limit": 10000,
+                  "mode": "none",
+                  "rowLabel": "blocks.selection.row",
+                  "total": 5
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e11",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "amount": 1,
+                  "due": "2026-03-04",
+                  "name": "Alpha",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "amount": 1,
+                  "due": "2026-03-04",
+                  "name": "Beta",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "links": {},
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 2,
+                "total": 5,
+                "totalPages": 3
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/bar",
+                "value": {
+                  "actions": [
+                    {
+                      "key": "publish",
+                      "label": "Publish"
+                    },
+                    {
+                      "key": "notify",
+                      "label": "Notify"
+                    }
+                  ],
+                  "clearLabel": "blocks.selection.clear",
+                  "count": 2,
+                  "countText": "blocks.selection.count",
+                  "label": "blocks.selection.region",
+                  "menu": [],
+                  "menuLabel": "blocks.selection.more",
+                  "notice": null,
+                  "selectAll": {
+                    "label": "blocks.selection.all"
+                  }
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/selected",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/selected",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/export/items/-",
+                "value": {
+                  "key": "selected",
+                  "label": "blocks.export.selected"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/allOnPage",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/announce",
+                "value": "blocks.selection.count"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/count",
+                "value": 2
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/headerState",
+                "value": "checked"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/mode",
+                "value": "ids"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "selectPage",
+        "node": "list",
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "routeQuery",
+            "query": {
+              "page": "2"
+            },
+            "session": "s1"
+          },
+          {
+            "headers": {},
+            "id": "e13",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e14",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "page",
+        "node": "list",
+        "payload": {
+          "number": 2
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bar/selectAll",
+                "value": null
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/pagination/page",
+                "value": 2
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/cells/0/text",
+                "value": "Gamma"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/key",
+                "value": "r3"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/link/params/id",
+                "value": "r3"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/selected",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/title",
+                "value": "Gamma"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/cells/0/text",
+                "value": "Delta"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/key",
+                "value": "r4"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/link/params/id",
+                "value": "r4"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/selected",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/title",
+                "value": "Delta"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/allOnPage",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/headerState",
+                "value": "unchecked"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e13",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "amount": 1,
+                  "due": "2026-03-04",
+                  "name": "Gamma",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r3",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "amount": 1,
+                  "due": "2026-03-04",
+                  "name": "Delta",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r4",
+                "type": "items"
+              }
+            ],
+            "links": {},
+            "meta": {
+              "page": {
+                "number": 2,
+                "size": 2,
+                "total": 5,
+                "totalPages": 3
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bar/count",
+                "value": 3
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/selected",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/count",
+                "value": 3
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/headerState",
+                "value": "mixed"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "select",
+        "node": "list",
+        "payload": {
+          "key": "r3"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "routeQuery",
+            "query": {},
+            "session": "s1"
+          },
+          {
+            "headers": {},
+            "id": "e15",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e16",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "page",
+        "node": "list",
+        "payload": {
+          "number": 1
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bar/selectAll",
+                "value": {
+                  "label": "blocks.selection.all"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/pagination/page",
+                "value": 1
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/cells/0/text",
+                "value": "Alpha"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/key",
+                "value": "r1"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/link/params/id",
+                "value": "r1"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/title",
+                "value": "Alpha"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/cells/0/text",
+                "value": "Beta"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/key",
+                "value": "r2"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/link/params/id",
+                "value": "r2"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/selected",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/title",
+                "value": "Beta"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/allOnPage",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/headerState",
+                "value": "checked"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e15",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "amount": 1,
+                  "due": "2026-03-04",
+                  "name": "Alpha",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "amount": 1,
+                  "due": "2026-03-04",
+                  "name": "Beta",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "links": {},
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 2,
+                "total": 5,
+                "totalPages": 3
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/bulkConfirm",
+                "value": {
+                  "action": "publish",
+                  "busy": false,
+                  "cancelLabel": "blocks.bulk.confirm.cancel",
+                  "check": null,
+                  "confirmLabel": "blocks.bulk.confirm.run",
+                  "count": 3,
+                  "error": null,
+                  "message": "blocks.bulk.confirm.message",
+                  "more": null,
+                  "title": "blocks.bulk.confirm.title",
+                  "titles": [
+                    "Alpha",
+                    "Beta",
+                    "Gamma"
+                  ]
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "barAction",
+        "node": "list",
+        "payload": {
+          "key": "publish"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "action": "publish",
+                  "source": {
+                    "ids": [
+                      "r1",
+                      "r2",
+                      "r3"
+                    ]
+                  }
+                },
+                "type": "bulk-jobs"
+              }
+            },
+            "headers": {
+              "Accept": "application/vnd.api+json",
+              "Content-Type": "application/vnd.api+json"
+            },
+            "id": "e17",
+            "kind": "http",
+            "method": "POST",
+            "path": "/api/bulk-jobs",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e18",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkConfirm/busy",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "confirmBulk",
+        "node": "list",
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "bulk-jobs",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 3000,
+            "id": "e19",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/bulkConfirm"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/bulkJob",
+                "value": {
+                  "cancel": {
+                    "busy": false,
+                    "label": "blocks.bulk.cancel"
+                  },
+                  "dismissLabel": "blocks.bulk.dismiss",
+                  "download": null,
+                  "dryRun": false,
+                  "failed": 0,
+                  "failures": null,
+                  "final": false,
+                  "label": "Publish",
+                  "narrowed": null,
+                  "outcome": "blocks.bulk.running",
+                  "percent": 0,
+                  "processed": 0,
+                  "retry": null,
+                  "runForReal": null,
+                  "status": "running",
+                  "succeeded": 0,
+                  "text": "blocks.bulk.progress",
+                  "total": 3
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e17",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "rowsFailed": 0,
+                "rowsProcessed": 0,
+                "rowsSucceeded": 0,
+                "rowsTotal": 3,
+                "status": "RUNNING"
+              },
+              "id": "j1",
+              "type": "bulk-jobs"
+            }
+          },
+          "headers": {},
+          "status": 201
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e12",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e14",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e16",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e18",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e20",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/bulk-jobs/j1",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e21",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e19",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "bulk-jobs",
+              "type": "unsubscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e22",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e23",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e24",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/bulk-jobs/j1/results",
+            "query": [
+              [
+                "filter[outcome]",
+                "FAILED"
+              ],
+              [
+                "page[size]",
+                "100"
+              ],
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e25",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/bar"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/0/selected",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/selected",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/cancel",
+                "value": null
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/download",
+                "value": {
+                  "label": "blocks.bulk.download"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/failed",
+                "value": 1
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/failures",
+                "value": {
+                  "errorText": "blocks.bulk.failures.error",
+                  "loadingText": "blocks.bulk.failures.loading",
+                  "more": null,
+                  "rows": [],
+                  "status": "loading",
+                  "title": "blocks.bulk.failures"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/final",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/narrowed",
+                "value": "blocks.bulk.narrowed"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/outcome",
+                "value": "blocks.bulk.done"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/percent",
+                "value": 100
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/processed",
+                "value": 2
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/status",
+                "value": "completed"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/succeeded",
+                "value": 1
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/total",
+                "value": 2
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/export/items",
+                "value": [
+                  {
+                    "key": "view",
+                    "label": "blocks.export.view"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/allOnPage",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/announce",
+                "value": null
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/count",
+                "value": 0
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/headerState",
+                "value": "unchecked"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/mode",
+                "value": "none"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e20",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "rowsFailed": 1,
+                "rowsProcessed": 2,
+                "rowsSucceeded": 1,
+                "rowsTotal": 2,
+                "status": "COMPLETED"
+              },
+              "id": "j1",
+              "type": "bulk-jobs"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e22",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "amount": 1,
+                  "due": "2026-03-04",
+                  "name": "Alpha",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "amount": 1,
+                  "due": "2026-03-04",
+                  "name": "Beta",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "links": {},
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 2,
+                "total": 5,
+                "totalPages": 3
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e26",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "filter[id][in]",
+                "r2"
+              ],
+              [
+                "page[size]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e27",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/bar",
+                "value": {
+                  "actions": [
+                    {
+                      "key": "publish",
+                      "label": "Publish"
+                    },
+                    {
+                      "key": "notify",
+                      "label": "Notify"
+                    }
+                  ],
+                  "clearLabel": "blocks.selection.clear",
+                  "count": 1,
+                  "countText": "blocks.selection.count",
+                  "label": "blocks.selection.region",
+                  "menu": [],
+                  "menuLabel": "blocks.selection.more",
+                  "notice": null,
+                  "selectAll": null
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/selected",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/bulkJob/failures/rows/-",
+                "value": {
+                  "code": "RECORD_LOCKED",
+                  "field": "state",
+                  "key": "r2",
+                  "message": "blocks.bulk.error.unknown",
+                  "title": "blocks.bulk.row"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/failures/status",
+                "value": "ready"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/retry",
+                "value": {
+                  "count": 1,
+                  "label": "blocks.bulk.retry"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/export/items/-",
+                "value": {
+                  "key": "selected",
+                  "label": "blocks.export.selected"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/announce",
+                "value": "blocks.selection.count"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/count",
+                "value": 1
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/headerState",
+                "value": "mixed"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/mode",
+                "value": "ids"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e24",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "errors": [
+                    {
+                      "code": "RECORD_LOCKED",
+                      "pointer": "/data/attributes/state"
+                    }
+                  ],
+                  "outcome": "FAILED",
+                  "recordId": "r2",
+                  "row": 2
+                },
+                "id": "x",
+                "type": "bulk-job-results"
+              }
+            ],
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 100,
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/bulkJob/failures/rows/0/title",
+                "value": "Beta"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e26",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "amount": 1,
+                  "due": "2026-03-04",
+                  "name": "Beta",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "links": {},
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 1,
+                "total": 1,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "fired": true
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "accept": "text/csv",
+            "id": "e28",
+            "kind": "files.save",
+            "maxBytes": 268435456,
+            "name": "bulk-job-j1-results.csv",
+            "path": "/api/bulk-jobs/j1/results",
+            "query": [],
+            "timeoutMs": 600000
+          },
+          {
+            "afterMs": 600000,
+            "id": "e29",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "downloadResults",
+        "node": "list",
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e28",
+        "kind": "answer",
+        "result": {
+          "headers": {},
+          "status": 200
+        }
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/bulkJob"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "dismissJob",
+        "node": "list",
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/bar"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/rows/1/selected",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/export/items",
+                "value": [
+                  {
+                    "key": "view",
+                    "label": "blocks.export.view"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/announce",
+                "value": null
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/count",
+                "value": 0
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/headerState",
+                "value": "unchecked"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/selection/mode",
+                "value": "none"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "clearSelection",
+        "node": "list",
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "accept": "text/csv",
+            "id": "e30",
+            "kind": "files.save",
+            "maxBytes": 268435456,
+            "name": "items-2026-03-31.csv",
+            "path": "/api/items/_export",
+            "query": [
+              [
+                "exportColumns",
+                "name,amount,state,due"
+              ],
+              [
+                "fileFormat",
+                "csv"
+              ]
+            ],
+            "timeoutMs": 600000
+          },
+          {
+            "afterMs": 600000,
+            "id": "e31",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "export",
+        "node": "list",
+        "payload": {
+          "format": "csv",
+          "scope": "view"
+        },
+        "session": "s1"
+      }
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e30",
+        "kind": "answer",
+        "result": {
+          "headers": {},
+          "status": 200
+        }
+      }
+    }
+  ]
+}

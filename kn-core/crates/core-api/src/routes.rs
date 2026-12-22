@@ -137,6 +137,9 @@ where
             &AGGREGATE,
             records::aggregate::<G>,
         )
+        // Kn-dev spec p8/26 R21: not `get_api`: the route answers CSV too, so it negotiates
+        // `Accept` and checks its own parameters (`export`).
+        .get(crate::export::EXPORT_PATH, crate::export::export::<G>)
         .get_api(
             "/{slug}/api/{collection}/_history",
             &COLLECTION_HISTORY,

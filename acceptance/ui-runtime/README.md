@@ -87,6 +87,11 @@ its metric).
 
 ## Draft P2/22, P2/23 and P2/28 cases
 
+The `P8.26` cases ([list selection, mass edit and export](../../specs/p8/26-list-selection-mass-edit-export.md)) are in
+`tests/list-selection.spec.ts` (fixtures in `support/selection.ts`): the grid and its keys, no selection action on a record
+page, the bar for `RUN_BULK_ACTIONS` holders with one confirmation, a job with a failed row and Retry, and Export. Not yet
+typechecked or run (this folder had no `node_modules` and no stack); the over-200 export refusal is the core's unit case.
+
 The `P8.25` cases ([record notes, tasks and the composer](../../specs/p8/25-record-notes-and-composer.md)) are in
 `tests/activity.spec.ts`, `tests/record-actions.spec.ts` and `tests/my-tasks.spec.ts` (fixtures in
 `support/entries.ts`). Its attachments case needs kn-files and its store (a Phase 6 stack). Typechecked, not yet run.

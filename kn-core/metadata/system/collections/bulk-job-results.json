@@ -7,10 +7,12 @@
   "kind": "log",
   "readOnly": true,
   "readPermission": [
-    "BULK_RECORD_JOBS"
+    "BULK_RECORD_JOBS",
+    "RUN_BULK_ACTIONS"
   ],
   "writePermission": [
-    "BULK_RECORD_JOBS"
+    "BULK_RECORD_JOBS",
+    "RUN_BULK_ACTIONS"
   ],
   "owner": {
     "field": "owner",
@@ -94,14 +96,15 @@
       "enum": [
         "created",
         "updated",
-        "deleted"
+        "deleted",
+        "launched"
       ],
       "validation": {
-        "maxLength": 7,
-        "pattern": "^(created|updated|deleted)$"
+        "maxLength": 8,
+        "pattern": "^(created|updated|deleted|launched)$"
       },
       "systemMaintained": true,
-      "description": "created, updated or deleted on success; null on failure."
+      "description": "created, updated or deleted on success, or `launched` for a flow row (the run started, kn-dev spec p8/26 R19); null on failure."
     }
   ]
 }

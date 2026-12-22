@@ -296,3 +296,75 @@ fn choices_from_stays_in_the_workspace() {
         assert_eq!(choices_path(refused), None, "{refused}");
     }
 }
+
+/// Kn-dev spec p8/26 R26: `files.save` of a workspace file names only a list's `_export` or a job's
+/// results, a closed query, and the two media types.
+#[test]
+fn saved_workspace_files_are_the_export_and_the_results() {
+    use super::{SaveRequest, save_path_allowed};
+    for allowed in ["/api/items/_export", "/api/bulk-jobs/0190-a/results"] {
+        assert!(save_path_allowed(allowed), "{allowed}");
+    }
+    for refused in [
+        "/api/items",
+        "/api/items/_export/x",
+        "/api/items/records",
+        "/api/bulk-jobs/j1",
+        "/api/bulk-jobs/j1/results/x",
+        "/api/../_export",
+        "/api/a%2Fb/_export",
+        "/api/items/_export?x=1",
+        "/modules/ops/_export",
+        "//evil.example/api/items/_export",
+        "/api//_export",
+    ] {
+        assert!(!save_path_allowed(refused), "{refused}");
+    }
+    let cont = || HttpCont::Block {
+        controller: 1,
+        node: "n".into(),
+        step: "s".into(),
+    };
+    let query = vec![
+        ("filter[name][eq]".to_owned(), "a".to_owned()),
+        ("fileFormat".to_owned(), "csv".to_owned()),
+    ];
+    fn file<'a>(path: &'a str, accept: &'a str, query: &'a [(String, String)]) -> SaveRequest<'a> {
+        SaveRequest {
+            path,
+            query,
+            accept,
+            name: "x.csv",
+        }
+    }
+    let mut io = Io::default();
+    assert!(
+        io.save(1, &file("/api/items/_export", "text/csv", &query), cont())
+            .is_some()
+    );
+    assert_eq!(io.effects[0]["kind"], "files.save");
+    assert_eq!(
+        io.effects[0]["query"][0],
+        serde_json::json!(["filter[name][eq]", "a"])
+    );
+    assert_eq!(io.effects[0]["accept"], "text/csv");
+    for (path, accept, bad) in [
+        ("/api/items/_export", "text/html", vec![]),
+        ("/api/items", "text/csv", vec![]),
+        (
+            "/api/items/_export",
+            "text/csv",
+            vec![("page[size]".to_owned(), "1".to_owned())],
+        ),
+        (
+            "/api/items/_export",
+            "text/csv",
+            vec![("sort".to_owned(), "a\nb".to_owned())],
+        ),
+    ] {
+        let mut io = Io::default();
+        let refused = io.save(1, &file(path, accept, &bad), cont());
+        assert_eq!(refused, None, "{path} {accept}");
+        assert!(io.effects.is_empty());
+    }
+}

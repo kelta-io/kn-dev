@@ -38,8 +38,7 @@ use super::{BATCH_KIND, BulkSettings};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-/// The permission a job's owner must still hold (C4).
-const BULK_RECORD_JOBS: &str = "BULK_RECORD_JOBS";
+use super::{BULK_RECORD_JOBS, RUN_BULK_ACTIONS};
 
 /// The retry error of a batch past `bulk.batch-timeout-seconds` (C11): the job ends `TIMEOUT`, not
 /// `EXHAUSTED`, when it was the last attempt.
@@ -80,6 +79,32 @@ fn converted(collection: &Collection, field: &str, cell: &Value, csv: bool) -> V
         (Value::String(text), Some(f)) if csv => f.storage().from_text(&f.config(), text),
         _ => cell.clone(),
     }
+}
+
+/// What a selection job does to each row (kn-dev spec p8/26 R13), from its frozen config.
+enum Action {
+    /// `PATCH` each record with these values and the version the selection saw.
+    Update(Map<String, Value>),
+    /// Launch the flow with this id about each record as the owner.
+    Flow(String),
+}
+
+impl Action {
+    fn of(config: &Value) -> Option<Self> {
+        match config.get("kind").and_then(Value::as_str)? {
+            "update" => Some(Self::Update(config.get("set")?.as_object()?.clone())),
+            "flow" => Some(Self::Flow(config.get("flowId")?.as_str()?.to_owned())),
+            _ => None,
+        }
+    }
+}
+
+/// The stored uuid of a wire id as the record routes serve it.
+fn stored_id(id: &str) -> Option<Uuid> {
+    kn_wire_id::decode(id)
+        .ok()
+        .map(|(_, uuid)| uuid)
+        .or_else(|| Uuid::parse_str(id).ok())
 }
 
 /// The record API document of a row's write (C23): every column but `skip` and `id`; a
@@ -172,6 +197,8 @@ struct Run<'a> {
     op: Op,
     collection: &'a Collection,
     csv: bool,
+    /// A selection job's action (kn-dev spec p8/26); `None` for a file job.
+    action: Option<Action>,
 }
 
 impl Run<'_> {
@@ -180,11 +207,21 @@ impl Run<'_> {
         tx: &mut TenantTx<'_>,
         operation: ToolOperation,
     ) -> Result<core_api::records::ToolAnswer, ApiError> {
+        self.call_if(tx, operation, None).await
+    }
+
+    async fn call_if(
+        &self,
+        tx: &mut TenantTx<'_>,
+        operation: ToolOperation,
+        if_match: Option<&str>,
+    ) -> Result<core_api::records::ToolAnswer, ApiError> {
         let call = BulkCall {
             slug: self.slug,
             collection: self.collection.name(),
             operation,
             job: self.job.id,
+            if_match,
         };
         core_api::records::bulk_call(self.records, self.identity, self.ready, tx, &call).await
     }
@@ -224,14 +261,137 @@ impl Run<'_> {
         }
     }
 
+    /// One selection row (kn-dev spec p8/26 R16–R19): the record `cells.id` named, written or
+    /// launched as the owner through the record entry; a failed row keeps its record's id (R11).
+    async fn selection_row(
+        &self,
+        tx: &mut TenantTx<'_>,
+        row: i32,
+        cells: &Map<String, Value>,
+        action: &Action,
+    ) -> RowOutcome {
+        let id = cells.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let record_id = stored_id(&id);
+        let failed = |errors: Value| {
+            RowOutcome::Done(
+                RowResult {
+                    row,
+                    action: None,
+                    record_id,
+                    run_id: None,
+                    errors,
+                },
+                Vec::new(),
+            )
+        };
+        if id.is_empty() {
+            return failed(code("MATCH_EMPTY"));
+        }
+        match action {
+            Action::Update(set) => {
+                let body = document(self.collection, set, Some(&id), None, false);
+                let version = cells.get("version").and_then(Value::as_str);
+                match self
+                    .call_if(tx, ToolOperation::Update(id.clone(), bytes(&body)), version)
+                    .await
+                {
+                    Ok(answer) => RowOutcome::Done(
+                        RowResult {
+                            row,
+                            action: Some("updated"),
+                            record_id,
+                            run_id: None,
+                            errors: json!([]),
+                        },
+                        answer.pending,
+                    ),
+                    Err(e) if busy(&e) => RowOutcome::Busy(e.code().to_owned()),
+                    Err(e) => failed(failure(&e.errors())),
+                }
+            }
+            Action::Flow(flow) => {
+                // The record as the owner reads it, and whether they may edit it: what the member
+                // launch route hands the launch (kn-dev spec p8/19 R10, R11).
+                let record = match self.call(tx, ToolOperation::Get(id.clone())).await {
+                    Ok(answer) => answer
+                        .document
+                        .as_ref()
+                        .and_then(|d| d.get("data"))
+                        .map_or(Value::Null, core_api::records::tool_resource),
+                    Err(e) if busy(&e) => return RowOutcome::Busy(e.code().to_owned()),
+                    Err(_) => Value::Null,
+                };
+                let editable = if record.is_null() {
+                    None
+                } else {
+                    match crate::flow_runs::record_editable(self.records, self.identity, self.collection.name(), &id)
+                        .await
+                    {
+                        Ok(editable) => Some(editable),
+                        Err(e) if busy(&e) => return RowOutcome::Busy(e.code().to_owned()),
+                        Err(e) => return failed(failure(&e.errors())),
+                    }
+                };
+                let values = crate::flow_runs::launch_values(record, &id, editable);
+                let launching = self.records.with_input_only(Arc::new(values));
+                // The frozen flow id as a launch body names it: the wire id of a `flows` row.
+                let flow =
+                    Uuid::try_parse(flow).map_or_else(|_| flow.clone(), |uuid| self.records.wire_id("flows", uuid));
+                let body = json!({"data": {"type": "flow-runs", "attributes": {"input": {}},
+                "relationships": {
+                    "flow": {"data": {"type": "flows", "id": flow}},
+                    "record": {"data": {"type": self.collection.name(), "id": id}},
+                }}});
+                let call = core_api::records::ComposedCall {
+                    slug: self.slug,
+                    collection: core_flow_runs::FLOW_RUNS,
+                    id: None,
+                    body: bytes(&body),
+                    request: self.job.id,
+                };
+                match core_api::records::composed_call(&launching, self.identity, self.ready, tx, &call).await {
+                    Ok(answer) => {
+                        let run = answer
+                            .document
+                            .as_ref()
+                            .and_then(|d| d.pointer("/data/id"))
+                            .and_then(Value::as_str)
+                            .and_then(stored_id);
+                        if let Some(run) = run
+                            && store::mark_run(tx, self.job.id, run).await.is_err()
+                        {
+                            return RowOutcome::Busy("DATABASE_BUSY".to_owned());
+                        }
+                        RowOutcome::Done(
+                            RowResult {
+                                row,
+                                action: Some("launched"),
+                                record_id,
+                                run_id: run,
+                                errors: json!([]),
+                            },
+                            answer.pending,
+                        )
+                    }
+                    Err(e) if busy(&e) => RowOutcome::Busy(e.code().to_owned()),
+                    Err(e) => failed(failure(&e.errors())),
+                }
+            }
+        }
+    }
+
     /// One row's write, as C23 says; the caller holds its savepoint.
     async fn row(&self, tx: &mut TenantTx<'_>, row: i32, cells: &Map<String, Value>) -> RowOutcome {
+        if let Some(action) = &self.action {
+            return self.selection_row(tx, row, cells, action).await;
+        }
         let failed = |errors: Value| {
             RowOutcome::Done(
                 RowResult {
                     row,
                     action: None,
                     record_id: None,
+                    run_id: None,
                     errors,
                 },
                 Vec::new(),
@@ -294,6 +454,7 @@ impl Run<'_> {
                     row,
                     action: Some(action),
                     record_id: id.and_then(|id| kn_wire_id::decode(&id).ok().map(|(_, uuid)| uuid)),
+                    run_id: None,
                     errors: json!([]),
                 };
                 RowOutcome::Done(result, answer.pending)
@@ -383,16 +544,23 @@ impl BatchHandler {
         let (Some(identity), Some(ready)) = (identity, ready) else {
             return self.fail(tx, job, &row, "ACTOR_UNAVAILABLE").await;
         };
-        // C2: the owner is still an ACTIVE user with API_ACCESS and BULK_RECORD_JOBS.
+        // C2: the owner is still an ACTIVE user with API_ACCESS and the job's permission.
         let caller = match gate.caller(&identity, &mut tx).await {
             Ok(caller) => caller,
             Err(e) if busy(&e) => return Ok(Outcome::Retry(e.code().to_owned())),
             Err(_) => return self.fail(tx, job, &row, "ACTOR_UNAVAILABLE").await,
         };
+        // Kn-dev spec p8/26 R9: a selection job's owner needs `RUN_BULK_ACTIONS`, a file job's
+        // `BULK_RECORD_JOBS`.
+        let needed = if row.action.is_some() {
+            RUN_BULK_ACTIONS
+        } else {
+            BULK_RECORD_JOBS
+        };
         let permitted = gate
             .permission_result(&caller, core_api::records::API_ACCESS)
             .unwrap_or(false)
-            && gate.permission_result(&caller, BULK_RECORD_JOBS).unwrap_or(false);
+            && gate.permission_result(&caller, needed).unwrap_or(false);
         if !permitted {
             return self.fail(tx, job, &row, "ACTOR_UNAVAILABLE").await;
         }
@@ -411,7 +579,15 @@ impl BatchHandler {
         };
         let limits = BulkSettings::of(self.records.settings(), job.tenant.id()).await;
         let slug = identity.slug().to_owned();
-        let op = Op::parse(&row.operation).ok_or("a bulk job with an unknown operation")?;
+        let selection = row.action_config.as_ref().and_then(Action::of);
+        if row.action.is_some() && selection.is_none() {
+            return self.fail(tx, job, &row, "ACTION_UNAVAILABLE").await;
+        }
+        let op = if selection.is_some() {
+            Op::Update
+        } else {
+            Op::parse(&row.operation).ok_or("a bulk job with an unknown operation")?
+        };
         let csv = sqlx::query_scalar::<_, String>("SELECT format FROM bulk_job WHERE tenant_id = $1 AND id = $2")
             .bind(job.tenant.id().as_uuid())
             .bind(job_id)
@@ -427,6 +603,7 @@ impl BatchHandler {
             op,
             collection: &collection,
             csv,
+            action: selection,
         };
         let owner = ResultOwner {
             job: row.id,

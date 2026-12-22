@@ -1078,9 +1078,19 @@ fn record_actions_are_the_callers_rows_in_order() {
         ],
         Some("staff"),
         |name| name == "shifts",
+        false,
     );
     let names: Vec<&str> = kept.iter().map(|r| r["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["tenant.first", "tenant.a", "tenant.b"]);
+    assert!(kept.iter().all(|r| r["scope"] == "record"));
+    // Kn-dev spec p8/26 R9: a selection action comes only with RUN_BULK_ACTIONS.
+    let selection = |bulk| {
+        let mut bar = row("tenant.bar", "shifts", None, true, 0);
+        bar.insert("scope".into(), json!("selection"));
+        record_actions_for(vec![bar], None, |name| name == "shifts", bulk)
+    };
+    assert!(selection(false).is_empty());
+    assert_eq!(selection(true)[0]["scope"], "selection");
     let menus = MenuRows {
         shared: &[],
         favorites: None,

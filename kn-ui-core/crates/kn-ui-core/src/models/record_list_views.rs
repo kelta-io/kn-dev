@@ -762,6 +762,19 @@ fn reset_builder(controller: &mut Controller, io: &mut Io, node: &str) {
     }
 }
 
+/// Whether the list's effective mode is the table (a selection exists only there).
+pub(crate) fn is_table(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) -> bool {
+    let Some((_, schema, types)) = schema_and_types(controller, props) else {
+        return false;
+    };
+    effective(controller, env, node, props, &schema, &types).mode == "table"
+}
+
 /// The reads of what the list shows: the page, the group or lane totals, or the month.
 pub(crate) fn read(
     controller: &mut Controller,
@@ -807,9 +820,32 @@ pub(crate) fn read(
     let Some(mut query) = filter_pairs(&criteria) else {
         return;
     };
+    let filters = query.clone();
     if !eff.query_sort.is_empty() {
         query.push(("sort".to_owned(), eff.query_sort.join(",")));
     }
+    crate::models::list_selection::on_read(
+        controller,
+        io,
+        node,
+        &crate::models::list_selection::ListQuery {
+            signature: serde_json::json!([
+                eff.view.as_ref().map(|view| view["id"].clone()),
+                controller.local(node, "search"),
+                eff.state["filters"],
+                eff.group,
+                controller.local(node, "fixed")
+            ])
+            .to_string(),
+            filters,
+            sort: (!eff.query_sort.is_empty()).then(|| eff.query_sort.join(",")),
+            columns: eff
+                .shown
+                .iter()
+                .map(|field| name_of(field).to_owned())
+                .collect(),
+        },
+    );
     query.push(("page[number]".to_owned(), eff.page.to_string()));
     if let Some(size) = eff.page_size {
         query.push(("page[size]".to_owned(), size.to_string()));
@@ -2906,6 +2942,10 @@ pub(crate) fn model(
     model["body"] = body_model(
         controller, node, props, env, schema, &types, &eff, &permitted,
     );
+    let table = model["body"]["kind"] == "table";
+    crate::models::list_selection::extend_model(
+        controller, env, node, props, schema, table, &mut model,
+    );
     model
 }
 
@@ -3284,7 +3324,7 @@ fn body_model(
                 .iter()
                 .map(|field| (name_of(field).to_owned(), field.clone(), None))
                 .collect();
-            let rows = row_models(
+            let mut rows = row_models(
                 controller,
                 env,
                 props,
@@ -3295,6 +3335,9 @@ fn body_model(
                 &records,
                 &document,
                 permitted,
+            );
+            crate::models::list_selection::mark_rows(
+                controller, env, node, props, schema, &records, &mut rows,
             );
             let mut table = object([
                 ("kind", Value::from("table")),

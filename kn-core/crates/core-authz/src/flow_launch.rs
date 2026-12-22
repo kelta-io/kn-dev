@@ -11,7 +11,8 @@
 //!   `FOR SHARE` in the launch's transaction), R9 (no undeclared input), R10 (a readable record of
 //!   the trigger's collection), R11 (`recordAccess: edit`: the record's update admission, which
 //!   kn-core's launch route computed as the caller and handed over as [`LAUNCH_RECORD_EDITABLE`])
-//!   and R12 (the per-user cap, counted under a per-user advisory lock).
+//!   and R12 (the per-user cap, counted under a per-user advisory lock; a run a bulk job launched,
+//!   `flow_run.bulk_job_id`, is not counted, kn-dev spec p8/26 R19).
 //! - The routes [`list`] and [`one`] serve R14's resource; every answer is `private, no-store`.
 
 use axum::extract::{Path, State};
@@ -299,7 +300,8 @@ pub async fn decide(
         .await?;
     let active: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM flow_run WHERE tenant_id = $1 AND actor_id = $2 AND actor_source = 'CALLER' \
-           AND NOT test AND parent_run_id IS NULL AND status IN ('QUEUED', 'RUNNING', 'WAITING')",
+           AND NOT test AND parent_run_id IS NULL AND bulk_job_id IS NULL \
+           AND status IN ('QUEUED', 'RUNNING', 'WAITING')",
     )
     .bind(tx.tenant().as_uuid())
     .bind(principal.user_id)

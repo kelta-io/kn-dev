@@ -534,6 +534,75 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/_export:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+    get:
+      operationId: exportRecords
+      x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p8/26 R21: an export is a file a user takes away; EXPORT_RECORDS is not delegation-grantable."}
+      x-kn-caller: member
+      x-kn-tree: {scope: reach}
+      summary: A collection's list as a CSV or JSON file (kn-dev spec p8/26 R21–R28).
+      description: |-
+        The rows are the list's own (`listRecords`): the same filter, `sort` and `search`, and the same row and field visibility, read page by page as the caller. Needs `EXPORT_RECORDS` and the collection's read (`403 FORBIDDEN` before any byte). `exportColumns` names the fields to write in order (default: every field the caller can read); a field the caller cannot read, an encrypted or secret field or an unknown name is `400 INVALID_QUERY` at `exportColumns`. More rows than `data-export.max-rows` is `422 DATA_EXPORT_TOO_LARGE` (`meta.count`, `meta.limit`) before the first byte. The body is streamed with no `Content-Length`: a page that fails, or the deadline `data-export.deadline-seconds`, cuts the connection, so a reader never takes a short file for a whole one. Every export is audited as `data-export.created`.
+
+        The representation is `fileFormat` (`csv` default, or `json`), else `Accept` (`text/csv`, `application/json`); an `Accept` that admits neither is `406 NOT_ACCEPTABLE`. Each value is written as `kn-protocol/ui/export-values.v1.json` says; the clients never format an export.
+      x-kn-file-representations:
+      - mediaType: text/csv; charset=utf-8; header=present
+        standard: RFC 4180
+        description: 'Streamed in pages of 200 rows, `id` last in the sort. One header line (the fields'' display names with `headerLabels`, else their API names; with `includeIds` a leading `id` and a `<field>.id` column after each reference; a money field adds `<field>_currency_code`), then one line per record. Every cell is quoted per RFC 4180, and a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `''` (OWASP CSV injection). `addBom=true` starts the file with a UTF-8 byte-order mark.'
+        headers:
+          Content-Disposition: attachment; filename="<collection>-<date>.csv"
+          Cache-Control: no-store
+          X-Content-Type-Options: nosniff
+      - mediaType: application/json
+        description: 'A JSON array with one object per record: the chosen fields by API name (a reference as its id), and `id` first with `includeIds`. Streamed as the CSV is.'
+        headers:
+          Content-Disposition: attachment; filename="<collection>-<date>.json"
+          Cache-Control: no-store
+          X-Content-Type-Options: nosniff
+      parameters:
+        - name: exportColumns
+          in: query
+          required: false
+          description: The fields to write, comma-separated, in order.
+          schema: { type: string }
+        - name: fileFormat
+          in: query
+          required: false
+          schema: { enum: [csv, json], default: csv }
+        - name: headerLabels
+          in: query
+          required: false
+          description: Display names (and picklist labels) when true (the default), API names and stored values when false.
+          schema: { type: boolean, default: true }
+        - name: includeIds
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+        - name: addBom
+          in: query
+          required: false
+          description: CSV only.
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/filterOperator'
+        - $ref: '#/components/parameters/filterEquals'
+      responses:
+        '200':
+          description: The file (`x-kn-file-representations`); the JSON:API content entry stands for the API's own media type, which an export never serves.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
   /api/{collection}/_history:
     parameters:
       - $ref: '#/components/parameters/collection'

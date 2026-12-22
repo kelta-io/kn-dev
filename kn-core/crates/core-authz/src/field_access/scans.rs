@@ -880,6 +880,7 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p6/09 C9: the bulk job's own tables, its active count and the queue.
             "kn-core/src/bulk_jobs/batch.rs",
             "kn-core/src/bulk_jobs/hooks.rs",
+            "kn-core/src/bulk_jobs/selection.rs",
             "kn-core/src/bulk_jobs/store.rs",
             // Kn-dev spec p10/06: the calculation run tables' own SQL, and the create, plan and route
             // reads of the run's kind, subjects and permissions, each under the caller's or owner's tx.

@@ -90,8 +90,9 @@ pub const UI_SLOT_ASSIGNMENTS: &str = "ui-slot-assignments";
 
 /// The attributes of an included record action: `profile` and `active` are decided before it is
 /// served.
-pub const RECORD_ACTION_ATTRIBUTES: [&str; 10] = [
+pub const RECORD_ACTION_ATTRIBUTES: [&str; 11] = [
     "name",
+    "scope",
     "collection",
     "label",
     "icon",
@@ -108,14 +109,18 @@ pub const UI_RECORD_ACTIONS: &str = "ui-record-actions";
 
 /// The record actions that apply to a caller of `profile` (kn-dev spec p8/23 R15, R17): active,
 /// of a collection `readable` admits, with no profile or that one; by `sortOrder`, then `name`.
+/// Kn-dev spec p8/26 R8, R9: a `selection` action comes only to a caller who holds
+/// `RUN_BULK_ACTIONS` (`bulk`); every row says its `scope`.
 pub fn record_actions_for(
     rows: Vec<Map<String, Value>>,
     profile: Option<&str>,
     readable: impl Fn(&str) -> bool,
+    bulk: bool,
 ) -> Vec<Map<String, Value>> {
     let mut rows: Vec<Map<String, Value>> = rows
         .into_iter()
         .filter(|row| row.get("active").and_then(Value::as_bool).unwrap_or(true))
+        .filter(|row| bulk || text(row, "scope") != "selection")
         .filter(|row| readable(text(row, "collection")))
         .filter(|row| {
             let own = row
@@ -123,6 +128,12 @@ pub fn record_actions_for(
                 .and_then(Value::as_str)
                 .filter(|name| !name.is_empty());
             own.is_none() || own == profile
+        })
+        .map(|mut row| {
+            if text(&row, "scope").is_empty() {
+                row.insert("scope".to_owned(), Value::String("record".to_owned()));
+            }
+            row
         })
         .collect();
     rows.sort_by(by_order_then_name);

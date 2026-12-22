@@ -30,7 +30,7 @@ env: { KN_PHASE: "5" }                 # KN_SLICES must be unset (R8): the schem
 suites:                                # in run order
   # 3600 s: its cases take about 2050 s and the suite about 2400 s, and gate run 43640217369 cut
   # it off at 584 of 592 at the old 2400 s.
-  - { id: kn-api,      dir: acceptance/api,      cases: 952, timeout: 3600 }
+  - { id: kn-api,      dir: acceptance/api,      cases: 958, timeout: 3600 }
   - { id: kn-edge,     dir: acceptance/edge,     cases: 88,  timeout: 1200 }
   - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 181, timeout: 1800 }
   # The gate stacks have direct login on; this pass turns the platform setting off around the one
@@ -42,7 +42,7 @@ suites:                                # in run order
   - { id: kn-authz-runtime, dir: acceptance/authz, config: playwright.runtime.config.ts, cases: 1, timeout: 1200 }
   - { id: kn-config,   dir: acceptance/config,   cases: 129, timeout: 2400 }
   - { id: kn-ui,       dir: acceptance/ui,       cases: 222, timeout: 3300 }   # its globalTimeout is 50 min
-  - { id: kn-ui-runtime, dir: acceptance/ui-runtime, grepInvert: "P2\\.41 admin as views|UI portability", cases: 221, timeout: 3300 }
+  - { id: kn-ui-runtime, dir: acceptance/ui-runtime, grepInvert: "P2\\.41 admin as views|UI portability", cases: 226, timeout: 3300 }
   # Admin as views (p2/41) mutates and resets the shared setup rows: a pass of its own, after the
   # rest of the suite, as the limited author (LIMITED_AUTHOR_TOKEN) and tenant A's admin.
   - { id: kn-ui-runtime-admin, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "P2\\.41 admin as views", cases: 36, timeout: 1800 }
@@ -61,7 +61,7 @@ suites:                                # in run order
   - { id: edge-lifecycle, dir: acceptance/platform, probes: { edge-lifecycle.sh: 3 }, env: { CASES: lifecycle }, topologies: [split] }
   # Phase 3 (spec p3/16 C1, C2): scheduled jobs, flows, approvals, the vault, webhooks and the git
   # connector against the GitHub stand-in; its browser cases sign in as the shell does.
-  - { id: kn-automation, dir: acceptance/automation, cases: 508, timeout: 3600 }
+  - { id: kn-automation, dir: acceptance/automation, cases: 516, timeout: 3600 }
   # Phase 4 (spec p4/15 C1, C2): the module host. Its browser cases sign in as the shell does; the
   # module fixture runs in the suite's one worker.
   - { id: kn-modules, dir: acceptance/modules, cases: 334, timeout: 3600 }

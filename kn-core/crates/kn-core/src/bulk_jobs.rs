@@ -4,6 +4,8 @@
 //!
 //! - [`create`]: `POST /{slug}/api/bulk-jobs` (C5–C8): the checks before the file, the parse
 //!   with no transaction, then the generic create with the parsed file as input-only values.
+//!   [`selection`] and [`source`] are its other body (kn-dev spec p8/26): a list's selection and
+//!   one `ui-record-actions` action, the rows frozen to ids and versions at create.
 //! - [`hooks`]: the `bulk-jobs` write rules (C6's count under the bulk lock, cancel, delete).
 //! - [`batch`]: the queue kind `core.records.bulk` (C9–C11): one batch per queue job, each row
 //!   in its own savepoint as the owner, the progress write and the queue job's completion in
@@ -21,6 +23,8 @@ pub(crate) mod parse;
 pub(crate) mod progress;
 pub(crate) mod results;
 pub(crate) mod retention;
+pub(crate) mod selection;
+pub(crate) mod source;
 pub(crate) mod store;
 
 use std::sync::Arc;
@@ -81,7 +85,18 @@ pub(crate) mod input {
     pub(crate) const FILE_NAME: &str = "fileName";
     pub(crate) const COLUMNS: &str = "columns";
     pub(crate) const ROWS: &str = "rows";
+    /// A selection job (kn-dev spec p8/26 R13): the action's name, where its rows came from
+    /// (`ids` or `query`) and the action's config as frozen at create.
+    pub(crate) const ACTION: &str = "action";
+    pub(crate) const SOURCE_KIND: &str = "sourceKind";
+    pub(crate) const ACTION_CONFIG: &str = "actionConfig";
 }
+
+/// The permission a selection job's owner needs, in place of [`BULK_RECORD_JOBS`] (kn-dev spec
+/// p8/26 R9).
+pub const RUN_BULK_ACTIONS: &str = "RUN_BULK_ACTIONS";
+/// The permission a file job's owner needs (C4).
+pub const BULK_RECORD_JOBS: &str = "BULK_RECORD_JOBS";
 
 /// The `bulk.*` settings (C13), read live: per request or per batch.
 #[derive(Clone, Debug)]

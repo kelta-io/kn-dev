@@ -3933,6 +3933,18 @@
       "owner": "core",
       "base": "root",
       "tenant": true,
+      "pattern": "/api/{collection}/_export",
+      "method": "GET",
+      "operationId": "exportRecords",
+      "file": "openapi/core/records.yaml",
+      "tree": {
+        "scope": "reach"
+      }
+    },
+    {
+      "owner": "core",
+      "base": "root",
+      "tenant": true,
       "pattern": "/api/{collection}/_history",
       "method": "GET",
       "operationId": "listCollectionVersions",

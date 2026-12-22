@@ -1844,6 +1844,36 @@ impl Controller {
         }
     }
 
+    /// A block's `files.save` of a workspace file through egress (kn-dev spec p8/26 R26, a list's
+    /// export or a bulk job's results); false (nothing emitted) for a refused one, and always in a
+    /// read-only session. One of the same step in flight is withdrawn first.
+    pub(crate) fn block_save(
+        &mut self,
+        io: &mut Io,
+        node: &str,
+        step: &str,
+        file: &crate::egress::SaveRequest<'_>,
+    ) -> bool {
+        let Some(calls) = self.blocks.get_mut(node) else {
+            return false;
+        };
+        if let Some(previous) = calls.remove(step) {
+            io.cancel(previous);
+        }
+        let cont = HttpCont::Block {
+            controller: self.id,
+            node: node.to_owned(),
+            step: step.to_owned(),
+        };
+        match io.save(self.session, file, cont) {
+            Some(id) => {
+                calls.insert(step.to_owned(), id);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// A block's `upload` through egress (R44): the link's URL on one of the client setting
     /// `edge.connect-origins`; false (nothing emitted) for a refused one.
     pub(crate) fn block_upload(

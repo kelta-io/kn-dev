@@ -163,6 +163,6 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/api-operations.spec.ts` | `external-data.call-api` |
 | `tests/connectors.spec.ts` | `connectors.framework`, `connectors.oauth2-credential`, `connectors.request-log` |
 | `tests/connectors-inbound.spec.ts` | `connectors.inbound` |
-| `tests/bulk-jobs.spec.ts` | `dataops.bulk-jobs`, `dataops.csv-import`, `core.metadata.range-keys` |
+| `tests/bulk-jobs.spec.ts` | `dataops.bulk-jobs`, `dataops.csv-import`, `core.metadata.range-keys`, `dataops.mass-edit` |
 | `tests/member-flow-launch.spec.ts` | `core.flows.member-launchable`, `mcp.user-automation-tools` |
 | `tests/documents.spec.ts` | `documents.pdf-rendering`, `documents.templates`, `documents.template-editor`, `documents.generation` |

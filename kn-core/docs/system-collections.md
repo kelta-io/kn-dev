@@ -1052,6 +1052,7 @@ Immutable: `name`.
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key. A tenant's own rows start `tenant.`; a module's package apply may also create `<moduleId>.` names. Immutable. |
 | `collection` | `STRING` | `collection` | required, ≤ 100 chars | The collection whose record page offers the action. |
+| `scope` | `STRING` | `scope` | required, default `"record"`, one of record, selection | `record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job (kn-dev spec p8/26 R8). A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value. |
 | `profile` | `STRING` | `profile` | ≤ 100 chars | The one profile the action shows for; absent means every profile. |
 | `label` | `STRING` | `label` | required, ≤ 60 chars | The button's text, or an `app` message key. |
 | `icon` | `STRING` | `icon` | ≤ 50 chars | An icon name of the icon set. |
@@ -3112,13 +3113,15 @@ Immutable: `operation`, `collection`, `matchField`, `delimiter`, `dryRun`.
 | `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
 | `orgNode` | `LOOKUP` → `org-nodes` | `org_node_id` |  | The org node the record sits at (kn-dev spec p9/06 R9): the context it was created in. |
-| `operation` | `STRING` | `operation` | required, one of insert, update, upsert, delete, ≤ 6 chars, pattern `^(insert\|update\|upsert\|delete)$` | insert, update, upsert or delete (C1). |
+| `operation` | `STRING` | `operation` | required, one of insert, update, upsert, delete, flow, ≤ 6 chars, pattern `^(insert\|update\|upsert\|delete\|flow)$` | insert, update, upsert or delete (C1); `update` or `flow` for a job started from a list's selection (kn-dev spec p8/26 R13). |
 | `collection` | `STRING` | `collection` | required, ≤ 63 chars | The API name of the user collection the job writes (C6). |
 | `collectionRef` | `LOOKUP` → `collections` | `collection_ref_id` | system-maintained | The collection's id at create: a job is readable only by a reader of its collection (readThrough), and each batch compares it with the live collection (C9). |
 | `matchField` | `STRING` | `match_field` | ≤ 63 chars | The field that finds a row's record: id or a field unique on its own (C7); absent for insert. |
 | `delimiter` | `STRING` | `delimiter` | ≤ 1 chars, pattern `^(,\|;\|\t\|\\|)$` | CSV only: the delimiter, one of `,` (default), `;`, a tab or `\|` (C5). |
-| `format` | `STRING` | `format` | system-maintained, one of csv, json, xlsx, ≤ 4 chars, pattern `^(csv\|json\|xlsx)$` | csv, json or xlsx, from the file's media type (C5). |
+| `format` | `STRING` | `format` | system-maintained, one of csv, json, xlsx, selection, ≤ 9 chars, pattern `^(csv\|json\|xlsx\|selection)$` | csv, json or xlsx, from the file's media type (C5); `selection` for a job started from a list's selection (kn-dev spec p8/26 R13). |
 | `fileBytes` | `INTEGER` | `file_bytes` | system-maintained | The decoded file's size in bytes. |
+| `action` | `STRING` | `action` | system-maintained, ≤ 100 chars | The `ui-record-actions` name a selection job runs; absent for a file job (kn-dev spec p8/26 R13). The create's body names it; its values or flow are frozen on the job. |
+| `sourceKind` | `STRING` | `source_kind` | system-maintained, one of ids, query, ≤ 5 chars, pattern `^(ids\|query)$` | Where a selection job's rows came from: `ids` (the chosen rows) or `query` (a list's filter), frozen to ids at create (kn-dev spec p8/26 R15). |
 | `dryRun` | `BOOLEAN` | `dry_run` | default `false` | A dry run (C21): every row is checked and rolled back; nothing is written. |
 | `status` | `STRING` | `status` | one of QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED, ≤ 9 chars, pattern `^(QUEUED\|RUNNING\|COMPLETED\|FAILED\|CANCELLED)$` | QUEUED, RUNNING, COMPLETED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C14). |
 | `errorCode` | `STRING` | `error_code` | system-maintained, one of ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED, ORG_CONTEXT_ENDED, ≤ 18 chars, pattern `^(ACTOR_UNAVAILABLE\|CREDENTIAL_REVOKED\|COLLECTION_GONE\|TIMEOUT\|EXHAUSTED\|ABANDONED\|ORG_CONTEXT_ENDED)$` | Why a FAILED job failed: ACTOR_UNAVAILABLE, CREDENTIAL_REVOKED, COLLECTION_GONE, TIMEOUT, EXHAUSTED, ABANDONED (C2, C9, C11) or ORG_CONTEXT_ENDED (kn-dev spec p9/06 R4). |
@@ -3152,7 +3155,7 @@ Bulk job results · table `bulk_job_result` · core package · kind `log` · ten
 | `owner` | `LOOKUP` → `users` | `owner_id` | system-maintained | The job's owner: the owner-scope field. |
 | `row` | `INTEGER` | `row` | system-maintained | The data row, from 1. |
 | `outcome` | `STRING` | `outcome` | system-maintained, one of SUCCEEDED, FAILED, ≤ 9 chars, pattern `^(SUCCEEDED\|FAILED)$` | SUCCEEDED or FAILED. |
-| `action` | `STRING` | `action` | system-maintained, one of created, updated, deleted, ≤ 7 chars, pattern `^(created\|updated\|deleted)$` | created, updated or deleted on success; null on failure. |
+| `action` | `STRING` | `action` | system-maintained, one of created, updated, deleted, launched, ≤ 8 chars, pattern `^(created\|updated\|deleted\|launched)$` | created, updated or deleted on success, or `launched` for a flow row (the run started, kn-dev spec p8/26 R19); null on failure. |
 
 ## `document-templates`
 

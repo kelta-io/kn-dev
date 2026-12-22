@@ -10,6 +10,7 @@ pub mod atomic;
 pub mod body;
 pub mod error;
 pub mod etag;
+pub mod export;
 pub mod extension;
 pub mod field_gate;
 pub mod jsonapi;

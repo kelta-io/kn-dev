@@ -15575,6 +15575,13 @@
                 "x-kn-order": 13,
                 "x-kn-state": "string"
               },
+              "selectable": {
+                "default": false,
+                "description": "Since 1.12.0 (kn-dev spec p8/26): lets the list draw a leading checkbox column, the bulk bar and the job panel when the caller has a selection action; the Export menu does not need it. The core draws them only when there is something to do with a selection, so a route list may pass true everywhere; default false.",
+                "title": "Row selection",
+                "type": "boolean",
+                "x-kn-order": 14
+              },
               "slots": {
                 "description": "A route asks for its area's slot assignments (the shell reads it); default false.",
                 "title": "Slot assignments",
@@ -15626,6 +15633,74 @@
           "surface": "runtime",
           "testIds": {
             "parts": [
+              {
+                "description": "With `selectable`: a selection action of the bulk bar (the first three; the rest are in the menu).",
+                "id": "bulk-action-{key}"
+              },
+              {
+                "description": "With `selectable`: the labelled region with the selected count and the actions.",
+                "id": "bulk-bar"
+              },
+              {
+                "description": "With `selectable`: the confirmation's cancel button.",
+                "id": "bulk-cancel"
+              },
+              {
+                "description": "With `selectable`: runs the action as a dry run first.",
+                "id": "bulk-check"
+              },
+              {
+                "description": "With `selectable`: clears the selection.",
+                "id": "bulk-clear"
+              },
+              {
+                "description": "With `selectable`: the confirmation of a selection action.",
+                "id": "bulk-confirm"
+              },
+              {
+                "description": "With `selectable`: runs the action.",
+                "id": "bulk-confirm-run"
+              },
+              {
+                "description": "With `selectable`: the job's progress and result panel.",
+                "id": "bulk-job"
+              },
+              {
+                "description": "With `selectable`: cancels the running job.",
+                "id": "bulk-job-cancel"
+              },
+              {
+                "description": "With `selectable`: closes the result panel.",
+                "id": "bulk-job-dismiss"
+              },
+              {
+                "description": "With `selectable`: saves the job's results as a CSV.",
+                "id": "bulk-job-download"
+              },
+              {
+                "description": "With `selectable`: the failed records of the job.",
+                "id": "bulk-job-failures"
+              },
+              {
+                "description": "With `selectable`: runs the action again on the failed records.",
+                "id": "bulk-job-retry"
+              },
+              {
+                "description": "With `selectable`: after a dry run, runs the action for real.",
+                "id": "bulk-job-run-for-real"
+              },
+              {
+                "description": "With `selectable`: the bulk bar's menu of the remaining actions.",
+                "id": "bulk-menu"
+              },
+              {
+                "description": "With `selectable`: shows more failed records.",
+                "id": "bulk-more-failures"
+              },
+              {
+                "description": "With `selectable`: selects every matching record.",
+                "id": "bulk-select-all"
+              },
               {
                 "description": "With `views`: a day of the calendar's month grid, `yyyy-mm-dd`.",
                 "id": "calendar-day-{date}"
@@ -15689,6 +15764,10 @@
               {
                 "description": "The load error, with Retry.",
                 "id": "error-message"
+              },
+              {
+                "description": "With `EXPORT_RECORDS`: the toolbar's Export menu (the view or the selected rows, as CSV or JSON).",
+                "id": "export-menu"
               },
               {
                 "description": "With `views`: adds a filter condition.",
@@ -15823,6 +15902,14 @@
                 "id": "search-input"
               },
               {
+                "description": "With `selectable`: the header checkbox of the selection column (checked, mixed or unchecked).",
+                "id": "select-page"
+              },
+              {
+                "description": "With `selectable`: the checkbox of a row.",
+                "id": "select-row-{index}"
+              },
+              {
                 "description": "With `views`: the current view's menu, when the caller may change it.",
                 "id": "view-actions"
               },
@@ -15865,7 +15952,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.11.0"
+          "version": "1.12.0"
         },
         {
           "a11y": {
@@ -23373,6 +23460,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -23732,6 +23820,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -24019,6 +24108,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -24318,6 +24408,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -24682,6 +24773,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -25022,6 +25114,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -25327,6 +25420,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -25632,6 +25726,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -25921,6 +26016,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -26210,6 +26306,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -27187,6 +27284,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -27488,6 +27586,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -27797,6 +27896,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -28094,6 +28194,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -28518,6 +28619,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -28903,6 +29005,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -30874,6 +30977,13 @@
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "action": {
+                "maxLength": 100,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "collection": {
                 "maxLength": 63,
                 "minLength": 1,
@@ -30890,7 +31000,8 @@
                 "enum": [
                   "csv",
                   "json",
-                  "xlsx"
+                  "xlsx",
+                  "selection"
                 ],
                 "type": "string"
               },
@@ -30899,13 +31010,25 @@
                   "insert",
                   "update",
                   "upsert",
-                  "delete"
+                  "delete",
+                  "flow"
                 ],
                 "type": "string"
               },
               "rowsTotal": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "source": {
+                "enum": [
+                  "ids",
+                  "query",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -30930,6 +31053,59 @@
           "since": "p6/09",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.bulk-job.created"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A caller started an export of a collection's records as a file (kn-dev spec p8/26 R25). The target is the collection; the actor is the exporting user. Details carry the format and the row and column counts, never a value or a filter.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "columns": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "format": {
+                "enum": [
+                  "csv",
+                  "json"
+                ],
+                "type": "string"
+              },
+              "includeIds": {
+                "type": "boolean"
+              },
+              "rows": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "format",
+              "rows",
+              "columns",
+              "includeIds"
+            ],
+            "type": "object"
+          },
+          "displayName": "Data export created",
+          "lane": "ordinary",
+          "name": "data-export.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/26",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.data-export.created"
         },
         {
           "audit": true,
@@ -31319,6 +31495,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -34146,6 +34323,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -34447,6 +34625,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -36248,6 +36427,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -37354,6 +37534,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -40627,9 +40808,11 @@
         "formulas",
         "history",
         "jobs",
+        "list",
         "llm",
         "ledger",
         "defined-fields",
+        "data-export",
         "lifecycles",
         "metadata",
         "modules",
@@ -41662,6 +41845,30 @@
         {
           "category": "Data & Reporting",
           "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Run a defined update or flow action on the rows selected in a list (kn-dev spec p8/26 R9). It opens no import, bulk delete or Bulk jobs page; every row is checked as you. Held by System Administrator only until an admin grants it.",
+          "displayName": "Run Actions on Selected Records",
+          "name": "RUN_BULK_ACTIONS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 45
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
+          "delegationGrantable": false,
+          "description": "Download the records of a list as a CSV or JSON file (kn-dev spec p8/26 R21). Every row and field is as you read it. Held by System Administrator only until an admin grants it.",
+          "displayName": "Export Records",
+          "name": "EXPORT_RECORDS",
+          "platformOnly": false,
+          "serviceGrantable": false,
+          "setupGrade": false,
+          "sortOrder": 46
+        },
+        {
+          "category": "Data & Reporting",
+          "dataActions": [],
           "delegationGrantable": true,
           "description": "Generate PDF documents of records you can read, from the active document templates (kn-dev spec p6/12 C34)",
           "displayName": "Generate Documents",
@@ -42065,6 +42272,14 @@
         },
         {
           "permissionName": "BULK_RECORD_JOBS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "RUN_BULK_ACTIONS",
+          "profileId": "System Administrator"
+        },
+        {
+          "permissionName": "EXPORT_RECORDS",
           "profileId": "System Administrator"
         },
         {
@@ -58561,6 +58776,17 @@
           "validation": {
             "maxLength": 100
           }
+        },
+        {
+          "default": "record",
+          "description": "`record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job (kn-dev spec p8/26 R8). A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value.",
+          "enum": [
+            "record",
+            "selection"
+          ],
+          "name": "scope",
+          "required": true,
+          "type": "STRING"
         },
         {
           "description": "The one profile the action shows for; absent means every profile.",
@@ -84510,19 +84736,20 @@
           "type": "LOOKUP"
         },
         {
-          "description": "insert, update, upsert or delete (C1).",
+          "description": "insert, update, upsert or delete (C1); `update` or `flow` for a job started from a list's selection (kn-dev spec p8/26 R13).",
           "enum": [
             "insert",
             "update",
             "upsert",
-            "delete"
+            "delete",
+            "flow"
           ],
           "name": "operation",
           "required": true,
           "type": "STRING",
           "validation": {
             "maxLength": 6,
-            "pattern": "^(insert|update|upsert|delete)$"
+            "pattern": "^(insert|update|upsert|delete|flow)$"
           }
         },
         {
@@ -84562,18 +84789,19 @@
           }
         },
         {
-          "description": "csv, json or xlsx, from the file's media type (C5).",
+          "description": "csv, json or xlsx, from the file's media type (C5); `selection` for a job started from a list's selection (kn-dev spec p8/26 R13).",
           "enum": [
             "csv",
             "json",
-            "xlsx"
+            "xlsx",
+            "selection"
           ],
           "name": "format",
           "systemMaintained": true,
           "type": "STRING",
           "validation": {
-            "maxLength": 4,
-            "pattern": "^(csv|json|xlsx)$"
+            "maxLength": 9,
+            "pattern": "^(csv|json|xlsx|selection)$"
           }
         },
         {
@@ -84581,6 +84809,29 @@
           "name": "fileBytes",
           "systemMaintained": true,
           "type": "INTEGER"
+        },
+        {
+          "description": "The `ui-record-actions` name a selection job runs; absent for a file job (kn-dev spec p8/26 R13). The create's body names it; its values or flow are frozen on the job.",
+          "name": "action",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Where a selection job's rows came from: `ids` (the chosen rows) or `query` (a list's filter), frozen to ids at create (kn-dev spec p8/26 R15).",
+          "enum": [
+            "ids",
+            "query"
+          ],
+          "name": "sourceKind",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 5,
+            "pattern": "^(ids|query)$"
+          }
         },
         {
           "default": false,
@@ -84717,14 +84968,16 @@
         "scope": "ALL"
       },
       "readPermission": [
-        "BULK_RECORD_JOBS"
+        "BULK_RECORD_JOBS",
+        "RUN_BULK_ACTIONS"
       ],
       "readThrough": "collectionRef",
       "table": "bulk_job",
       "treeReads": "down",
       "treeScope": "node",
       "writePermission": [
-        "BULK_RECORD_JOBS"
+        "BULK_RECORD_JOBS",
+        "RUN_BULK_ACTIONS"
       ]
     },
     {
@@ -84800,18 +85053,19 @@
           }
         },
         {
-          "description": "created, updated or deleted on success; null on failure.",
+          "description": "created, updated or deleted on success, or `launched` for a flow row (the run started, kn-dev spec p8/26 R19); null on failure.",
           "enum": [
             "created",
             "updated",
-            "deleted"
+            "deleted",
+            "launched"
           ],
           "name": "action",
           "systemMaintained": true,
           "type": "STRING",
           "validation": {
-            "maxLength": 7,
-            "pattern": "^(created|updated|deleted)$"
+            "maxLength": 8,
+            "pattern": "^(created|updated|deleted|launched)$"
           }
         }
       ],
@@ -84824,14 +85078,16 @@
       },
       "readOnly": true,
       "readPermission": [
-        "BULK_RECORD_JOBS"
+        "BULK_RECORD_JOBS",
+        "RUN_BULK_ACTIONS"
       ],
       "readThrough": "collectionRef",
       "table": "bulk_job_result",
       "treeReads": "down",
       "treeScope": "node",
       "writePermission": [
-        "BULK_RECORD_JOBS"
+        "BULK_RECORD_JOBS",
+        "RUN_BULK_ACTIONS"
       ]
     },
     {
@@ -88736,6 +88992,66 @@
             "maximum": 10000,
             "minimum": 1,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "list",
+          "default": 10000,
+          "description": "The most rows (ids, or matches of a filter) one selection of a list may hold; the bar refuses more before any request, and the bulk job takes at most bulk.max-rows whatever this says (kn-dev spec p8/26 R28). A tenant may only lower it.",
+          "exposure": "client",
+          "key": "list.selection.max",
+          "label": "List selection size",
+          "protected": false,
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "data-export",
+          "default": 50000,
+          "description": "The most rows one list export may stream; more is 422 EXPORT_TOO_LARGE (kn-dev spec p8/26 R23). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "data-export.max-rows",
+          "label": "Export rows",
+          "protected": false,
+          "schema": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "data-export",
+          "default": 60,
+          "description": "The longest one list export may stream, in seconds; past it the stream is cut off, never a clean short file (kn-dev spec p8/26 R23). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "data-export.deadline-seconds",
+          "label": "Export time limit",
+          "protected": false,
+          "schema": {
+            "maximum": 600,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
           }
         },
         {

@@ -67,6 +67,49 @@ const HEADERS: [&str; 4] = ["If-Match", "Content-Type", "Accept", "Idempotency-K
 pub(crate) const UPLOAD_HEADERS: [&str; 3] =
     ["content-type", "x-amz-checksum-sha256", "if-none-match"];
 
+/// A workspace file the host saves (`files.save` of `/api/…`, kn-dev spec p8/26 R26).
+pub(crate) struct SaveRequest<'a> {
+    /// `/api/{collection}/_export` or `/api/bulk-jobs/{id}/results`.
+    pub(crate) path: &'a str,
+    pub(crate) query: &'a [(String, String)],
+    /// `text/csv` or `application/json`.
+    pub(crate) accept: &'a str,
+    /// The file's name when the answer names none.
+    pub(crate) name: &'a str,
+}
+
+/// Whether `path` is one of the two workspace files a `files.save` may fetch from `/api/`: a
+/// collection's `_export` (`/api/<name>/_export`) or a bulk job's results
+/// (`/api/bulk-jobs/<id>/results`), each segment plain letters, digits, `-` and `_`.
+pub(crate) fn save_path_allowed(path: &str) -> bool {
+    let plain = |segment: &str| {
+        !segment.is_empty()
+            && segment
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
+    if !request_path_allowed(path) {
+        return false;
+    }
+    let segments: Vec<&str> = path.trim_start_matches("/api/").split('/').collect();
+    match segments[..] {
+        [name, "_export"] => plain(name),
+        ["bulk-jobs", id, "results"] => plain(id),
+        _ => false,
+    }
+}
+
+/// A query pair a saved file's request may carry: a list `filter[…]`, or one of the export's own
+/// parameters, with no control character in its value.
+fn save_query_allowed(name: &str, value: &str) -> bool {
+    let named = name.starts_with("filter[") && name.ends_with(']') && name.len() <= 200
+        || matches!(
+            name,
+            "sort" | "exportColumns" | "fileFormat" | "headerLabels" | "includeIds" | "addBom"
+        );
+    named && !name.chars().any(char::is_control) && !value.chars().any(char::is_control)
+}
+
 /// What a file handle looks like (`f<n>`).
 fn file_handle(file: &str) -> bool {
     file.strip_prefix('f').is_some_and(|digits| {
@@ -220,6 +263,64 @@ impl Io {
             ("id", Value::from(effect_id(id))),
             ("path", Value::from(path)),
             ("name", Value::from(name)),
+            ("maxBytes", Value::from(MAX_SAVE_BYTES)),
+            ("timeoutMs", Value::from(UPLOAD_TIMEOUT_MS)),
+        ]));
+        self.timer(session, UPLOAD_TIMEOUT_MS, TimerCont::Guard { http: id });
+        self.pending.insert(
+            id,
+            Pending {
+                session,
+                kind: PendingKind::Upload(cont),
+            },
+        );
+        Some(id)
+    }
+
+    /// A `files.save` of one of the workspace's own files (kn-dev spec p8/26 R26): a list's
+    /// `GET /api/{collection}/_export` or a bulk job's `GET /api/bulk-jobs/{id}/results`, by the
+    /// `accept` it names (`text/csv` or `application/json`), with the request's `query` pairs. The
+    /// host `GET`s it through its client and saves the bytes on the device, no more than
+    /// [`MAX_SAVE_BYTES`]; no byte enters the core. A read-only session never emits it, and a path,
+    /// a query name or an `accept` outside [`save_path_allowed`], [`save_query_allowed`] and the two
+    /// types is refused (`None`, nothing emitted).
+    pub(crate) fn save(
+        &mut self,
+        session: u64,
+        file: &SaveRequest<'_>,
+        cont: HttpCont,
+    ) -> Option<u64> {
+        if self.read_only.contains(&session)
+            || !save_path_allowed(file.path)
+            || !matches!(file.accept, "text/csv" | "application/json")
+            || !file
+                .query
+                .iter()
+                .all(|(name, value)| save_query_allowed(name, value))
+        {
+            return None;
+        }
+        let id = self.next_effect();
+        self.effects.push(object([
+            ("kind", Value::from("files.save")),
+            ("id", Value::from(effect_id(id))),
+            ("path", Value::from(file.path)),
+            (
+                "query",
+                Value::Array(
+                    file.query
+                        .iter()
+                        .map(|(name, value)| {
+                            Value::Array(vec![
+                                Value::from(name.as_str()),
+                                Value::from(value.as_str()),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            ("accept", Value::from(file.accept)),
+            ("name", Value::from(file.name)),
             ("maxBytes", Value::from(MAX_SAVE_BYTES)),
             ("timeoutMs", Value::from(UPLOAD_TIMEOUT_MS)),
         ]));
