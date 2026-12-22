@@ -59,6 +59,8 @@ pub(crate) const STEP: &str = "ra";
 const BUSY: &str = "actionBusy";
 /// At most this many `primary` actions are header buttons (R16).
 pub(crate) const MAX_PRIMARY: usize = 3;
+/// A selection `update` sets at most this many fields (kn-dev spec p8/26 R14).
+const MAX_SET: usize = 50;
 
 /// One `ui-record-actions` row of the manifest.
 struct Def<'a> {
@@ -85,8 +87,9 @@ pub(crate) struct Item {
     confirm: Value,
 }
 
-/// The rows for `collection`, by `sortOrder` then `name` (R16).
-fn defs<'a>(env: &Env<'a>, collection: &str) -> Vec<Def<'a>> {
+/// The rows for `collection` of one scope (a record page's, or a list selection's, kn-dev spec
+/// p8/26 R8), by `sortOrder` then `name` (R16). A row with no `scope` is a record's.
+fn defs<'a>(env: &Env<'a>, collection: &str, selection: bool) -> Vec<Def<'a>> {
     let mut defs: Vec<Def<'a>> = env
         .manifest
         .get("recordActions")
@@ -94,6 +97,7 @@ fn defs<'a>(env: &Env<'a>, collection: &str) -> Vec<Def<'a>> {
         .into_iter()
         .flatten()
         .filter(|row| str_of(row, "collection") == Some(collection))
+        .filter(|row| (str_of(row, "scope") == Some("selection")) == selection)
         .filter_map(|row| {
             Some(Def {
                 row,
@@ -266,7 +270,7 @@ pub(crate) fn items(controller: &Controller, env: &Env<'_>, detail: &str) -> Vec
     let Some(collection) = collection_of(&props) else {
         return Vec::new();
     };
-    let defs = defs(env, collection);
+    let defs = defs(env, collection, false);
     if defs.is_empty() {
         return Vec::new();
     }
@@ -482,6 +486,111 @@ pub(crate) fn items(controller: &Controller, env: &Env<'_>, detail: &str) -> Vec
     shown
 }
 
+/// One action of a list's selection bar (kn-dev spec p8/26 R8, R9): a `scope: selection` row of
+/// kind `update` or `flow`.
+pub(crate) struct SelectionAction {
+    pub(crate) name: String,
+    pub(crate) label: String,
+    pub(crate) icon: Option<String>,
+    pub(crate) kind: String,
+    /// The row's `confirm {title, message}` (message keys or text), or null.
+    pub(crate) confirm: Value,
+}
+
+/// Whether a value holds a `{"$record": …}` token anywhere: a selection has no record to read.
+fn has_record_token(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => map.contains_key("$record") || map.values().any(has_record_token),
+        Value::Array(items) => items.iter().any(has_record_token),
+        _ => false,
+    }
+}
+
+/// The selection actions of `collection` the caller may press (kn-dev spec p8/26 R9), in order
+/// (`sortOrder`, then `name`). The server has narrowed the manifest's rows to the caller's profile
+/// and the active ones; the core adds what the server cannot know of the session: the caller holds
+/// `RUN_BULK_ACTIONS`, an `update` writes only fields the caller may edit (`set` is 1–50 fields),
+/// a `flow` is among the caller's launchable flows (empty until they are read). A row with a
+/// `visibleWhen`, a `$record` token or a kind that is not `update` or `flow` is not shown: the
+/// server refuses to save one (`recordActionScope*`), so it is not a selection action. A
+/// read-only session has none.
+pub(crate) fn selection_actions(
+    controller: &Controller,
+    env: &Env<'_>,
+    collection: &str,
+) -> Vec<SelectionAction> {
+    if env.read_only || !crate::models::entry_form::holds(env, "RUN_BULK_ACTIONS") {
+        return Vec::new();
+    }
+    let Some(schema) = controller.schema_of(collection) else {
+        return Vec::new();
+    };
+    let permission = object_permission(env, collection);
+    let mut shown = Vec::new();
+    for def in defs(env, collection, true) {
+        let row = def.row;
+        let kind = str_of(row, "kind").unwrap_or_default();
+        let config = row.get("config").unwrap_or(&Value::Null);
+        if str_of(row, "visibleWhen").is_some_and(|when| !when.trim().is_empty())
+            || has_record_token(config)
+        {
+            continue;
+        }
+        match kind {
+            "update" => {
+                let Some(set) = config.get("set").and_then(Value::as_object) else {
+                    continue;
+                };
+                let writable = schema["readOnly"] != Value::Bool(true)
+                    && permission.edit
+                    && !set.is_empty()
+                    && set.len() <= MAX_SET
+                    && set.keys().all(|name| {
+                        fields_of(schema)
+                            .iter()
+                            .find(|field| name_of(field) == name)
+                            .is_some_and(|field| is_editable(field, schema, env, true))
+                    });
+                if !writable {
+                    continue;
+                }
+            }
+            "flow" => {
+                let Some(name) = str_of(config, "flow") else {
+                    continue;
+                };
+                let launchable = controller
+                    .launchable_flows_read()
+                    .is_some_and(|rows| rows.iter().any(|row| row["attributes"]["name"] == name));
+                if !launchable {
+                    continue;
+                }
+            }
+            _ => continue,
+        }
+        let label = str_of(row, "label").unwrap_or(def.name);
+        shown.push(SelectionAction {
+            name: def.name.to_owned(),
+            label: env
+                .message(label, &Map::new())
+                .unwrap_or_else(|| label.to_owned()),
+            icon: str_of(row, "icon")
+                .filter(|icon| !icon.is_empty())
+                .map(str::to_owned),
+            kind: kind.to_owned(),
+            confirm: row.get("confirm").cloned().unwrap_or(Value::Null),
+        });
+    }
+    shown
+}
+
+/// Whether `collection` has a selection `flow` action, so the list asks for the launchable flows.
+pub(crate) fn selection_launches(env: &Env<'_>, collection: &str) -> bool {
+    defs(env, collection, true)
+        .iter()
+        .any(|def| str_of(def.row, "kind") == Some("flow"))
+}
+
 /// The items drawn as header buttons: the first [`MAX_PRIMARY`] `primary` ones.
 pub(crate) fn primary(items: &[Item]) -> Vec<&Item> {
     items
@@ -557,7 +666,7 @@ pub(crate) fn start(controller: &mut Controller, io: &mut Io, env: &Env<'_>, det
     let Some(collection) = collection_of(&props) else {
         return;
     };
-    let launches = defs(env, collection)
+    let launches = defs(env, collection, false)
         .iter()
         .any(|def| str_of(def.row, "kind") == Some("flow"));
     if launches {

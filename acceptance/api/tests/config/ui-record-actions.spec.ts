@@ -124,4 +124,36 @@ test.describe('P8.23 ui-record-actions', forSlice('p8/23'), () => {
     // `profile` and `active` are decided before serving.
     expect(Object.keys(served[0]?.attributes ?? {})).not.toContain('profile');
   });
+
+  // P8.26 R8, R10: a `selection` action runs over many rows, so it has no record to judge.
+  test('scope selection admits update and flow only; no visibleWhen; no $record', async ({ request }) => {
+    const collection = await shifts(request);
+    const fine = await add(request, { collection: collection.name, scope: 'selection', config: { set: { status: 'covered' } } });
+    expect(fine.attributes).toMatchObject({ scope: 'selection', kind: 'update' });
+    const route = await post(request, { collection: collection.name, scope: 'selection', kind: 'route', config: { route: 'core.app.record' } });
+    expect(route.status, show(route)).toBe(400);
+    errorAtPointer(route, '/data/attributes/kind', 'recordActionScopeKind');
+    const when = await post(request, { collection: collection.name, scope: 'selection', visibleWhen: "status != 'covered'" });
+    expect(when.status, show(when)).toBe(400);
+    errorAtPointer(when, '/data/attributes/visibleWhen', 'recordActionScopeWhen');
+    const token = await post(request, { collection: collection.name, scope: 'selection', config: { set: { status: { $record: 'status' } } } });
+    expect(token.status, show(token)).toBe(400);
+    errorAtPointer(token, '/data/attributes/config/set/status', 'recordActionScopeBinding');
+    const unknown = await post(request, { collection: collection.name, scope: 'bulk' });
+    expect(unknown.status, show(unknown)).toBe(400);
+  });
+
+  test('a record action is of scope record unless it says selection; the manifest carries the scope', async ({ request }) => {
+    const collection = await shifts(request);
+    const plain = await add(request, { collection: collection.name, label: 'Plain', sortOrder: 1 });
+    expect(plain.attributes).toMatchObject({ scope: 'record' });
+    const bulk = await add(request, { collection: collection.name, label: 'Bulk', sortOrder: 2, scope: 'selection', config: { set: { status: 'covered' } } });
+    const manifest = await call(request, tenantA, 'GET', '/api/ui/manifest');
+    expect(manifest.status, show(manifest)).toBe(200);
+    const body = manifest.body as { included: { type: string; id: string; attributes: Record<string, unknown> }[] };
+    const served = body.included.filter((item) => item.type === 'ui-record-actions');
+    expect(served.find((item) => item.id === plain.id)?.attributes).toMatchObject({ scope: 'record' });
+    // The administrator holds RUN_BULK_ACTIONS, so the selection action is served, as a selection.
+    expect(served.find((item) => item.id === bulk.id)?.attributes).toMatchObject({ scope: 'selection' });
+  });
 });

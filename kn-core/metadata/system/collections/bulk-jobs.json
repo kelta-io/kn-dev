@@ -13,10 +13,12 @@
     "dryRun"
   ],
   "readPermission": [
-    "BULK_RECORD_JOBS"
+    "BULK_RECORD_JOBS",
+    "RUN_BULK_ACTIONS"
   ],
   "writePermission": [
-    "BULK_RECORD_JOBS"
+    "BULK_RECORD_JOBS",
+    "RUN_BULK_ACTIONS"
   ],
   "owner": {
     "field": "createdBy",
@@ -49,14 +51,15 @@
         "insert",
         "update",
         "upsert",
-        "delete"
+        "delete",
+        "flow"
       ],
       "validation": {
         "maxLength": 6,
-        "pattern": "^(insert|update|upsert|delete)$"
+        "pattern": "^(insert|update|upsert|delete|flow)$"
       },
       "required": true,
-      "description": "insert, update, upsert or delete (C1)."
+      "description": "insert, update, upsert or delete (C1); `update` or `flow` for a job started from a list's selection (kn-dev spec p8/26 R13)."
     },
     {
       "name": "collection",
@@ -100,20 +103,44 @@
       "enum": [
         "csv",
         "json",
-        "xlsx"
+        "xlsx",
+        "selection"
       ],
       "validation": {
-        "maxLength": 4,
-        "pattern": "^(csv|json|xlsx)$"
+        "maxLength": 9,
+        "pattern": "^(csv|json|xlsx|selection)$"
       },
       "systemMaintained": true,
-      "description": "csv, json or xlsx, from the file's media type (C5)."
+      "description": "csv, json or xlsx, from the file's media type (C5); `selection` for a job started from a list's selection (kn-dev spec p8/26 R13)."
     },
     {
       "name": "fileBytes",
       "type": "INTEGER",
       "systemMaintained": true,
       "description": "The decoded file's size in bytes."
+    },
+    {
+      "name": "action",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "systemMaintained": true,
+      "description": "The `ui-record-actions` name a selection job runs; absent for a file job (kn-dev spec p8/26 R13). The create's body names it; its values or flow are frozen on the job."
+    },
+    {
+      "name": "sourceKind",
+      "type": "STRING",
+      "enum": [
+        "ids",
+        "query"
+      ],
+      "validation": {
+        "maxLength": 5,
+        "pattern": "^(ids|query)$"
+      },
+      "systemMaintained": true,
+      "description": "Where a selection job's rows came from: `ids` (the chosen rows) or `query` (a list's filter), frozen to ids at create (kn-dev spec p8/26 R15)."
     },
     {
       "name": "dryRun",

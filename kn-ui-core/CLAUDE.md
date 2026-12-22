@@ -136,6 +136,30 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `blocks.detail.approvalLocked`; a read-only or preview session draws them disabled
   (`blocks.action.readOnly`) and a press is `inert`. Tests `record_actions::tests`, fixtures
   `render/models/kn.record-header.actions{,-locked,-read-only}.json`.
+- **List selection, the bulk bar and Export** (kn-dev spec p8/26, `models/list_selection.rs`).
+  `kn.record-list` with `selectable: true` draws a leading selection column in table mode (rows
+  gain `selected` and `title`; model members `selection`, `bar`, `bulkConfirm`, `bulkJob`,
+  `export`, all absent when not drawn) only when there is something to do with it: a selection
+  action the caller may press (`record_actions::selection_actions`: manifest `recordActions` rows
+  with `scope: selection`, kind `update`/`flow`, caller holds `RUN_BULK_ACTIONS`; a record page
+  never lists them) or Export (`EXPORT_RECORDS` and read). The selection is the node local `sel`
+  (`ids` up to `list.selection.max`, else `filter`: `meta.page.total` rows held as the list's
+  query string); it survives paging, sorting and column changes and is cleared when the list's
+  filters, search, view or group change (`list_selection::on_read`, called from both list reads
+  with a signature, so an address change clears it too). A press opens one `bulkConfirm`, a
+  confirm sends one `POST /api/bulk-jobs` `{action, source: {ids}|{query}, dryRun?}` (Check first
+  over 25 rows of an `update`), and the job is followed by the `bulk-jobs` realtime event plus a
+  3 s poll; the failed rows are read (`results?filter[outcome]=FAILED`), stay selected, and Retry
+  failed reopens the confirmation. Download results and Export are `files.save` of
+  `/api/bulk-jobs/{id}/results` and `/api/{collection}/_export` with `query` and `accept`
+  (`egress::Io::save`, `save_path_allowed`; never emitted in a read-only session): no byte enters
+  the core. A read-only or preview session draws no column or bar; a press and Export are
+  `inert` (`invoke`). Tests: `models::record_list::tests::{page_select_survives_paging,
+  filter_selection_uses_total_and_search, over_cap_is_refused, cleared_by_filter_change}`,
+  `models::list_selection::tests` (the harness), `read_only::tests::selection_and_export_are_inert`,
+  `egress::tests::saved_workspace_files_are_the_export_and_the_results`, fixture
+  `render/models/kn.record-list.selection.json` (written by the harness test with
+  `KN_WRITE_SELECTION_FIXTURE=1`, recorded with `KN_WRITE_CORE_FIXTURES=1`).
 - **Adapters** (`invoke`). `module` is one `POST /api/module-action-calls` (spec p6/06 C15);
   `outcome: output` has the page's sources read again (`Controller::reread`). `flow.launch`
   (spec p3/12 C13, kn-dev spec p8/19 R16, R17) reads `GET /api/launchable-flows` with

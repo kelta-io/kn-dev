@@ -10,12 +10,12 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-394 operations, 120 system collections.
+395 operations, 120 system collections.
 
 | Agent path | Operations |
 |---|---|
 | tool read | 101 |
-| never (refused) | 85 |
+| never (refused) | 86 |
 | never (platform) | 55 |
 | tool plan | 35 |
 | never (caller-credential) | 30 |
@@ -492,6 +492,7 @@ tool serves it.
 | GET | `/api/{collection}` | listRecords | records read |  |  |
 | POST | `/api/{collection}` | createRecord | records write |  |  |
 | GET | `/api/{collection}/_aggregate` | aggregateRecords | records read | records |  |
+| GET | `/api/{collection}/_export` | exportRecords | never (refused) |  | Kn-dev spec p8/26 R21: an export is a file a user takes away; EXPORT_RECORDS is not delegation-grantable. |
 | GET | `/api/{collection}/_history` | listCollectionVersions | records read | records |  |
 | POST | `/api/{collection}/_postings` | postLedgerEntries | never (refused) |  | Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path. |
 | POST | `/api/{collection}/_reversals` | reverseLedgerGroup | never (refused) |  | Kn-dev spec p10/04: a posting moves money, so the caller's own profile holds the permission; the flow tools ledger.post and ledger.reverse are the automation path. |

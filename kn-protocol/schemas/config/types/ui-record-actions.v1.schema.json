@@ -2,7 +2,7 @@
   "$defs": {
     "ui-record-action-config.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-config.v1.schema.json",
-      "description": "The `config` of a `ui-record-actions` row (kn-dev spec p8/23 R12, R13): the settings of its `kind`, one of six shapes. `route`: `{route, params}` opens a route as `kn.action-button` does. `update`: `{set}` is a map of field name to a literal or `{\"$record\": <field>}`, sent as one `PATCH` with the record's `If-Match`. `flow`: `{flow}` launches a flow with this record (kn-dev spec p8/19). `module`: `{action, parameters}` is one module action call with this record's collection and id. `create-related`: `{collection, field, values}` opens the child's create form with `field` set to this record. `log-activity`: `{entryType, title, body, dueInDays, assignee}` writes a note or a task on this record (kn-dev spec p8/25 R27). The only binding is the token `{\"$record\": <field>}`, which reads a field of the page's record where a value may stand (`route.params`, `update.set`, `module.parameters`, `create-related.values`, `log-activity.assignee`); `400 recordActionFieldUnknown` when the collection has no such field. The row's `kind` must match the shape (`400`).",
+      "description": "The `config` of a `ui-record-actions` row (kn-dev spec p8/23 R12, R13): the settings of its `kind`, one of six shapes. `route`: `{route, params}` opens a route as `kn.action-button` does. `update`: `{set}` is a map of field name to a literal or `{\"$record\": <field>}`, sent as one `PATCH` with the record's `If-Match`. `flow`: `{flow}` launches a flow with this record (kn-dev spec p8/19). `module`: `{action, parameters}` is one module action call with this record's collection and id. `create-related`: `{collection, field, values}` opens the child's create form with `field` set to this record. `log-activity`: `{entryType, title, body, dueInDays, assignee}` writes a note or a task on this record (kn-dev spec p8/25 R27). The only binding is the token `{\"$record\": <field>}`, which reads a field of the page's record where a value may stand (`route.params`, `update.set`, `module.parameters`, `create-related.values`, `log-activity.assignee`); `400 recordActionFieldUnknown` when the collection has no such field. The row's `kind` must match the shape (`400`). A row with `scope: selection` (kn-dev spec p8/26 R8) is `update` or `flow` only, and its `set` holds no `{\"$record\": …}` token (`400 recordActionScopeBinding`): it runs over a selection of rows, one action, no per-row value.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -220,7 +220,7 @@
       "title": "active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 11
+      "x-kn-order": 12
     },
     "collection": {
       "description": "The collection whose record page offers the action.",
@@ -241,14 +241,14 @@
       "description": "The kind's settings: `route` {route, params}; `update` {set}; `flow` {flow}; `module` {action, parameters}; `create-related` {collection, field, values}. A value may be `{\"$record\": \"<field>\"}`, the page record's field.",
       "title": "config",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 6
+      "x-kn-order": 7
     },
     "confirm": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-confirm.v1.schema.json",
       "description": "A confirmation before the press runs: {title?, message}. Absent: none (a `flow` asks with the flow's display name).",
       "title": "confirm",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 8
+      "x-kn-order": 9
     },
     "icon": {
       "description": "An icon name of the icon set.",
@@ -257,7 +257,7 @@
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-icon": true,
-      "x-kn-order": 4
+      "x-kn-order": 5
     },
     "kind": {
       "description": "What a press does; `config` has the shape of its kind (`ui-record-action-config.v1`).",
@@ -272,7 +272,7 @@
       "title": "kind",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 5
+      "x-kn-order": 6
     },
     "label": {
       "description": "The button's text, or an `app` message key.",
@@ -281,7 +281,7 @@
       "title": "label",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 3
+      "x-kn-order": 4
     },
     "name": {
       "description": "The natural key. A tenant's own rows start `tenant.`; a module's package apply may also create `<moduleId>.` names. Immutable.",
@@ -304,7 +304,7 @@
       "title": "placement",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 9
+      "x-kn-order": 10
     },
     "profile": {
       "description": "The one profile the action shows for; absent means every profile.",
@@ -312,13 +312,25 @@
       "title": "profile",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 2,
+      "x-kn-order": 3,
       "x-kn-ref": {
         "by": "key",
         "onDelete": "restrict",
         "scope": "tenant",
         "type": "profiles"
       }
+    },
+    "scope": {
+      "default": "record",
+      "description": "`record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job (kn-dev spec p8/26 R8). A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value.",
+      "enum": [
+        "record",
+        "selection"
+      ],
+      "title": "scope",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 2
     },
     "sortOrder": {
       "default": 0,
@@ -328,7 +340,7 @@
       "title": "sortOrder",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
-      "x-kn-order": 10
+      "x-kn-order": 11
     },
     "visibleWhen": {
       "description": "A BOOLEAN formula over the record's fields (spec p2/16); the action shows only while it is true. A formula that fails hides the action.",
@@ -336,7 +348,7 @@
       "title": "visibleWhen",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 7
+      "x-kn-order": 8
     }
   },
   "required": [

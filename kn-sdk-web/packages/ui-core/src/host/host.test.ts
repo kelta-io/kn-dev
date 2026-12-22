@@ -102,7 +102,7 @@ describe('execute', () => {
     expect(upload).toHaveBeenCalledTimes(1);
   });
 
-  it('saves only a module route path', async () => {
+  it('saves a module route path, and an /api/ path only as a list export or job results', async () => {
     const saveFile = vi.fn(() => Promise.resolve<AnswerResult>({ status: 200, headers: {} }));
     const save = (path: string) =>
       execute(
@@ -119,6 +119,37 @@ describe('execute', () => {
     ).toEqual({
       failure: 'network',
     });
+  });
+
+  it('saves a list export and job results only with their path, accept and query', async () => {
+    const saveFile = vi.fn(() => Promise.resolve<AnswerResult>({ status: 200, headers: {} }));
+    const save = (fields: Record<string, unknown>) =>
+      execute(
+        host({ saveFile }),
+        effect({ kind: 'files.save', id: 'e7', name: 'r.csv', maxBytes: 10, timeoutMs: 1, ...fields }),
+        signal(),
+      )?.answer;
+    const query = [
+      ['sort', '-name'],
+      ['filter[id][in]', 'a,b'],
+    ];
+    expect(await save({ path: '/api/items/_export', accept: 'text/csv', query })).toEqual({ status: 200, headers: {} });
+    expect(await save({ path: '/api/bulk-jobs/j1/results', accept: 'application/json', query: [] })).toEqual({
+      status: 200,
+      headers: {},
+    });
+    expect(saveFile).toHaveBeenCalledTimes(2);
+    // No accept, another media type, another /api/ path, a dot segment or a bad query is refused.
+    for (const refused of [
+      { path: '/api/items/_export', query },
+      { path: '/api/items/_export', accept: 'text/html', query },
+      { path: '/api/items', accept: 'text/csv', query },
+      { path: '/api/items/../_export', accept: 'text/csv', query },
+      { path: '/api/items/_export', accept: 'text/csv', query: [['a']] },
+    ]) {
+      expect(await save(refused)).toEqual({ failure: 'network' });
+    }
+    expect(saveFile).toHaveBeenCalledTimes(2);
   });
 
   it('hands focus, the theme and inert actions to the host, and answers none of them', () => {

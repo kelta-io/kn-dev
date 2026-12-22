@@ -49,6 +49,17 @@
       "description": "The collection whose record page offers the action."
     },
     {
+      "name": "scope",
+      "type": "STRING",
+      "required": true,
+      "default": "record",
+      "enum": [
+        "record",
+        "selection"
+      ],
+      "description": "`record`: a button of one record's page; `selection`: an action of a list's bar, run on the selected rows as one bulk job (kn-dev spec p8/26 R8). A `selection` action is an `update` or a `flow` with no `visibleWhen` and no `$record` value."
+    },
+    {
       "name": "profile",
       "type": "STRING",
       "validation": {

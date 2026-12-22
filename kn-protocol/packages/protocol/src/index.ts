@@ -2739,8 +2739,10 @@ export type RenderModelRecordList = {
     delete?: {
       label: string;
     };
-    /** With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id. */
+    /** With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id. With a `selection` (kn-dev spec p8/26): the row is chosen (every row of a `filter` selection). */
     selected?: boolean;
+    /** With a `selection`: the row's title, the accessible name of its checkbox after `selection.rowLabel`. */
+    title?: string;
   })[];
   actionsLabel?: string;
   pagination?: {
@@ -2847,6 +2849,120 @@ export type RenderModelRecordList = {
       detail: string;
     } | null);
   };
+  /** Present when the list is `selectable`, in table mode, with something to do with a selection (kn-dev spec p8/26 R1, R7): draw a leading checkbox column (a WAI-ARIA multi-select grid, R6). Rows carry `selected` and `title`. Events: `select {key}` (a row's checkbox, Space), `selectRange {from, to}` (Shift+Space, Shift+arrow: row keys), `selectPage {on?}` (the header checkbox toggles; Ctrl/Cmd+A sends `on: true`), `selectAllMatching`, `clearSelection` (Escape, Clear). Absent in a read-only session and in kanban, calendar and gallery modes. */
+  selection?: {
+    mode: "none" | "ids" | "filter";
+    count: number;
+    /** `filter`: the N matching rows; else the list's `meta.page.total` when known. */
+    total: number | null;
+    allOnPage: boolean;
+    headerState: "checked" | "mixed" | "unchecked";
+    headerLabel: string;
+    rowLabel: string;
+    /** The polite live region's text, e.g. `3 selected`. */
+    announce: string | null;
+    /** `list.selection.max`. */
+    limit: number;
+  };
+  /** The bulk bar, present with a selection or a `notice` (kn-dev spec p8/26 R3, R4, R9): a labelled region. `selectAll` offers `selectAllMatching`; `notice` says a selection is over the limit; `actions` (the first three) are buttons and `menu` the rest, each sending `barAction {key}`; `clearSelection` is `clearLabel`. Not present while a `bulkConfirm` or `bulkJob` is. */
+  bar?: {
+    label: string;
+    countText: string;
+    count: number;
+    clearLabel: string;
+    selectAll: (null | {
+      label: string;
+    });
+    notice: string | null;
+    actions: RenderModelRecordListBarAction[];
+    menu: RenderModelRecordListBarAction[];
+    menuLabel: string;
+  };
+  /** The one confirmation of a selection action (kn-dev spec p8/26 R9, R18): a modal with `title`, `message`, the first three record `titles` and `more` (`and N more`). `confirmBulk {}` runs it; `check` (an `update` over 25 rows) is `confirmBulk {dryRun: true}`; `cancelBulk` closes it. While `busy` the create is out. A refusal shows in `error` and keeps the dialog. */
+  bulkConfirm?: {
+    action: string;
+    title: string;
+    message: string;
+    count: number;
+    titles: string[];
+    more: string | null;
+    confirmLabel: string;
+    cancelLabel: string;
+    check: (null | {
+      label: string;
+    });
+    busy: boolean;
+    error: (null | {
+      title: string;
+      detail: string | null;
+    });
+  };
+  /** The job's progress and result panel in place of the bar (kn-dev spec p8/26 R11): `text` (`120 of 300 · 118 done · 2 failed`), a bar at `percent`, `narrowed` (`300 → 297 records you can edit`), `cancel` (`cancelJob`) until the job ends, then `outcome`, the `failures` (row title, message, field; `moreFailures` shows 20 more), `download` (`downloadResults`: a `files.save` of the results CSV), `retry` (`retryFailed`: opens the confirmation again for the failed rows, which stay selected), `runForReal` (after a dry run: `runForReal`), and `dismissJob`. */
+  bulkJob?: {
+    status: "queued" | "running" | "completed" | "failed" | "cancelled";
+    dryRun: boolean;
+    label: string;
+    text: string | null;
+    processed: number;
+    total: number;
+    succeeded: number;
+    failed: number;
+    percent: number;
+    narrowed: string | null;
+    outcome: string;
+    final: boolean;
+    cancel: (null | {
+      label: string;
+      busy: boolean;
+    });
+    failures: (null | {
+      status: "loading" | "ready" | "error";
+      title: string;
+      rows: ({
+        key: string;
+        title: string;
+        message: string;
+        code: string;
+        field: string | null;
+      })[];
+      more: (null | {
+        label: string;
+        count: number;
+      });
+      loadingText: string;
+      errorText: string;
+    });
+    download: (null | {
+      label: string;
+    });
+    retry: (null | {
+      label: string;
+      count: number;
+    });
+    runForReal: (null | {
+      label: string;
+    });
+    dismissLabel: string;
+  };
+  /** The toolbar's Export menu (kn-dev spec p8/26 R26), present when the caller holds `EXPORT_RECORDS` and may read the collection, selectable or not. `export {scope: "view"|"selected", format: "csv"|"json"}` makes the core emit a `files.save` of `GET /api/{collection}/_export` built from the list's own query and columns; `selected` is offered with a chosen-ids selection (disabled over 200 ids). `disabled` (a read-only session or a preview): draw inert; a press reports `inert`. */
+  export?: {
+    label: string;
+    items: ({
+      key: "view" | "selected";
+      label: string;
+      disabled?: {
+        reason: string;
+      };
+    })[];
+    formats: ({
+      value: "csv" | "json";
+      label: string;
+    })[];
+    notice: string | null;
+    disabled: (null | {
+      reason: string;
+    });
+  };
   /** Views mode only: what the list shows. `busy`, `unavailable` (a missing view or a filter that cannot be sent), `modeEmpty` (the mode needs a field the collection lacks), `error`, `empty`, `table` (with `groups` and their totals when grouped), `kanban` (`moveCard {key, lane}`), `gallery`, `calendar` (`calendarStep {by}`, `calendarToday`, `calendarDay {day}`). */
   body?: ({
     kind: "busy";
@@ -2892,8 +3008,10 @@ export type RenderModelRecordList = {
       delete?: {
         label: string;
       };
-      /** With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id. */
+      /** With `selectState` (kn-dev spec p2/45 R38): the row's id is the entry's value. Such a row has no `link`; choosing it (`open {key}`) writes its id. With a `selection` (kn-dev spec p8/26): the row is chosen (every row of a `filter` selection). */
       selected?: boolean;
+      /** With a `selection`: the row's title, the accessible name of its checkbox after `selection.rowLabel`. */
+      title?: string;
     })[];
     actionsLabel?: string;
     groupNotice?: string;
@@ -5135,7 +5253,7 @@ export type CoreEffectRecordAction = {
 };
 
 /**
- * The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: "sha256"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {id, path, name, maxBytes, timeoutMs}` saves a module route's file (p4/16 G9): the host `GET`s the workspace-relative `/modules/…` `path` through its client, no more than `maxBytes`, and saves the bytes on the device, named by the answer's `Content-Disposition`, else `name`; it answers as a request (`{status, headers, body}`, the body only for a non-`2xx` error document, or `{failure}`), and the core arms its own guard `timer`. `files.share {…}` is one-way.
+ * The file ports (p2/45 R1–R3, ops/ui-portability R33), each only when the host's context offers it. `files.pick {id, accept, maxBytes, multiple, digest}` and `files.capture {id, kind}` are answered `{files}`; with `digest: "sha256"` each answered file carries its `sha256`, computed by the host, so the bytes never enter the core (`kn.upload-button`'s create sends it). `files.save {id, path, name, maxBytes, timeoutMs}` saves a module route's file (p4/16 G9) or, with `query` and `accept` (`text/csv` or `application/json`), one of two workspace files (kn-dev spec p8/26 R26): `/api/<collection>/_export` (a list's export) or `/api/bulk-jobs/<id>/results` (a job's results CSV); the host `GET`s the workspace-relative `path` (and `query`, with `Accept: <accept>`) through its client, no more than `maxBytes`, and saves the bytes on the device, named by the answer's `Content-Disposition`, else `name`; it answers as a request (`{status, headers, body}`, the body only for a non-`2xx` error document, or `{failure}`), and the core arms its own guard `timer`. `files.share {…}` is one-way.
  *
  * Source: `schemas/ui/core-effect.v1.schema.json#/$defs/files`.
  */
@@ -5147,6 +5265,8 @@ export type CoreEffectFiles = {
   multiple?: boolean;
   digest?: "sha256";
   path?: string;
+  /** `files.save` of an `/api/…` file: the request's query pairs, in order. */
+  query?: unknown[][];
   name?: string;
   timeoutMs?: number;
   [key: string]: unknown;
@@ -5451,6 +5571,8 @@ export type UiManifestRecordAction = {
     visibleWhen: string | null;
     confirm: (null | unknown);
     placement: "primary" | "menu";
+    /** Kn-dev spec p8/26 R8: `record` (absent means this) is a record page's action; `selection` is a list's bulk action (kinds `update` and `flow` only, no `visibleWhen`, no `$record` token), served only to a caller who holds `RUN_BULK_ACTIONS` and drawn only in the list's bar; a record page ignores it. */
+    scope?: "record" | "selection";
     sortOrder: number;
   };
   links: UiManifestLinks;
@@ -9129,6 +9251,13 @@ export type RenderModelRecordHeaderAction = {
     reason: string;
   };
   link?: RenderModelRecordListLink;
+};
+
+/** Source: `schemas/ui/render-models/kn.record-list.v1.schema.json#/$defs/barAction`. */
+export type RenderModelRecordListBarAction = {
+  key: string;
+  label: string;
+  icon?: string;
 };
 
 /**

@@ -70,7 +70,10 @@ function StandardListPage({ scope, ...props }: PageProps & { readonly scope?: ob
   useRealtimeCollection(collection);
   const registry = useMemo(() => withShellBlocks(), []);
   const target = row === undefined ? undefined : parseTarget(row.target);
-  const raw = target?.kind === 'component' ? target.params : {};
+  const given = target?.kind === 'component' ? target.params : {};
+  // The route list is selectable (kn-dev spec p8/26 R1): the core draws the column only when the
+  // caller has a selection action or Export. A list that chooses a row for a state entry is not.
+  const raw = given.selectState === undefined ? { selectable: true, ...given } : given;
   const fixed = raw.fixedFilters;
   const componentProps =
     scope === undefined ? raw : { ...raw, fixedFilters: [...(Array.isArray(fixed) ? fixed : []), scope] };

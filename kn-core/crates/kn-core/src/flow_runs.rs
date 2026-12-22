@@ -109,6 +109,46 @@ fn named_record(bytes: &[u8]) -> Option<(String, String)> {
     ))
 }
 
+/// Whether the identity may update record `id` of `collection` (kn-dev spec p8/19 R11): the
+/// decision an empty `PATCH` of it would get, for a member launch's `recordAccess: edit`. A
+/// refusal of the decision itself is `false`; only a failure to decide is an error.
+pub(crate) async fn record_editable(
+    state: &RecordsState<RecordGate>,
+    identity: &<RecordGate as core_api::records::Gate>::Identity,
+    collection: &str,
+    id: &str,
+) -> Result<bool, core_api::error::ApiError> {
+    match crate::record_tools::identity_record_access(
+        state,
+        identity,
+        collection,
+        std::slice::from_ref(&id.to_owned()),
+        crate::record_tools::RecordAccess::Update,
+    )
+    .await
+    {
+        Ok(answers) => Ok(answers.first().copied().unwrap_or(false)),
+        Err(error) if error.status().is_client_error() => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// The input-only values of a launch about one record (spec p3/07 C9, kn-dev spec p8/19 R11): the
+/// record as a tool reads it (`null` when the read was refused) and, when it was read, whether
+/// the caller may update it. The one place a launch's record is shaped, for the route and for a
+/// bulk job's flow row (kn-dev spec p8/26 R19).
+pub(crate) fn launch_values(record: Value, id: &str, editable: Option<bool>) -> InputOnly {
+    let mut values = BTreeMap::new();
+    if let Some(editable) = editable.filter(|_| !record.is_null()) {
+        values.insert(
+            LAUNCH_RECORD_EDITABLE.to_owned(),
+            Secret::new(serde_json::json!({"id": id, "editable": editable})),
+        );
+    }
+    values.insert(LAUNCH_RECORD.to_owned(), Secret::new(record));
+    InputOnly::new(core_flow_runs::FLOW_RUNS, values)
+}
+
 /// The record a launch names, read as the caller (spec p3/07 C9): the input-only values of its
 /// write, or the read's own answer when it could not be made (`503`, `500`). A refused read
 /// (`404`, `403`, `400`) is `null`: the hook answers `404` once the launch's checks pass.
@@ -152,39 +192,22 @@ async fn launch_record(
         status if status.is_client_error() => Value::Null,
         _ => return Err(Box::new(answer)),
     };
-    let mut values = BTreeMap::new();
-    // Kn-dev spec p8/19 R11: whether the caller may update the record, the decision an empty
-    // `PATCH` of it would get, for a member launch's `recordAccess: edit`.
-    if !record.is_null() {
+    let editable = if record.is_null() {
+        None
+    } else {
         use core_api::records::Gate as _;
-        let editable = match state.gate().identify(head).await {
-            Ok(identity) => {
-                match crate::record_tools::identity_record_access(
-                    state,
-                    &identity,
-                    &collection,
-                    std::slice::from_ref(&id),
-                    crate::record_tools::RecordAccess::Update,
-                )
-                .await
-                {
-                    Ok(answers) => answers.first().copied().unwrap_or(false),
-                    Err(error) if error.status().is_client_error() => false,
-                    Err(error) => {
-                        let ctx = core_api::records::context(request_id.clone(), head, state.settings());
-                        return Err(Box::new(ctx.error(error)));
-                    }
+        match state.gate().identify(head).await {
+            Ok(identity) => match record_editable(state, &identity, &collection, &id).await {
+                Ok(editable) => Some(editable),
+                Err(error) => {
+                    let ctx = core_api::records::context(request_id.clone(), head, state.settings());
+                    return Err(Box::new(ctx.error(error)));
                 }
-            }
-            Err(_) => false,
-        };
-        values.insert(
-            LAUNCH_RECORD_EDITABLE.to_owned(),
-            Secret::new(serde_json::json!({"id": id, "editable": editable})),
-        );
-    }
-    values.insert(LAUNCH_RECORD.to_owned(), Secret::new(record));
-    Ok(Some(InputOnly::new(core_flow_runs::FLOW_RUNS, values)))
+            },
+            Err(_) => Some(false),
+        }
+    };
+    Ok(Some(launch_values(record, &id, editable)))
 }
 
 /// `POST /{slug}/api/flow-runs`: the generic create (a launch or a retry, C1, C13), with a

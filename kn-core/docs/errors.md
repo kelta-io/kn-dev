@@ -760,3 +760,9 @@ the result field (platform writers and packages are trusted).
 | 409 | `definedSetEmpty` | Publish of a set with no item |
 | 409 | `definedKeyTypeConflict` | Publish with an item whose type differs from the field's declared filter key |
 | 409 | `REACH_TOO_WIDE` | A relation resolved more than `reach.resolve.max-rows` rows; `meta.relation`, `meta.max` |
+
+## Selection jobs and export (kn-dev spec p8/26)
+
+- `POST /api/bulk-jobs` with `{action, source}`: `400 bulkSourceOrFile` (a source beside a file, `operation`, `collection`, `matchField` or `delimiter`, or a missing half), `400 bulkSourceEmpty` (no ids, or a query that matches nothing), `403 FORBIDDEN` (no `RUN_BULK_ACTIONS`, no update on the collection, a flow the caller may not launch), `400 reference` (an unknown or not-selection action), `422 BULK_TOO_MANY_ROWS` (`meta.limit` = `list.selection.max`, `meta.count`).
+- A selection row that changed since create fails alone with `STALE_WRITE`; one the caller cannot read or write fails as the record entry answers. A launched run is the result's `runId`, action `launched`.
+- `GET /{slug}/api/{collection}/_export`: `403 FORBIDDEN` (no `EXPORT_RECORDS` or read), `400 INVALID_QUERY` at `exportColumns` (unknown, hidden or secret), `406 NOT_ACCEPTABLE`, `422 DATA_EXPORT_TOO_LARGE` (`meta.count`, `meta.limit` = `data-export.max-rows`) before any byte. A page that fails mid-stream, or the deadline, cuts the connection.

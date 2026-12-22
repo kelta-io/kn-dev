@@ -15,6 +15,7 @@ import { ApiError, type ApiErrorKind } from '@kn/sdk';
 import {
   Badge,
   Button,
+  Checkbox,
   cn,
   Icon,
   Menu,
@@ -35,6 +36,7 @@ import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 import { DisplayValue } from './DisplayValue.tsx';
 import { Pagination } from './Pagination.tsx';
 import { groupTestId, SortableHeader, STICKY_CELL, STICKY_HEADER } from './RecordTable.tsx';
+import { SelectAllCell, type Selection, useSelectionGrid } from './Selection.tsx';
 
 type Dispatch = ViewComponentProps['dispatch'];
 type Body = NonNullable<RenderModelRecordList['body']>;
@@ -132,6 +134,8 @@ export interface TableBodyProps {
   readonly groups?: readonly Group[] | undefined;
   readonly groupNotice?: string | undefined;
   readonly pager: Pager | undefined;
+  /** With `selectable` (kn-dev spec p8/26): the selection column of a multi-select grid. */
+  readonly selection?: Selection | undefined;
   readonly dispatch: Dispatch;
 }
 
@@ -146,12 +150,15 @@ export function TableBody({
   groups,
   groupNotice,
   pager,
+  selection,
   dispatch,
 }: TableBodyProps): ReactNode {
   const t = useT();
+  const grid = useSelectionGrid(selection, dispatch);
+  const choosing = selection !== undefined;
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const hasActions = actionsLabel !== undefined;
-  const width = columns.length + (hasActions ? 1 : 0);
+  const width = columns.length + (hasActions ? 1 : 0) + (choosing ? 1 : 0);
   const levels = columns.filter((column) => column.sortLevel != null).length;
   const byKey = new Map(rows.map((row) => [row.key, row] as const));
   let index = -1;
@@ -169,19 +176,33 @@ export function TableBody({
         testId={`row-${at}`}
         className="cursor-pointer"
         onClick={open}
+        data-row-key={choosing ? row.key : undefined}
         {...(row.selected === undefined ? {} : { 'aria-selected': row.selected })}
       >
+        {selection === undefined ? null : (
+          <TableCell className={cn('w-10', STICKY_CELL)} onClick={(event) => event.stopPropagation()}>
+            <Checkbox
+              testId={`select-row-${at}`}
+              data-select-row=""
+              aria-label={`${selection.rowLabel} ${row.title ?? ''}`.trim()}
+              checked={row.selected === true}
+              onClick={(event) => grid.toggle(row.key, event)}
+              onCheckedChange={() => dispatch('select', { key: row.key })}
+            />
+          </TableCell>
+        )}
         {row.cells.map((cell, column) => {
+          const picks = row.selected !== undefined && !choosing;
           const value = (
             <DisplayValue
               value={cell}
-              interactive={!(column === 0 && row.selected !== undefined)}
+              interactive={!(column === 0 && picks)}
               className="inline-block max-w-80 truncate whitespace-nowrap align-middle"
             />
           );
           // With `selectState` (kn-dev spec p2/45 R38) the first cell's button is the keyboard path to choose.
           const shown =
-            column === 0 && row.selected !== undefined ? (
+            column === 0 && picks ? (
               <button
                 type="button"
                 aria-pressed={row.selected}
@@ -196,7 +217,7 @@ export function TableBody({
           return (
             <TableCell
               key={columns[column]?.field ?? column}
-              className={column === 0 ? STICKY_CELL : undefined}
+              className={column === 0 ? (choosing ? STICKY_CELL.replace('left-0', 'left-10') : STICKY_CELL) : undefined}
               data-numeric={cell.numeric === true ? true : undefined}
               title={cell.empty === true || cell.unavailable !== undefined ? undefined : cell.text}
             >
@@ -247,11 +268,22 @@ export function TableBody({
             {groupNotice}
           </p>
         )}
-        <Table testId="data-table" aria-label={label} className="min-w-[48rem]">
+        <Table
+          testId="data-table"
+          aria-label={label}
+          className="min-w-[48rem]"
+          {...(choosing ? { role: 'grid', 'aria-multiselectable': true, onKeyDown: grid.onKeyDown } : {})}
+        >
           <TableHead>
             <tr>
+              {selection === undefined ? null : (
+                <TableHeaderCell className={cn('w-10', STICKY_HEADER)}>
+                  <SelectAllCell selection={selection} dispatch={dispatch} />
+                </TableHeaderCell>
+              )}
               {columns.map((column, at) => {
-                const sticky = at === 0 ? STICKY_HEADER : undefined;
+                const sticky =
+                  at === 0 ? (choosing ? STICKY_HEADER.replace('left-0', 'left-10') : STICKY_HEADER) : undefined;
                 if (!column.sortable) {
                   return (
                     <TableHeaderCell key={column.field} testId={`header-${column.field}`} className={sticky}>

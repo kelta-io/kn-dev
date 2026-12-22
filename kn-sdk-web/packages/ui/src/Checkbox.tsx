@@ -16,13 +16,17 @@ export function Checkbox({ className, testId, ...rest }: CheckboxProps): ReactNo
     <RadixCheckbox.Root
       data-testid={testId}
       className={cn(
-        'peer inline-flex size-5 shrink-0 items-center justify-center rounded-sm border border-input-border bg-bg text-primary-fg disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary data-[state=checked]:bg-primary',
+        'peer inline-flex size-5 shrink-0 items-center justify-center rounded-sm border border-input-border bg-bg text-primary-fg disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary',
         className,
       )}
       {...rest}
     >
-      <RadixCheckbox.Indicator>
-        <Icon name="check" className="size-3.5" />
+      <RadixCheckbox.Indicator className="group flex items-center justify-center">
+        <Icon name="check" className="size-3.5 group-data-[state=indeterminate]:hidden" />
+        <span
+          aria-hidden="true"
+          className="hidden h-0.5 w-2.5 rounded-full bg-current group-data-[state=indeterminate]:block"
+        />
       </RadixCheckbox.Indicator>
     </RadixCheckbox.Root>
   );

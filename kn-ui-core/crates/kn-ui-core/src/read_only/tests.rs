@@ -751,3 +751,68 @@ fn record_list_reads_are_listed() {
         .count();
     assert!(pages >= 6, "{:?}", list.paths());
 }
+
+/// Kn-dev spec p8/26 R30: a read-only session draws no selection column and no bar, Export is
+/// drawn disabled and a press reports `inert`, and no job or file leaves the core.
+#[test]
+fn selection_and_export_are_inert() {
+    use crate::models::list_selection::tests::{Harness, Setup};
+    let setup = || Setup {
+        read_only: true,
+        ..Setup::default()
+    };
+    // The control: an ordinary session draws both and saves the export.
+    let mut control = Harness::open(Setup::default(), None);
+    assert!(control.model().get("selection").is_some());
+    control.event("export", json!({"scope": "view", "format": "csv"}));
+    assert_eq!(control.saved.len(), 1);
+
+    let mut h = Harness::open(setup(), None);
+    let model = h.model();
+    assert_eq!(model["status"], "ready", "{model}");
+    assert!(model.get("selection").is_none(), "{model}");
+    assert!(model.get("bar").is_none(), "{model}");
+    assert!(
+        h.model()["rows"][0].get("selected").is_none()
+            && h.model()["rows"][0].get("title").is_none()
+    );
+    assert_eq!(
+        model["export"]["disabled"]["reason"],
+        "blocks.action.readOnly"
+    );
+    let mut effects = Vec::new();
+    for (name, payload) in [
+        ("select", json!({"key": "r1"})),
+        ("selectPage", Value::Null),
+        ("barAction", json!({"key": "publish"})),
+        ("confirmBulk", Value::Null),
+        ("export", json!({"scope": "view", "format": "csv"})),
+    ] {
+        effects.extend(h.event(name, payload));
+    }
+    assert!(h.model().get("bulkConfirm").is_none() && h.model().get("bar").is_none());
+    assert!(h.saved.is_empty(), "no file is saved: {:?}", h.saved);
+    assert!(h.writes().is_empty(), "{:?}", h.writes());
+    assert!(
+        effects
+            .iter()
+            .any(|effect| effect["kind"] == "inert" && effect["action"] == "invoke"),
+        "{effects:?}"
+    );
+    // The guard itself: egress never emits a saved file of a read-only session.
+    let mut io = Io::default();
+    io.read_only.insert(1);
+    let file = crate::egress::SaveRequest {
+        path: "/api/items/_export",
+        query: &[],
+        accept: "text/csv",
+        name: "items.csv",
+    };
+    let cont = || HttpCont::Block {
+        controller: 1,
+        node: "n".into(),
+        step: "s".into(),
+    };
+    assert_eq!(io.save(1, &file, cont()), None);
+    assert!(io.save(2, &file, cont()).is_some());
+}

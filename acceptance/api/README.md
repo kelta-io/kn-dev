@@ -107,6 +107,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/aggregate-time-buckets.spec.ts` | `core.query.aggregate` |
 | `tests/metrics.spec.ts` | `core.query.metrics` |
 | `tests/views/agent-views.spec.ts` | `mcp.view-app` |
+| `tests/export.spec.ts` | `dataops.data-export` |
 | `tests/record-entries/entries.spec.ts` | `files.notes`, `shell.activity-timeline` |
 | `tests/record-entries/opt-in.spec.ts` | `files.notes` |
 | `tests/record-entries/quota.spec.ts` | `files.notes` |
@@ -119,6 +120,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
 | `tests/derived-values.spec.ts` | `core.metadata.derived-values` |
 | `tests/config/plan-checks.spec.ts` | `mcp.admin-ui-tools` |
+| `tests/config/ui-record-actions.spec.ts` | `core.ui-meta.quick-actions`, `dataops.mass-edit` |
 | `tests/metadata/related-lists.spec.ts` | `core.ui-meta.layout-rules` |
 | `tests/views/related-list-grid.spec.ts` | `shell.related-list-editing` |
 | `tests/value-display.spec.ts` | `core.metadata.value-display`, `shell.icon-set` |
@@ -724,6 +726,7 @@ rules. Kelta Next only; written with the spec, before the slice is built.
 |---|---|---|
 | `tests/metrics.spec.ts` | Playwright `request` spec: `› P8.09 metrics` (its own nine-collection fixture) | R1, R1a, R2–R4, R5's preset case, R6–R11, R12 (not the delegated case), R13–R15, R18's API cases |
 | `tests/views/agent-views.spec.ts` | Playwright `request` spec: `› P8.10 agent views` (one user collection and `acc.<prefix>-…` views) | R1, R2, R6, R7, R8, R18's API case, K4, K5 (the delegated cases are `platform-modules`' `mcp-saved-views.spec.ts`; R4, R5 are kn-core's `authz_it::agent_views`) |
+| `tests/export.spec.ts` | Playwright `request` spec: `› P8.26 export` (`forSlice('p8/26')`, 4 cases; written, not yet run on a stack) | R20–R23, R25 (CSV and JSON, Accept, parameters, formula cells, the cap, the audit event) |
 | `tests/record-entries/entries.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 6 cases) | R1–R5, R8, R11 (create, fields, size, read shapes, immutables) |
 | `tests/record-entries/opt-in.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 2 cases) | R9 |
 | `tests/record-entries/quota.spec.ts` | Playwright `request` spec: `› P8.25` (`forSlice('p8/25')`, 1 cases) | R7 (the per-record cap) |
@@ -826,6 +829,7 @@ request. Kelta Next only.
 
 | File | Kind | Spec rows (§6) |
 |---|---|---|
+| `tests/config/ui-record-actions.spec.ts` | Playwright `request` spec: `› P8.23 ui-record-actions` (`forSlice('p8/23')`; P8.26's two `scope` cases are in it, written, not yet run on a stack) | P8.23 R11–R14, R17; P8.26 R8, R10 |
 | `tests/config/plan-checks.spec.ts` | Playwright `request` spec: `› P8.17 view and field checks at plan` (its own one-collection fixture, `acc.p817-view-…` views) | K2, K3, R9, R10, R12, R13's non-delegated case, R14, C1 |
 
 The describe takes `forSlice('p8/17')` (tag `@p8-17`). Environment as for slice p2/03 above;

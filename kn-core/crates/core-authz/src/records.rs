@@ -373,6 +373,31 @@ impl RecordGate {
         })
     }
 
+    /// The caller's profile name, the one a record action's `profile` names (kn-dev spec p8/26
+    /// R9).
+    pub fn profile_name(&self, caller: &RecordCaller) -> Option<String> {
+        match caller {
+            RecordCaller::User(principal) => principal.profile_name.clone(),
+            _ => None,
+        }
+    }
+
+    /// Whether `caller` may launch `flow` at all by R7's one rule (kn-dev spec p8/26 R19: a bulk
+    /// flow action a user could never launch fails the create, not each row).
+    ///
+    /// # Errors
+    /// `503` while the authorization snapshot is unavailable.
+    pub fn may_launch(&self, caller: &RecordCaller, flow: &crate::flow_launch::FlowRow) -> Result<bool, ApiError> {
+        let (Some(authorization), RecordCaller::User(principal)) = (&self.authorization, caller) else {
+            return Ok(false);
+        };
+        authorization
+            .with_input(principal.tenant_id, |input| {
+                crate::flow_launch::launchable(&crate::flow_launch::reach(input, principal), flow).is_some()
+            })
+            .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))
+    }
+
     /// The production Cedar gate; absence of a usable bundle denies rather than filling it.
     pub fn with_authorization(
         mut self,

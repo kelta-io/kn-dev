@@ -1154,7 +1154,12 @@ async fn manifest(
         .collect();
     let (mut route_rows, mut category_rows, mut menu_rows) = (route_rows, category_rows, menu_rows);
     ui_manifest::overlay_labels(&mut route_rows, &mut category_rows, &mut menu_rows, &messages.messages);
-    let action_rows = ui_manifest::record_actions_for(action_rows, profile, |name| readable.contains(name));
+    let action_rows = ui_manifest::record_actions_for(
+        action_rows,
+        profile,
+        |name| readable.contains(name),
+        held("RUN_BULK_ACTIONS"),
+    );
     let action_rows = ui_manifest::composed(action_rows, &collection_rows);
     let menu_input = ui_manifest::MenuRows {
         shared: &menu_rows,

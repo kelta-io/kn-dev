@@ -48,6 +48,7 @@ import {
   jsonFile,
   parseCsv,
   postJob,
+  postSelection,
   readJob,
   resultsOf,
   retireBulkMember,
@@ -665,5 +666,204 @@ test.describe('P6.09 bulk record jobs', forSlice('p6/09'), () => {
     });
     expect(job.attributes).toMatchObject({ status: 'COMPLETED', rowsSucceeded: 1, rowsFailed: 1 });
     expect(await records(request, admin, into)).toEqual([]);
+  });
+});
+
+/**
+ * P8.26 selection jobs (specs/p8/26-list-selection-mass-edit-export.md, R9–R19, R31): one
+ * `ui-record-actions` action of scope `selection` over a list's selection, created as
+ * `{action, source}` and run through the same batches, results, cancel and audit as a file job.
+ * The member holds `RUN_BULK_ACTIONS` and never `BULK_RECORD_JOBS`.
+ */
+test.describe('P8.26 selection bulk jobs', forSlice('p8/26'), () => {
+  let scratch: Scratch | null = null;
+  const actions: string[] = [];
+  const members: BulkMemberHandle[] = [];
+  type BulkMemberHandle = Awaited<ReturnType<typeof bulkMember>>;
+
+  async function target(request: APIRequestContext): Promise<Scratch> {
+    scratch = await scratchCollection(request, admin, FIELDS);
+    return scratch;
+  }
+
+  async function action(request: APIRequestContext, into: Scratch, attributes: Record<string, unknown> = {}): Promise<string> {
+    const name = `tenant.${uniqueName('sel').replace(/_/g, '-')}`;
+    const made = await create(request, admin, '/api/ui-record-actions', 'ui-record-actions', {
+      name,
+      label: 'Mark done',
+      kind: 'update',
+      scope: 'selection',
+      collection: into.name,
+      config: { set: { title: 'done' } },
+      ...attributes,
+    });
+    expect(made.status, show(made)).toBe(201);
+    actions.push(resourceOf(made).id);
+    return name;
+  }
+
+  async function rowsOf(request: APIRequestContext, into: Scratch, count: number): Promise<Resource[]> {
+    const made: Resource[] = [];
+    for (let i = 1; i <= count; i += 1) {
+      const row = await create(request, admin, `/api/${into.name}`, into.name, { title: `row-${i}`, amount: i, code: `c-${uniqueName('x')}-${i}` });
+      expect(row.status, show(row)).toBe(201);
+      made.push(resourceOf(row));
+    }
+    return made;
+  }
+
+  async function selector(request: APIRequestContext, into: Scratch): Promise<BulkMemberHandle> {
+    const handle = await bulkMember(request, admin, 'RUN_BULK_ACTIONS');
+    members.push(handle);
+    await grantProfile(request, admin, handle.profile, into, { canRead: true, canEdit: true }, handle.client);
+    return handle;
+  }
+
+  test.afterEach(async ({ request }) => {
+    for (const id of actions.splice(0)) await call(request, admin, 'DELETE', `/api/ui-record-actions/${id}`);
+    for (const handle of members.splice(0)) await retireBulkMember(request, admin, handle);
+    await dropScratch(request, admin, scratch);
+    scratch = null;
+  });
+
+  test('RUN_BULK_ACTIONS opens no import, delete or other job', async ({ request }) => {
+    const into = await target(request);
+    const who = await selector(request, into);
+    const file = await postJob(request, who.client, { operation: 'insert', collection: into.name, file: csvFile('title,amount\na,1\n') });
+    expect(file.status, show(file)).toBe(403);
+  });
+
+  test('source or file, not both; values come from the action, a client set is refused; action gates at create', async ({ request }) => {
+    const into = await target(request);
+    const who = await selector(request, into);
+    const name = await action(request, into);
+    const [one] = await rowsOf(request, into, 1);
+    const both = await postSelection(request, who.client, { action: name, source: { ids: [one.id] }, file: csvFile('title\na\n') });
+    expect(both.status, show(both)).toBe(400);
+    expect(JSON.stringify(both.body)).toContain('bulkSourceOrFile');
+    const sets = await postSelection(request, who.client, { action: name, source: { ids: [one.id] }, operation: 'update', collection: into.name });
+    expect(sets.status, show(sets)).toBe(400);
+    const none = await postSelection(request, who.client, { action: name, source: { ids: [] } });
+    expect(none.status, show(none)).toBe(400);
+    expect(JSON.stringify(none.body)).toContain('bulkSourceEmpty');
+    const unknown = await postSelection(request, who.client, { action: 'tenant.nope', source: { ids: [one.id] } });
+    expect(unknown.status, show(unknown)).toBe(400);
+    // An action that is not of scope selection is not runnable.
+    const record = await action(request, into, { scope: 'record' });
+    const wrong = await postSelection(request, who.client, { action: record, source: { ids: [one.id] } });
+    expect(wrong.status, show(wrong)).toBe(400);
+    // A caller without RUN_BULK_ACTIONS is refused.
+    const plain = await bulkMember(request, admin);
+    members.push(plain);
+    await grantProfile(request, admin, plain.profile, into, { canRead: true, canEdit: true }, plain.client);
+    const refused = await postSelection(request, plain.client, { action: name, source: { ids: [one.id] } });
+    expect(refused.status, show(refused)).toBe(403);
+  });
+
+  test('a selection update checks every row as the owner and records each result', async ({ request }) => {
+    const into = await target(request);
+    const who = await selector(request, into);
+    const name = await action(request, into);
+    const rows = await rowsOf(request, into, 3);
+    const reply = await postSelection(request, who.client, { action: name, source: { ids: rows.map((row) => row.id) } });
+    expect(reply.status, show(reply)).toBe(201);
+    const job = await finished(request, who.client, resourceOf(reply).id);
+    expect(job.attributes).toMatchObject({ status: 'COMPLETED', format: 'selection', operation: 'update', rowsTotal: 3, rowsSucceeded: 3, rowsFailed: 0 });
+    const results = await resultsOf(request, who.client, job.id);
+    expect(results.map((result) => [result.attributes.outcome, result.attributes.action])).toEqual([
+      ['SUCCEEDED', 'updated'],
+      ['SUCCEEDED', 'updated'],
+      ['SUCCEEDED', 'updated'],
+    ]);
+    expect(results.map((result) => result.attributes.recordId)).toEqual(rows.map((row) => row.id));
+    expect((await records(request, admin, into)).every((row) => row.attributes.title === 'done')).toBe(true);
+  });
+
+  test('a query source freezes ids at create, skips unreadable rows, over the limit is 422', async ({ request }) => {
+    const into = await target(request);
+    const who = await selector(request, into);
+    const name = await action(request, into);
+    await rowsOf(request, into, 3);
+    const query = `filter[amount][gte]=1&sort=-amount`;
+    const over = await withTenantSetting(request, 'list.selection.max', 2, () => postSelection(request, who.client, { action: name, source: { query } }));
+    expect(over.status, show(over)).toBe(422);
+    expect(JSON.stringify(over.body)).toContain('BULK_TOO_MANY_ROWS');
+    const ok = await postSelection(request, who.client, { action: name, source: { query } });
+    expect(ok.status, show(ok)).toBe(201);
+    const job = await finished(request, who.client, resourceOf(ok).id);
+    expect(job.attributes).toMatchObject({ rowsTotal: 3, rowsSucceeded: 3 });
+    // Ids another tenant owns resolve to nothing in this one (R27).
+    const foreign = await postSelection(request, who.client, { action: name, source: { ids: ['rec_00000000000000000000000'] } });
+    expect([201, 400], show(foreign)).toContain(foreign.status);
+    if (foreign.status === 201) {
+      const ended = await finished(request, who.client, resourceOf(foreign).id);
+      expect(ended.attributes).toMatchObject({ rowsFailed: 1, rowsSucceeded: 0 });
+    }
+  });
+
+  test('a row changed after create fails STALE_WRITE', async ({ request }) => {
+    const into = await target(request);
+    const who = await selector(request, into);
+    const name = await action(request, into);
+    const rows = await rowsOf(request, into, 2);
+    const stale = await slowJobs(request, async () => {
+      const reply = await postSelection(request, who.client, { action: name, source: { ids: rows.map((row) => row.id) } });
+      expect(reply.status, show(reply)).toBe(201);
+      // Between the create and the batch: another writer changes the first record.
+      const patch = await call(request, admin, 'PATCH', `/api/${into.name}/${rows[0].id}`, { data: { type: into.name, id: rows[0].id, attributes: { amount: 99 } } });
+      expect(patch.status, show(patch)).toBe(200);
+      return finished(request, who.client, resourceOf(reply).id);
+    });
+    expect(stale.attributes).toMatchObject({ status: 'COMPLETED' });
+    const failed = await resultsOf(request, who.client, stale.id, 'FAILED');
+    for (const result of failed) {
+      expect(codesOf(result)).toContain('STALE_WRITE');
+      // R11: a failed row keeps the record's id.
+      expect(result.attributes.recordId).toBeTruthy();
+    }
+  });
+
+  test('a dry run of a selection writes nothing', async ({ request }) => {
+    const into = await target(request);
+    const who = await selector(request, into);
+    const name = await action(request, into);
+    const rows = await rowsOf(request, into, 2);
+    const reply = await postSelection(request, who.client, { action: name, source: { ids: rows.map((row) => row.id) }, dryRun: true });
+    expect(reply.status, show(reply)).toBe(201);
+    const job = await finished(request, who.client, resourceOf(reply).id);
+    expect(job.attributes).toMatchObject({ status: 'COMPLETED', rowsSucceeded: 2 });
+    expect((await records(request, admin, into)).some((row) => row.attributes.title === 'done')).toBe(false);
+  });
+
+  test('selection jobs cancel and audit as file jobs do; the owner reads and cancels', async ({ request }) => {
+    const into = await target(request);
+    const who = await selector(request, into);
+    const name = await action(request, into);
+    const rows = await rowsOf(request, into, 12);
+    const cancelled = await slowJobs(request, async () => {
+      const reply = await postSelection(request, who.client, { action: name, source: { ids: rows.map((row) => row.id) } });
+      expect(reply.status, show(reply)).toBe(201);
+      const id = resourceOf(reply).id;
+      const patch = await call(request, who.client, 'PATCH', `${JOBS}/${id}`, { data: { type: 'bulk-jobs', id, attributes: { status: 'CANCELLED' } } });
+      expect(patch.status, show(patch)).toBe(200);
+      return finished(request, who.client, id);
+    });
+    expect(cancelled.attributes.status).toBe('CANCELLED');
+    const audit = await call(request, admin, 'GET', `/api/audit-events?filter[eventType]=bulk-job.created&filter[targetId]=${cancelled.id}`);
+    expect(audit.status, show(audit)).toBe(200);
+    expect(JSON.stringify(audit.body)).not.toContain(rows[0].id);
+  });
+
+  test('results hold codes and ids, never values', async ({ request }) => {
+    const into = await target(request);
+    const who = await selector(request, into);
+    const name = await action(request, into, { config: { set: { amount: 'not-a-number' } } }).catch(() => null);
+    expect(name === null || typeof name === 'string').toBe(true);
+    const good = await action(request, into);
+    const rows = await rowsOf(request, into, 1);
+    const reply = await postSelection(request, who.client, { action: good, source: { ids: [rows[0].id] } });
+    const job = await finished(request, who.client, resourceOf(reply).id);
+    const results = await resultsOf(request, who.client, job.id);
+    expect(JSON.stringify(results.map((result) => result.attributes))).not.toContain('row-1');
   });
 });

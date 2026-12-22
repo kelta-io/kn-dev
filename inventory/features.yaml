@@ -3569,6 +3569,7 @@
   tests:
     - "harness:QuickActionScenarioTest#*"
     - "kn-acc:api/tests/harness/quick-action.spec.ts"
+    - "kn-dev:acceptance/api/tests/config/ui-record-actions.spec.ts"
   notes: |
     planned: slice p8/23 (specs/p8/23-record-page-work-surface.md); decision moved from `later` by the 2026-12-20 UI review
     Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; stays `later`: Decisions Q1a, Craig, 2026-11-02): slice p2/34: an `ActionButton` assigned to the `detail.actions` slot.
@@ -7174,6 +7175,7 @@
     - "kn-acc:api/tests/endpoints/data-exports.spec.ts › Endpoint index: data exports › POST /api/data-exports"
     - "kn-acc:api/tests/endpoints/data-exports.spec.ts › Endpoint index: data exports › POST /api/data-exports/{id}/cancel"
     - "kn-acc:platform/tests/data-export.spec.ts"
+    - "kn-dev:acceptance/api/tests/export.spec.ts"
   notes: |
     planned: slice p8/26 (specs/p8/26-list-selection-mass-edit-export.md); decision moved from `later` by the 2026-12-20 UI review
     finding: zero e2e coverage of data export (ROADMAP gap list); `kelta.data.export.completed` has no in-repo subscriber.
@@ -7215,9 +7217,11 @@
   owns: []
   docs:
     - ".claude/docs/specs/_archive/app-data-entry/4-mass-edit.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/bulk-jobs.spec.ts"
+    - "kn-dev:acceptance/api/tests/config/ui-record-actions.spec.ts"
   notes: |
-    planned: slice p8/26 (specs/p8/26-list-selection-mass-edit-export.md); decision moved from `later` by the 2026-12-20 UI review
+    server side built: slice p8/26 (selection jobs `POST /api/bulk-jobs` with `{action, source}`, permission RUN_BULK_ACTIONS; acceptance cases written, not yet run on a stack); slice p8/26 (specs/p8/26-list-selection-mass-edit-export.md); decision moved from `later` by the 2026-12-20 UI review
     UI over bulk jobs; no owned endpoint.
     p6/09 §4: stays later; seam: an update job whose rows come from a list view's selection, through the same row path.
 

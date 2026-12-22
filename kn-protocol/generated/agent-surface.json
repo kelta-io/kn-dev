@@ -2605,6 +2605,16 @@
       "area": "core/records",
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/{collection}/_export",
+      "operationId": "exportRecords",
+      "expose": "never",
+      "reason": "refused",
+      "detail": "Kn-dev spec p8/26 R21: an export is a file a user takes away; EXPORT_RECORDS is not delegation-grantable."
+    },
+    {
+      "area": "core/records",
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/{collection}/_history",
       "operationId": "listCollectionVersions",
       "expose": "records",

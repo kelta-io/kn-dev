@@ -284,6 +284,7 @@ pub(crate) fn resume(
     };
     controller.set_local(io, node, "fixed", criteria_json(&criteria));
     controller.set_local(io, node, "phase", Value::from("ready"));
+    crate::models::list_selection::start(controller, io, env, node, props);
     if views_on(env, props) {
         record_list_views::begin(controller, io, env, node, props);
     } else {
@@ -295,6 +296,17 @@ pub(crate) fn resume(
 /// read-only session (kn-dev spec p8/17 R17, `read_only::list_views`).
 pub(crate) fn views_on(env: &Env<'_>, props: &Map<String, Value>) -> bool {
     crate::read_only::list_views(env, props.get("views") == Some(&Value::Bool(true)))
+}
+
+/// Whether the list draws its table now (a selection exists only there): always without views,
+/// and in views mode when the effective mode is `table`.
+pub(crate) fn table_mode(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) -> bool {
+    !views_on(env, props) || record_list_views::is_table(controller, env, node, props)
 }
 
 /// The list's current read again: the page, and in views mode its totals or month.
@@ -455,6 +467,7 @@ fn read(
         controller.set_local(io, node, "phase", Value::from("misconfigured"));
         return;
     };
+    let filters = query.clone();
     let columns = column_names(props);
     let related =
         related_columns(controller, io, env, node, &schema, columns.as_deref()).unwrap_or_default();
@@ -479,6 +492,29 @@ fn read(
             ));
         }
     }
+    let sort_text = query
+        .iter()
+        .find(|(name, _)| name == "sort")
+        .map(|(_, value)| value.clone());
+    crate::models::list_selection::on_read(
+        controller,
+        io,
+        node,
+        &crate::models::list_selection::ListQuery {
+            signature: serde_json::json!([
+                controller.local(node, "search"),
+                controller.local(node, "filterState"),
+                controller.local(node, "fixed")
+            ])
+            .to_string(),
+            filters,
+            sort: sort_text,
+            columns: list_columns(&schema, env, columns.as_deref())
+                .iter()
+                .map(|field| name_of(field).to_owned())
+                .collect(),
+        },
+    );
     let page = controller
         .local(node, "page")
         .and_then(Value::as_u64)
@@ -561,6 +597,10 @@ pub(crate) fn answered(
     reply: &Reply,
 ) {
     let props = controller.block_props(node).cloned().unwrap_or_default();
+    if crate::models::list_selection::owns_step(step) {
+        crate::models::list_selection::answered(controller, io, env, node, &props, step, reply);
+        return;
+    }
     if views_on(env, &props)
         && record_list_views::answered(controller, io, env, node, &props, step, reply)
     {
@@ -1249,6 +1289,15 @@ pub(crate) fn model(
         &permitted,
     );
     with_selection(controller, props, &mut model["rows"]);
+    crate::models::list_selection::mark_rows(
+        controller,
+        env,
+        node,
+        props,
+        schema,
+        &records,
+        &mut model["rows"],
+    );
     if permitted.edit || permitted.delete {
         model["actionsLabel"] = text("blocks.list.actions");
     }
@@ -1258,6 +1307,9 @@ pub(crate) fn model(
     if let Some(deleting) = deleting_model(controller, env, node) {
         model["deleting"] = deleting;
     }
+    crate::models::list_selection::extend_model(
+        controller, env, node, props, schema, true, &mut model,
+    );
     model
 }
 
@@ -1334,6 +1386,9 @@ pub(crate) fn event(
     payload: &Value,
 ) -> bool {
     let ready = phase(controller, node) == "ready";
+    if crate::models::list_selection::event(controller, io, env, node, props, name, payload) {
+        return true;
+    }
     if views_on(env, props) {
         if record_list_views::event(controller, io, env, node, props, name, payload) {
             return true;
@@ -1609,6 +1664,10 @@ pub(crate) fn fired(
     step: &str,
 ) {
     let props = controller.block_props(node).cloned().unwrap_or_default();
+    if crate::models::list_selection::owns_step(step) {
+        crate::models::list_selection::fired(controller, io, node, step);
+        return;
+    }
     if views_on(env, &props) {
         record_list_views::fired(controller, io, env, node, &props, step);
         return;
@@ -1630,7 +1689,16 @@ pub(crate) fn fired(
 }
 
 /// The held collection changed: the page is read again (realtime, R40).
-pub(crate) fn changed(controller: &mut Controller, io: &mut Io, env: &Env<'_>, node: &str) {
+pub(crate) fn changed(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    collection: &str,
+) {
+    if crate::models::list_selection::changed(controller, io, node, collection) {
+        return;
+    }
     if phase(controller, node) != "ready" {
         return;
     }
@@ -1902,5 +1970,98 @@ mod tests {
         assert!(string_array("[\"a,b\", \"ü\"]").is_some());
         assert!(string_array("[1]").is_none());
         assert!(string_array("a,b").is_none());
+    }
+
+    // Kn-dev spec p8/26 R2–R5: the selection, on the views list of `list_selection::tests`.
+    use crate::models::list_selection::tests::{Harness, Setup, job_handler, selected};
+    use serde_json::json;
+
+    #[test]
+    fn page_select_survives_paging() {
+        let mut h = Harness::open(Setup::default(), None);
+        h.event("selectPage", Value::Null);
+        h.event("page", json!({"number": 2}));
+        assert_eq!(h.model()["selection"]["count"], 2, "{}", h.model());
+        assert!(selected(&h).is_empty(), "page 2's rows are not chosen");
+        h.event("select", json!({"key": "r3"}));
+        assert_eq!(h.model()["selection"]["count"], 3);
+        // A sort and a page back leave it.
+        h.event("sort", json!({"field": "name"}));
+        h.event("page", json!({"number": 1}));
+        assert_eq!(h.model()["selection"]["count"], 3);
+        assert_eq!(selected(&h), ["r1", "r2"]);
+    }
+
+    #[test]
+    fn filter_selection_uses_total_and_search() {
+        let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut h = Harness::open(Setup::default(), Some(job_handler(0, sent.clone())));
+        // "a" matches four of five names: two pages.
+        h.event("search", json!({"text": "a"}));
+        h.event("selectPage", Value::Null);
+        let bar = h.model()["bar"].clone();
+        assert_eq!(bar["selectAll"]["label"], "blocks.selection.all", "{bar}");
+        h.event("selectAllMatching", Value::Null);
+        let model = h.model();
+        assert_eq!(model["selection"]["mode"], "filter", "{model}");
+        assert_eq!(model["selection"]["count"], 4);
+        assert!(h.rows().iter().all(|row| row["selected"] == true));
+        h.event("barAction", json!({"key": "publish"}));
+        h.event("confirmBulk", Value::Null);
+        let body = sent.borrow()[0].clone();
+        let query = body["data"]["attributes"]["source"]["query"]
+            .as_str()
+            .expect("a query source");
+        assert!(
+            query.contains("filter%5Bname%5D%5Bicontains%5D=a"),
+            "{query}"
+        );
+        assert!(body["data"]["attributes"]["source"].get("ids").is_none());
+    }
+
+    #[test]
+    fn over_cap_is_refused() {
+        let mut h = Harness::open(
+            Setup {
+                max: Some(3),
+                ..Setup::default()
+            },
+            None,
+        );
+        h.event("selectPage", Value::Null);
+        // All five matching is more than three: no offer, a notice, and no request on pressing it.
+        let before = h.requests.len();
+        let bar = h.model()["bar"].clone();
+        assert!(bar["selectAll"].is_null(), "{bar}");
+        assert_eq!(bar["notice"], "blocks.selection.overCap");
+        h.event("selectAllMatching", Value::Null);
+        assert_eq!(h.model()["selection"]["mode"], "ids");
+        assert_eq!(h.model()["selection"]["count"], 2);
+        // A row beyond the cap is refused too: 2 chosen, 3 allowed; page 2 holds two more.
+        h.event("page", json!({"number": 2}));
+        h.event("selectPage", Value::Null);
+        assert_eq!(h.model()["selection"]["count"], 2);
+        assert_eq!(h.model()["bar"]["notice"], "blocks.selection.overCap");
+        assert!(h.writes().is_empty());
+        assert!(h.requests.len() >= before);
+    }
+
+    #[test]
+    fn cleared_by_filter_change() {
+        let mut h = Harness::open(Setup::default(), None);
+        for (name, payload) in [("search", json!({"text": "a"})), ("filterAdd", Value::Null)] {
+            h.event("selectPage", json!({"on": true}));
+            assert_eq!(h.model()["selection"]["count"], 2, "{name}");
+            h.event(name, payload);
+            if name == "filterAdd" {
+                h.event("group", json!({"field": "state"}));
+            }
+            assert_eq!(
+                h.model()["selection"]["count"],
+                0,
+                "{name}: {}",
+                h.model()["selection"]
+            );
+        }
     }
 }

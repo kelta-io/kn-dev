@@ -4635,6 +4635,19 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/{collection}/_export",
+      "operationId": "exportRecords",
+      "caller": "member",
+      "file": "openapi/core/records.yaml",
+      "agent": {
+        "expose": "never",
+        "reason": "refused",
+        "detail": "Kn-dev spec p8/26 R21: an export is a file a user takes away; EXPORT_RECORDS is not delegation-grantable."
+      }
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/{collection}/_history",
       "operationId": "listCollectionVersions",
       "caller": "member",

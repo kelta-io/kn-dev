@@ -21,6 +21,7 @@ describeDescriptors({
     'kn.record-list': {
       views: "Saved views and list modes are the shared core's list (kn-dev spec p8/34 R10).",
       view: "The view that list opens with, the shared core's too.",
+      selectable: "The selection column, bar and job panel are the shared core's list (kn-dev spec p8/26 R1).",
     },
   },
   codeOnly: {

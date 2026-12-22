@@ -69,9 +69,12 @@ pub(crate) async fn delete_rows(tx: &mut TenantTx<'_>, job: Uuid) -> Result<(), 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RowResult {
     pub(crate) row: i32,
-    /// `created`, `updated` or `deleted`; `None` for a failed row.
+    /// `created`, `updated`, `deleted` or `launched`; `None` for a failed row.
     pub(crate) action: Option<&'static str>,
+    /// The record the row wrote or named; a selection row keeps it when it fails (R11).
     pub(crate) record_id: Option<Uuid>,
+    /// The flow run a `launched` row started (R19).
+    pub(crate) run_id: Option<Uuid>,
     /// `[{code, pointer, rule?}]` on failure.
     pub(crate) errors: Value,
 }
@@ -93,8 +96,8 @@ pub(crate) async fn insert_result(
     let outcome = if result.action.is_some() { "SUCCEEDED" } else { "FAILED" };
     sqlx::query(
         "INSERT INTO bulk_job_result (id, tenant_id, job_id, collection_ref_id, owner_id, \"row\", outcome, action, \
-         record_id, errors, created_by, updated_by, org_node_id) \
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $5, $5, j.org_node_id \
+         record_id, errors, run_id, created_by, updated_by, org_node_id) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $5, $5, j.org_node_id \
          FROM bulk_job j WHERE j.tenant_id = $2 AND j.id = $3",
     )
     .bind(Uuid::now_v7())
@@ -107,6 +110,7 @@ pub(crate) async fn insert_result(
     .bind(result.action)
     .bind(result.record_id)
     .bind(&result.errors)
+    .bind(result.run_id)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -127,6 +131,10 @@ pub(crate) struct JobRow {
     pub(crate) rows_succeeded: i32,
     pub(crate) rows_failed: i32,
     pub(crate) created_by: Option<Uuid>,
+    /// The `ui-record-actions` name of a selection job (R13).
+    pub(crate) action: Option<String>,
+    /// The action's `{kind, set | flow, confirm}` as frozen at create (R13).
+    pub(crate) action_config: Option<Value>,
 }
 
 /// `job`'s owner, read without a lock (before the batch's transaction, C2).
@@ -186,7 +194,7 @@ pub(crate) async fn credential_live(tx: &mut TenantTx<'_>, job: Uuid) -> Result<
 pub(crate) async fn lock_job(tx: &mut TenantTx<'_>, job: Uuid) -> Result<Option<JobRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, operation, collection, collection_ref_id, match_field, dry_run, status, rows_total, \
-         rows_processed, rows_succeeded, rows_failed, created_by \
+         rows_processed, rows_succeeded, rows_failed, created_by, action, action_config \
          FROM bulk_job WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
     )
     .bind(tx.tenant().as_uuid())
@@ -209,14 +217,14 @@ pub(crate) async fn file_columns(
     .await
 }
 
-/// The per-reader attributes' stored values of `results` (C22): owner, record id, errors and
-/// the job's collection.
+/// The per-reader attributes' stored values of `results` (C22): owner, record id, errors, the
+/// job's collection and the run a flow row launched (kn-dev spec p8/26 R19).
 pub(crate) async fn result_values(
     tx: &mut TenantTx<'_>,
     results: &[Uuid],
-) -> Result<Vec<(Uuid, Option<Uuid>, Option<Uuid>, Value, String)>, sqlx::Error> {
+) -> Result<Vec<(Uuid, Option<Uuid>, Option<Uuid>, Value, String, Option<Uuid>)>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT r.id, r.owner_id, r.record_id, r.errors, j.collection FROM bulk_job_result r \
+        "SELECT r.id, r.owner_id, r.record_id, r.errors, j.collection, r.run_id FROM bulk_job_result r \
          JOIN bulk_job j ON j.tenant_id = r.tenant_id AND j.id = r.job_id \
          WHERE r.tenant_id = $1 AND r.id = ANY($2)",
     )
@@ -241,4 +249,16 @@ pub(crate) async fn orphans(tx: &mut TenantTx<'_>, older_than_secs: i64, kind: &
     .bind(kind)
     .fetch_all(tx.conn())
     .await
+}
+
+/// Marks `run` (a flow run) as launched by `job`: the member launch cap leaves it out (kn-dev
+/// spec p8/26 R19).
+pub(crate) async fn mark_run(tx: &mut TenantTx<'_>, job: Uuid, run: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE flow_run SET bulk_job_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(run)
+        .bind(job)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
 }

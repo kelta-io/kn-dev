@@ -54,11 +54,13 @@ paths:
       x-kn-agent: {expose: never, reason: refused, detail: "Kn-dev spec p6/09: a bulk job's caller is a user, never a delegation; BULK_RECORD_JOBS is not delegation-grantable."}
       x-kn-caller: member
       x-kn-tree: {scope: reach}
-      summary: Creates a bulk record job from a file (`BULK_RECORD_JOBS`).
+      summary: Creates a bulk record job from a file (`BULK_RECORD_JOBS`) or from a list's selection (`RUN_BULK_ACTIONS`).
       description: |-
         Checks run in this order, the first failure answering and nothing written (C6): the body's shape (`400` at the member's pointer); `collection` names a user collection the caller may read (`400 reference` at `/data/attributes/collection`, one answer for one that does not exist and one the caller cannot read; a system collection is `400 bulkCollectionNotAllowed`); the operation's object grant on the collection (`create` for `insert`, `edit` for `update`, both for `upsert`, `delete` for `delete`; else `403 FORBIDDEN`); `matchField` (C7: `400 reference`, `bulkMatchFieldNotUnique`, `bulkMatchFieldNotAllowed`); the active-job limits (`409 BULK_JOB_LIMIT`, `meta.limit`, `meta.scope`); then the file (C5, C8).
 
         `file.content` is the file's bytes in standard base64 with padding (RFC 4648 §4; else `400 contentEncoding`). Decoded, it is at most `bulk.max-file-bytes` (else `422 BULK_FILE_TOO_LARGE`, `meta.limit`). The body's cap is derived from that setting and read before the body (`413 PAYLOAD_TOO_LARGE`); the edge route `core.bulk-jobs.create` caps it at 70 MiB. The file is parsed whole: at least one data row (`400 bulkFileEmpty`), at most `bulk.max-rows` (`422 BULK_TOO_MANY_ROWS`), and every column checked against the caller's view of the collection (`400 bulkColumn*`, `bulkMatchColumnMissing`, `bulkFileInvalid`); every file error is at `/data/attributes/file/content` and never quotes a cell. More than `bulk.max-concurrent-creates` creates parsing at once in the process is `503 BULK_BUSY` with `Retry-After: 2`.
+
+        **A selection job** (kn-dev spec p8/26 R12–R19) replaces the file with `action` and `source`. Its checks: the body's shape (`400 bulkSourceOrFile` for both or a file attribute beside a source); `RUN_BULK_ACTIONS` (else `403`); the action row (`400 reference`); for an `update` action the caller's update of the collection and each set field against their write view (`400 bulkColumnUnknown`, `bulkColumnNotWritable`, `bulkColumnProtected` at `/data/attributes/action`, `meta.column`), for a `flow` action a flow the caller may launch (else `403`); the active-job limits; then the frozen source. Each row runs through the record entry as the owner, in its own savepoint: an `update` is a `PATCH` of the action's `set` with `If-Match` the frozen version; a `flow` launches the flow about the record as the owner (the member launch's checks, R19) and its result is `launched` with the run's id. A run a job launches does not count toward `flows.launch.max-active-per-user`. The job's `fileName` is the action's name, its `format` `selection`, its `operation` `update` or `flow`.
 
         `201` with the `QUEUED` job; the job runs in the background. The decoded file is never stored: the job keeps `fileName` (served to the owner only), `format`, `fileBytes` and `columns`.
       requestBody:
@@ -197,11 +199,37 @@ components:
             attributes:
               type: object
               additionalProperties: false
-              required:
-              - operation
-              - collection
-              - file
+              description: Exactly one of a file job (`operation`, `collection`, `file`) or a selection job (`action`, `source`; kn-dev spec p8/26 R13). A source with any of `file`, `operation`, `collection`, `matchField` or `delimiter` is `400 bulkSourceOrFile`.
+              oneOf:
+              - required:
+                - operation
+                - collection
+                - file
+              - required:
+                - action
+                - source
               properties:
+                action:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                  description: 'A selection job (kn-dev spec p8/26 R13, R14). The name of an active `ui-record-actions` row of `scope` `selection` whose `profile` is the caller''s (or none): its `update` values or its `flow`, run on every row of `source`. The job''s `collection` and `operation` (`update` or `flow`) come from the action. Needs `RUN_BULK_ACTIONS` (and the collection''s update, or a flow the caller may launch, else `403 FORBIDDEN`); an unknown action is `400 reference`; a set value the caller may not write is `400 bulkColumn*` at `/data/attributes/action`.'
+                source:
+                  type: object
+                  additionalProperties: false
+                  description: 'Where a selection job''s rows come from (R15): exactly one of `ids` or `query`. Frozen at create to the records'' ids and the version (ETag) each had, so a row changed since answers `409 STALE_WRITE` as its own failed result (R16). At most `list.selection.max` rows (`422 BULK_TOO_MANY_ROWS`, `meta.limit`, `meta.count`); none is `400 bulkSourceEmpty`.'
+                  properties:
+                    ids:
+                      type: array
+                      minItems: 1
+                      items:
+                        type: string
+                        minLength: 1
+                        maxLength: 64
+                      description: The chosen records' ids. One the caller cannot read stays in the job and fails alone (R18).
+                    query:
+                      type: string
+                      description: A list's query string without its `?` (filter, sort, search). `page[…]`, `include` and `fields[…]` are ignored. Walked as the caller by cursor (no `sort`) or by offset with `id` as the tie-break.
                 operation:
                   enum:
                   - insert

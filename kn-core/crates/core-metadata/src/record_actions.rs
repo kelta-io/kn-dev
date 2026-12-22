@@ -32,6 +32,13 @@ pub const FIELD_UNKNOWN: &str = "recordActionFieldUnknown";
 /// `400`: `visibleWhen` is not a BOOLEAN formula over the collection's fields.
 pub const WHEN_INVALID: &str = "recordActionWhenInvalid";
 
+/// `400` at `kind`: a `selection` action is an `update` or a `flow` (kn-dev spec p8/26 R8).
+pub const SCOPE_KIND: &str = "recordActionScopeKind";
+/// `400` at `visibleWhen`: a `selection` action has no record to judge (R8).
+pub const SCOPE_WHEN: &str = "recordActionScopeWhen";
+/// `400` at the token: a `selection` action takes no `{"$record": …}` value (R10).
+pub const SCOPE_BINDING: &str = "recordActionScopeBinding";
+
 /// The `$id` of the config schema.
 pub const CONFIG_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-config.v1.schema.json";
@@ -65,6 +72,56 @@ impl Rules {
             }),
         )
     }
+}
+
+/// The paths under `value` that hold a `$`-keyed binding (R10), as pointers below `at`.
+fn bindings(value: &Value, at: &str, found: &mut Vec<String>) {
+    match value {
+        Value::Object(map) if map.keys().any(|key| key.starts_with('$')) => found.push(at.to_owned()),
+        Value::Object(map) => {
+            for (key, inner) in map {
+                bindings(inner, &format!("{at}/{key}"), found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, inner) in items.iter().enumerate() {
+                bindings(inner, &format!("{at}/{index}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The problems of a `scope: selection` row that need no other record (kn-dev spec p8/26 R8, R10).
+pub fn scope_problems(scope: &str, kind: &str, config: &Value, visible_when: Option<&str>) -> Vec<FieldError> {
+    let mut errors = Vec::new();
+    if scope != "selection" {
+        return errors;
+    }
+    if !matches!(kind, "update" | "flow") {
+        errors.push(FieldError::new(
+            "kind",
+            SCOPE_KIND,
+            "A selection action is an update or a flow",
+        ));
+    }
+    if visible_when.is_some_and(|e| !e.trim().is_empty()) {
+        errors.push(FieldError::new(
+            "visibleWhen",
+            SCOPE_WHEN,
+            "A selection action has no record to judge: eligibility is per row when it runs",
+        ));
+    }
+    let mut found = Vec::new();
+    bindings(config, "config", &mut found);
+    for at in found {
+        errors.push(FieldError::new(
+            &at,
+            SCOPE_BINDING,
+            "A selection action takes no value read from a record; a value that differs per row is a flow's job",
+        ));
+    }
+    errors
 }
 
 /// Every `{"$record": …}` token under `value` (R13): one key naming a field of `fields`; any other
@@ -197,6 +254,15 @@ impl ValidatorHook for Rules {
             }
             let kind = text(after, "kind").unwrap_or_default();
             let config = after.get("config").unwrap_or(&null);
+            let scope_errors = scope_problems(
+                text(after, "scope").unwrap_or("record"),
+                kind,
+                config,
+                text(after, "visibleWhen"),
+            );
+            if !scope_errors.is_empty() {
+                return Ok(scope_errors);
+            }
             if !KINDS
                 .iter()
                 .any(|(name, member)| *name == kind && config.get(*member).is_some())
@@ -408,6 +474,29 @@ mod tests {
                 ("config/set/missing", FIELD_UNKNOWN),
                 ("config/set/createdAt", crate::error::VALIDATION_FAILED),
                 ("config/set/owner", crate::error::VALIDATION_FAILED),
+            ]
+        );
+    }
+
+    /// Kn-dev spec p8/26 R8, R10: a selection action is an update or flow, has no `visibleWhen`
+    /// and takes no `$record` value.
+    #[test]
+    fn selection_scope_rules() {
+        let ok = scope_problems("selection", "update", &json!({"set": {"status": "done"}}), None);
+        assert!(ok.is_empty(), "{ok:?}");
+        assert!(scope_problems("record", "route", &json!({"route": "r"}), Some("a = 1")).is_empty());
+        let bad = scope_problems(
+            "selection",
+            "route",
+            &json!({"set": {"owner": {"$record": "owner"}}}),
+            Some("status = 'x'"),
+        );
+        assert_eq!(
+            at(&bad),
+            [
+                ("kind", SCOPE_KIND),
+                ("visibleWhen", SCOPE_WHEN),
+                ("config/set/owner", SCOPE_BINDING)
             ]
         );
     }
