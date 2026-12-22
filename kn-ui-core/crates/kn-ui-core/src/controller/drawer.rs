@@ -17,7 +17,8 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value};
 
 use super::{Controller, Env, Io, PendingKind, Resolved};
-use crate::json::{object, str_of};
+use crate::check::{RefKind, binding_refs, source_inputs};
+use crate::json::{is_binding, object, str_of};
 use crate::values::value_problem;
 
 /// The composed create panel's drawer node (R15).
@@ -71,6 +72,16 @@ enum Opening {
 enum Waiting {
     Close(String),
     Open(Opening),
+    /// A selection write that would restart blocks holding unsaved input (p8/30 R14).
+    Select {
+        state: String,
+        value: Value,
+    },
+    /// A pager's step (p8/30 R14), asked before its page turn.
+    Step {
+        pager: String,
+        position: u64,
+    },
 }
 
 impl Controller {
@@ -174,8 +185,13 @@ impl Controller {
     /// R8: a form inside with a non-empty `dirty` set, an inline edit whose value differs from the
     /// record's, or a line-grid row draft with changed fields.
     pub(crate) fn unsaved(&self, drawer: &str) -> bool {
+        self.unsaved_where(|node| self.within(node, drawer))
+    }
+
+    /// The same, over the mounted blocks `includes` names.
+    fn unsaved_where(&self, includes: impl Fn(&str) -> bool) -> bool {
         self.block_nodes().iter().any(|node| {
-            self.within(node, drawer)
+            includes(node)
                 && (self.local_len(node, "dirty") > 0
                     || self
                         .local(node, "editing")
@@ -190,6 +206,141 @@ impl Controller {
                                 .is_some_and(|dirty| !dirty.is_empty())
                         }))
         })
+    }
+
+    // ---- p8/30 R14: a change of selection ----
+
+    /// The nodes whose props read the state entry `state`, directly or through a source: a change
+    /// of it starts them again.
+    fn bound_to(&self, state: &str) -> Vec<String> {
+        self.nodes
+            .iter()
+            .filter(|(_, node)| {
+                node.get("props")
+                    .is_some_and(|props| self.reads_state(props, state, &mut BTreeSet::new()))
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    fn reads_state(&self, value: &Value, state: &str, seen: &mut BTreeSet<String>) -> bool {
+        if is_binding(value) {
+            return binding_refs(value).iter().any(|item| match item.kind {
+                RefKind::State => item.name == state,
+                RefKind::Source => {
+                    seen.insert(item.name.clone())
+                        && source_inputs(self.source_map().get(&item.name))
+                            .iter()
+                            .any(|(input, _)| self.reads_state(input, state, seen))
+                }
+                _ => false,
+            });
+        }
+        match value {
+            Value::Object(members) => members
+                .values()
+                .any(|member| self.reads_state(member, state, seen)),
+            Value::Array(items) => items.iter().any(|item| self.reads_state(item, state, seen)),
+            _ => false,
+        }
+    }
+
+    /// Whether a change of the selection `state` would drop unsaved input.
+    pub(crate) fn selection_unsaved(&self, state: &str) -> bool {
+        let bound = self.bound_to(state);
+        self.unsaved_where(|node| {
+            bound
+                .iter()
+                .any(|each| each == node || self.within(node, each))
+        })
+    }
+
+    /// Whether the detail slot of the split view `node` holds unsaved input, or a block bound to
+    /// its selection does: Back would drop it (R14a).
+    pub(crate) fn detail_unsaved(&self, node: &str, props: &Map<String, Value>) -> bool {
+        let in_detail = |each: &str| {
+            let mut current = each;
+            for _ in 0..crate::check::MAX_WALK_DEPTH {
+                match self.parent_of(current) {
+                    Some((parent, slot)) if parent == node => return slot == "detail",
+                    Some((parent, _)) => current = parent,
+                    None => return false,
+                }
+            }
+            false
+        };
+        self.unsaved_where(in_detail)
+            || props
+                .get("selectionState")
+                .and_then(Value::as_str)
+                .is_some_and(|state| self.selection_unsaved(state))
+    }
+
+    /// A list row choice: the selection is written, after the question when it would drop input.
+    pub(crate) fn choose(
+        &mut self,
+        io: &mut Io,
+        env: &Env<'_>,
+        list: &str,
+        state: &str,
+        value: Value,
+    ) {
+        if self.state_value(state) == Some(&value) || !self.selection_unsaved(state) {
+            self.write_state(io, state, value);
+            return;
+        }
+        let name = self.title_of(list, env);
+        self.ask_named(
+            io,
+            name,
+            Waiting::Select {
+                state: state.to_owned(),
+                value,
+            },
+        );
+    }
+
+    /// The split view's Back, after the question when the detail holds input.
+    pub(crate) fn back(&mut self, io: &mut Io, env: &Env<'_>, split: &str, state: &str) {
+        let props = self.block_props(split).cloned().unwrap_or_default();
+        if !self.detail_unsaved(split, &props) {
+            self.write_state(io, state, Value::Null);
+            return;
+        }
+        let name = self.title_of(split, env);
+        self.ask_named(
+            io,
+            name,
+            Waiting::Select {
+                state: state.to_owned(),
+                value: Value::Null,
+            },
+        );
+    }
+
+    /// A pager's step held behind the question.
+    pub(crate) fn ask_step(&mut self, io: &mut Io, name: String, pager: &str, position: u64) {
+        self.ask_named(
+            io,
+            name,
+            Waiting::Step {
+                pager: pager.to_owned(),
+                position,
+            },
+        );
+    }
+
+    /// A node's title as the question names it: its `title` or `detailLabel` prop.
+    fn title_of(&self, node: &str, env: &Env<'_>) -> String {
+        let props = self.node(node).and_then(|node| node.get("props"));
+        ["title", "detailLabel"]
+            .iter()
+            .find_map(|name| props.and_then(|props| props.get(*name)))
+            .map(|title| match self.resolve(title, env) {
+                Resolved::Value(Value::String(text)) => text,
+                _ => String::new(),
+            })
+            .unwrap_or_default()
     }
 
     fn local_len(&self, node: &str, name: &str) -> usize {
@@ -211,15 +362,11 @@ impl Controller {
     }
 
     fn ask(&mut self, io: &mut Io, env: &Env<'_>, drawer: &str, waiting: Waiting) {
-        let title = self
-            .node(drawer)
-            .and_then(|node| node.get("props"))
-            .and_then(|props| props.get("title"))
-            .map(|title| match self.resolve(title, env) {
-                Resolved::Value(Value::String(text)) => text,
-                _ => String::new(),
-            })
-            .unwrap_or_default();
+        let title = self.title_of(drawer, env);
+        self.ask_named(io, title, waiting);
+    }
+
+    fn ask_named(&mut self, io: &mut Io, title: String, waiting: Waiting) {
         let prompt = object([
             ("testId", Value::from("unsaved")),
             ("title", Value::from("blocks.unsaved.title")),
@@ -239,7 +386,7 @@ impl Controller {
     }
 
     /// The answer to the unsaved question: Discard carries out what waited, Keep leaves it.
-    pub(crate) fn unsaved_answered(&mut self, io: &mut Io, yes: bool) {
+    pub(crate) fn unsaved_answered(&mut self, io: &mut Io, env: &Env<'_>, yes: bool) {
         let Some(waiting) = self.drawers.pending.take() else {
             return;
         };
@@ -253,6 +400,12 @@ impl Controller {
                     self.shut(io, &id);
                 }
                 self.apply(io, opening);
+            }
+            Waiting::Select { state, value } => {
+                self.write_state(io, &state, value);
+            }
+            Waiting::Step { pager, position } => {
+                crate::models::record_pager::go(self, io, env, &pager, position);
             }
         }
     }

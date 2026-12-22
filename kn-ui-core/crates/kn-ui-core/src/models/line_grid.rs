@@ -2120,6 +2120,7 @@ fn save_answered(
             replace_row(controller, io, node, record);
         }
         close_draft(controller, io, node);
+        controller.record_written(io);
         let pending = controller.local(node, "pendingOpen").cloned();
         controller.set_local(io, node, "pendingOpen", Value::Null);
         match pending {

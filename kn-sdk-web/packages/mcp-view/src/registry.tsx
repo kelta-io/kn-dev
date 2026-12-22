@@ -54,6 +54,7 @@ import { RecordInputNode } from '../../blocks/src/RecordInput.tsx';
 import { RecordSectionNode } from '../../blocks/src/RecordSection.tsx';
 import { RelatedListNode } from '../../blocks/src/RelatedList.tsx';
 import { FavoritesNode, RecentItemsNode } from '../../blocks/src/record-links/RecordLinks.tsx';
+import { RecordPagerNode } from '../../blocks/src/record-pager/RecordPager.tsx';
 import { RelatedRecordNode } from '../../blocks/src/related-record/RelatedRecord.tsx';
 import { SliderInputNode } from '../../blocks/src/slider/SliderInput.tsx';
 import { SplitViewNode } from '../../blocks/src/split-view/SplitView.tsx';
@@ -212,6 +213,7 @@ export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
   'kn.wizard': WizardNode as never,
   'kn.wizard-step': WizardStepNode as never,
   'kn.split-view': SplitViewNode as never,
+  'kn.record-pager': RecordPagerNode as never,
   'kn.dashboard': DashboardNode as never,
   'kn.dashboard-tile': DashboardTileNode as never,
   'kn.tabs': TabsNode as never,

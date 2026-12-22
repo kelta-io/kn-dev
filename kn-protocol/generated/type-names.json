@@ -90,6 +90,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-header.v1.schema.json": "RenderModelRecordHeader",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-input.v1.schema.json": "RenderModelRecordInput",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json": "RenderModelRecordList",
+  "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-pager.v1.schema.json": "RenderModelRecordPager",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-section.v1.schema.json": "RenderModelRecordSection",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.related-list.v1.schema.json": "RenderModelRelatedList",
   "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.related-record.v1.schema.json": "RenderModelRelatedRecord",

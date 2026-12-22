@@ -945,8 +945,20 @@ impl UiCore {
             } => {
                 self.io.confirm_open = false;
                 let yes = result.get("confirmed") == Some(&Value::Bool(true));
+                let shared = Shared {
+                    catalog: &self.catalog,
+                    manifest: &self.manifest,
+                    context: &self.context,
+                    time_zone: &self.time_zone,
+                    week_start: self.week_start,
+                    now: &self.now,
+                    locale: &*self.locale,
+                    cells: &self.cells,
+                };
                 if let Some(controller) = controller_of(&mut self.sessions, controller) {
-                    controller.confirmed(&mut self.io, run, yes, record, input);
+                    let messages = controller.messages.clone();
+                    let env = shared.env_for(messages.as_deref(), controller.read_only());
+                    controller.confirmed(&mut self.io, &env, run, yes, record, input);
                 }
             }
             PendingKind::Timer(TimerCont::Ack {

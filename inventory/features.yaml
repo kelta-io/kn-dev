@@ -7479,6 +7479,7 @@
     Kn-dev spec p8/22: the record form draws an `enum` string as a select and a by-key string (`x-kn-ref`) as a picker over its target, and names a lookup's starting value (kn-ui-core `record_form`).
     Kn-dev spec p8/28 (drawer): `kn.drawer` is a view-placeable panel (side panel, a sheet at compact) opened by a state entry, an action or the address (`?panel=`, Back closes it); a record page's `create-related` action opens its form in one and stays on the page; a views-mode list honors `selectState`.
     Kn-dev spec p8/29 (related record): `kn.related-record` shows the referenced record's chosen fields (default its `keyFields`) as a card or a chip with a hover and focus peek, read as the caller; a reference value on a record detail peeks too (kn-ui-core `related_record`).
+    Kn-dev spec p8/30 (record queue): `kn.record-pager` steps a split view's list in its own filter and sort with `j`/`k`; `kn.split-view` draws on Apple (kn-ui-core `record_pager`).
 
 - id: shell.resource-browser
   name: "Admin resource browser (records in setup)"
@@ -8123,8 +8124,9 @@
   docs: []
   tests:
     - "kn-dev:acceptance/ui-runtime/tests/controls-input.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/record-pager.spec.ts"
   notes: |
-    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web"]`, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
+    Spec specs/p2/45-controls-input-composite.md (built 2026-11-30); its test map lists the Kelta Next tests. A runtime block (`surface: runtime`, `renderers: ["web", "apple"]` since p8/30, spec ops/ui-portability) with a DOM-free model and shared vectors in `kn-protocol/ui/conformance/`; device access only through host ports; apple and android renderer notes in the spec.
     Today: none; p2/42's hierarchy page needs it.
     built: slice p2/45: kn-ui-core `models/split_view.rs` (the selection entry, the per-user `ui.layout.split`), `@kn/blocks` `split-view/` 1.0.0 (a WAI-ARIA splitter; one pane with Back at compact); `kn.record-list` 1.9.0's `selectState`.
 

@@ -137,6 +137,9 @@ enum ComponentViews {
         },
         // Kn-dev spec p8/28: the record drawer (its dialog frame is NodeView's DialogNode).
         "kn.drawer": entry { node, _ in DrawerNode(node: node) },
+        // Kn-dev spec p2/45 R37–R40 and p8/30: the list beside its record, and the queue's steps.
+        "kn.split-view": entry { node, session in SplitViewNode(node: node, session: session) },
+        "kn.record-pager": entry { node, session in RecordPagerNode(node: node, session: session) },
         // Kn-dev spec p8/29: the related record's card or chip with its peek (PeekViews).
         "kn.related-record": entry { node, session in RelatedRecordNode(node: node, session: session) },
         "kn.record-composer": entry { node, session in RecordComposerNode(node: node, session: session) },

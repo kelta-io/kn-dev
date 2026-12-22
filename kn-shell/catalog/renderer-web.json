@@ -137,6 +137,7 @@
       "kn.record-input",
       "kn.record-list",
       "kn.record-page-start",
+      "kn.record-pager",
       "kn.record-section",
       "kn.related-list",
       "kn.related-record",

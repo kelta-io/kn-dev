@@ -7080,6 +7080,77 @@
     "a11y": {
       "keyboard": [
         {
+          "action": "Next, with focus in the split view (or the pager) outside text entry.",
+          "keys": "j"
+        },
+        {
+          "action": "Previous, likewise.",
+          "keys": "k"
+        }
+      ],
+      "notes": "Each button names its key in aria-keyshortcuts. After a step focus stays where it was and a polite live region says the position and the record.",
+      "pattern": "none"
+    },
+    "category": "navigation",
+    "codeExport": {
+      "module": "@kn/blocks",
+      "name": "RecordPager"
+    },
+    "description": "Previous and Next over the record list of the view that writes the same state entry, in that list's own order (its view, filters, sort and page size), with the position. j and k do the same while focus is in the split view.",
+    "displayName": "Record pager",
+    "events": [],
+    "icon": "arrow-right",
+    "key": "kn.record-pager",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "selectionState": {
+          "description": "The string state entry of the chosen record: the same one the split view and the list's selectState use.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "title": "Selection entry",
+          "type": "string",
+          "x-kn-order": 0,
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "selectionState"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "testIds": {
+      "parts": [
+        {
+          "description": "The record after, in the list order.",
+          "id": "kn-record-pager-next"
+        },
+        {
+          "description": "\"12 of 57\", or why there is no order.",
+          "id": "kn-record-pager-position"
+        },
+        {
+          "description": "The record before, in the list order.",
+          "id": "kn-record-pager-previous"
+        }
+      ],
+      "root": "kn-record-pager"
+    },
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "keyboard": [
+        {
           "action": "On the collapse button, collapses or expands the section.",
           "keys": "Enter"
         }
@@ -8347,7 +8418,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -8387,7 +8459,7 @@
       ],
       "root": "kn-split-view"
     },
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "a11y": {

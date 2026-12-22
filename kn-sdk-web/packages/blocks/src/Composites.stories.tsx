@@ -67,6 +67,7 @@ const SPLIT: RenderModelSplitView = {
   min: 20,
   max: 60,
   collapsed: false,
+  unsaved: false,
 };
 
 export const SplitView: Story = () => (

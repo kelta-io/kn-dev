@@ -298,6 +298,9 @@ pub(crate) struct Controller {
     dialog_targets: BTreeSet<String>,
     /// Kn-dev spec p8/28: the drawers (`controller/drawer.rs`).
     pub(crate) drawers: drawer::Drawers,
+    /// A record write of this view succeeded since the last reconcile: a pager's list reads again
+    /// (kn-dev spec p8/30 R16).
+    written: bool,
     /// The session has an address of its own (`open`'s `target.query` is present, p8/28 R14a).
     pub(crate) addressed: bool,
     running: BTreeSet<(String, String)>,
@@ -472,6 +475,7 @@ impl Controller {
             area: "app",
             dialog_targets,
             drawers: drawer::Drawers::default(),
+            written: false,
             addressed: false,
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
@@ -920,7 +924,42 @@ impl Controller {
                 entry.blocked = Blocked::Pending;
             }
         }
+        self.record_written(io);
+    }
+
+    /// A record write of this view succeeded: the next reconcile reads a pager's list again (p8/30
+    /// R16).
+    pub(crate) fn record_written(&mut self, io: &mut Io) {
+        self.written = true;
         self.changed(io);
+    }
+
+    /// Runs in every reconcile (kn-dev spec p8/30): a pager's page turn and remembered place, the
+    /// split view's last row, and the list a pager steps over read again after a write.
+    fn sync_queue(&mut self, io: &mut Io, env: &Env<'_>) {
+        for node in self.block_nodes() {
+            match self.type_of(&node) {
+                Some(crate::models::record_pager::KEY) => {
+                    crate::models::record_pager::sync(self, io, env, &node);
+                }
+                Some(crate::models::split_view::KEY) => {
+                    crate::models::split_view::sync(self, io, &node);
+                }
+                _ => {}
+            }
+        }
+        if std::mem::take(&mut self.written) {
+            for (node, props) in crate::models::record_pager::lists_of(self) {
+                if crate::models::record_list::phase(self, &node) == "ready" {
+                    crate::models::record_list::reread(self, io, env, &node, &props);
+                }
+            }
+        }
+    }
+
+    /// A node's catalog key.
+    pub(crate) fn type_of(&self, id: &str) -> Option<&str> {
+        self.node(id).and_then(|node| str_of(node, "type"))
     }
 
     fn needed(&self) -> BTreeSet<String> {
@@ -1027,6 +1066,7 @@ impl Controller {
             return;
         }
         self.sync_drawers(io, env);
+        self.sync_queue(io, env);
         let needed = self.needed();
         let mut moved = false;
         for name in self.order.clone() {
@@ -3194,6 +3234,7 @@ impl Controller {
     pub(crate) fn confirmed(
         &mut self,
         io: &mut Io,
+        env: &Env<'_>,
         run: u64,
         yes: bool,
         record: Option<Value>,
@@ -3204,7 +3245,7 @@ impl Controller {
                 .as_ref()
                 .is_some_and(|record| record.get("$unsaved").is_some())
         {
-            self.unsaved_answered(io, yes);
+            self.unsaved_answered(io, env, yes);
             return;
         }
         if run == 0 {

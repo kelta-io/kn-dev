@@ -2745,6 +2745,35 @@
   },
   {
     "events": [],
+    "key": "kn.record-pager",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "selectionState": {
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string",
+          "x-kn-state": "string"
+        }
+      },
+      "required": [
+        "selectionState"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.record-section",
     "placements": [
       "view"
@@ -3231,7 +3260,8 @@
       "type": "object"
     },
     "renderers": [
-      "web"
+      "web",
+      "apple"
     ],
     "slots": [
       {
@@ -3244,7 +3274,7 @@
       }
     ],
     "surface": "runtime",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "events": [],

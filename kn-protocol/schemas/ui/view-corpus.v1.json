@@ -1609,6 +1609,64 @@
         "web",
         "apple"
       ]
+    },
+    {
+      "key": "kn.record-list",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collection"
+        ],
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "selectState": {
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ]
+    },
+    {
+      "key": "kn.record-pager",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "selectionState"
+        ],
+        "properties": {
+          "selectionState": {
+            "type": "string",
+            "x-kn-state": "string"
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ]
     }
   ],
   "cases": [
@@ -8182,6 +8240,254 @@
       "schemaValid": true,
       "onlyErrors": true,
       "serverOnly": true
+    },
+    {
+      "name": "a pager over the one list that writes its entry",
+      "description": "Kn-dev spec p8/30 R2.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "chosen": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "other": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "selectState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "pager",
+            "type": "kn.record-pager",
+            "componentVersion": "1.0.0",
+            "props": {
+              "selectionState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "a pager with no list for its entry",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "chosen": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "other": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "selectState": "other"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "pager",
+            "type": "kn.record-pager",
+            "componentVersion": "1.0.0",
+            "props": {
+              "selectionState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PAGER_LIST",
+          "pointer": "/nodes/1/props/selectionState"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "a pager with two lists for its entry",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "chosen": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "other": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "selectState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "pager",
+            "type": "kn.record-pager",
+            "componentVersion": "1.0.0",
+            "props": {
+              "selectionState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "second",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets",
+              "selectState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PAGER_LIST",
+          "pointer": "/nodes/1/props/selectionState"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "a pager in a view with no list",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "chosen": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          },
+          "other": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "first",
+            "type": "kn.record-pager",
+            "componentVersion": "1.0.0",
+            "props": {
+              "selectionState": "chosen"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PAGER_LIST",
+          "pointer": "/nodes/0/props/selectionState"
+        }
+      ],
+      "schemaValid": true
     }
   ]
 }

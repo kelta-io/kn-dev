@@ -693,7 +693,7 @@ export type ViewRenderDocumentEffectiveLimits = {
 /** Source: `schemas/ui/view-validation.v1.schema.json#/$defs/diagnostic`. */
 export type ViewDiagnostic = {
   severity: "error" | "warning";
-  code: "PROTECTED_FIELD" | "VIEW_ACTION_INVALID" | "VIEW_ACTION_UNRESOLVED" | "VIEW_ADAPTER_UNAVAILABLE" | "VIEW_BINDING_POSITION" | "VIEW_BINDING_UNKNOWN" | "VIEW_COMPONENT_PLACEMENT" | "VIEW_COMPONENT_UNKNOWN" | "VIEW_COMPONENT_VERSION" | "VIEW_CONTRACT_UNSUPPORTED" | "VIEW_CONTROL_DEPENDENCY" | "VIEW_DRAWER_NESTED" | "VIEW_DRAWER_STATE_AND_ACTION" | "VIEW_EVENT_UNKNOWN" | "VIEW_FIELD_DUPLICATE" | "VIEW_FIELD_UNKNOWN" | "VIEW_FORM_REQUIRED_FIELD_MISSING" | "VIEW_FORMULA_INVALID" | "VIEW_INVALID" | "VIEW_LIMIT_EXCEEDED" | "VIEW_NODE_DUPLICATE" | "VIEW_PROP_INVALID" | "VIEW_PROP_REQUIRED" | "VIEW_PROP_UNKNOWN" | "VIEW_RENDERER_MISSING" | "VIEW_SETUP_CODE" | "VIEW_SLOT_INVALID" | "VIEW_SLOT_UNKNOWN" | "VIEW_SOURCE_CYCLE" | "VIEW_SOURCE_INVALID" | "VIEW_SOURCE_PATH_INVALID" | "VIEW_SOURCE_UNRESOLVED" | "VIEW_STATE_ASSIGNMENT" | "VIEW_STATE_DEFAULT" | "VIEW_STATE_SCHEMA" | "VIEW_STATE_UNRESOLVED" | "VIEW_VISIBILITY_SOURCE_MODE" | "VIEW_WHEN_INVALID" | "VIEW_WHEN_REQUIRED_HIDDEN" | "VIEW_WHEN_SCOPE";
+  code: "PROTECTED_FIELD" | "VIEW_ACTION_INVALID" | "VIEW_ACTION_UNRESOLVED" | "VIEW_ADAPTER_UNAVAILABLE" | "VIEW_BINDING_POSITION" | "VIEW_BINDING_UNKNOWN" | "VIEW_COMPONENT_PLACEMENT" | "VIEW_COMPONENT_UNKNOWN" | "VIEW_COMPONENT_VERSION" | "VIEW_CONTRACT_UNSUPPORTED" | "VIEW_CONTROL_DEPENDENCY" | "VIEW_DRAWER_NESTED" | "VIEW_DRAWER_STATE_AND_ACTION" | "VIEW_PAGER_LIST" | "VIEW_EVENT_UNKNOWN" | "VIEW_FIELD_DUPLICATE" | "VIEW_FIELD_UNKNOWN" | "VIEW_FORM_REQUIRED_FIELD_MISSING" | "VIEW_FORMULA_INVALID" | "VIEW_INVALID" | "VIEW_LIMIT_EXCEEDED" | "VIEW_NODE_DUPLICATE" | "VIEW_PROP_INVALID" | "VIEW_PROP_REQUIRED" | "VIEW_PROP_UNKNOWN" | "VIEW_RENDERER_MISSING" | "VIEW_SETUP_CODE" | "VIEW_SLOT_INVALID" | "VIEW_SLOT_UNKNOWN" | "VIEW_SOURCE_CYCLE" | "VIEW_SOURCE_INVALID" | "VIEW_SOURCE_PATH_INVALID" | "VIEW_SOURCE_UNRESOLVED" | "VIEW_STATE_ASSIGNMENT" | "VIEW_STATE_DEFAULT" | "VIEW_STATE_SCHEMA" | "VIEW_STATE_UNRESOLVED" | "VIEW_VISIBILITY_SOURCE_MODE" | "VIEW_WHEN_INVALID" | "VIEW_WHEN_REQUIRED_HIDDEN" | "VIEW_WHEN_SCOPE";
   /** A JSON pointer rooted at the definition. */
   pointer: string;
   message: string;
@@ -3160,6 +3160,26 @@ export type RenderModelRecordList = {
 };
 
 /**
+ * kn.record-pager render model v1
+ *
+ * The `model` of a `kn.record-pager` node (kn-dev spec p8/30): Previous, the position and Next over the list whose `selectState` is the node's `selectionState`, in that list's own order. `position` is "12 of 57", or "— of 57" when the chosen record left the list or nothing is chosen; absent while no list is mounted or the list has no single order (`reason` says why: kanban, calendar or hierarchy). `busy` while the list turns a page for a step. `announce` is the text a polite live region says after a step. `keys` names the keys a renderer maps to the two events, only with focus in the split view that holds the pager (or in the pager), outside text entry and with no modifier. Events: `next`, `previous`.
+ *
+ * Source: `schemas/ui/render-models/kn.record-pager.v1.schema.json`.
+ */
+export type RenderModelRecordPager = {
+  previous: RenderModelRecordPagerButton;
+  next: RenderModelRecordPagerButton;
+  position?: string;
+  busy: boolean;
+  keys: {
+    next: string;
+    previous: string;
+  };
+  reason?: string;
+  announce?: string;
+};
+
+/**
  * kn.record-section render model v1
  *
  * The `model` of a `kn.record-section` node (kn-dev spec p2/34 R4, R9): `columns` (1–4, default 2) and `shows`, false when no child would show (the renderer draws nothing). In the detail's `tabs` slot it is the tab named `tab` (its node id). Elsewhere `collapsed` is the caller's choice in `ui.layout.collapsed` under `<view>/<node>`, else the prop; a titled section has `toggleLabel` and the renderer sends `toggle`. A section of sections in the detail's `tabs` slot is a group (the detail lists it in `relatedGroups`): a collapsible section (`collapsed`, `toggle`) whose shown child sections are its `groupTabs`, `groupTab` the shown one (`groupTab {name}`); each child is the tab named `tab`.
@@ -3339,7 +3359,7 @@ export type RenderModelSliderInput = ({
 /**
  * kn.split-view render model v1
  *
- * The `model` of a `kn.split-view` node (kn-dev spec p2/45 R37–R40, p2/46 R48): `selected` (the selection entry names something; with nothing chosen the `detail` slot is empty, so nothing in it reads), and each size class's layout, which the renderer picks by its own width (p2/44 R2): `compact.pane` (the one pane shown), `medium` and `expanded` (`ratio`, the primary's share, and `resizable`). `percent` is the expanded primary's whole percent (the divider's aria-valuenow, `min` 20 to `max` 60): the user's in `ui.layout.split` under `<view>/<node>`, else the `ratio` prop, else 35. `collapsed`: Enter on the divider hid the primary. Events: `back` (writes null), `divider {key}` (ArrowLeft, ArrowRight, Home, End, Enter), `resize {percent}`.
+ * The `model` of a `kn.split-view` node (kn-dev spec p2/45 R37–R40, p2/46 R48): `selected` (the selection entry names something; with nothing chosen the `detail` slot is empty, so nothing in it reads), and each size class's layout, which the renderer picks by its own width (p2/44 R2): `compact.pane` (the one pane shown), `medium` and `expanded` (`ratio`, the primary's share, and `resizable`). `percent` is the expanded primary's whole percent (the divider's aria-valuenow, `min` 20 to `max` 60): the user's in `ui.layout.split` under `<view>/<node>`, else the `ratio` prop, else 35. `collapsed`: Enter on the divider hid the primary. `unsaved` (kn-dev spec p8/30 R14a): the detail holds input a change of selection would drop, so a renderer restores its history entry before sending `back`. `lastChosen`: with nothing chosen, the id last chosen, so the renderer can focus that row (R17). Events: `back` (writes null, after the unsaved question), `divider {key}` (ArrowLeft, ArrowRight, Home, End, Enter), `resize {percent}`.
  *
  * Source: `schemas/ui/render-models/kn.split-view.v1.schema.json`.
  */
@@ -3360,6 +3380,8 @@ export type RenderModelSplitView = {
   min: number;
   max: number;
   collapsed: boolean;
+  unsaved: boolean;
+  lastChosen?: string;
 };
 
 /**
@@ -9565,6 +9587,12 @@ export type RenderModelRecordListCard = {
     label: string;
     value: RenderModelRecordListDisplay;
   }[];
+};
+
+/** Source: `schemas/ui/render-models/kn.record-pager.v1.schema.json#/$defs/button`. */
+export type RenderModelRecordPagerButton = {
+  label: string;
+  disabled: boolean;
 };
 
 /**

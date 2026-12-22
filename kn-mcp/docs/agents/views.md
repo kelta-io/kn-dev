@@ -163,6 +163,17 @@ Inside a `kn.record-detail`, `kn.related-record` shows the record a to-one refer
 
 `fields` (at most six names of the target) defaults to the target's `keyFields`; with neither, only the display value and the link show. The target is read as the caller: a target the caller cannot read, or that is gone, shows as unavailable, with no values. A field the caller may not read is left out. A card and a peek only read; in this View app they send only `GET`. Without a `kn.record-detail` ancestor the view is refused (`VIEW_COMPONENT_PLACEMENT`); an unknown `field` is `VIEW_FIELD_UNKNOWN` and one that is not a to-one reference is `VIEW_PROP_INVALID`.
 
+### A record pager (`kn.record-pager`)
+
+In a view with a `kn.split-view`, `kn.record-pager` steps the selection to the previous or next record of the list, in the list's own filter and sort, across its pages. Put it in the `detail` slot and give it the same state entry as the split view's `selectionState` and the list's `selectState`.
+
+```json
+{"kind": "component", "id": "pager", "type": "kn.record-pager", "componentVersion": "1.0.0",
+ "props": {"selectionState": "chosen"}, "slots": {}, "events": {}}
+```
+
+Exactly one `kn.record-list` must write that entry, else the view is refused (`VIEW_PAGER_LIST`). `j` and `k` are next and previous while focus is in the split view. A board, calendar or hierarchy list has no single order, so both buttons are off there. In this View app the pager only reads.
+
 ## 5. Visibility
 
 `visible` on a node is `true` or a binding; the subtree shows only when it is strictly `true`.

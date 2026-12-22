@@ -332,6 +332,8 @@ struct ListTable: View {
                 TableColumn(column.label, sortUsing: FieldOrder(field: column.field)) { (row: ListRow) in
                     let cells = row.value["cells"]?.array ?? []
                     DisplayValue(value: column.at < cells.count ? cells[column.at] : nil, session: session)
+                        .fontWeight(column.at == 0 && row.value["selected"]?.bool == true ? .semibold : nil)
+                        .accessibilityAddTraits(column.at == 0 && row.value["selected"]?.bool == true ? .isSelected : [])
                         .accessibilityIdentifier(column.at == 0 ? "row-\(row.at)" : "")
                 }
             }
@@ -418,6 +420,7 @@ struct CompactRow: View {
         }
         .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Divider() }
+        .modifier(ChosenRecord(key: row.id, selected: row.value["selected"]?.bool == true))
         .contextMenu {
             RowActionItems(row: row, session: session, node: node)
             NewWindowItem(link: row.value["link"], session: session)
@@ -811,6 +814,7 @@ struct GalleryGrid: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12)], alignment: .leading, spacing: 12) {
             ForEach(cards.indices, id: \.self) { index in
                 ListCard(card: cards[index], session: session)
+                    .modifier(ChosenRecord(key: cards[index]["key"]?.string, selected: cards[index]["selected"]?.bool == true))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("gallery-card-\(cards[index]["key"]?.string ?? "")")
             }

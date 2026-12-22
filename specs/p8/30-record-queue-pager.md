@@ -1,6 +1,6 @@
 # P8.30 — `kn.record-pager`: work a queue, next and previous beside its list
 
-> **Status:** ⚪ Draft (2026-12-21). Q1–Q5 decided on Craig's delegation (§5); ready to build; not built. Slice E of
+> **Status:** 🟡 Built, in review (2026-12-22). Q1–Q5 decided on Craig's delegation (§5). The black-box cases in `acceptance/ui-runtime` are not yet run on a stack. Slice E of
 > [p8/23 §9](23-record-page-work-surface.md).
 > **Depends on:** [p8/28](28-record-drawer.md) (its unsaved-work guard R8 and views-mode `selectState` R4a) and, through it,
 > [p8/34](34-route-list-on-core.md) (a list page turn writes the address). Independent of p8/29.
@@ -89,8 +89,8 @@ Overlap: p8/26 refuses a list that is both `selectable` and has `selectState` (`
 
 | # | Rule |
 |---|---|
-| R18 | `kn.split-view` gains an Apple renderer (p2/45 R40's `NavigationSplitView`, with R39's compact collapse) and `renderers: ["web", "apple"]` in this slice, so the queue exists on iPad, Mac and iPhone (E5). Apple's list draws the chosen row as selected. |
-| R19 | The core computes position, availability, the next selection, the page turn, the unsaved question and the key names; renderers draw two buttons and map keys. Web and the MCP view app share the web renderer; a read-only session pages freely (reads only). Apple: toolbar buttons with keyboard shortcuts on iPad and Mac, toolbar buttons alone on iPhone. Watch: none. |
+| R18 | `kn.split-view` gains an Apple renderer (p2/45 R37–R40, with R39's compact collapse) and `renderers: ["web", "apple"]` in this slice, so the queue exists on iPad, Mac and iPhone (E5). The panes are drawn side by side by the split view's own width, not by `NavigationSplitView`: a view's content scrolls inside the workspace's own split view, where the system control neither nests nor follows the container's width (p8/02 R37). Apple's list draws the chosen row as selected. |
+| R19 | The core computes position, availability, the next selection, the page turn, the unsaved question and the key names; renderers draw two buttons and map keys. Web and the MCP view app share the web renderer; a read-only session pages freely (reads only). Apple: the two buttons are drawn where the node is (as on the web), `j`/`k` with a hardware keyboard on iPad and Mac, the buttons alone on iPhone. Watch: none. |
 
 ## 3. Deliberate changes
 
@@ -98,6 +98,11 @@ Overlap: p8/26 refuses a list that is both `selectable` and has `selectState` (`
 |---|---|---|---|
 | C1 | A list row choice or split-view Back now asks before discarding unsaved detail work (R14), where p2/45 dropped it. | yes | A queue makes the loss easy. |
 | C2 | `kn.split-view` becomes drawable on Apple (R18). | yes | p2/45 R40 said so; the catalog never did (E5). |
+
+**Built narrower than a reading of the rules (2026-12-22):**
+- A selection the list has never shown in a row (a deep link, or a list the user paged away from) reads "— of M": Next takes the first row and Previous is off (R9 needs a remembered place).
+- A `kn.tree`'s own `select` write into the selection does not ask (R14 names the pager, a list row and Back).
+- On Apple the back gesture does not clear a compact selection; the pane's Back button does.
 
 ## 4. Not ported
 
@@ -122,19 +127,19 @@ Decided 2026-12-21 on Craig's delegation.
 | Rule | Test | Where |
 |---|---|---|
 | R1–R3 | `pager_needs_one_list_with_its_state` in `core-views/src/tests.rs`; corpus cases, mirrored by `check.rs` and `check.test.ts` | unit |
-| R4–R9 | `position`, `step_in_page`, `page_turn`, `ends`, `record_left_list`, `empty`, `read_failure` in new `kn-ui-core/src/models/record_pager.rs`; fixture `ui/conformance/render/models/kn.record-pager.json` | unit, conformance |
-| R10 | `disabled_in_unordered_modes` in `record_pager.rs` | unit |
+| R4–R9 | `position`, `step_in_page`, `page_turn`, `ends`, `record_left_list`, `empty`, `read_failure` in new `kn-ui-core/src/models/record_pager/tests.rs`; fixture `ui/conformance/render/models/kn.record-pager.json` | unit, conformance |
+| R10 | `disabled_in_unordered_modes` in `record_pager/tests.rs` | unit |
 | R11–R13 | `@kn/blocks` `RecordPager.test.tsx › keys only with focus in the pane, not in inputs, announces` | unit |
-| R14, R14a | `dirty_detail_asks_first` (step, row choice, back) in `controller/tests.rs`; `SplitView.test.tsx › browser back with unsaved work keeps the entry`; `acceptance/ui-runtime/tests/record-pager.spec.ts › keep leaves the edit` | unit, suite |
+| R14, R14a | `dirty_detail_asks_first` (step, row choice, back) in `models/record_pager/tests.rs`; `SplitView.test.tsx › browser back with unsaved work keeps the entry`; `acceptance/ui-runtime/tests/record-pager.spec.ts › keep leaves the edit` | unit, suite |
 | R15, R16 | `record-pager.spec.ts › mark one done, it leaves the queue, Next shows the one that moved up` | Kelta Next suite |
 | R17 | `record-pager.spec.ts › compact: step in the detail pane, Back to the list` | Kelta Next suite |
-| R18 | `kn-apple` `RenderFixtureTests` for `kn.split-view` and `kn.record-pager`; `KeltaKitTests` compact collapse | unit |
+| R18 | `kn-apple` render fixtures of `kn.split-view` and `kn.record-pager` (`RenderSnapshotTests`); `SplitViewTests` compact collapse and keys | unit |
 | R19 | fixtures replayed by `render_fixtures.rs` and `conformance.test.ts`; `@kn/mcp-view` `host.test.ts` | conformance |
 | C1, C2 | covered by R14, R18 | |
 
 ## 7. Contracts, security paths, size
 
-**Contracts (`kn-protocol`):** descriptor `kn.record-pager` 1.0.0, `kn.split-view`'s renderers (generated catalogs, `renderer-web.json`,
+**Contracts (`kn-protocol`):** descriptor `kn.record-pager` 1.0.0, `kn.split-view` 1.1.0 (its renderers, generated catalogs, `renderer-web.json`,
 `renderer-apple.json`, the MCP view catalog), `render-models/kn.record-pager.v1`, `unsaved` on `render-models/kn.split-view.v1`,
 `view-validation.v1` (`VIEW_PAGER_LIST`), view corpus and fixtures. `view.v1` and `errors.yaml` are unchanged.
 
