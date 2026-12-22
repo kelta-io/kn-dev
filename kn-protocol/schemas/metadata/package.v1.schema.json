@@ -23460,6 +23460,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -23819,6 +23820,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -24106,6 +24108,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -24405,6 +24408,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -24769,6 +24773,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -25109,6 +25114,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -25414,6 +25420,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -25719,6 +25726,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -26008,6 +26016,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -26297,6 +26306,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -27274,6 +27284,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -27575,6 +27586,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -27884,6 +27896,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -28181,6 +28194,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -28605,6 +28619,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -28990,6 +29005,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -30961,6 +30977,13 @@
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "action": {
+                "maxLength": 100,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "collection": {
                 "maxLength": 63,
                 "minLength": 1,
@@ -30977,7 +31000,8 @@
                 "enum": [
                   "csv",
                   "json",
-                  "xlsx"
+                  "xlsx",
+                  "selection"
                 ],
                 "type": "string"
               },
@@ -30986,13 +31010,25 @@
                   "insert",
                   "update",
                   "upsert",
-                  "delete"
+                  "delete",
+                  "flow"
                 ],
                 "type": "string"
               },
               "rowsTotal": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "source": {
+                "enum": [
+                  "ids",
+                  "query",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -31017,6 +31053,59 @@
           "since": "p6/09",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.bulk-job.created"
+        },
+        {
+          "audit": true,
+          "category": "record",
+          "description": "A caller started an export of a collection's records as a file (kn-dev spec p8/26 R25). The target is the collection; the actor is the exporting user. Details carry the format and the row and column counts, never a value or a filter.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 63,
+                "minLength": 1,
+                "type": "string"
+              },
+              "columns": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "format": {
+                "enum": [
+                  "csv",
+                  "json"
+                ],
+                "type": "string"
+              },
+              "includeIds": {
+                "type": "boolean"
+              },
+              "rows": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "format",
+              "rows",
+              "columns",
+              "includeIds"
+            ],
+            "type": "object"
+          },
+          "displayName": "Data export created",
+          "lane": "ordinary",
+          "name": "data-export.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p8/26",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.data-export.created"
         },
         {
           "audit": true,
@@ -31406,6 +31495,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -34233,6 +34323,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -34534,6 +34625,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -36335,6 +36427,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
@@ -37441,6 +37534,7 @@
                       "attachment",
                       "egress-host",
                       "bulk-job",
+                      "collection",
                       "document",
                       "org-node",
                       "org-assignment",
