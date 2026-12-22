@@ -27,6 +27,8 @@ same=1
 for f in "${files[@]}"; do cmp -s "$out/$f" "$committed/$f" || same=0; done
 if [ "$same" = 1 ]; then
   echo "The UI core WASM is the committed one."
+  # The manifest also counts the fixtures and steps, which move without the bytes.
+  cp "$out/manifest.json" "$committed/manifest.json"
 else
   for f in "${files[@]}" manifest.json; do cp "$out/$f" "$committed/$f"; done
   echo "Wrote $committed/."

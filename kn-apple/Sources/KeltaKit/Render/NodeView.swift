@@ -258,6 +258,9 @@ struct DrawerNode: View {
 extension EnvironmentValues {
     /// The dialog node a view is drawn in, so a form's Cancel can close it (kn-dev spec p8/28 R20).
     @Entry var dialogNode: String?
+    /// The workspace session whose `confirm` question a sheet asks itself (kn-dev spec p8/28 R8). Declared
+    /// here, not in the chrome, which is not built for the watch.
+    @Entry public var confirmHost: WorkspaceSession?
 }
 
 extension NodeBody {

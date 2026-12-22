@@ -331,11 +331,6 @@ struct MenuRows: View {
 #endif
 
 
-extension EnvironmentValues {
-    /// The workspace session whose `confirm` question a sheet asks itself (kn-dev spec p8/28 R8).
-    @Entry public var confirmHost: WorkspaceSession?
-}
-
 /// The core's `confirm` effect as a confirmation dialog.
 struct ConfirmDialog: ViewModifier {
     @Bindable var session: WorkspaceSession
