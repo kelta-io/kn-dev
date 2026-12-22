@@ -86,8 +86,16 @@ final class TableHttp: HttpPort {
             workspace: try WorkspaceURL.parse("https://kn.example.test/acme"),
             effects: effects
         )
+        // The view's own `view.subscribe` is acked, by the id the core asked with: another block
+        // (the workspace bell's count, kn-dev spec p8/27) may subscribe too, and not first.
         effects.onFrame = { frame in
-            if frame["type"]?.string == "view.subscribe" { try? runtime.send(ack) }
+            guard frame["type"]?.string == "view.subscribe", frame["view"]?.string == "acme.page",
+                  let id = frame["subscriptionId"],
+                  case .object(var wire) = ack, case .object(var inner)? = wire["frame"]
+            else { return }
+            inner["subscriptionId"] = id
+            wire["frame"] = .object(inner)
+            try? runtime.send(.object(wire))
         }
         try runtime.start()
         defer { runtime.stop() }
@@ -101,7 +109,8 @@ final class TableHttp: HttpPort {
         let asked = http.asked.withLock { $0 }
         #expect(asked.map(\.url.absoluteString) == ["https://kn.example.test/acme/api/ui-views/acme.page/render"])
         #expect(asked.first?.method == "GET")
-        #expect(effects.frames.first?["type"]?.string == "view.subscribe")
+        let subscribes = effects.frames.filter { $0["type"]?.string == "view.subscribe" }
+        #expect(subscribes.first?["view"]?.string == "acme.page")
     }
 
     /// Kn-dev spec p2/34 R9: a model link's `query` (a related list's "show all" filter) reaches
