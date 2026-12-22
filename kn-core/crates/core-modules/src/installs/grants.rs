@@ -1160,6 +1160,8 @@ mod tests {
                 "CALL_CONNECTORS",
                 "DELETE_DOCUMENTS",
                 "ERASE_PERSONAL_DATA",
+                // Kn-dev spec p8/26 R9, R21: running bulk actions and exporting a list.
+                "EXPORT_RECORDS",
                 "IMPERSONATE_USERS",
                 "IMPERSONATE_USERS_WRITE",
                 "MANAGE_ANALYTICS",
@@ -1181,6 +1183,7 @@ mod tests {
                 // Kn-dev spec p9/12 R22: offboarding is never delegated.
                 "OFFBOARD_ORG_NODES",
                 "OVERRIDE_SEAL",
+                "RUN_BULK_ACTIONS",
                 "VIEW_AUDIT",
                 "WRITE_AUDIT",
             ]

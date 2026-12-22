@@ -2775,8 +2775,8 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
     let entries = body["data"].as_array().unwrap();
     // Kn-dev spec p6/12 C34: GENERATE_DOCUMENTS and DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH;
     // p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE;
-    // p9/12: OFFBOARD_ORG_NODES; p8/25 R12: MANAGE_RECORD_ENTRIES.
-    assert_eq!(entries.len(), 50);
+    // p9/12: OFFBOARD_ORG_NODES; p8/25 R12: MANAGE_RECORD_ENTRIES; p8/26: RUN_BULK_ACTIONS, EXPORT_RECORDS.
+    assert_eq!(entries.len(), 52);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -3025,7 +3025,7 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
     assert_eq!(
         system.len(),
-        50,
+        52,
         "49 grantable entries (spec p10/14 R38: IMPERSONATE_USERS, IMPERSONATE_USERS_WRITE; the p10 permissions besides; kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY; p6/03: MANAGE_SANDBOXES; p6/10: MANAGE_EGRESS; p6/09: BULK_RECORD_JOBS; p6/12: GENERATE_DOCUMENTS, DELETE_DOCUMENTS; p8/02 R52: SEND_PUSH; p9/01 C9: MANAGE_ORG_TREE; p9/10 R4: MANAGE_DOMAINS; p9/11 R25: VIEW_NODE_USAGE; p9/12: OFFBOARD_ORG_NODES; p8/25 R12: MANAGE_RECORD_ENTRIES) and MANAGE_TENANTS: {system:?}"
     );
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));

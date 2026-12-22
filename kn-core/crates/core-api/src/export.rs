@@ -609,6 +609,10 @@ async fn prepare<G: Gate>(
 
     let gate = state.gate();
     let identity = gate.identify(&head).await?;
+    // A guest or an assertion with no subject is not a caller: the same `401` as every route.
+    if gate.is_guest(&identity) || gate.subject(&identity).is_none() {
+        return Err(ApiError::no_credential().into());
+    }
     let scope = gate.scope(&identity);
     let view = match state.settings().tenant(scope.id()).await {
         Ok(view) => view,
