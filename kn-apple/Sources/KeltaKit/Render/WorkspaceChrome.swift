@@ -329,26 +329,3 @@ struct MenuRows: View {
     }
 }
 #endif
-
-
-/// The core's `confirm` effect as a confirmation dialog.
-struct ConfirmDialog: ViewModifier {
-    @Bindable var session: WorkspaceSession
-    let active: Bool
-
-    func body(content: Content) -> some View {
-        content.confirmationDialog(
-            session.confirming?.prompt.title ?? "",
-            isPresented: Binding(get: { active && session.confirming != nil }, set: { if !$0 { session.answerConfirm(false) } }),
-            titleVisibility: .visible,
-            presenting: session.confirming
-        ) { pending in
-            Button(pending.prompt.confirm, role: .destructive) { session.answerConfirm(true) }
-                .accessibilityIdentifier("\(pending.prompt.testId)-confirm")
-            Button(pending.prompt.cancel, role: .cancel) { session.answerConfirm(false) }
-                .accessibilityIdentifier("\(pending.prompt.testId)-cancel")
-        } message: { pending in
-            Text(verbatim: pending.prompt.name)
-        }
-    }
-}
