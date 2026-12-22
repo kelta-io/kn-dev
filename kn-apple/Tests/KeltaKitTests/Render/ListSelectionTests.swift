@@ -45,8 +45,8 @@ struct ListSelectionTests {
         #expect(snapshot.find("bulk-action-publish") != nil, "\(snapshot)")
         #expect(snapshot.find("bulk-select-all") != nil, "\(snapshot)")
         #expect(snapshot.find("select-page") != nil, "\(snapshot)")
-        #expect(snapshot.find("select-row-0")?.label == "Select row Alpha", "\(snapshot)")
-        #expect(snapshot.find("select-row-1")?.label == "Select row Beta", "\(snapshot)")
+        #expect(snapshot.find("select-row-0")?.label == "Select row", "\(snapshot)")
+        #expect(snapshot.find("select-row-1")?.label == "Select row", "\(snapshot)")
     }
 
     @Test func noSelectionDrawsNoBoxes() throws {

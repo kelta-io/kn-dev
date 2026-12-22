@@ -595,6 +595,16 @@ details! {
         rows_total: u64,
         file_bytes: u64,
         dry_run: bool,
+        action: Option<String>,
+        source: Option<String>,
+    }
+    /// `data-export.created` (kn-dev spec p8/26 R25): counts and names, never a value or a filter.
+    "data-export.created" => DataExportCreated {
+        collection: String,
+        format: String,
+        rows: u64,
+        columns: u64,
+        include_ids: bool,
     }
     /// `bulk-job.cancelled`: the rows processed before the cancel.
     "bulk-job.cancelled" => BulkJobCancelled { collection: String, operation: String, rows_processed: u64, dry_run: bool }

@@ -205,7 +205,8 @@ describe('RecordListNode', () => {
   });
 
   it('draws no selection column without a selection', () => {
-    draw(model({ selection: undefined, bar: undefined }));
+    const { selection: _s, bar: _b, ...bare } = model();
+    draw(bare);
     expect(screen.queryByRole('grid')).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
