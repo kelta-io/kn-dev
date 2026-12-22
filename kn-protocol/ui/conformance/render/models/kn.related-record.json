@@ -1,0 +1,1880 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-detail",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "id": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "slots": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "id"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [
+        {
+          "multiple": true,
+          "name": "body"
+        },
+        {
+          "multiple": true,
+          "name": "header"
+        },
+        {
+          "multiple": true,
+          "name": "rail"
+        },
+        {
+          "multiple": true,
+          "name": "tabs"
+        },
+        {
+          "multiple": true,
+          "name": "footer"
+        }
+      ],
+      "surface": "runtime",
+      "version": "1.5.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-field",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "help": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "span": {
+            "default": 1,
+            "maximum": 4,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "pattern": "none"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.related-record",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "type": "array"
+          },
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "variant": {
+            "default": "card",
+            "enum": [
+              "card",
+              "chip"
+            ]
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.related-record (kn-dev spec p8/29 R4–R8, R14, R16): a card with the chosen fields of the included target (a field the definition does not serve or that is long or write-only is left out, a tone as on a record page), a card of a target the follow-up read of references holds, a card whose target the caller cannot read (one read, `unavailable` with no rows or link), a null reference (`empty`, `None`, no link), and a chip whose peek reads its target only when it opens (`loading` then `ready`, kept for the next opening).",
+  "manifest": {
+    "messages": {
+      "blocks.detail.details": "Details",
+      "blocks.reference.unavailable": "Not available",
+      "blocks.relatedRecord.loading": "Loading",
+      "blocks.relatedRecord.none": "None",
+      "blocks.relatedRecord.open": "Open",
+      "blocks.value.empty": "—"
+    },
+    "moduleRoutes": [
+      {
+        "key": "attachments",
+        "methods": [
+          "GET",
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments"
+      },
+      {
+        "key": "completions",
+        "methods": [
+          "POST"
+        ],
+        "module": "kn-files",
+        "path": "/attachments/*/completions"
+      }
+    ],
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canEdit": true,
+            "canRead": true
+          }
+        },
+        "systemPermissions": {
+          "KN_FILES__USE": true
+        }
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "enabled": true,
+        "name": "records.detail",
+        "path": "/r/:collection/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": {
+              "$route": "collection"
+            },
+            "id": {
+              "$route": "id"
+            }
+          },
+          "ref": "kn.record-detail"
+        }
+      }
+    ],
+    "settings": {
+      "edge.connect-origins": [
+        "https://files.example.com"
+      ]
+    }
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "deals",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/deals",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "none",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "detail",
+                        "key": "kn.record-detail",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.detail.loading",
+                          "status": "loading"
+                        },
+                        "props": {
+                          "collection": "deals",
+                          "id": "d1",
+                          "routes": {
+                            "list": "records.list"
+                          }
+                        },
+                        "slots": {
+                          "body": [
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "card",
+                              "key": "kn.related-record",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "owner",
+                                "fields": [
+                                  "email",
+                                  "phone",
+                                  "level"
+                                ]
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-card",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "label": "Line manager",
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "unavailable",
+                              "key": "kn.related-record",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "manager",
+                                "title": "Line manager"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-unavailable",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "empty",
+                              "key": "kn.related-record",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "assistant"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-empty",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "refs",
+                              "key": "kn.related-record",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "colleague"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-refs",
+                              "version": "1.0.0"
+                            },
+                            {
+                              "a11y": {
+                                "role": "none",
+                                "traits": []
+                              },
+                              "busy": false,
+                              "events": [],
+                              "id": "chip",
+                              "key": "kn.related-record",
+                              "kind": "component",
+                              "model": {
+                                "status": "loading"
+                              },
+                              "props": {
+                                "field": "reviewer",
+                                "variant": "chip"
+                              },
+                              "slots": {},
+                              "status": "ready",
+                              "testId": "view-node-chip",
+                              "version": "1.0.0"
+                            }
+                          ]
+                        },
+                        "status": "ready",
+                        "testId": "view-node-detail",
+                        "version": "1.5.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.5.0",
+                      "events": {},
+                      "id": "detail",
+                      "kind": "component",
+                      "props": {
+                        "collection": "deals",
+                        "id": "d1",
+                        "routes": {
+                          "list": "records.list"
+                        }
+                      },
+                      "slots": {
+                        "body": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "card",
+                            "kind": "component",
+                            "props": {
+                              "field": "owner",
+                              "fields": [
+                                "email",
+                                "phone",
+                                "level"
+                              ]
+                            },
+                            "slots": {},
+                            "type": "kn.related-record"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "unavailable",
+                            "kind": "component",
+                            "props": {
+                              "field": "manager",
+                              "title": "Line manager"
+                            },
+                            "slots": {},
+                            "type": "kn.related-record"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "empty",
+                            "kind": "component",
+                            "props": {
+                              "field": "assistant"
+                            },
+                            "slots": {},
+                            "type": "kn.related-record"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "refs",
+                            "kind": "component",
+                            "props": {
+                              "field": "colleague"
+                            },
+                            "slots": {},
+                            "type": "kn.related-record"
+                          },
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "chip",
+                            "kind": "component",
+                            "props": {
+                              "field": "reviewer",
+                              "variant": "chip"
+                            },
+                            "slots": {},
+                            "type": "kn.related-record"
+                          }
+                        ]
+                      },
+                      "type": "kn.record-detail"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/ui-views/acme.page/render"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Deals",
+                "fields": [
+                  {
+                    "name": "name",
+                    "type": "STRING"
+                  },
+                  {
+                    "displayName": "Owner",
+                    "name": "owner",
+                    "reference": {
+                      "target": "people"
+                    },
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "displayName": "Manager",
+                    "name": "manager",
+                    "reference": {
+                      "target": "people"
+                    },
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "displayName": "Assistant",
+                    "name": "assistant",
+                    "reference": {
+                      "target": "people"
+                    },
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "displayName": "Reviewer",
+                    "name": "reviewer",
+                    "reference": {
+                      "target": "people"
+                    },
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "displayName": "Team",
+                    "name": "team",
+                    "reference": {
+                      "target": "teams"
+                    },
+                    "type": "LOOKUP"
+                  },
+                  {
+                    "displayName": "Colleague",
+                    "name": "colleague",
+                    "reference": {
+                      "target": "people"
+                    },
+                    "type": "LOOKUP"
+                  }
+                ],
+                "icon": "briefcase",
+                "name": "deals"
+              },
+              "id": "deals",
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/collection-definitions/deals"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/deals/d1",
+            "query": [
+              [
+                "include",
+                "owner,manager,assistant,reviewer,team,colleague"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "key": "STRING",
+                  "renderer": "text",
+                  "storageType": "text"
+                },
+                "id": "STRING",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "key": "TEXT",
+                  "renderer": "textarea",
+                  "storageType": "text"
+                },
+                "id": "TEXT",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "key": "LOOKUP",
+                  "renderer": "reference",
+                  "storageType": "text"
+                },
+                "id": "LOOKUP",
+                "type": "field-types"
+              }
+            ],
+            "links": {
+              "next": null
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/field-types"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions",
+            "query": [
+              [
+                "filter[name][in]",
+                "people,teams"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e12",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/people",
+            "query": [
+              [
+                "filter[id][in]",
+                "p2"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e14",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/people",
+            "query": [
+              [
+                "filter[id][in]",
+                "p4"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e15",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/actions",
+                "value": []
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/collection",
+                "value": "deals"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/edit",
+                "value": null
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/etag",
+                "value": "W/\"1\""
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": null
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/icon",
+                "value": "briefcase"
+              },
+              {
+                "id": "detail",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/menu",
+                "value": [
+                  {
+                    "key": "delete",
+                    "label": "blocks.detail.delete",
+                    "tone": "danger"
+                  }
+                ]
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/menuLabel",
+                "value": "blocks.detail.moreActions"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/rail",
+                "value": false
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/railLabel",
+                "value": "blocks.detail.rail"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/record",
+                "value": {
+                  "attributes": {
+                    "name": "Big deal"
+                  },
+                  "id": "d1",
+                  "relationships": {
+                    "assistant": {
+                      "data": null
+                    },
+                    "colleague": {
+                      "data": {
+                        "id": "p4",
+                        "type": "people"
+                      }
+                    },
+                    "manager": {
+                      "data": {
+                        "id": "p2",
+                        "type": "people"
+                      }
+                    },
+                    "owner": {
+                      "data": {
+                        "id": "p1",
+                        "type": "people"
+                      }
+                    },
+                    "reviewer": {
+                      "data": {
+                        "id": "p3",
+                        "type": "people"
+                      },
+                      "meta": {
+                        "label": "Grace Hopper"
+                      }
+                    },
+                    "team": {
+                      "data": {
+                        "id": "t1",
+                        "type": "teams"
+                      },
+                      "meta": {
+                        "label": "Core"
+                      }
+                    }
+                  },
+                  "type": "deals"
+                }
+              },
+              {
+                "id": "detail",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/systemCollection",
+                "value": false
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Big deal"
+              },
+              {
+                "id": "detail",
+                "op": "add",
+                "path": "/model/trackHistory",
+                "value": false
+              },
+              {
+                "id": "card",
+                "op": "add",
+                "path": "/model/peek",
+                "value": {
+                  "loadingLabel": "Loading",
+                  "status": "loading",
+                  "title": "Owner",
+                  "value": {
+                    "link": {
+                      "params": {
+                        "collection": "people",
+                        "id": "p1"
+                      },
+                      "route": "records.detail"
+                    },
+                    "text": "Record"
+                  }
+                }
+              },
+              {
+                "id": "card",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "card",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Owner"
+              },
+              {
+                "id": "card",
+                "op": "add",
+                "path": "/model/variant",
+                "value": "card"
+              },
+              {
+                "id": "unavailable",
+                "op": "add",
+                "path": "/model/peek",
+                "value": {
+                  "loadingLabel": "Loading",
+                  "status": "loading",
+                  "title": "Line manager"
+                }
+              },
+              {
+                "id": "unavailable",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "unavailable",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Line manager"
+              },
+              {
+                "id": "unavailable",
+                "op": "add",
+                "path": "/model/variant",
+                "value": "card"
+              },
+              {
+                "id": "empty",
+                "op": "add",
+                "path": "/model/peek",
+                "value": {
+                  "status": "empty",
+                  "title": "Assistant",
+                  "value": {
+                    "empty": true,
+                    "text": "None"
+                  }
+                }
+              },
+              {
+                "id": "empty",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "empty",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Assistant"
+              },
+              {
+                "id": "empty",
+                "op": "add",
+                "path": "/model/variant",
+                "value": "card"
+              },
+              {
+                "id": "refs",
+                "op": "add",
+                "path": "/model/peek",
+                "value": {
+                  "loadingLabel": "Loading",
+                  "status": "loading",
+                  "title": "Colleague"
+                }
+              },
+              {
+                "id": "refs",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "refs",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Colleague"
+              },
+              {
+                "id": "refs",
+                "op": "add",
+                "path": "/model/variant",
+                "value": "card"
+              },
+              {
+                "id": "chip",
+                "op": "add",
+                "path": "/model/peek",
+                "value": {
+                  "loadingLabel": "Loading",
+                  "status": "loading",
+                  "title": "Reviewer",
+                  "value": {
+                    "link": {
+                      "params": {
+                        "collection": "people",
+                        "id": "p3"
+                      },
+                      "route": "records.detail"
+                    },
+                    "text": "Grace Hopper"
+                  }
+                }
+              },
+              {
+                "id": "chip",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "chip",
+                "op": "add",
+                "path": "/model/title",
+                "value": "Reviewer"
+              },
+              {
+                "id": "chip",
+                "op": "add",
+                "path": "/model/variant",
+                "value": "chip"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "name": "Big deal"
+              },
+              "id": "d1",
+              "relationships": {
+                "assistant": {
+                  "data": null
+                },
+                "colleague": {
+                  "data": {
+                    "id": "p4",
+                    "type": "people"
+                  }
+                },
+                "manager": {
+                  "data": {
+                    "id": "p2",
+                    "type": "people"
+                  }
+                },
+                "owner": {
+                  "data": {
+                    "id": "p1",
+                    "type": "people"
+                  }
+                },
+                "reviewer": {
+                  "data": {
+                    "id": "p3",
+                    "type": "people"
+                  },
+                  "meta": {
+                    "label": "Grace Hopper"
+                  }
+                },
+                "team": {
+                  "data": {
+                    "id": "t1",
+                    "type": "teams"
+                  },
+                  "meta": {
+                    "label": "Core"
+                  }
+                }
+              },
+              "type": "deals"
+            },
+            "included": [
+              {
+                "attributes": {
+                  "email": "ada@example.com",
+                  "level": "gold",
+                  "name": "Ada Lovelace",
+                  "notes": "long",
+                  "phone": null,
+                  "secret": "x"
+                },
+                "id": "p1",
+                "type": "people"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/deals/d1"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "card",
+                "op": "remove",
+                "path": "/model/peek/loadingLabel"
+              },
+              {
+                "id": "card",
+                "op": "add",
+                "path": "/model/peek/open",
+                "value": {
+                  "params": {
+                    "collection": "people",
+                    "id": "p1"
+                  },
+                  "route": "records.detail"
+                }
+              },
+              {
+                "id": "card",
+                "op": "add",
+                "path": "/model/peek/openLabel",
+                "value": "Open"
+              },
+              {
+                "id": "card",
+                "op": "add",
+                "path": "/model/peek/rows",
+                "value": [
+                  {
+                    "field": "email",
+                    "label": "Email",
+                    "value": {
+                      "text": "ada@example.com"
+                    }
+                  },
+                  {
+                    "field": "phone",
+                    "label": "Phone",
+                    "value": {
+                      "empty": true,
+                      "text": "—"
+                    }
+                  },
+                  {
+                    "field": "level",
+                    "label": "Level",
+                    "value": {
+                      "text": "gold",
+                      "tone": "success"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "card",
+                "op": "replace",
+                "path": "/model/peek/status",
+                "value": "ready"
+              },
+              {
+                "id": "card",
+                "op": "add",
+                "path": "/model/peek/value/icon",
+                "value": "user"
+              },
+              {
+                "id": "card",
+                "op": "replace",
+                "path": "/model/peek/value/text",
+                "value": "Ada Lovelace"
+              },
+              {
+                "id": "chip",
+                "op": "add",
+                "path": "/model/peek/value/icon",
+                "value": "user"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "displayField": "name",
+                  "displayName": "People",
+                  "fields": [
+                    {
+                      "name": "name",
+                      "type": "STRING"
+                    },
+                    {
+                      "displayName": "Email",
+                      "name": "email",
+                      "type": "STRING"
+                    },
+                    {
+                      "displayName": "Phone",
+                      "name": "phone",
+                      "type": "STRING"
+                    },
+                    {
+                      "display": {
+                        "rules": [
+                          {
+                            "tone": "success",
+                            "when": "level = \"gold\""
+                          }
+                        ]
+                      },
+                      "displayName": "Level",
+                      "name": "level",
+                      "type": "STRING"
+                    },
+                    {
+                      "name": "notes",
+                      "type": "TEXT"
+                    },
+                    {
+                      "name": "secret",
+                      "type": "STRING",
+                      "writeOnly": true
+                    }
+                  ],
+                  "icon": "user",
+                  "keyFields": [
+                    "email",
+                    "phone",
+                    "notes",
+                    "secret"
+                  ],
+                  "name": "people"
+                },
+                "id": "people",
+                "type": "collection-definitions"
+              },
+              {
+                "attributes": {
+                  "displayField": "name",
+                  "displayName": "Teams",
+                  "fields": [
+                    {
+                      "name": "name",
+                      "type": "STRING"
+                    }
+                  ],
+                  "name": "teams"
+                },
+                "id": "teams",
+                "type": "collection-definitions"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/collection-definitions"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "refs",
+                "op": "remove",
+                "path": "/model/peek/loadingLabel"
+              },
+              {
+                "id": "refs",
+                "op": "add",
+                "path": "/model/peek/open",
+                "value": {
+                  "params": {
+                    "collection": "people",
+                    "id": "p4"
+                  },
+                  "route": "records.detail"
+                }
+              },
+              {
+                "id": "refs",
+                "op": "add",
+                "path": "/model/peek/openLabel",
+                "value": "Open"
+              },
+              {
+                "id": "refs",
+                "op": "add",
+                "path": "/model/peek/rows",
+                "value": [
+                  {
+                    "field": "email",
+                    "label": "Email",
+                    "value": {
+                      "text": "alan@example.com"
+                    }
+                  },
+                  {
+                    "field": "phone",
+                    "label": "Phone",
+                    "value": {
+                      "empty": true,
+                      "text": "—"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "refs",
+                "op": "replace",
+                "path": "/model/peek/status",
+                "value": "ready"
+              },
+              {
+                "id": "refs",
+                "op": "add",
+                "path": "/model/peek/value",
+                "value": {
+                  "icon": "user",
+                  "link": {
+                    "params": {
+                      "collection": "people",
+                      "id": "p4"
+                    },
+                    "route": "records.detail"
+                  },
+                  "text": "Alan Turing"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e12",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "email": "alan@example.com",
+                  "level": "gold",
+                  "name": "Alan Turing",
+                  "notes": "long",
+                  "phone": null,
+                  "secret": "x"
+                },
+                "id": "p4",
+                "type": "people"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/people"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e16",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/people/p2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e17",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "id": "e14",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "email": "alan@example.com",
+                  "level": "gold",
+                  "name": "Alan Turing",
+                  "notes": "long",
+                  "phone": null,
+                  "secret": "x"
+                },
+                "id": "p4",
+                "type": "people"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/people"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "unavailable",
+                "op": "remove",
+                "path": "/model/peek/loadingLabel"
+              },
+              {
+                "id": "unavailable",
+                "op": "replace",
+                "path": "/model/peek/status",
+                "value": "unavailable"
+              },
+              {
+                "id": "unavailable",
+                "op": "add",
+                "path": "/model/peek/value",
+                "value": {
+                  "text": "—",
+                  "unavailable": "Not available"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e16",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "NOT_FOUND",
+                "status": "404"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 404
+        }
+      },
+      "note": "answer: GET /api/people/p2"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e18",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/people/p3",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e19",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "peek",
+        "node": "chip",
+        "payload": {
+          "field": "reviewer"
+        },
+        "session": "s1"
+      },
+      "note": "the chip's peek opens: its one read"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "chip",
+                "op": "remove",
+                "path": "/model/peek/loadingLabel"
+              },
+              {
+                "id": "chip",
+                "op": "add",
+                "path": "/model/peek/open",
+                "value": {
+                  "params": {
+                    "collection": "people",
+                    "id": "p3"
+                  },
+                  "route": "records.detail"
+                }
+              },
+              {
+                "id": "chip",
+                "op": "add",
+                "path": "/model/peek/openLabel",
+                "value": "Open"
+              },
+              {
+                "id": "chip",
+                "op": "add",
+                "path": "/model/peek/rows",
+                "value": [
+                  {
+                    "field": "email",
+                    "label": "Email",
+                    "value": {
+                      "text": "grace@example.com"
+                    }
+                  },
+                  {
+                    "field": "phone",
+                    "label": "Phone",
+                    "value": {
+                      "empty": true,
+                      "text": "—"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "chip",
+                "op": "replace",
+                "path": "/model/peek/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e18",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "email": "grace@example.com",
+                "level": "gold",
+                "name": "Grace Hopper",
+                "notes": "long",
+                "phone": null,
+                "secret": "x"
+              },
+              "id": "p3",
+              "type": "people"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json",
+            "ETag": "W/\"1\""
+          },
+          "status": 200
+        }
+      },
+      "note": "answer: GET /api/people/p3"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "peekClose",
+        "node": "chip",
+        "payload": {
+          "field": "reviewer"
+        },
+        "session": "s1"
+      },
+      "note": "the peek closes: the read is kept"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "peek",
+        "node": "chip",
+        "payload": {
+          "field": "reviewer"
+        },
+        "session": "s1"
+      },
+      "note": "it opens again: no second read"
+    }
+  ]
+}

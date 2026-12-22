@@ -2908,6 +2908,52 @@
   },
   {
     "events": [],
+    "key": "kn.related-record",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "variant": {
+          "default": "card",
+          "enum": [
+            "card",
+            "chip"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.section",
     "placements": [
       "view"

@@ -7,6 +7,7 @@ import { useBlocks } from './context.tsx';
 import { fieldLabel, fieldVisibility } from './fields.ts';
 import { RecordFieldBody } from './RecordDetail.tsx';
 import { ModelValue, RecordContext, spanClass } from './record-page.tsx';
+import { PeekAnchor } from './related-record/Peek.tsx';
 import type { ViewComponentProps } from './view-runtime/registry.tsx';
 
 export interface RecordFieldProps {
@@ -122,7 +123,7 @@ export function InlineFieldView({
   if (!field.editable) {
     return (
       <div className="min-[480px]:py-1">
-        <ModelValue value={field.value} />
+        <ValueWithPeek field={field} send={send} />
       </div>
     );
   }
@@ -133,7 +134,7 @@ export function InlineFieldView({
   if (field.value.link !== undefined || field.value.definedValues !== undefined) {
     return (
       <div data-testid={testId} className="flex items-center gap-2">
-        <ModelValue value={field.value} />
+        <ValueWithPeek field={field} send={send} />
         <Button variant="ghost" size="icon" aria-label={label} onClick={() => send('editField')}>
           <Icon name="pencil" />
         </Button>
@@ -155,6 +156,28 @@ export function InlineFieldView({
         <VisuallyHidden>{label}</VisuallyHidden>
       </button>
     </div>
+  );
+}
+
+/**
+ * A field's value; a reference with a `peek` (kn-dev spec p8/29 R11) opens the target's card on
+ * hover or focus. `send` adds the field's name to `peek` and `peekClose`.
+ */
+function ValueWithPeek({
+  field,
+  send,
+}: {
+  readonly field: RenderModelRecordDetailField;
+  readonly send: (event: string, payload?: Record<string, unknown>) => void;
+}): ReactNode {
+  const peek = field.peek;
+  if (peek === undefined || field.value.link === undefined) {
+    return <ModelValue value={field.value} />;
+  }
+  return (
+    <PeekAnchor peek={peek} field={field.field} name={field.value.text} dispatch={(event) => send(event)}>
+      {(describedBy) => <ModelValue value={field.value} describedBy={describedBy} />}
+    </PeekAnchor>
   );
 }
 

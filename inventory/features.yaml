@@ -7478,6 +7478,7 @@
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): record list, detail and form as `@kn/blocks` (`kn.record-list`, `kn.record-detail`, `kn.record-form`), the collection wizard and collection detail as kn-shell core screens. Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
     Kn-dev spec p8/22: the record form draws an `enum` string as a select and a by-key string (`x-kn-ref`) as a picker over its target, and names a lookup's starting value (kn-ui-core `record_form`).
     Kn-dev spec p8/28 (drawer): `kn.drawer` is a view-placeable panel (side panel, a sheet at compact) opened by a state entry, an action or the address (`?panel=`, Back closes it); a record page's `create-related` action opens its form in one and stays on the page; a views-mode list honors `selectState`.
+    Kn-dev spec p8/29 (related record): `kn.related-record` shows the referenced record's chosen fields (default its `keyFields`) as a card or a chip with a hover and focus peek, read as the caller; a reference value on a record detail peeks too (kn-ui-core `related_record`).
 
 - id: shell.resource-browser
   name: "Admin resource browser (records in setup)"

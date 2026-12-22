@@ -60,6 +60,7 @@ import { RecordSectionNode } from '../RecordSection.tsx';
 import { RelatedListNode } from '../RelatedList.tsx';
 import { RecordComposerNode } from '../record-composer/RecordComposer.tsx';
 import { FavoritesNode, RecentItemsNode } from '../record-links/RecordLinks.tsx';
+import { RelatedRecordNode } from '../related-record/RelatedRecord.tsx';
 import { ScanInputNode } from '../scan/ScanInput.tsx';
 import { SliderInputNode } from '../slider/SliderInput.tsx';
 import { SplitViewNode } from '../split-view/SplitView.tsx';
@@ -286,6 +287,8 @@ const IMPLEMENTATIONS: Readonly<
   'kn.inbox': { Component: InboxNode as never },
   // Kn-dev spec p8/28: the core projects it as a drawer dialog; the block places its slots.
   'kn.drawer': { Component: DrawerNode as never },
+  // Kn-dev spec p8/29: the core builds the card; the block draws it as a card or a chip with a peek.
+  'kn.related-record': { Component: RelatedRecordNode as never },
   'kn.recent-items': { Component: RecentItemsNode as never },
   'kn.favorites': { Component: FavoritesNode as never },
   'kn.org-node-usage': { Component: OrgNodeUsageNode as never },

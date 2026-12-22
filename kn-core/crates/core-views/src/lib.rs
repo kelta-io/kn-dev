@@ -31,7 +31,7 @@ pub use definition::{
     module_route_sources, validate,
 };
 pub use params::route_params;
-pub use record::{RECORD_DETAIL, RECORD_FORM, is_record_page, record_collections};
+pub use record::{RECORD_DETAIL, RECORD_FORM, is_record_page, record_collections, related_record_fields};
 
 use serde::Serialize;
 

@@ -12,6 +12,10 @@ export const blocksMessages: Messages = {
   'blocks.pdf.view': 'View',
   'blocks.pdf.unavailable': 'PDF unavailable',
   'blocks.reference.unavailable': 'Record unavailable',
+  // Kn-dev spec p8/29: the related record's card and peek.
+  'blocks.relatedRecord.none': 'None',
+  'blocks.relatedRecord.open': 'Open',
+  'blocks.relatedRecord.loading': 'Loading the record',
   'blocks.reference.open': 'Open record',
   'blocks.reference.unknownUser': 'Unknown user',
   'blocks.view.loading': 'Loading the view',

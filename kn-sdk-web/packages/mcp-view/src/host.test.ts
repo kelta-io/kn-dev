@@ -523,6 +523,65 @@ describe('the View host', () => {
     expect(screen.queryByTestId('related-delete-confirm')).toBeNull();
     expect(document.querySelector('input, textarea, select, [draggable="true"]')).toBeNull();
   });
+
+  it('a peek sends only GET', async () => {
+    // Kn-dev spec p8/29 R9, R16: the core's fixture answers the reads. Opening a chip's peek asks
+    // the core for the target (`peek {field}`), which is one `GET`; nothing writes or records.
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const fixture = JSON.parse(
+      readFileSync(
+        path.resolve(here, '../../../../kn-protocol/ui/conformance/render/models/kn.related-record.json'),
+        'utf8',
+      ),
+    ) as {
+      steps: {
+        input: { kind: string; id?: string; result?: { status: number; body: unknown } };
+        expect: { effects: { kind: string; id: string; path?: string; query?: [string, string][] }[] };
+      }[];
+    };
+    const keyOf = (requestPath: string, query: readonly [string, string][] = []) =>
+      `${requestPath}?${[...query]
+        .map(([name, value]) => `${name}=${value}`)
+        .sort()
+        .join('&')}`;
+    const effects = new Map<string, string>();
+    const answers = new Map<string, unknown>();
+    let definition: Record<string, unknown> = {};
+    for (const step of fixture.steps) {
+      const { input } = step;
+      if (input.kind === 'answer' && input.id !== undefined && input.result?.status === 200) {
+        const key = effects.get(input.id);
+        if (key?.startsWith('/api/ui-views/') === true) {
+          const body = input.result.body as { data: { attributes: { definition: Record<string, unknown> } } };
+          definition = body.data.attributes.definition;
+        } else if (key !== undefined) {
+          answers.set(key, input.result.body);
+        }
+      }
+      for (const effect of step.expect.effects) {
+        if (effect.kind === 'http' && effect.path !== undefined)
+          effects.set(effect.id, keyOf(effect.path, effect.query));
+      }
+    }
+    const host = fakeHost(({ path: requestPath, query }) => {
+      const answer = answers.get(keyOf(requestPath, query));
+      return answer === undefined ? relayed(404) : relayed(200, answer);
+    });
+    await mountView(host);
+    host.emit('ui/notifications/tool-result', viewResult({ nodes: definition.nodes }, {}));
+    await settle(60);
+    // The chip's target is not held: nothing has read it before the peek opens.
+    const chip = await screen.findByTestId('related-record-chip');
+    expect(host.relayed.some((call) => call.path === '/api/people/p3')).toBe(false);
+    const link = chip.querySelector('a, [tabindex]');
+    if (link === null) throw new Error('the chip has no focus target');
+    await userEvent.setup().tab();
+    (link as HTMLElement).focus();
+    await settle(60);
+    expect(host.relayed.some((call) => call.path === '/api/people/p3')).toBe(true);
+    expect(host.relayed.every((call) => call.method === 'GET')).toBe(true);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
 });
 
 /** Kn-dev spec p8/21 R3–R5, R9: the View's one relay gate. */

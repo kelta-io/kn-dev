@@ -25,7 +25,7 @@ use core_model::{Collection, SystemCollectionRegistry};
 use core_settings::api::RequestHead;
 use core_views::{
     Area, Catalog, CollectionField, Descriptor, Input, Limits, Metric, ModuleRoute, Report, Severity,
-    record_collections,
+    record_collections, related_record_fields,
 };
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -1440,6 +1440,22 @@ struct Known<'k> {
     platform: Option<&'k dyn PlatformModuleRoutes>,
 }
 
+/// Kn-dev spec p8/29 R3: the collections each `kn.related-record` field of `definition` references,
+/// read from the loaded `collections`, so the check can read the names its `fields` take.
+fn related_targets(definition: &Value, collections: &BTreeMap<String, Vec<CollectionField>>) -> BTreeSet<String> {
+    related_record_fields(definition)
+        .into_iter()
+        .filter_map(|(collection, field)| {
+            collections
+                .get(&collection)?
+                .iter()
+                .find(|item| item.name == field)?
+                .references
+                .clone()
+        })
+        .collect()
+}
+
 /// The module a package apply installs, with its version's direct actions and readable routes
 /// (kn-dev spec p6/06 C15, p4/16 G1).
 #[derive(Clone, Copy)]
@@ -1510,19 +1526,29 @@ impl<'a> TenantCatalog<'a> {
         let routes = laid_over(end, "ui-routes", routes.into_iter().collect());
         let mut collections = BTreeMap::new();
         let mut fixed = BTreeMap::new();
-        for name in record_collections(definition) {
-            if let Some(end) = end {
-                if let Some(user) = end.state.collection(&name, end.stored) {
-                    collections.insert(name, end_fields(&user, registry));
+        // Round two loads the reference target of each `kn.related-record` field (kn-dev spec p8/29 R3).
+        let mut names = record_collections(definition);
+        for round in 0..2 {
+            for name in std::mem::take(&mut names) {
+                if collections.contains_key(&name) {
                     continue;
                 }
-                if end.state.removed("collections", &name) {
-                    continue;
+                if let Some(end) = end {
+                    if let Some(user) = end.state.collection(&name, end.stored) {
+                        collections.insert(name, end_fields(&user, registry));
+                        continue;
+                    }
+                    if end.state.removed("collections", &name) {
+                        continue;
+                    }
+                }
+                if let Some(schema) = collection_schema::schema(tx, registry, &name).await? {
+                    collections.insert(name.clone(), collection_fields(&schema));
+                    fixed.insert(name, fixed_fields(&schema));
                 }
             }
-            if let Some(schema) = collection_schema::schema(tx, registry, &name).await? {
-                collections.insert(name.clone(), collection_fields(&schema));
-                fixed.insert(name, fixed_fields(&schema));
+            if round == 0 {
+                names = related_targets(definition, &collections);
             }
         }
         let named: Vec<String> = core_views::flow_launches(definition)
@@ -2588,6 +2614,32 @@ mod tests {
         );
         assert!(effective(&rows, &json!({"ui.views.max-nodes": "7"})).is_err());
         assert!(effective(&rows, &json!({"ui.views.max-nodes": 0})).is_err());
+    }
+
+    /// Kn-dev spec p8/29 R3: the check's catalog also loads the target of each `kn.related-record`
+    /// field of a loaded collection, and nothing for a field that is not a reference or unknown.
+    #[test]
+    fn related_record_target_is_loaded() {
+        let field = |name: &str, references: Option<&str>| CollectionField {
+            name: name.to_owned(),
+            references: references.map(str::to_owned),
+            ..CollectionField::default()
+        };
+        let collections = BTreeMap::from([(
+            "shifts".to_owned(),
+            vec![field("person", Some("people")), field("notes", None)],
+        )]);
+        let record = |field: &str| json!({"kind": "component", "type": "kn.related-record", "props": {"field": field}});
+        let definition = |fields: &[&str]| {
+            json!({"nodes": [{"kind": "component", "type": "kn.record-detail",
+                "props": {"collection": "shifts"},
+                "slots": {"body": fields.iter().map(|name| record(name)).collect::<Vec<_>>()}}]})
+        };
+        assert_eq!(
+            related_targets(&definition(&["person"]), &collections),
+            BTreeSet::from(["people".to_owned()])
+        );
+        assert!(related_targets(&definition(&["notes", "gone"]), &collections).is_empty());
     }
 
     #[test]

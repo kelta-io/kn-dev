@@ -1,5 +1,5 @@
 import { DropdownMenu, Popover as RadixPopover, Tabs as RadixTabs, Tooltip as RadixTooltip } from 'radix-ui';
-import type { ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 import { cn } from './cn.ts';
 import { Icon } from './Icon.tsx';
 
@@ -14,22 +14,62 @@ export interface PopoverProps {
   readonly onOpenChange?: (open: boolean) => void;
   readonly testId?: string | undefined;
   readonly className?: string;
+  /**
+   * The trigger is only the anchor of a preview someone else opens and closes (kn-dev spec p8/29
+   * R12): it does not toggle the popover, and focus stays where it is when the content opens or
+   * closes, or moves outside it. The caller handles pointer, focus and `Escape`.
+   */
+  readonly anchor?: boolean;
+  /** The content's accessible name. */
+  readonly label?: string | undefined;
+  /** Handlers and attributes of the content element (a preview tracks the pointer and focus on it). */
+  readonly contentProps?: Omit<ComponentPropsWithoutRef<'div'>, 'className' | 'children'>;
+  readonly contentRef?: Ref<HTMLDivElement>;
 }
 
 /**
  * Non-modal floating content (Radix Popover). Keyboard: the trigger toggles it; Escape closes
  * and returns focus. ARIA: the trigger has `aria-expanded` and `aria-controls`; the content is
- * a `dialog`.
+ * a `dialog`. With `anchor` the trigger is only the anchor (see `anchor`).
  */
-export function Popover({ trigger, children, open, onOpenChange, testId, className }: PopoverProps): ReactNode {
+export function Popover({
+  trigger,
+  children,
+  open,
+  onOpenChange,
+  testId,
+  className,
+  anchor = false,
+  label,
+  contentProps,
+  contentRef,
+}: PopoverProps): ReactNode {
   return (
     <RadixPopover.Root
       {...(open === undefined ? {} : { open })}
       {...(onOpenChange === undefined ? {} : { onOpenChange })}
     >
-      <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
+      {anchor ? (
+        <RadixPopover.Anchor asChild>{trigger}</RadixPopover.Anchor>
+      ) : (
+        <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
+      )}
       <RadixPopover.Portal>
-        <RadixPopover.Content data-testid={testId} sideOffset={4} className={cn(floating, 'p-3', className)}>
+        <RadixPopover.Content
+          {...contentProps}
+          {...(contentRef === undefined ? {} : { ref: contentRef })}
+          {...(label === undefined ? {} : { 'aria-label': label })}
+          {...(anchor
+            ? {
+                onOpenAutoFocus: (event: Event) => event.preventDefault(),
+                onCloseAutoFocus: (event: Event) => event.preventDefault(),
+                onFocusOutside: (event: Event) => event.preventDefault(),
+              }
+            : {})}
+          data-testid={testId}
+          sideOffset={4}
+          className={cn(floating, 'p-3', className)}
+        >
           {children}
         </RadixPopover.Content>
       </RadixPopover.Portal>

@@ -18,9 +18,17 @@ export interface DisplayValueProps {
   readonly testId?: string | undefined;
   /** False inside another control (a cell's button): no copy button or raw toggle nests in it. */
   readonly interactive?: boolean;
+  /** The id of what describes a link value while it is open (a peek's card, kn-dev spec p8/29 R13). */
+  readonly describedBy?: string | undefined;
 }
 
-export function DisplayValue({ value, className, testId, interactive = true }: DisplayValueProps): ReactNode {
+export function DisplayValue({
+  value,
+  className,
+  testId,
+  interactive = true,
+  describedBy,
+}: DisplayValueProps): ReactNode {
   if (value.error !== undefined) {
     return (
       <span data-testid={testId} className={cn('inline-flex flex-col', className)}>
@@ -93,6 +101,7 @@ export function DisplayValue({ value, className, testId, interactive = true }: D
         route={value.link.route}
         params={value.link.params}
         testId={testId}
+        aria-describedby={describedBy}
         className={cn('text-primary underline-offset-4 hover:underline', className)}
       >
         <LeadingIcon name={iconOf(value)} />

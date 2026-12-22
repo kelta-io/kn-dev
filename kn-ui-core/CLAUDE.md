@@ -219,6 +219,28 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   an entry action, and the record detail's own save. `record_view.rs` puts both blocks in
   `kn.record-detail`'s `footer` slot when the definition's `composer` is not empty. Tests:
   `models::activity::tests`, `models::record_composer::tests` (both on `models/entry_harness.rs`).
+- **The related record's card and the peek** (kn-dev spec p8/29, `models/related_record.rs`).
+  `kn.related-record` (`field`, `fields` up to 6, `title`, `variant` card|chip; needs a
+  `kn.record-detail` ancestor, admission's `VIEW_COMPONENT_PLACEMENT` comes from `core_views`) and a record
+  detail's reference values share one `peek` object (`render-models/kn.related-record.v1` `$defs/peek`:
+  `status` ready|loading|unavailable|empty, `title`, `value`, `rows`, `open`): `kn.record-detail` field
+  list and `kn.record-field` carry it as `field.peek` only when the value links, the target's definition is
+  read and `record_view::highlight_fields_of` names a usable key field (R11; header highlights get none).
+  Rows are the block's `fields` or the target's `keyFields`, filtered by `record_view::usable_fields` and the
+  caller's field visibility (R4–R6), each formatted by `display::field_display` as on a record page. The
+  target's record is the detail's included resource, else its `refs` row, else one `GET /api/<target>/<id>`
+  kept on the detail node (`peeks`, shared by every card and peek, step `peek:<target>/<id>`; R8): a card
+  asks when it mounts, a chip only without a label, a field's peek on `peek {field}` (R14); `peekClose`
+  cancels a read nobody else waits for; the detail's re-read drops what was read and asks again for open
+  peeks and mounted cards (`invalidate`, `settle`). A collection with no read permission, a gone or failed
+  target is `unavailable` with no read where none is allowed (R7). A card or peek never writes: the recents
+  (`record_links::visited`) fire only for the page's own record read (R9). The detail reads the definitions of
+  its record's referenced collections once, batched (`related_record::read_targets`, R11). Tests
+  `models::related_record::tests` (`fields_prop`, `key_fields_default`, `title_only`,
+  `uses_included_then_refs`, `one_get_shared`, `no_read_without_permission`, `peek_reads_once`,
+  `close_cancels`, …), fixtures `render/models/kn.{related-record,record-detail.peek,record-field.peek}.json`
+  (inputs written by `KN_WRITE_RELATED_RECORD_FIXTURES=1 cargo nextest run -p kn-ui-core write_fixtures`,
+  `expect` recorded with `KN_WRITE_CORE_FIXTURES=1`) and `render/keys/kn.related-record.json`.
 - **The home page's blocks** (kn-dev spec p8/27). `models/inbox.rs` is `kn.inbox` (`render-models/kn.inbox.v1`):
   `/api/notifications` newest first without archived rows (`filter[archivedAt][isnull]`), props `limit` (1–20,
   adds "View all" to `core.app.inbox`) and `unreadOnly`, "Show more" by `links.next` without a limit, a held

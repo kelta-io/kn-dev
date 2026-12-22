@@ -54,6 +54,7 @@ import { RecordInputNode } from '../../blocks/src/RecordInput.tsx';
 import { RecordSectionNode } from '../../blocks/src/RecordSection.tsx';
 import { RelatedListNode } from '../../blocks/src/RelatedList.tsx';
 import { FavoritesNode, RecentItemsNode } from '../../blocks/src/record-links/RecordLinks.tsx';
+import { RelatedRecordNode } from '../../blocks/src/related-record/RelatedRecord.tsx';
 import { SliderInputNode } from '../../blocks/src/slider/SliderInput.tsx';
 import { SplitViewNode } from '../../blocks/src/split-view/SplitView.tsx';
 import { StatNode } from '../../blocks/src/stat/Stat.tsx';
@@ -226,6 +227,8 @@ export const NODES: Readonly<Record<string, ViewRegistryEntry['Component']>> = {
   'kn.progress': ProgressNode as never,
   // Kn-dev spec p8/28: open and close by state and actions only; the View has no address.
   'kn.drawer': DrawerNode as never,
+  // Kn-dev spec p8/29: a read; a peek sends `peek {field}`, which the host answers with GETs only.
+  'kn.related-record': RelatedRecordNode as never,
 };
 
 /** The view app's registry: one entry per kept catalog key, in the shape `CoreView` reads. */

@@ -51,6 +51,7 @@ describe('the view registry', () => {
         'kn.record-list',
         'kn.record-section',
         'kn.related-list',
+        'kn.related-record',
         'kn.scan-input',
         'kn.slider-input',
         'kn.section',

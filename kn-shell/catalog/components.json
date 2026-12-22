@@ -14902,6 +14902,140 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Focusing the chip opens the card; Tab again moves into it, to Open.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Closes the card without moving focus, before any panel under it.",
+            "keys": "Escape"
+          },
+          {
+            "action": "On the chip, follows the link.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "A card is a named region. A chip opens a non-modal `dialog` named by the display value; the chip is described by it while it is open. Hover opens it after 400 ms and it stays while the pointer is over the chip or the card or focus is inside; touch has no peek.",
+        "pattern": "none"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "RelatedRecord"
+      },
+      "description": "The record that one of the page's reference fields points at, as a card with its key fields, or as a chip that opens that card on hover or focus. Read as the caller: a record the caller cannot read shows as unavailable. Must be inside a record detail.",
+      "displayName": "Related record",
+      "events": [],
+      "icon": "link",
+      "key": "kn.related-record",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "description": "A to-one reference field (a lookup or master-detail) of the enclosing record's collection.",
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 0
+          },
+          "fields": {
+            "description": "Up to six fields of the referenced collection to show. Default: that collection's key fields; with none, the display value and the link only.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Fields",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 1
+          },
+          "title": {
+            "description": "The card's heading. Default: the field's label.",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "variant": {
+            "default": "card",
+            "description": "A card shows its fields in place; a chip shows the link and opens the card on hover or focus.",
+            "enum": [
+              "card",
+              "chip"
+            ],
+            "title": "Variant",
+            "type": "string",
+            "x-kn-order": 3
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "The card: title, display value, fields and Open.",
+            "id": "related-record-card"
+          },
+          {
+            "description": "The card's skeleton while the target is read.",
+            "id": "related-record-card-loading"
+          },
+          {
+            "description": "The card's Open link to the record.",
+            "id": "related-record-card-open"
+          },
+          {
+            "description": "The card's chosen fields, as label and value pairs.",
+            "id": "related-record-card-rows"
+          },
+          {
+            "description": "The card's display value with its icon.",
+            "id": "related-record-card-value"
+          },
+          {
+            "description": "The chip that opens the card on hover or focus.",
+            "id": "related-record-chip"
+          },
+          {
+            "description": "A chip with no record to show: the card's state.",
+            "id": "related-record-chip-state"
+          },
+          {
+            "description": "The chip's link to the record.",
+            "id": "related-record-link"
+          },
+          {
+            "description": "The placeholder while the record is read.",
+            "id": "related-record-loading"
+          },
+          {
+            "description": "The popover that holds the chip's card.",
+            "id": "related-record-peek"
+          },
+          {
+            "description": "The placeholder of a field the collection does not have.",
+            "id": "related-record-unknown"
+          }
+        ],
+        "root": "related-record"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Follows the link.",
             "keys": "Enter"
           }

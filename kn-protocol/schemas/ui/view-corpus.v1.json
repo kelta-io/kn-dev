@@ -1565,6 +1565,50 @@
         "web",
         "apple"
       ]
+    },
+    {
+      "key": "kn.related-record",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 6,
+            "uniqueItems": true
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "variant": {
+            "enum": [
+              "card",
+              "chip"
+            ]
+          }
+        }
+      },
+      "events": [],
+      "slots": [],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ]
     }
   ],
   "cases": [
@@ -7908,6 +7952,236 @@
       "valid": true,
       "errors": [],
       "schemaValid": true
+    },
+    {
+      "name": "related record names a reference and its target's fields",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "peek",
+                  "type": "kn.related-record",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "ticket",
+                    "fields": [
+                      "status",
+                      "team"
+                    ],
+                    "variant": "chip"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "related record needs a record detail",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "peek",
+            "type": "kn.related-record",
+            "componentVersion": "1.0.0",
+            "props": {
+              "field": "ticket"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_COMPONENT_PLACEMENT",
+          "pointer": "/nodes/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "related record field is unknown",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "peek",
+                  "type": "kn.related-record",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "gone"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FIELD_UNKNOWN",
+          "pointer": "/nodes/0/slots/body/0/props/field"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "related record field is not a reference",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "peek",
+                  "type": "kn.related-record",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "title"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/body/0/props/field"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "related record fields name the target's fields",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "page",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tasks",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {
+              "body": [
+                {
+                  "kind": "component",
+                  "id": "peek",
+                  "type": "kn.related-record",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "field": "ticket",
+                    "fields": [
+                      "status",
+                      "nope"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FIELD_UNKNOWN",
+          "pointer": "/nodes/0/slots/body/0/props/fields/1"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
     }
   ]
 }

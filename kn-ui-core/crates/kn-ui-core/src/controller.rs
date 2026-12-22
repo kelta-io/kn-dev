@@ -1982,6 +1982,13 @@ impl Controller {
             .is_some_and(|calls| calls.contains_key(step))
     }
 
+    /// Whether a step of `node` whose name starts with `prefix` is in flight.
+    pub(crate) fn block_busy_prefix(&self, node: &str, prefix: &str) -> bool {
+        self.blocks
+            .get(node)
+            .is_some_and(|calls| calls.keys().any(|step| step.starts_with(prefix)))
+    }
+
     /// A collection's definition (`/api/collection-definitions/{name}`'s attributes) for `node`,
     /// read once per controller; a block waiting on it resumes when it answers.
     pub(crate) fn collection_schema(&mut self, io: &mut Io, node: &str, name: &str) -> Catalog {

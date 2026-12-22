@@ -46,6 +46,7 @@
       "kn.record-list",
       "kn.record-section",
       "kn.related-list",
+      "kn.related-record",
       "kn.section",
       "kn.stack",
       "kn.stage-path",

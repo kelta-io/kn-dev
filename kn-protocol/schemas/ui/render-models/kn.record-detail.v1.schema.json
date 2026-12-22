@@ -75,6 +75,10 @@
             }
           },
           "description": "The open inline edit: the control's `renderer` and value, the last error, `busy` while the PATCH runs. A picklist's `options` (and `free` when it is unrestricted) and a reference's `reference` (its search: the renderer sends `search {field, text}`), as a form's control has them."
+        },
+        "peek": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.related-record.v1.schema.json#/$defs/peek",
+          "description": "Kn-dev spec p8/29 R11, R16: the peek of a reference value that links, when its target's definition is read and names key fields. Not on the shared `display`: a header highlight offers none."
         }
       },
       "description": "One field of the detail's record (spec p2/34 R6, R7): its display text and, when the caller may change it, `editable` with `editLabel`. `editing` while its inline edit is open: the renderer sends `fieldChange {value}`, `commitField`, `cancelField`; `editField` opens it; `search {field, text}` searches a reference's target."

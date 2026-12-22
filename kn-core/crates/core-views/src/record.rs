@@ -21,6 +21,7 @@ const RECORD_FIELD: &str = "kn.record-field";
 const RECORD_CONTROL: &str = "kn.record-control";
 const RECORD_HEADER: &str = "kn.record-header";
 const RELATED_LIST: &str = "kn.related-list";
+const RELATED_RECORD: &str = "kn.related-record";
 // The value inputs that are a form's field controls when they name a `field` (kn-dev spec p2/45 R5).
 const TOGGLE_INPUT: &str = "kn.toggle-input";
 const SLIDER_INPUT: &str = "kn.slider-input";
@@ -131,6 +132,32 @@ pub fn record_collections(definition: &Value) -> BTreeSet<String> {
     out
 }
 
+/// Kn-dev spec p8/29 R3: each `kn.related-record` of `definition` with the literal `collection` of
+/// its enclosing `kn.record-detail` and its literal `field`. A caller loads the reference target of
+/// each such field into its [`Catalog`] too (the block's `fields` are names of that target).
+pub fn related_record_fields(definition: &Value) -> Vec<(String, String)> {
+    fn walk(node: &Value, detail: Option<&str>, out: &mut Vec<(String, String)>) {
+        let detail = if component(node) == Some(RECORD_DETAIL) {
+            literal(node, "collection")
+        } else {
+            detail
+        };
+        if component(node) == Some(RELATED_RECORD)
+            && let (Some(collection), Some(field)) = (detail, literal(node, "field"))
+        {
+            out.push((collection.to_owned(), field.to_owned()));
+        }
+        for (inner, _) in children(node, "") {
+            walk(inner, detail, out);
+        }
+    }
+    let mut out = Vec::new();
+    for node in definition.get("nodes").and_then(Value::as_array).into_iter().flatten() {
+        walk(node, None, &mut out);
+    }
+    out
+}
+
 /// One record block's walk: its fields, and the names placed so far.
 struct Page<'a, 'c> {
     collection: &'a str,
@@ -174,6 +201,48 @@ fn header<'a>(node: &'a Value, at: &str, page: &Page<'a, '_>, walk: &mut Walk<'_
             if let Some(name) = name.as_str() {
                 page.known(name, &format!("{}/{index}", child(&props, list)), walk);
             }
+        }
+    }
+}
+
+/// Kn-dev spec p8/29 R3: `field` is a field of the record's collection that references one
+/// collection (`VIEW_PROP_INVALID` otherwise), and each of `fields` is a field of that target. A
+/// target the catalog does not hold has no names to check.
+fn related_record(node: &Value, at: &str, page: &Page<'_, '_>, walk: &mut Walk<'_>) {
+    let props = child(at, "props");
+    let Some(name) = literal(node, "field") else {
+        return;
+    };
+    let pointer = child(&props, "field");
+    page.known(name, &pointer, walk);
+    let Some(found) = page.fields.get(name) else {
+        return;
+    };
+    let Some(target) = found.references.as_deref() else {
+        walk.report.error(
+            "VIEW_PROP_INVALID",
+            pointer,
+            "This field is not a reference to one collection",
+        );
+        return;
+    };
+    let Some(fields) = page.catalog.collection_fields(target) else {
+        return;
+    };
+    for (index, name) in prop(node, "fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if let Some(name) = name.as_str()
+            && !fields.iter().any(|field| field.name == name)
+        {
+            walk.reference(
+                UNKNOWN,
+                &format!("{}/{index}", child(&props, "fields")),
+                "This field is not part of the referenced collection",
+            );
         }
     }
 }
@@ -348,6 +417,7 @@ fn tree<'a>(node: &'a Value, at: &str, columns: Option<u64>, page: &mut Page<'a,
         }
         Some(RECORD_HEADER) => header(node, at, page, walk),
         Some(RELATED_LIST) => related(node, at, page, walk),
+        Some(RELATED_RECORD) => related_record(node, at, page, walk),
         _ => {}
     }
     for (inner, pointer) in children(node, at) {
@@ -526,7 +596,7 @@ fn formula(collection: &str, when: &str, at: &str, walk: &mut Walk<'_>) {
 /// `kn.record-control` keeps its own rule (an input outside a `kn.record-form`).
 fn placement(node: &Value, at: &str, in_detail: bool, walk: &mut Walk<'_>) {
     let key = component(node);
-    if !in_detail && matches!(key, Some(RECORD_FIELD | RECORD_HEADER | RELATED_LIST)) {
+    if !in_detail && matches!(key, Some(RECORD_FIELD | RECORD_HEADER | RELATED_LIST | RELATED_RECORD)) {
         walk.report.error(
             "VIEW_COMPONENT_PLACEMENT",
             at,

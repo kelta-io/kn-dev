@@ -2645,6 +2645,7 @@ export type RenderModelRecordField = ({
   status: "ready";
   span: number;
   help: string | null;
+  peek?: RenderModelRelatedRecordPeek;
 });
 
 /**
@@ -3189,6 +3190,25 @@ export type RenderModelRecordSection = {
  * Source: `schemas/ui/render-models/kn.related-list.v1.schema.json`.
  */
 export type RenderModelRelatedList = unknown;
+
+/**
+ * kn.related-record render model v1
+ *
+ * The `model` of a `kn.related-record` node (kn-dev spec p8/29 R1–R16): the referenced record of a to-one reference field of the nearest `kn.record-detail`'s record, as a `card` (inline) or a `chip` that shows the same card as a popover on hover or focus. `noRecord` outside a detail, `loading` until the record and field types are read, `hidden` when the caller may not read the field (or it does not apply and is blank: draw nothing), `unknown` (with `errorText`) when the collection has no such reference field. `ready` carries `peek` always. The chip's own text and link are `peek.value`. Events (on this node): `peek {field}` when the popover opens and the status is `loading`, `peekClose {field}` when it closes; a card reads on its own.
+ *
+ * Source: `schemas/ui/render-models/kn.related-record.v1.schema.json`.
+ */
+export type RenderModelRelatedRecord = ({
+  status: "noRecord" | "loading" | "hidden";
+} | {
+  status: "unknown";
+  errorText: string;
+} | {
+  status: "ready";
+  variant: "card" | "chip";
+  title: string;
+  peek: RenderModelRelatedRecordPeek;
+});
 
 /**
  * kn.scan-input render model v1
@@ -9226,6 +9246,8 @@ export type RenderModelRecordDetailField = {
       options: RenderModelRecordFormOption[];
     };
   };
+  /** Kn-dev spec p8/29 R11, R16: the peek of a reference value that links, when its target's definition is read and names key fields. Not on the shared `display`: a header highlight offers none. */
+  peek?: RenderModelRelatedRecordPeek;
 };
 
 /**
@@ -9543,6 +9565,30 @@ export type RenderModelRecordListCard = {
     label: string;
     value: RenderModelRecordListDisplay;
   }[];
+};
+
+/**
+ * The referenced record as the caller may see it (kn-dev spec p8/29 R5–R8, R14, R16), built once by the core and drawn alike by every renderer. `status`: `ready` (the target's `value` and its `rows`, with `open`), `loading` (the read of a target the page does not hold is out or not asked for yet: a skeleton named `loadingLabel`; `value` is there when the reference's label is known), `unavailable` (the target is unreadable, gone or its read failed, one state for every cause: no rows, no link; `value` is the reference display's unavailable one) and `empty` (a null reference: `value` is the text for none, no link). `title` is the field's label, or the block's `title` prop. A renderer that shows a peek of a value whose status is `loading` sends `peek {field}` and `peekClose {field}` when it hides it; a card needs no event.
+ *
+ * Source: `schemas/ui/render-models/kn.related-record.v1.schema.json#/$defs/peek`.
+ */
+export type RenderModelRelatedRecordPeek = {
+  status: "ready" | "loading" | "unavailable" | "empty";
+  title: string;
+  /** The target's display value with its collection icon (`icon`) and the record route (`link`), as a link on a chip; unavailable and empty ones as the reference's display draws them. */
+  value?: RenderModelRecordListDisplay;
+  /** R5, R6: each chosen field of the target the caller may read, in order, its value formatted as on a record page (p8/14: format, icon, tone, flags). A field with no value shows its dash (`empty`). Only on `ready`. */
+  rows?: {
+    field: string;
+    label: string;
+    value: RenderModelRecordListDisplay;
+  }[];
+  /** The target's record route (R5); ready only, absent when the manifest has none the caller may open. */
+  open?: RenderModelRecordListLink;
+  /** The text of the Open control, with `open`. */
+  openLabel?: string;
+  /** The accessible name of the skeleton, on `loading` with no rows. */
+  loadingLabel?: string;
 };
 
 /**

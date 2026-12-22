@@ -198,11 +198,14 @@ export function ModelValue({
   linked = true,
   testId,
   className,
+  describedBy,
 }: {
   readonly value: RenderModelRecordListDisplay;
   readonly linked?: boolean | undefined;
   readonly testId?: string | undefined;
   readonly className?: string | undefined;
+  /** The id of what describes a link value (a peek's card while it is open). */
+  readonly describedBy?: string | undefined;
 }): ReactNode {
   if (value.definedValues !== undefined) {
     return <DefinedValuesControl model={value.definedValues} dispatch={() => {}} />;
@@ -218,7 +221,15 @@ export function ModelValue({
     );
   }
   const { link: _link, href: _href, copy: _copy, ...unlinked } = value;
-  return <DisplayValue value={linked ? value : unlinked} interactive={linked} testId={testId} className={className} />;
+  return (
+    <DisplayValue
+      value={linked ? value : unlinked}
+      interactive={linked}
+      testId={testId}
+      className={className}
+      describedBy={describedBy}
+    />
+  );
 }
 
 /** A failed read in a model (`$defs/error`), as `BlockError` draws a thrown one. */
