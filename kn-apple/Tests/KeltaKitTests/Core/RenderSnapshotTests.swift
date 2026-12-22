@@ -131,7 +131,10 @@ import Testing
     static func drawnByKey() -> [String: Int] {
         if let cached { return cached }
         var counts: [String: Int] = [:]
+        let wanted = ComponentRegistry.entries.map(\.key).filter { $0 != "kn.drawer" }
         for name in Conformance.renderFixtures() {
+            // Every claimed key found: the rest of the fixtures would only repeat it.
+            if wanted.allSatisfy({ counts[$0] != nil }) { break }
             guard let store = try? lastReadyStore(name) else { continue }
             let session = RenderSession(store: store) { _, _, _ in }
             var ids: [String] = []
@@ -143,6 +146,9 @@ import Testing
             walk("$root")
             for id in ids {
                 guard let node = store.node(id), let key = node.key, ComponentRegistry.views[key] != nil else { continue }
+                // One drawn node proves a key: the snapshot of every later one costs main-actor time that
+                // the driver tests' 60 s waits share, and the suite's total grows with each fixture.
+                if counts[key] != nil { continue }
                 let snapshot = AccessibilitySnapshot.of(NodeView(id: id).environment(\.renderSession, session))
                 if snapshot.find(node.testId) != nil { counts[key, default: 0] += 1 }
             }
