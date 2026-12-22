@@ -4418,8 +4418,10 @@ mod tests {
         replay(&mut core, &fixture, &now, 0..=7);
         assert!(has(&core, "side"));
         let tree = core.tree("s1").expect("tree").clone();
+        // Order-independent: the member order of a JSON object depends on serde_json's features.
+        let compact = tree.to_string();
         assert!(
-            tree.to_string().contains(r#""cancel":{"close":true"#),
+            compact.contains(r#""close":true"#) && compact.contains(r#""cancel":{"#),
             "{tree}"
         );
         let effects = replay(&mut core, &fixture, &now, 8..=8);
