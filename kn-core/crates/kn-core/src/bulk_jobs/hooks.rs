@@ -299,9 +299,12 @@ impl Stamp {
         let tx = tenant_tx(tx)?;
         let limits = BulkSettings::of(&self.settings, tx.tenant()).await;
         // C6's last step: the tenant's bulk lock, then the count again.
+        // The key is bound as text, as `flow_launch` binds the same statement: sqlx caches a
+        // prepared statement by its SQL, so a `Uuid` here and a `String` there would answer the
+        // second caller on a pooled connection `incorrect binary data format` (kn-dev spec p8/26).
         sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
             .bind(LOCK_CLASS)
-            .bind(tx.tenant().as_uuid())
+            .bind(tx.tenant().as_uuid().to_string())
             .execute(tx.conn())
             .await
             .map_err(internal("the bulk lock"))?;

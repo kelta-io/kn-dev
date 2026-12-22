@@ -2801,8 +2801,9 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         // Kn-dev spec p6/12 C34: seven rows of GENERATE_DOCUMENTS and DELETE_DOCUMENTS;
         // p8/02 R52: one row of SEND_PUSH; p9/01 C9: System Administrator's MANAGE_ORG_TREE;
         // p9/10 R4: System Administrator's MANAGE_DOMAINS; p9/11 R25: its VIEW_NODE_USAGE;
-        // p9/12 R22: its OFFBOARD_ORG_NODES; the p10 slices' grants (spec p10/03 to p10/19); p8/25 R12: its MANAGE_RECORD_ENTRIES.
-        62
+        // p9/12 R22: its OFFBOARD_ORG_NODES; the p10 slices' grants (spec p10/03 to p10/19); p8/25 R12: its MANAGE_RECORD_ENTRIES;
+        // p8/26 R9, R21: its RUN_BULK_ACTIONS and EXPORT_RECORDS.
+        64
     );
 }
 
