@@ -52,6 +52,7 @@ import { recordListDescriptor } from './record-list.ts';
 import { recordPageProviderDescriptor } from './record-page-provider.ts';
 import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
+import { relatedRecordDescriptor } from './related-record.ts';
 import { routeLinkDescriptor } from './route-link.ts';
 import { scanInputDescriptor } from './scan-input.ts';
 import { searchBoxDescriptor } from './search-box.ts';
@@ -123,6 +124,7 @@ export {
   recordPageProviderDescriptor,
   recordSectionDescriptor,
   relatedListDescriptor,
+  relatedRecordDescriptor,
   routeLinkDescriptor,
   scanInputDescriptor,
   searchBoxDescriptor,
@@ -222,4 +224,6 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   orgNodeUsageDescriptor,
   // Kn-dev spec p8/28.
   drawerDescriptor,
+  // Kn-dev spec p8/29.
+  relatedRecordDescriptor,
 ];

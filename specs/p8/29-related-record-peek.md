@@ -1,6 +1,6 @@
 # P8.29 — `kn.related-record`: the referenced record's card, and a peek on hover or focus
 
-> **Status:** ⚪ Draft (2026-12-21). Q1–Q4 decided on Craig's delegation (§5); ready to build; not built. Slice D of
+> **Status:** 🟡 Built, in review (2026-12-22). Q1–Q4 decided on Craig's delegation (§5). Black-box cases in `acceptance/ui-runtime` not yet run on a stack. Slice D of
 > [p8/23 §9](23-record-page-work-surface.md).
 > **Depends on:** p8/23 (built, #1109): it reads `keyFields`. No hard dependency on p8/28; built after it, a peek also works inside a drawer.
 > **Security:** touches listed paths (rule 10; §7). The implementing PR waits for Craig's review. No new effect.

@@ -152,6 +152,17 @@ A drawer is a panel over the page holding any blocks. Give it an `openState` and
 
 Without `openState` an `openDialog` / `closeDialog` action naming the drawer opens and closes it; with it, those actions are refused (`VIEW_DRAWER_STATE_AND_ACTION`). A drawer inside a drawer is refused (`VIEW_DRAWER_NESTED`). In this View app a drawer opens and closes by state and actions only, with no address.
 
+### A related record (`kn.related-record`)
+
+Inside a `kn.record-detail`, `kn.related-record` shows the record a to-one reference field points at: a card with the target's display value and its chosen fields, or with `"variant": "chip"` a link that opens the same card on hover or focus.
+
+```json
+{"kind": "component", "id": "owner", "type": "kn.related-record", "componentVersion": "1.0.0",
+ "props": {"field": "account", "fields": ["industry", "owner"], "variant": "card"}, "slots": {}, "events": {}}
+```
+
+`fields` (at most six names of the target) defaults to the target's `keyFields`; with neither, only the display value and the link show. The target is read as the caller: a target the caller cannot read, or that is gone, shows as unavailable, with no values. A field the caller may not read is left out. A card and a peek only read; in this View app they send only `GET`. Without a `kn.record-detail` ancestor the view is refused (`VIEW_COMPONENT_PLACEMENT`); an unknown `field` is `VIEW_FIELD_UNKNOWN` and one that is not a to-one reference is `VIEW_PROP_INVALID`.
+
 ## 5. Visibility
 
 `visible` on a node is `true` or a binding; the subtree shows only when it is strictly `true`.

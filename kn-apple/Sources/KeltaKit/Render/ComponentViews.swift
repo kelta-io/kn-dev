@@ -137,6 +137,8 @@ enum ComponentViews {
         },
         // Kn-dev spec p8/28: the record drawer (its dialog frame is NodeView's DialogNode).
         "kn.drawer": entry { node, _ in DrawerNode(node: node) },
+        // Kn-dev spec p8/29: the related record's card or chip with its peek (PeekViews).
+        "kn.related-record": entry { node, session in RelatedRecordNode(node: node, session: session) },
         "kn.record-composer": entry { node, session in RecordComposerNode(node: node, session: session) },
         "kn.record-detail": entry { node, session in RecordDetailNode(node: node, session: session) },
         "kn.record-header": entry { node, session in RecordHeaderNode(node: node, session: session) },

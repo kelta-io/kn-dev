@@ -26,6 +26,13 @@ describeDescriptors({
       labelHidden:
         "A line grid cell's control (kn-dev spec p8/15 R24): its column header names it, so the label is read, not shown; the grid's choice, never metadata.",
     },
+    'kn.popover': {
+      anchor:
+        "A hover or focus preview's anchor (kn-dev spec p8/29 R12): the related-record block's behavior, never metadata.",
+      label: "The preview's accessible name: the block names it by its display value.",
+      contentProps: "The preview's pointer and focus handlers: code, never metadata.",
+      contentRef: "The preview's element, for the block's focus moves: code, never metadata.",
+    },
     'kn.page-header': {
       badge: "A record's status badge beside the heading, drawn by the record header: React content, never metadata.",
     },

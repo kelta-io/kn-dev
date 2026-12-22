@@ -26,7 +26,7 @@ use crate::models::record_detail::{
     shown_field,
 };
 use crate::models::record_list::{error_of, link, pagination_model};
-use crate::models::{record_form, record_when, record_write};
+use crate::models::{record_form, record_when, record_write, related_record};
 
 pub(crate) const SECTION_KEY: &str = "kn.record-section";
 pub(crate) const FIELD_KEY: &str = "kn.record-field";
@@ -270,6 +270,13 @@ pub(crate) fn field_event(
     let Some(detail) = detail_of(controller, node) else {
         return false;
     };
+    // Kn-dev spec p8/29 R16: the peek of this field's reference value.
+    if matches!(name, "peek" | "peekClose")
+        && let Some(field) = text_prop(props, "field")
+    {
+        related_record::toggle(controller, io, env, &detail, field, name == "peek");
+        return true;
+    }
     let Some((field, editable)) = field_props(controller, env, &detail, props) else {
         return true;
     };

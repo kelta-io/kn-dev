@@ -71,6 +71,8 @@ import Testing
                         // `shows: false`: none of its fields is drawn, spec p8/13 R18) draws nothing.
                         let empty = (node.slots.values.allSatisfy(\.isEmpty) && node.props["title"] == nil && node.model == nil)
                             || node.model?["shown"]?.bool == false
+                            // A related record the caller may not read, or with no record, draws nothing.
+                            || (node.key == "kn.related-record" && ["hidden", "noRecord"].contains(node.model?["status"]?.string))
                             || (node.key == "kn.record-section" && node.model?["shows"]?.bool == false)
                             // A closed disclosure is one element on macOS, its trigger.
                             || (node.key == "kn.accordion-item" && node.model?["open"]?.bool == false

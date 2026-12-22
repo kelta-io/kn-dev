@@ -96,6 +96,12 @@ The `P8.28` cases ([`kn.drawer`](../../specs/p8/28-record-drawer.md)) are in `te
 in a drawer, a sheet at compact, Back and deep links, a bad panel, a sort that keeps `panel`, Back with unsaved input, an
 unreadable record) and `tests/record-actions.spec.ts` (create related stays on the page). Typechecked, not yet run.
 
+The `P8.29` cases ([`kn.related-record` and the peek](../../specs/p8/29-related-record-peek.md)) are in `tests/related-record.spec.ts`
+(a hidden field draws nothing and an unreadable or deleted target draws the same unavailable card; a card and a peek send only
+GETs and write nothing about the target; the default record page peeks a reference whose target has key fields and not one
+without). Typechecked and listed, not yet run (no stack): the deleted-target case assumes the delete leaves the linkage on the
+child (spec E3), and the key-field cases assume a reference's link text is the target's `subject`.
+
 The `P8.25` cases ([record notes, tasks and the composer](../../specs/p8/25-record-notes-and-composer.md)) are in
 `tests/activity.spec.ts`, `tests/record-actions.spec.ts` and `tests/my-tasks.spec.ts` (fixtures in
 `support/entries.ts`). Its attachments case needs kn-files and its store (a Phase 6 stack). Typechecked, not yet run.
@@ -170,6 +176,7 @@ local run used its own (spec §9).
 | `tests/metric-source.spec.ts` | `core.query.metrics`, `shell.stat` | @p8-09 |
 | `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress` | @p2-44 |
 | `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27 |
+| `tests/related-record.spec.ts` | `shell.record-pages` | @p8-29 |
 | `tests/new-menu.spec.ts` | `shell.end-user-shell` | @p8-27 |
 | `tests/notification-bell.spec.ts` | `notify.in-app-notifications` | @p8-27 |
 | `tests/profile.spec.ts` | `core.identity-data.self-profile` | @p8-27 |

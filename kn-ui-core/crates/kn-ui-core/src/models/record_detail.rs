@@ -27,7 +27,7 @@ use crate::models::record_list::{
     deleting_model, error_of, link, read_reference_targets, route_name,
 };
 use crate::models::record_write::{self, SaveError};
-use crate::models::{defined_values, record_actions, record_form, record_page};
+use crate::models::{defined_values, record_actions, record_form, record_page, related_record};
 
 pub(crate) const KEY: &str = "kn.record-detail";
 const RECORD_STEP: &str = "record";
@@ -390,6 +390,8 @@ pub(crate) fn answered(
                 "etag",
                 record_write::etag_of(reply).map_or(Value::Null, Value::from),
             );
+            // Kn-dev spec p8/29 R8: what a card or peek read of a target is old now.
+            related_record::invalidate(controller, io, node);
             controller.set_local(io, node, "record", document.clone());
             controller.set_local(io, node, "recordStatus", Value::from("ready"));
             crate::models::record_links::visited(controller, io, env, node, &props, &document);
@@ -404,10 +406,16 @@ pub(crate) fn answered(
             let fields: Vec<Value> = readable_fields(&schema, env).into_iter().cloned().collect();
             read_defined_sets(controller, io, node, &fields);
             let page = page_of(controller, node);
+            // Kn-dev spec p8/29 R11: the definitions of the referenced collections, once.
+            related_record::read_targets(controller, io, env, node, &fields, &document["data"]);
             read_reference_targets(controller, io, node, &fields, &page);
             record_page::start_default_related(controller, io, env, node, &schema);
             // Kn-dev spec p8/23 R15: the launchable flows the page's record actions need.
             record_actions::start(controller, io, env, node);
+            related_record::settle(controller, io, env, node);
+        }
+        _ if step.starts_with("peek:") => {
+            related_record::answered(controller, io, node, step, reply);
         }
         _ if step.starts_with(DEFINED_SET_STEP) => {
             let id = &step[DEFINED_SET_STEP.len()..];
@@ -431,7 +439,10 @@ pub(crate) fn answered(
         _ if record_form::is_search_step(step) => {
             record_form::search_answered(controller, io, node, step, reply);
         }
-        _ => crate::models::record_list::refs_answered(controller, io, node, step, reply),
+        _ => {
+            crate::models::record_list::refs_answered(controller, io, node, step, reply);
+            related_record::settle(controller, io, env, node);
+        }
     }
 }
 
@@ -587,12 +598,25 @@ pub(crate) fn field_model(
             Some(schema),
         )
     });
+    // Kn-dev spec p8/29 R11: a reference value that links offers its target's key fields.
+    let peek = related_record::field_peek(
+        controller,
+        env,
+        detail,
+        shown,
+        record,
+        &value,
+        (&types, &references),
+    );
     let mut out = object([
         ("field", Value::from(name)),
         ("label", Value::from(field_label(shown))),
         ("value", value),
         ("editable", Value::Bool(inline)),
     ]);
+    if let Some(peek) = peek {
+        out["peek"] = peek;
+    }
     if inline {
         out["editLabel"] = Value::from(message(
             env,
@@ -979,6 +1003,13 @@ pub(crate) fn event(
                 return true;
             };
             field_event(controller, io, env, node, &field, true, name, payload)
+        }
+        // Kn-dev spec p8/29 R16: a renderer shows or hides the peek of a reference value.
+        "peek" | "peekClose" => {
+            if let Some(field) = payload.get("field").and_then(Value::as_str) {
+                related_record::toggle(controller, io, env, node, field, name == "peek");
+            }
+            true
         }
         "keepEditing" => {
             controller.set_local(io, node, "conflict", Value::Null);

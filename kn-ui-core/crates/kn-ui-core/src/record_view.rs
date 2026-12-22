@@ -82,19 +82,31 @@ pub(crate) fn stage_field_of(schema: &Value) -> Option<&Value> {
 /// ones) and not write-only or of a long type. None named, none shown: the page never guesses.
 /// A key field stays in the Details list too (R10).
 pub(crate) fn highlight_fields_of(schema: &Value) -> Vec<String> {
-    let fields = fields_of(schema);
-    schema["keyFields"]
+    let names: Vec<&str> = schema["keyFields"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .filter_map(|name| fields.iter().find(|field| name_of(field) == name))
+        .collect();
+    usable_fields(schema, &names)
+        .into_iter()
+        .map(|field| name_of(field).to_owned())
+        .collect()
+}
+
+/// The fields of `schema` among `names`, in `names`' order, that a one-line strip or card can
+/// show (kn-dev spec p8/23 R8, p8/29 R6): named by the served definition, not write-only and not
+/// of a long type; at most [`MAX_HIGHLIGHTS`].
+pub(crate) fn usable_fields<'a>(schema: &'a Value, names: &[&str]) -> Vec<&'a Value> {
+    let fields = fields_of(schema);
+    names
+        .iter()
+        .filter_map(|name| fields.iter().find(|field| name_of(field) == *name))
         .filter(|field| {
             field.get("writeOnly") != Some(&Value::Bool(true))
                 && !LONG_TYPES.contains(&str_of(field, "type").unwrap_or_default())
         })
         .take(MAX_HIGHLIGHTS)
-        .map(|field| name_of(field).to_owned())
         .collect()
 }
 

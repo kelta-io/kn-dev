@@ -323,14 +323,17 @@ struct InlineField: View {
             members["field"] = .string(name)
             session.dispatch(node, event, .object(members))
         }
+        // Kn-dev spec p8/29 R11: a reference value's peek, when the core sent one.
+        let shown = DisplayValue(value: field["value"], session: session)
+            .peekable(field["peek"], node: node, field: name, session: session, testId: "inline-field-\(name)-peek")
         Group {
             if field["editable"]?.bool != true {
-                DisplayValue(value: field["value"], session: session)
+                shown
             } else if let editing = field["editing"], editing.object != nil {
                 InlineEditor(field: field, editing: editing, session: session, send: send)
             } else {
                 HStack(alignment: .firstTextBaseline) {
-                    DisplayValue(value: field["value"], session: session)
+                    shown
                     Spacer(minLength: 4)
                     Button { send("editField", nil) } label: { Image(systemName: "pencil") }
                         .buttonStyle(.borderless)

@@ -449,6 +449,7 @@ fn record_fixture() -> Fixture {
         "metaFields",
         "statusField",
         "highlightFields",
+        "fields",
     ];
     let props: serde_json::Map<String, Value> = names.iter().map(|name| ((*name).to_owned(), any.clone())).collect();
     for key in [
@@ -459,6 +460,7 @@ fn record_fixture() -> Fixture {
         "kn.record-control",
         "kn.record-header",
         "kn.related-list",
+        "kn.related-record",
     ] {
         let slots = ["header", "body", "tabs", "rail", "sections", "children"]
             .map(|name| json!({"name": name, "multiple": true}));
@@ -1633,6 +1635,57 @@ fn record_blocks_need_a_record_detail() {
         );
         assert_eq!(placement_codes(json!([detail])), Vec::<String>::new(), "{slot}");
     }
+}
+
+/// Kn-dev spec p8/29 R1-R3: `kn.related-record` needs a `kn.record-detail`, a `field` that is a
+/// reference with one target, and `fields` that are names of that target.
+#[test]
+fn related_record_admission() {
+    let mut catalog = record_fixture();
+    catalog.collections.insert(
+        "shifts".to_owned(),
+        vec![field("person", false, Some("people")), field("note", false, None)],
+    );
+    catalog.collections.insert(
+        "people".to_owned(),
+        vec![field("name", false, None), field("phone", false, None)],
+    );
+    let peek = |props: Value| node("p", "kn.related-record", props, json!({}));
+    let check = |body: Value| {
+        let root = node(
+            "page",
+            "kn.record-detail",
+            json!({"collection": "shifts", "id": {"$route": "id"}}),
+            json!({"body": body}),
+        );
+        run(&page(root), &catalog, true, Area::App, Limits::default())
+            .diagnostics
+            .into_iter()
+            .map(|item| format!("{} {}", item.code, item.pointer))
+            .collect::<Vec<_>>()
+    };
+    let at = "/nodes/0/slots/body/0/props";
+    assert_eq!(
+        check(json!([peek(json!({"field": "person", "fields": ["name"]}))])),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        check(json!([peek(json!({"field": "gone"}))])),
+        [format!("VIEW_FIELD_UNKNOWN {at}/field")]
+    );
+    assert_eq!(
+        check(json!([peek(json!({"field": "note"}))])),
+        [format!("VIEW_PROP_INVALID {at}/field")]
+    );
+    assert_eq!(
+        check(json!([peek(json!({"field": "person", "fields": ["name", "nope"]}))])),
+        [format!("VIEW_FIELD_UNKNOWN {at}/fields/1")]
+    );
+    // No kn.record-detail ancestor.
+    assert_eq!(
+        placement_codes(json!([peek(json!({"field": "person"}))])),
+        ["VIEW_COMPONENT_PLACEMENT /nodes/0"]
+    );
 }
 
 #[test]

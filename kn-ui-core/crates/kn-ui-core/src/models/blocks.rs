@@ -10,8 +10,8 @@ use crate::io::{Io, Reply};
 use crate::models::{
     activity, defined_values, favorites, image, inbox, layout, map, menu_tree, module_route_button,
     org_node_usage, record_composer, record_detail, record_form, record_input, record_links,
-    record_list, record_page, row_actions, signature, split_view, stage_path, timeline, tree_block,
-    upload_button, value_input, wizard,
+    record_list, record_page, related_record, row_actions, signature, split_view, stage_path,
+    timeline, tree_block, upload_button, value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -53,6 +53,8 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.timeline"
             // Kn-dev spec p8/25: the record page's composer.
             | record_composer::KEY
+            // Kn-dev spec p8/29: the referenced record's card or chip.
+            | related_record::KEY
             // Kn-dev spec p9/13 R10: a node's usage and health.
             | org_node_usage::KEY
             // Kn-dev spec p8/27: the home page's recents, favorites and inbox.
@@ -99,6 +101,7 @@ pub(crate) fn block_model(
         "kn.stage-path" => stage_path::model(controller, node, props, env),
         "kn.timeline" => timeline::model(controller, node, props, env),
         record_composer::KEY => record_composer::model(controller, node, props, env),
+        related_record::KEY => related_record::model(controller, node, props, env),
         org_node_usage::KEY => org_node_usage::model(controller, node, props, env),
         key if record_links::is_key(key) => record_links::model(controller, node, key, env),
         inbox::KEY => inbox::model(controller, node, props, env),
@@ -121,6 +124,7 @@ pub(crate) fn restarts(key: &str) -> bool {
             | "kn.record-form"
             | "kn.record-input"
             | record_composer::KEY
+            | related_record::KEY
             | image::KEY
             | "kn.stage-path"
             | org_node_usage::KEY
@@ -176,6 +180,7 @@ pub(crate) fn start(
         org_node_usage::KEY => org_node_usage::start(controller, io, env, node, props),
         "kn.timeline" => activity::start(controller, io, env, node),
         record_composer::KEY => record_composer::start(controller, io, env, node, props),
+        related_record::KEY => related_record::start(controller, io, env, node, props),
         key if record_links::is_key(key) => record_links::start(controller, io, env, node, key),
         inbox::KEY => inbox::start(controller, io, env, node, props),
         _ => {}
@@ -250,6 +255,7 @@ pub(crate) fn resume(
         "kn.tree" => tree_block::resume(controller, io, env, node),
         "kn.timeline" => activity::advance(controller, io, env, node),
         record_composer::KEY => record_composer::resume(controller, io, env, node, &props),
+        related_record::KEY => related_record::resume(controller, io, env, node),
         key if record_links::is_key(key) => record_links::resume(controller, io, env, node),
         _ => {}
     }
@@ -427,6 +433,7 @@ pub(crate) fn event(
         record_composer::KEY => {
             record_composer::event(controller, io, env, node, props, name, payload)
         }
+        related_record::KEY => related_record::event(controller, io, env, node, props, name),
         org_node_usage::KEY => {
             org_node_usage::event(controller, io, env, node, props, name, payload)
         }

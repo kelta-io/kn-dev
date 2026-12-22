@@ -1376,9 +1376,10 @@ function conditionScopeProblems(
 
 /**
  * The blocks that show the record of their nearest `kn.record-detail` (kn-dev spec p8/11 R2).
- * `kn.record-section` is a container, and `kn.record-control` keeps its own rule.
+ * `kn.record-section` is a container, and `kn.record-control` keeps its own rule. `kn.related-record`
+ * (kn-dev spec p8/29 R2) is one too; its `field` checks against the collection's facts are the server's.
  */
-const RECORD_BLOCKS = new Set(['kn.record-field', 'kn.record-header', 'kn.related-list']);
+const RECORD_BLOCKS = new Set(['kn.record-field', 'kn.record-header', 'kn.related-list', 'kn.related-record']);
 
 /** The value inputs of kn-dev spec p2/45 R5 and R29. */
 const VALUE_INPUTS = new Set(['kn.toggle-input', 'kn.slider-input', 'kn.tag-input', 'kn.scan-input']);
