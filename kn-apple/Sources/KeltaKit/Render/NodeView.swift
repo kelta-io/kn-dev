@@ -320,3 +320,26 @@ struct Container: ViewModifier {
         if on { content.accessibilityElement(children: .contain) } else { content }
     }
 }
+
+/// The core's `confirm` effect as a confirmation dialog. Here, not in the chrome, which is not built
+/// for the watch: a sheet asks its own question (kn-dev spec p8/28 R8).
+struct ConfirmDialog: ViewModifier {
+    @Bindable var session: WorkspaceSession
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            session.confirming?.prompt.title ?? "",
+            isPresented: Binding(get: { active && session.confirming != nil }, set: { if !$0 { session.answerConfirm(false) } }),
+            titleVisibility: .visible,
+            presenting: session.confirming
+        ) { pending in
+            Button(pending.prompt.confirm, role: .destructive) { session.answerConfirm(true) }
+                .accessibilityIdentifier("\(pending.prompt.testId)-confirm")
+            Button(pending.prompt.cancel, role: .cancel) { session.answerConfirm(false) }
+                .accessibilityIdentifier("\(pending.prompt.testId)-cancel")
+        } message: { pending in
+            Text(verbatim: pending.prompt.name)
+        }
+    }
+}
