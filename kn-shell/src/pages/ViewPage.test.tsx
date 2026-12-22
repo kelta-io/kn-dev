@@ -170,7 +170,7 @@ describe('shell.view routes', () => {
     await waitFor(() => expect(sockets).toHaveLength(1));
     const socket = sockets[0];
     act(() => socket?.serverOpen());
-    await waitFor(() => expect(socket?.sent).not.toHaveLength(0));
+    await waitFor(() => expect(subscribedId(socket ?? { sent: [] })).not.toBe(''));
     act(() =>
       socket?.serverSend({
         type: 'view.subscribed',
@@ -195,7 +195,7 @@ describe('shell.view routes', () => {
     await waitFor(() => expect(sockets).toHaveLength(1));
     const socket = sockets[0];
     act(() => socket?.serverOpen());
-    await waitFor(() => expect(socket?.sent).not.toHaveLength(0));
+    await waitFor(() => expect(subscribedId(socket ?? { sent: [] })).not.toBe(''));
     expect(requests.filter((request) => request.path.includes('ui-views'))).toHaveLength(0);
     act(() =>
       socket?.serverSend({
@@ -307,7 +307,7 @@ describe('setup blocks', () => {
     await waitFor(() => expect(sockets).toHaveLength(1));
     const socket = sockets[0];
     act(() => socket?.serverOpen());
-    await waitFor(() => expect(socket?.sent).not.toHaveLength(0));
+    await waitFor(() => expect(subscribedId(socket ?? { sent: [] })).not.toBe(''));
     act(() =>
       socket?.serverSend({
         type: 'view.subscribed',
