@@ -52,6 +52,10 @@
       "type": "boolean",
       "description": "The collection is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its operations `deprecated`; the API is unchanged. Absent means false."
     },
+    "inNewMenu": {
+      "type": "boolean",
+      "description": "The collection is offered in the app's New menu (kn-dev spec p8/27 R10). Core always sends it; false on a system collection."
+    },
     "displayField": {
       "type": [
         "string",

@@ -1,0 +1,627 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "list"
+      },
+      "bundle": null,
+      "events": [
+        "open",
+        "more",
+        "markAll"
+      ],
+      "key": "kn.inbox",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "unreadOnly": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.inbox (kn-dev spec p8/27 R30): the caller's notifications newest first, archived rows left out (filter on archivedAt isnull); unread shown distinctly. Opening the page marks nothing read. `open {key}` PATCHes readAt of an unread row, then navigates to its route with its params when the manifest lists it. `markAll` is one POST to inbox-reads with `before` the newest createdAt shown; the action goes away with nothing unread.",
+  "manifest": {
+    "principal": {
+      "id": "u1",
+      "orgNode": "n1"
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "core.app.record",
+        "path": "/core.app.record",
+        "permissions": [],
+        "target": {
+          "kind": "view",
+          "ref": "x"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.inbox",
+        "path": "/core.app.inbox",
+        "permissions": [],
+        "target": {
+          "kind": "view",
+          "ref": "x"
+        }
+      }
+    ],
+    "settings": {}
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "notifications",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/notifications",
+            "query": [
+              [
+                "sort",
+                "-createdAt"
+              ],
+              [
+                "filter[archivedAt][isnull]",
+                "true"
+              ],
+              [
+                "page[size]",
+                "25"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "list",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "inbox",
+                        "key": "kn.inbox",
+                        "kind": "component",
+                        "model": {
+                          "status": "loading",
+                          "title": "blocks.inbox.title"
+                        },
+                        "props": {},
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-inbox",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "inbox",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.inbox"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "name": "home.fixture",
+          "params": {}
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "inbox",
+                "op": "add",
+                "path": "/model/items",
+                "value": [
+                  {
+                    "body": "Body n2",
+                    "createdAt": "2026-03-31T10:00:00Z",
+                    "createdText": "⟦datetime:2026-03-31T10:00:00Z|timeZone=Europe/Berlin⟧",
+                    "key": "n2",
+                    "opens": true,
+                    "title": "Title n2",
+                    "unread": true,
+                    "unreadLabel": "blocks.inbox.unread"
+                  },
+                  {
+                    "body": "Body n1",
+                    "createdAt": "2026-03-30T10:00:00Z",
+                    "createdText": "⟦datetime:2026-03-30T10:00:00Z|timeZone=Europe/Berlin⟧",
+                    "key": "n1",
+                    "opens": false,
+                    "title": "Title n1",
+                    "unread": true,
+                    "unreadLabel": "blocks.inbox.unread"
+                  },
+                  {
+                    "body": "Body n0",
+                    "createdAt": "2026-03-29T10:00:00Z",
+                    "createdText": "⟦datetime:2026-03-29T10:00:00Z|timeZone=Europe/Berlin⟧",
+                    "key": "n0",
+                    "opens": true,
+                    "title": "Title n0",
+                    "unread": false,
+                    "unreadLabel": null
+                  }
+                ]
+              },
+              {
+                "id": "inbox",
+                "op": "add",
+                "path": "/model/markAll",
+                "value": {
+                  "busy": false,
+                  "failed": false,
+                  "label": "blocks.inbox.markAll"
+                }
+              },
+              {
+                "id": "inbox",
+                "op": "add",
+                "path": "/model/more",
+                "value": null
+              },
+              {
+                "id": "inbox",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "inbox",
+                "op": "add",
+                "path": "/model/viewAll",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "archivedAt": null,
+                  "body": "Body n2",
+                  "createdAt": "2026-03-31T10:00:00Z",
+                  "params": {
+                    "collection": "items",
+                    "id": "r1"
+                  },
+                  "readAt": null,
+                  "route": "core.app.record",
+                  "title": "Title n2"
+                },
+                "id": "n2",
+                "type": "notifications"
+              },
+              {
+                "attributes": {
+                  "archivedAt": null,
+                  "body": "Body n1",
+                  "createdAt": "2026-03-30T10:00:00Z",
+                  "params": {},
+                  "readAt": null,
+                  "route": null,
+                  "title": "Title n1"
+                },
+                "id": "n1",
+                "type": "notifications"
+              },
+              {
+                "attributes": {
+                  "archivedAt": null,
+                  "body": "Body n0",
+                  "createdAt": "2026-03-29T10:00:00Z",
+                  "params": {
+                    "collection": "items",
+                    "id": "r2"
+                  },
+                  "readAt": "2026-03-29T11:00:00Z",
+                  "route": "core.app.record",
+                  "title": "Title n0"
+                },
+                "id": "n0",
+                "type": "notifications"
+              }
+            ],
+            "links": {
+              "next": null
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/notifications answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "readAt": "2026-03-31T12:00:00Z"
+                },
+                "id": "n2",
+                "type": "notifications"
+              }
+            },
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/notifications/n2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "open",
+        "node": "inbox",
+        "payload": {
+          "key": "n2"
+        },
+        "session": "s1"
+      },
+      "note": "open an unread row: PATCH readAt, then navigate"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "navigate",
+            "params": {
+              "collection": "items",
+              "id": "r1"
+            },
+            "replace": false,
+            "route": "core.app.record"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "inbox",
+                "op": "replace",
+                "path": "/model/items/0/unread",
+                "value": false
+              },
+              {
+                "id": "inbox",
+                "op": "replace",
+                "path": "/model/items/0/unreadLabel",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e3",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "archivedAt": null,
+                "body": "Body n2",
+                "createdAt": "2026-03-31T10:00:00Z",
+                "params": {
+                  "collection": "items",
+                  "id": "r1"
+                },
+                "readAt": "2026-03-31T12:00:00Z",
+                "route": "core.app.record",
+                "title": "Title n2"
+              },
+              "id": "n2",
+              "type": "notifications"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "PATCH /api/notifications/n2 answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "before": "2026-03-31T10:00:00Z"
+                },
+                "type": "inbox-reads"
+              }
+            },
+            "headers": {},
+            "id": "e5",
+            "kind": "http",
+            "method": "POST",
+            "path": "/api/notify/inbox-reads",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e6",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "inbox",
+                "op": "replace",
+                "path": "/model/markAll/busy",
+                "value": true
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "markAll",
+        "node": "inbox",
+        "payload": {},
+        "session": "s1"
+      },
+      "note": "mark all read: one POST, the newest createdAt as before"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "inbox",
+                "op": "replace",
+                "path": "/model/items/1/unread",
+                "value": false
+              },
+              {
+                "id": "inbox",
+                "op": "replace",
+                "path": "/model/items/1/unreadLabel",
+                "value": null
+              },
+              {
+                "id": "inbox",
+                "op": "replace",
+                "path": "/model/markAll",
+                "value": null
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "list",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "inbox",
+                  "key": "kn.inbox",
+                  "kind": "component",
+                  "model": {
+                    "items": [
+                      {
+                        "body": "Body n2",
+                        "createdAt": "2026-03-31T10:00:00Z",
+                        "createdText": "⟦datetime:2026-03-31T10:00:00Z|timeZone=Europe/Berlin⟧",
+                        "key": "n2",
+                        "opens": true,
+                        "title": "Title n2",
+                        "unread": false,
+                        "unreadLabel": null
+                      },
+                      {
+                        "body": "Body n1",
+                        "createdAt": "2026-03-30T10:00:00Z",
+                        "createdText": "⟦datetime:2026-03-30T10:00:00Z|timeZone=Europe/Berlin⟧",
+                        "key": "n1",
+                        "opens": false,
+                        "title": "Title n1",
+                        "unread": false,
+                        "unreadLabel": null
+                      },
+                      {
+                        "body": "Body n0",
+                        "createdAt": "2026-03-29T10:00:00Z",
+                        "createdText": "⟦datetime:2026-03-29T10:00:00Z|timeZone=Europe/Berlin⟧",
+                        "key": "n0",
+                        "opens": true,
+                        "title": "Title n0",
+                        "unread": false,
+                        "unreadLabel": null
+                      }
+                    ],
+                    "markAll": null,
+                    "more": null,
+                    "status": "ready",
+                    "title": "blocks.inbox.title",
+                    "viewAll": null
+                  },
+                  "props": {},
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-inbox",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "before": "2026-03-31T10:00:00Z",
+                "updated": 1
+              },
+              "id": "i1",
+              "type": "inbox-reads"
+            },
+            "meta": {
+              "updated": 1
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 201
+        }
+      },
+      "note": "POST /api/notify/inbox-reads answers"
+    }
+  ]
+}

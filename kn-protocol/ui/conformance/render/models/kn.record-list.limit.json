@@ -1,0 +1,599 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "table"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-list",
+      "props": {
+        "additionalProperties": true,
+        "properties": {
+          "collection": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "routes": {
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.0.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.record-list with limit (kn-dev spec p8/27 R3): the first rows only (page[size]=limit), no toolbar, filters, pager or favorite toggle, and a View all link to routes.list. A 403 or 404 on its definition or rows draws nothing (status hidden).",
+  "manifest": {
+    "principal": {
+      "id": "u1",
+      "orgNode": "n1"
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "core.app.list",
+        "path": "/core.app.list",
+        "permissions": [],
+        "target": {
+          "kind": "view",
+          "ref": "x"
+        }
+      },
+      {
+        "area": "app",
+        "name": "core.app.new",
+        "path": "/core.app.new",
+        "permissions": [],
+        "target": {
+          "kind": "view",
+          "ref": "x"
+        }
+      }
+    ],
+    "settings": {}
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "items",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e1",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/items",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e2",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e3",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e4",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "table",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "list",
+                        "key": "kn.record-list",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.list.loading",
+                          "status": "loading",
+                          "title": ""
+                        },
+                        "props": {
+                          "collection": "items",
+                          "columns": [
+                            "title"
+                          ],
+                          "limit": 2,
+                          "routes": {
+                            "list": "core.app.list",
+                            "new": "core.app.new"
+                          }
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-list",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "list",
+                "kind": "component",
+                "props": {
+                  "collection": "items",
+                  "columns": [
+                    "title"
+                  ],
+                  "limit": 2,
+                  "routes": {
+                    "list": "core.app.list",
+                    "new": "core.app.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "name": "home.fixture",
+          "params": {}
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/title",
+                "value": "Items"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e1",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "title",
+                "displayName": "Items",
+                "fields": [
+                  {
+                    "name": "title",
+                    "type": "STRING"
+                  }
+                ],
+                "name": "items"
+              },
+              "id": "items",
+              "type": "collection-definitions"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/collection-definitions/items answers"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e5",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "2"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e6",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/create",
+                "value": null
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/filters",
+                "value": []
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/filtersLabel",
+                "value": "blocks.list.filters"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/limit",
+                "value": 2
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/list",
+                "value": {
+                  "error": null,
+                  "fetching": true,
+                  "status": "loading"
+                }
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/search",
+                "value": null
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/viewAll",
+                "value": {
+                  "label": "blocks.list.viewAll",
+                  "link": {
+                    "params": {
+                      "collection": "items"
+                    },
+                    "route": "core.app.list"
+                  }
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e3",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "key": "STRING",
+                  "renderer": "text"
+                },
+                "id": "STRING",
+                "type": "field-types"
+              }
+            ],
+            "links": {}
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/field-types answers"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/columns",
+                "value": [
+                  {
+                    "field": "title",
+                    "label": "title",
+                    "sort": null,
+                    "sortable": false
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/list/fetching",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/list/status",
+                "value": "ready"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/rows",
+                "value": [
+                  {
+                    "cells": [
+                      {
+                        "text": "One"
+                      }
+                    ],
+                    "key": "r1",
+                    "link": null
+                  },
+                  {
+                    "cells": [
+                      {
+                        "text": "Two"
+                      }
+                    ],
+                    "key": "r2",
+                    "link": null
+                  }
+                ]
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "table",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "list",
+                  "key": "kn.record-list",
+                  "kind": "component",
+                  "model": {
+                    "columns": [
+                      {
+                        "field": "title",
+                        "label": "title",
+                        "sort": null,
+                        "sortable": false
+                      }
+                    ],
+                    "create": null,
+                    "filters": [],
+                    "filtersLabel": "blocks.list.filters",
+                    "limit": 2,
+                    "list": {
+                      "error": null,
+                      "fetching": false,
+                      "status": "ready"
+                    },
+                    "rows": [
+                      {
+                        "cells": [
+                          {
+                            "text": "One"
+                          }
+                        ],
+                        "key": "r1",
+                        "link": null
+                      },
+                      {
+                        "cells": [
+                          {
+                            "text": "Two"
+                          }
+                        ],
+                        "key": "r2",
+                        "link": null
+                      }
+                    ],
+                    "search": null,
+                    "status": "ready",
+                    "title": "Items",
+                    "viewAll": {
+                      "label": "blocks.list.viewAll",
+                      "link": {
+                        "params": {
+                          "collection": "items"
+                        },
+                        "route": "core.app.list"
+                      }
+                    }
+                  },
+                  "props": {
+                    "collection": "items",
+                    "columns": [
+                      "title"
+                    ],
+                    "limit": 2,
+                    "routes": {
+                      "list": "core.app.list",
+                      "new": "core.app.new"
+                    }
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-list",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": null,
+            "name": null
+          }
+        }
+      },
+      "input": {
+        "id": "e5",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "title": "One"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "title": "Two"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "links": {
+              "next": "/acme/api/items?page%5Bnumber%5D=2"
+            },
+            "meta": {
+              "page": {
+                "total": 9,
+                "totalPages": 5
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "GET /api/items answers"
+    }
+  ]
+}

@@ -595,12 +595,69 @@ function ViewsList({ model, dispatch }: { readonly model: Model; readonly dispat
 }
 
 /**
+ * A list with `limit` (kn-dev spec p8/27 R3): a titled section of the first rows, with no
+ * toolbar, filters, pager, favorite toggle or row actions, and a "View all" link when the
+ * manifest lists the list route.
+ */
+function LimitedList({ model, dispatch }: { readonly model: Model; readonly dispatch: Dispatch }): ReactNode {
+  const list = model.list;
+  const rows = model.rows ?? [];
+  let body: ReactNode;
+  if (list === undefined || list.status === 'loading') {
+    body = <Busy text={model.loadingText ?? ''} />;
+  } else if (list.status === 'error') {
+    body = <BlockError error={apiErrorOf(list.error)} onRetry={() => dispatch('retryList')} what="collection" />;
+  } else if (rows.length === 0) {
+    body = <EmptyState title={model.emptyText ?? ''} />;
+  } else {
+    body = (
+      <TableBody
+        label={model.title}
+        columns={model.columns ?? []}
+        rows={rows}
+        actionsLabel={model.actionsLabel}
+        fetching={list.fetching}
+        numbered={false}
+        pager={undefined}
+        selection={undefined}
+        dispatch={dispatch}
+      />
+    );
+  }
+  const viewAll = model.viewAll?.link ?? null;
+  return (
+    <Page testId="record-list" className="kn-record-list">
+      <PageHeader
+        title={model.title}
+        actions={
+          viewAll === null ? null : (
+            <RouteLink
+              route={viewAll.route}
+              params={viewAll.params}
+              testId="list-view-all"
+              className="text-primary text-sm underline-offset-2 hover:underline"
+            >
+              {model.viewAll?.label}
+            </RouteLink>
+          )
+        }
+      />
+      {body}
+    </Page>
+  );
+}
+
+/**
  * The view path's `kn.record-list`. Test ids as the standalone `RecordList`: `record-list`,
  * `data-table`, `row-<i>`, `header-<field>`, `filter-<field>`, `search-input`, `pagination`,
  * `new-button`, `edit-button-<i>`, `delete-button-<i>`, `confirm-dialog-confirm`,
  * `list-misconfigured`, and with views the toolbar's, the modes' and the dialogs'.
  */
 export function RecordListNode({ model, dispatch }: ViewComponentProps<RenderModelRecordList>): ReactNode {
+  // Kn-dev spec p8/27 R3: a list the caller cannot read draws nothing, and no error.
+  if (model?.status === 'hidden') {
+    return null;
+  }
   if (model === undefined || model.status === 'loading') {
     return (
       <Page testId="record-list" className="kn-record-list" aria-busy="true">
@@ -631,6 +688,9 @@ export function RecordListNode({ model, dispatch }: ViewComponentProps<RenderMod
         </Page>
       );
     default:
+      if (model.limit !== undefined) {
+        return <LimitedList model={model} dispatch={dispatch} />;
+      }
       return (
         <Page testId="record-list" className="kn-record-list">
           <Header model={model} />

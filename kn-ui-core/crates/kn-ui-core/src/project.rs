@@ -94,6 +94,18 @@ fn node_list(nodes: &[Value], context: &mut Context<'_, '_>) -> Vec<Value> {
         .collect()
 }
 
+/// Kn-dev spec p8/27 R3: a `kn.section` whose children all draw nothing (a block's model
+/// `status` is `hidden`) is not drawn. A section with no child keeps drawing.
+fn only_hidden_children(section: &Value) -> bool {
+    let children = section["slots"]["children"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    !children.is_empty()
+        && children
+            .iter()
+            .all(|child| child["model"]["status"] == "hidden")
+}
+
 fn test_id(node: &Value) -> Value {
     Value::from(format!(
         "view-node-{}",
@@ -793,6 +805,9 @@ fn node_of(node: &Value, context: &mut Context<'_, '_>) -> Option<Value> {
     } else {
         component_node(node, context)
     };
+    if str_of(node, "type") == Some("kn.section") && only_hidden_children(&shaped) {
+        return None;
+    }
     if target {
         let title = if str_of(node, "kind") == Some("component") {
             match controller.resolve(

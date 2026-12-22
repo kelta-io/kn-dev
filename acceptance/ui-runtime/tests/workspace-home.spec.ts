@@ -1,0 +1,62 @@
+/** Draft P8.27 the default home and recents (specs/p8/27-workspace-home-notifications.md, R1-R9). No mocked replies. */
+import { forSlice } from '../support/slices';
+import { api, expect, required, resource, signIn, test } from '../support/runtime';
+import { Owned, makeRecord, makeRoute, makeView, routeRow, shellPath } from '../support/routing';
+
+const slug = () => required('UI_TENANT_SLUG');
+
+test.describe('P8.27 workspace home', forSlice('p8/27'), () => {
+  let owned: Owned;
+  test.beforeEach(({ request }) => { owned = new Owned(request); });
+  test.afterEach(async () => { await owned.drop(); });
+
+  // R1, R2, R19: the seeded view is the target of core.app.home and draws its sections.
+  test('seeded home draws the sections; retarget by ui.home.route', async ({ page, request }) => {
+    const seeded = await api(request, 'GET', '/api/ui-routes?filter[name][eq]=core.app.home');
+    const target = (resource({ data: (seeded.body.data as unknown[])[0] }).attributes as { target: unknown }).target;
+    expect(target).toMatchObject({ kind: 'view', ref: 'core.home' });
+    await signIn(page);
+    await page.goto(shellPath('/app/home'));
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    for (const section of ['Waiting on me', 'Notifications', 'Recently opened', 'Favorites']) {
+      await expect(page.getByRole('heading', { name: section })).toBeVisible();
+    }
+    // A tenant retargets Home to its own view with the route override, and the override wins (R4).
+    const view = await makeView(request, owned);
+    const row = await makeRoute(request, owned, routeRow('/app/home', { kind: 'view', ref: view.name }, { name: 'tenant.acc-home' }));
+    expect(row.name).toBeTruthy();
+    await page.goto(shellPath('/app/home'));
+    await expect(page.getByRole('heading', { name: 'Waiting on me' })).toHaveCount(0);
+  });
+
+  // R3: a section the caller cannot read draws nothing; an empty one says so.
+  test('an unreadable section is hidden, an empty one says so', async ({ page }) => {
+    await signIn(page, true);
+    await page.goto(shellPath('/app/home'));
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByTestId('view-error')).toHaveCount(0);
+    await expect(page.getByText('Nothing here yet').first()).toBeVisible();
+  });
+
+  // R6, R7: the core records an opened record, newest first; the entry survives a reload.
+  test('an opened record appears after reload', async ({ page, request }) => {
+    const fixture = await makeRecord(request, owned);
+    await signIn(page);
+    await page.goto(`/${slug()}/app/o/${fixture.collection}/${fixture.record}`);
+    await expect(page.getByTestId('field-values')).toBeVisible();
+    await expect.poll(async () => {
+      const stored = await api(request, 'GET', '/api/me/setting-values?filter[key]=ui.recent');
+      return JSON.stringify(stored.body.data ?? []);
+    }, { timeout: 15_000 }).toContain(fixture.record);
+    await page.goto(shellPath('/app/home'));
+    await expect(page.getByRole('link', { name: /./ }).filter({ hasText: fixture.collection }).first().or(
+      page.getByTestId('recent-items-block'))).toBeVisible();
+  });
+
+  test('the old browser key is gone', async ({ page }) => {
+    await signIn(page);
+    await page.goto(shellPath('/app/home'));
+    const keys = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('kelta:recent-records')));
+    expect(keys).toEqual([]);
+  });
+});

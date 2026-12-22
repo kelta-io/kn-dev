@@ -57,7 +57,8 @@ const SIGN_OUT: &str = "shell.sign-out";
 const SETUP_REGION: &str = "setup";
 const USER_REGION: &str = "user";
 
-const ACTIONS: [&str; 7] = [
+const ACTIONS: [&str; 8] = [
+    "shell.profile",
     "shell.switch-workspace",
     "shell.switch-assignment",
     "shell.api-tokens",
@@ -341,11 +342,22 @@ impl Checker<'_> {
         if !field {
             self.error(&format!("{at}/field"), "field names an attribute");
         }
-        if filter.get("op").and_then(Value::as_str) != Some("eq") {
-            self.errors
-                .push(FieldError::new(&format!("{at}/op"), ENUM, "Value must be one of: eq"));
+        let op = filter.get("op").and_then(Value::as_str);
+        if !matches!(op, Some("eq" | "isnull")) {
+            self.errors.push(FieldError::new(
+                &format!("{at}/op"),
+                ENUM,
+                "Value must be one of: eq, isnull",
+            ));
         }
         let pointer = format!("{at}/value");
+        // Kn-dev spec p8/27 R14: `isnull` takes a boolean (`true` matches null).
+        if op == Some("isnull") {
+            if !matches!(filter.get("value"), Some(Value::Bool(_))) {
+                self.error(&pointer, "value of isnull is a boolean");
+            }
+            return;
+        }
         match filter.get("value") {
             Some(Value::String(text)) if !too_long(text, MAX_QUERY_VALUE) => {}
             Some(Value::Number(_) | Value::Bool(_)) => {}

@@ -273,6 +273,16 @@ fn kernel_matches_reference() {
                     .clone();
                 expected["fields"].as_array_mut().unwrap().insert(at + 1, deprecated);
                 let at = at + 1;
+                // Kn-dev spec p8/27 R10: `inNewMenu` follows `deprecated`, the tree settings follow it.
+                let in_new_menu = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "inNewMenu")
+                    .unwrap()
+                    .clone();
+                expected["fields"].as_array_mut().unwrap().insert(at + 1, in_new_menu);
+                let at = at + 1;
                 // Kn-dev spec p9/03 R13, R14: the tree settings (after `deprecated`).
                 for (offset, name) in ["treeScope", "treeReads"].into_iter().enumerate() {
                     let tree = added["fields"]

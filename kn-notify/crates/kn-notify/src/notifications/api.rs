@@ -237,6 +237,17 @@ pub fn input_from(
             "A collapse key is `^[A-Za-z0-9_.:-]{1,100}$`",
         ));
     }
+    let params = match attributes.remove("params") {
+        None | Some(Value::Null) => std::collections::BTreeMap::new(),
+        Some(Value::Object(params)) => params_from(params)?,
+        Some(_) => {
+            return Err(invalid_at(
+                "/data/attributes/params",
+                "type",
+                "Params must be an object",
+            ));
+        }
+    };
     let record = match attributes.remove("record") {
         None | Some(Value::Null) => None,
         Some(Value::Object(record)) => {
@@ -293,8 +304,55 @@ pub fn input_from(
         recipient,
         target,
         collapse_key,
+        params,
         to: None,
     })
+}
+
+/// R29: at most 20 members, keys `^[a-zA-Z][a-zA-Z0-9_]{0,63}$`, values strings of at most 200
+/// characters; the pointer names the member.
+fn params_from(
+    params: Map<String, Value>,
+) -> Result<std::collections::BTreeMap<String, String>, ApiError> {
+    if params.len() > 20 {
+        return Err(invalid_at(
+            "/data/attributes/params",
+            "size",
+            "At most 20 params",
+        ));
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for (key, value) in params {
+        let at = format!("/data/attributes/params/{key}");
+        let bytes = key.as_bytes();
+        let key_ok = !bytes.is_empty()
+            && bytes.len() <= 64
+            && bytes[0].is_ascii_alphabetic()
+            && bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'_');
+        if !key_ok {
+            return Err(invalid_at(
+                "/data/attributes/params",
+                "format",
+                "A param key is `^[a-zA-Z][a-zA-Z0-9_]{0,63}$`",
+            ));
+        }
+        match value {
+            Value::String(text) if text.chars().count() <= 200 => {
+                out.insert(key, text);
+            }
+            Value::String(_) => {
+                return Err(invalid_at(
+                    &at,
+                    "size",
+                    "A param value is at most 200 characters",
+                ));
+            }
+            _ => return Err(invalid_at(&at, "type", "A param value is a string")),
+        }
+    }
+    Ok(out)
 }
 
 fn recipient_of(relationships: Option<&Value>) -> Result<Option<Uuid>, ApiError> {
@@ -621,17 +679,31 @@ pub async fn inbox_reads(
         }
         let mut tx = tenant_tx(&api, &caller, "kn-notify:inbox").await?;
         let tenant = tx.tenant().as_uuid();
-        let updated = sqlx::query(
-            "UPDATE public.notification SET read_at=now(), updated_at=now(), updated_by=$2 WHERE tenant_id=$1 AND recipient_id=$2 AND read_at IS NULL AND created_at <= COALESCE(to_timestamp($3::double precision), now())",
+        let changed: Vec<Uuid> = sqlx::query_scalar(
+            "UPDATE public.notification SET read_at=now(), updated_at=now(), updated_by=$2 WHERE tenant_id=$1 AND recipient_id=$2 AND read_at IS NULL AND created_at <= COALESCE(to_timestamp($3::double precision), now()) RETURNING id",
         )
         .bind(tenant)
         .bind(caller.user)
         .bind(before.map(|at| at.as_microsecond() as f64 / 1e6))
-        .execute(tx.conn())
+        .fetch_all(tx.conn())
         .await
-        .map_err(|_| unavailable())?
-        .rows_affected();
-        tx.commit().await.map_err(|_| unavailable())?;
+        .map_err(|_| unavailable())?;
+        let updated = changed.len();
+        // Kn-dev spec p8/27 R13: one record event per row it changed, in this transaction.
+        let event_context = kn_nats::EventContext {
+            correlation_id: None,
+            user_id: Some(caller.user),
+            org_node: None,
+        };
+        let mut receipts = Vec::with_capacity(changed.len());
+        for id in changed {
+            receipts.push(
+                super::events::emit(&mut tx, &api.outbox, &event_context, id, super::events::Change::Read)
+                    .await
+                    .map_err(|_| unavailable())?,
+            );
+        }
+        api.outbox.commit(tx, receipts).await.map_err(|_| unavailable())?;
         crate::metrics::inbox_read();
         let id = Uuid::now_v7();
         let mut response = context.document(
@@ -780,6 +852,7 @@ pub async fn start_verification(
                 recipient: Some(caller.user),
                 target: None,
                 collapse_key: None,
+                params: std::collections::BTreeMap::new(),
                 to: Some(address.clone()),
             },
         )
@@ -940,6 +1013,28 @@ mod tests {
         assert!(with(json!({"collapseKey": "a b"})).is_err());
         assert!(with(json!({"idempotencyKey": ""})).is_err());
         assert!(with(json!({"variables": {"x": "y".repeat(2000)}})).is_err());
+    }
+
+    /// Kn-dev spec p8/27 R29: `params` is at most 20 members, a key grammar, string values of at
+    /// most 200 characters; the error names the pointer.
+    #[test]
+    fn params_are_bounded() {
+        let user = Some(Uuid::now_v7());
+        let with = |params: Value| {
+            let mut body = attrs(json!({"templateKey": "a.b"}));
+            body.insert("params".into(), params);
+            input_from(body, user, 1000)
+        };
+        let ok = with(json!({"tab": "notes", "a_1": "x"})).unwrap();
+        assert_eq!(ok.params.get("tab").map(String::as_str), Some("notes"));
+        assert!(with(json!({"1a": "x"})).is_err());
+        assert!(with(json!({"a-b": "x"})).is_err());
+        assert!(with(json!({"a": 1})).is_err());
+        assert!(with(json!({"a": "y".repeat(201)})).is_err());
+        assert!(with(json!({"a": "y".repeat(200)})).is_ok());
+        let many: Map<String, Value> = (0..21).map(|i| (format!("k{i}"), json!("v"))).collect();
+        assert!(with(Value::Object(many)).is_err());
+        assert!(with(json!("x")).is_err());
     }
 
     /// R16: E.164.

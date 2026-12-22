@@ -50,13 +50,13 @@ pub(crate) fn counts_of(items: Option<&Value>) -> BTreeMap<String, &Value> {
 }
 
 /// Whether `field` of `collection` (as the bundle serves it) is one a reader with `hidden` may
-/// filter by `eq`.
-pub(crate) fn filterable(collection: &Collection, field: &str, hidden: &dyn Fn(&str) -> bool) -> bool {
+/// filter by `op` (`eq`, or `isnull`, kn-dev spec p8/27 R14).
+pub(crate) fn filterable(collection: &Collection, field: &str, op: Operator, hidden: &dyn Fn(&str) -> bool) -> bool {
     if hidden(field) {
         return false;
     }
     core_query::grammar::query_field(collection, field)
-        .is_some_and(|found| Operator::Eq.applies_to_column(found.storage, found.config.many))
+        .is_some_and(|found| op.applies_to_column(found.storage, found.config.many))
 }
 
 fn converging() -> WriteError {
@@ -139,7 +139,11 @@ impl ValidatorHook for MenuCounts {
                     let Some(field) = filter.get("field").and_then(Value::as_str) else {
                         continue;
                     };
-                    if !filterable(&target.collection, field, &hidden) {
+                    let op = match filter.get("op").and_then(Value::as_str) {
+                        Some("isnull") => Operator::IsNull,
+                        _ => Operator::Eq,
+                    };
+                    if !filterable(&target.collection, field, op, &hidden) {
                         errors.push(FieldError::new(
                             &format!("{at}/filters/{index}/field"),
                             core_metadata::pipeline::UNKNOWN_ATTRIBUTE,

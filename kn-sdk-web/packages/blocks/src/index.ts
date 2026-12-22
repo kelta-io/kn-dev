@@ -54,8 +54,8 @@ export type { FieldDisplayEditorProps } from './FieldDisplayEditor.tsx';
 export { FieldValue, type FieldValueProps } from './FieldValue.tsx';
 export {
   type FavoriteLink,
-  type Favorites,
   type FavoritesRow,
+  type FavoritesState,
   favoritesKey,
   hasFavorite,
   readFavorites,
@@ -91,6 +91,7 @@ export { htmlText } from './html.ts';
 export { HtmlDocument, type HtmlDocumentProps } from './html-document/HtmlDocument.tsx';
 export { IconPicker, type IconPickerProps } from './icon-picker/IconPicker.tsx';
 export { ImageNode as Image } from './image/Image.tsx';
+export { InboxNode as Inbox } from './inbox/Inbox.tsx';
 export { IntervalTreeNode as IntervalTree, type IntervalTreeProps } from './interval-tree/IntervalTree.tsx';
 export {
   type FormField,
@@ -165,6 +166,7 @@ export {
 export { RecordSection, type RecordSectionProps } from './RecordSection.tsx';
 export { RelatedList, type RelatedListProps } from './RelatedList.tsx';
 export { RecordComposerNode as RecordComposer } from './record-composer/RecordComposer.tsx';
+export { FavoritesNode as Favorites, RecentItemsNode as RecentItems } from './record-links/RecordLinks.tsx';
 export {
   type RecordFormContextValue,
   RecordPageProvider,

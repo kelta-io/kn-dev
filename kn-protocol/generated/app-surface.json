@@ -23,6 +23,13 @@
       "contract": "openapi/core/me.yaml#getMe"
     },
     {
+      "method": "PATCH",
+      "path": "/api/me",
+      "operationId": "updateMe",
+      "summary": "The caller changes their own profile (kn-dev spec p8/27 R20-R26).",
+      "contract": "openapi/core/me.yaml#updateMe"
+    },
+    {
       "method": "GET",
       "path": "/api/me/org-assignments",
       "operationId": "listMyOrgAssignments",

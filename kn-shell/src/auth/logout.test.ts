@@ -18,7 +18,6 @@ import {
   CALLBACK_PROCESSED_KEY,
   justLoggedOutKey,
   loginAttemptsKey,
-  recentRecordsKey,
   returnToKey,
   sessionKey,
   themeKey,
@@ -49,7 +48,6 @@ function make(routes = discoveryRoute()) {
     expiresAt: 1,
     issuer: 'https://auth.example.com/other-co',
   });
-  localStorage.setItem(recentRecordsKey(SLUG), '[]');
   localStorage.setItem(themeKey(SLUG), '{}');
   localStorage.setItem(assignmentSwitchKey(SLUG), '1');
   localStorage.setItem(themeKey('other-co'), '{}');
@@ -75,7 +73,6 @@ describe('sign-out', () => {
     const { deps, localStorage, sessionStorage } = make();
     await signOut(CONFIG, SLUG, deps);
     expect(localStorage.getItem(sessionKey(SLUG))).toBeNull();
-    expect(localStorage.getItem(recentRecordsKey(SLUG))).toBeNull();
     expect(localStorage.getItem(themeKey(SLUG))).toBeNull();
     expect(localStorage.getItem(assignmentSwitchKey(SLUG))).toBeNull();
     // Other workspaces and the remembered workspaces stay.

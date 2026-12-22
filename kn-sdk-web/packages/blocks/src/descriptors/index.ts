@@ -28,6 +28,7 @@ import { formulaEditorDescriptor } from './formula-editor.ts';
 import { htmlDocumentDescriptor } from './html-document.ts';
 import { iconPickerDescriptor } from './icon-picker.ts';
 import { imageDescriptor } from './image.ts';
+import { inboxDescriptor } from './inbox.ts';
 import { intervalTreeDescriptor } from './interval-tree.ts';
 import { jsonSchemaFormDescriptor } from './json-schema-form.ts';
 import { listModePickerDescriptor } from './list-mode-picker.ts';
@@ -45,6 +46,7 @@ import { recordFieldDescriptor } from './record-field.ts';
 import { recordFormDescriptor } from './record-form.ts';
 import { recordHeaderDescriptor } from './record-header.ts';
 import { recordInputDescriptor } from './record-input.ts';
+import { favoritesDescriptor, recentItemsDescriptor } from './record-links.ts';
 import { recordListDescriptor } from './record-list.ts';
 import { recordPageProviderDescriptor } from './record-page-provider.ts';
 import { recordSectionDescriptor } from './record-section.ts';
@@ -86,6 +88,7 @@ export {
   dataTableDescriptor,
   dateRangeInputDescriptor,
   definedValuesDescriptor,
+  favoritesDescriptor,
   favoriteToggleDescriptor,
   fieldControlDescriptor,
   fieldDisplayEditorDescriptor,
@@ -95,6 +98,7 @@ export {
   htmlDocumentDescriptor,
   iconPickerDescriptor,
   imageDescriptor,
+  inboxDescriptor,
   intervalTreeDescriptor,
   jsonSchemaFormDescriptor,
   listModePickerDescriptor,
@@ -104,6 +108,7 @@ export {
   orgNodeUsageDescriptor,
   progressDescriptor,
   propertyListDescriptor,
+  recentItemsDescriptor,
   recordComposerDescriptor,
   recordConflictDialogDescriptor,
   recordControlDescriptor,
@@ -207,6 +212,9 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   stagePathDescriptor,
   timelineDescriptor,
   recordComposerDescriptor,
+  inboxDescriptor,
+  recentItemsDescriptor,
+  favoritesDescriptor,
   progressDescriptor,
   // Kn-dev spec p9/13 R10.
   orgNodeUsageDescriptor,

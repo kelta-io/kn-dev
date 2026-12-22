@@ -29,7 +29,10 @@ async function actionLabels(approval: unknown): Promise<string[]> {
 }
 
 const writesOf = (requests: readonly ApiRequest[]) =>
-  requests.filter((request) => request.method === 'POST' || request.method === 'PATCH');
+  requests.filter(
+    (request) =>
+      (request.method === 'POST' || request.method === 'PATCH') && !request.path.startsWith('/api/me/setting-values'),
+  );
 
 /**
  * The two looping tests render the record page once per action, about a second each locally; on

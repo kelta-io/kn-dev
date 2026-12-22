@@ -417,6 +417,14 @@
             "null"
           ]
         },
+        "personalRead": {
+          "description": "With `personalField` (kn-dev spec p8/27 R27): `self` makes the generic reads serve exactly\nthe rows whose personal field is the caller, to every caller (no `VIEW_ALL_DATA` reach),\nand a write reaches no other row. Absent: the generic routes serve shared rows only.",
+          "pattern": "^self$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "rangeKeys": {
           "description": "Range keys of a packaged collection (kn-dev spec p10/03 C6).",
           "items": {
@@ -8607,7 +8615,10 @@
             "pattern": "list"
           },
           "category": "data",
-          "codeExport": null,
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "Favorites"
+          },
           "description": "The caller's favorite pages and records, in the order they were added, each a link. A record the caller can no longer read is hidden.",
           "displayName": "Favorites",
           "events": [],
@@ -8622,12 +8633,17 @@
             "type": "object"
           },
           "renderers": [
-            "web"
+            "web",
+            "apple"
           ],
           "slots": [],
           "surface": "runtime",
           "testIds": {
             "parts": [
+              {
+                "description": "A favorite's link.",
+                "id": "favorites-block-link"
+              },
               {
                 "description": "The caller has no favorite yet.",
                 "id": "favorites-empty"
@@ -10815,6 +10831,88 @@
               }
             ],
             "root": "kn-image"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves between the rows and the buttons; Enter opens a row.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled section with an h2 heading; each row is a button. An unread row also reads \"Unread\" before its title, so it is never marked by colour alone.",
+            "pattern": "list"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "Inbox"
+          },
+          "description": "The caller's in-app notifications, newest first, unread shown distinctly. A row opens its page and is marked read; Mark all read clears the unread ones shown. Draws nothing where the caller cannot read the inbox.",
+          "displayName": "Inbox",
+          "events": [],
+          "icon": "bell",
+          "key": "kn.inbox",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "limit": {
+                "description": "Show only the first rows, with a \"View all\" link to the inbox page. Without it the list pages.",
+                "maximum": 20,
+                "minimum": 1,
+                "title": "Row limit",
+                "type": "integer",
+                "x-kn-order": 0
+              },
+              "unreadOnly": {
+                "default": false,
+                "description": "Show only the notifications not yet read.",
+                "title": "Unread only",
+                "type": "boolean",
+                "x-kn-order": 1
+              }
+            },
+            "type": "object"
+          },
+          "renderers": [
+            "web",
+            "apple"
+          ],
+          "slots": [],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [
+              {
+                "description": "No notification to show.",
+                "id": "inbox-empty"
+              },
+              {
+                "description": "Marks every notification shown as read.",
+                "id": "inbox-mark-all"
+              },
+              {
+                "description": "Shows the next notifications (without `limit`).",
+                "id": "inbox-more"
+              },
+              {
+                "description": "A row's button: opens its page and marks it read.",
+                "id": "inbox-open"
+              },
+              {
+                "description": "A notification: data-key its id, data-unread.",
+                "id": "inbox-row"
+              },
+              {
+                "description": "With `limit`: the link to the inbox page.",
+                "id": "inbox-view-all"
+              }
+            ],
+            "root": "inbox-block"
           },
           "version": "1.0.0"
         },
@@ -14025,8 +14123,11 @@
             "pattern": "list"
           },
           "category": "data",
-          "codeExport": null,
-          "description": "The last records the caller opened in this browser, newest first, each a link. A record that is gone or no longer readable is dropped.",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "RecentItems"
+          },
+          "description": "The records the caller opened last, newest first, each a link: the caller's own `ui.recent` setting, so they follow the caller to every device. A record that is gone or no longer readable is hidden and stays stored.",
           "displayName": "Recent items",
           "events": [],
           "icon": "clock",
@@ -14040,7 +14141,8 @@
             "type": "object"
           },
           "renderers": [
-            "web"
+            "web",
+            "apple"
           ],
           "slots": [],
           "surface": "runtime",
@@ -14049,6 +14151,10 @@
               {
                 "description": "No record was opened yet.",
                 "id": "recent-empty"
+              },
+              {
+                "description": "A record's link.",
+                "id": "recent-items-block-link"
               }
             ],
             "root": "recent-items-block"
@@ -15497,6 +15603,14 @@
                 "type": "string",
                 "x-kn-order": 11
               },
+              "limit": {
+                "description": "Since 1.13.0 (kn-dev spec p8/27 R3): the first rows only, with no toolbar, filters, pager or favorite toggle, and a \"View all\" link to the list route. A 403 or 404 on its definition or rows draws nothing and shows no error, so a home section hides what the caller cannot read.",
+                "maximum": 20,
+                "minimum": 1,
+                "title": "Row limit",
+                "type": "integer",
+                "x-kn-order": 15
+              },
               "routes": {
                 "additionalProperties": false,
                 "description": "The names of the sibling list, detail, new and edit routes; the shell fills their `collection` and `id` parameters.",
@@ -15952,7 +16066,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.12.0"
+          "version": "1.13.0"
         },
         {
           "a11y": {
@@ -21979,7 +22093,7 @@
           },
           "category": "pages",
           "codeExport": null,
-          "description": "The default start page: nothing below the chrome. A tenant defines its home by retargeting the home route to a view.",
+          "description": "A start page with nothing below the chrome, for a route a tenant points at it. The default home is the seeded view `core.home`; a tenant defines its own by retargeting the home route.",
           "displayName": "App home",
           "events": [],
           "icon": "home",
@@ -43128,10 +43242,24 @@
           "path": "/app/home",
           "sortOrder": 0,
           "target": {
-            "kind": "component",
-            "ref": "shell.app-home"
+            "kind": "view",
+            "ref": "core.home"
           },
           "title": "Home"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "bell",
+          "name": "core.app.inbox",
+          "path": "/app/inbox",
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.inbox"
+          },
+          "title": "Inbox"
         },
         {
           "area": "portal",
@@ -46119,7 +46247,8 @@
           "enum": [
             "app",
             "setup",
-            "user"
+            "user",
+            "bar"
           ],
           "name": "region",
           "type": "STRING"
@@ -46250,6 +46379,10 @@
           "enabled": true,
           "items": [
             {
+              "action": "shell.profile",
+              "key": "profile"
+            },
+            {
               "action": "shell.switch-workspace",
               "key": "switch"
             },
@@ -46307,6 +46440,30 @@
           ],
           "name": "user",
           "region": "user",
+          "sortOrder": 0
+        },
+        {
+          "displayName": "Bar",
+          "enabled": true,
+          "items": [
+            {
+              "count": {
+                "collection": "notifications",
+                "filters": [
+                  {
+                    "field": "readAt",
+                    "op": "isnull",
+                    "value": true
+                  }
+                ]
+              },
+              "icon": "bell",
+              "key": "bell",
+              "route": "core.app.inbox"
+            }
+          ],
+          "name": "bar",
+          "region": "bar",
           "sortOrder": 0
         }
       ]
@@ -53078,6 +53235,42 @@
           "text": "Enter a JSON object using current source field names and quoted decimal strings for numeric fields. Numbers inside JSON must not lose precision."
         },
         {
+          "area": "app",
+          "key": "core.home.favorites",
+          "locale": "en",
+          "text": "Favorites"
+        },
+        {
+          "area": "app",
+          "key": "core.home.notifications",
+          "locale": "en",
+          "text": "Notifications"
+        },
+        {
+          "area": "app",
+          "key": "core.home.recent",
+          "locale": "en",
+          "text": "Recently opened"
+        },
+        {
+          "area": "app",
+          "key": "core.home.title",
+          "locale": "en",
+          "text": "Home"
+        },
+        {
+          "area": "app",
+          "key": "core.home.waiting",
+          "locale": "en",
+          "text": "Waiting on me"
+        },
+        {
+          "area": "app",
+          "key": "core.inbox.title",
+          "locale": "en",
+          "text": "Inbox"
+        },
+        {
           "area": "setup",
           "key": "core.jobs.error",
           "locale": "en",
@@ -55644,6 +55837,12 @@
           "key": "core.wizard.fields",
           "locale": "en",
           "text": "Fields"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.inNewMenu",
+          "locale": "en",
+          "text": "Show in the New menu"
         },
         {
           "area": "setup",
@@ -68052,6 +68251,211 @@
           "description": "Manage the settings, config items, and records captured by snapshots.",
           "displayName": "Snapshot spec",
           "name": "core.snapshot-specs.edit",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.2.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.home.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.2.0",
+                "events": {},
+                "id": "waiting",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.home.waiting"
+                  }
+                },
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.13.0",
+                      "events": {},
+                      "id": "waiting-list",
+                      "kind": "component",
+                      "props": {
+                        "collection": "approval-assignments",
+                        "columns": [
+                          "collection",
+                          "step",
+                          "submittedBy",
+                          "createdAt"
+                        ],
+                        "defaultSort": "createdAt",
+                        "fixedFilters": [
+                          {
+                            "field": "approver",
+                            "op": "eq",
+                            "value": {
+                              "$user": "id"
+                            }
+                          },
+                          {
+                            "field": "status",
+                            "op": "eq",
+                            "value": "PENDING"
+                          }
+                        ],
+                        "limit": 5,
+                        "routes": {
+                          "detail": "core.app.record",
+                          "list": "core.app.approvals"
+                        },
+                        "rowActions": [],
+                        "rowParams": {
+                          "collection": "collection",
+                          "id": "record"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ]
+                },
+                "type": "kn.section"
+              },
+              {
+                "componentVersion": "1.2.0",
+                "events": {},
+                "id": "notifications",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.home.notifications"
+                  }
+                },
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "inbox",
+                      "kind": "component",
+                      "props": {
+                        "limit": 5,
+                        "unreadOnly": true
+                      },
+                      "slots": {},
+                      "type": "kn.inbox"
+                    }
+                  ]
+                },
+                "type": "kn.section"
+              },
+              {
+                "componentVersion": "1.2.0",
+                "events": {},
+                "id": "recent",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.home.recent"
+                  }
+                },
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {},
+                      "id": "recent-items",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.recent-items"
+                    }
+                  ]
+                },
+                "type": "kn.section"
+              },
+              {
+                "componentVersion": "1.2.0",
+                "events": {},
+                "id": "favorites-section",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.home.favorites"
+                  }
+                },
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.1.0",
+                      "events": {},
+                      "id": "favorites",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.favorites"
+                    }
+                  ]
+                },
+                "type": "kn.section"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The default home page: what waits on the caller, their notifications, recently opened records and favorites (kn-dev spec p8/27 R2).",
+          "displayName": "Home",
+          "name": "core.home",
+          "published": true,
+          "systemView": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.2.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.inbox.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "inbox",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.inbox"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The signed-in user's notifications (kn-dev spec p8/27 R16).",
+          "displayName": "Inbox",
+          "name": "core.inbox",
           "published": true,
           "systemView": true
         }
@@ -84712,6 +85116,7 @@
         "scope": "ALL"
       },
       "personalField": "recipient",
+      "personalRead": "self",
       "table": "notification",
       "treeScope": "root-write"
     },
@@ -87485,6 +87890,125 @@
             "type": "object"
           },
           "userEditable": true
+        },
+        {
+          "allowedScopes": [
+            "user"
+          ],
+          "category": "ui",
+          "default": [],
+          "description": "The records a user opened last (kn-dev spec p8/27 R6), newest first, no duplicates: {collection, id}. The record pages write it when they read their route's record; the Home block reads it. No titles are stored. It follows the user to every device.",
+          "exposure": "client",
+          "key": "ui.recent",
+          "label": "Recently opened records",
+          "schema": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "collection": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "collection",
+                "id"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "userEditable": true
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 10,
+          "description": "How many recently opened records a user's list keeps (kn-dev spec p8/27 R6); the writer cuts the list to it.",
+          "exposure": "client",
+          "key": "ui.recent.max",
+          "label": "Recent records kept",
+          "schema": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": [
+            "en_US",
+            "en_GB",
+            "es_ES",
+            "fr_FR",
+            "de_DE",
+            "it_IT",
+            "pt_BR",
+            "nl_NL",
+            "ja_JP",
+            "zh_CN"
+          ],
+          "description": "The locales the profile dialog offers and PATCH /api/me accepts (kn-dev spec p8/27 R23), as the locale grammar; a value a user already has stays valid.",
+          "exposure": "client",
+          "key": "ui.locales",
+          "label": "Locales a member may choose",
+          "schema": {
+            "items": {
+              "maxLength": 35,
+              "pattern": "^[a-z]{2,3}(_[A-Z]{2})?$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "users",
+          "default": [
+            "firstName",
+            "lastName",
+            "locale",
+            "timezone"
+          ],
+          "description": "Which of their own firstName, lastName, locale and timezone a signed-in member may change with PATCH /api/me (kn-dev spec p8/27 R22). A tenant whose identity provider owns names turns them off; an empty list turns editing off.",
+          "exposure": "client",
+          "key": "users.self-edit.fields",
+          "label": "Profile fields a member may edit",
+          "schema": {
+            "items": {
+              "enum": [
+                "firstName",
+                "lastName",
+                "locale",
+                "timezone"
+              ]
+            },
+            "maxItems": 4,
+            "type": "array",
+            "uniqueItems": true
+          }
         },
         {
           "allowedScopes": [

@@ -293,6 +293,8 @@ fn bind_authorization(
     let builder = core_metadata::rollups::bind(builder, crate::settings::ddl_lock_timeout(settings));
     let builder = core_metadata::auto_number::bind(builder);
     let builder = core_metadata::menus::Rules::bind(builder, settings);
+    // Kn-dev spec p8/27 R28: the inbox takes no create and changes only readAt and archivedAt.
+    let builder = core_metadata::inbox::Rules::bind(builder);
     // Kn-dev spec p3/12 C10: a count's collection and fields under the author's read scope.
     let builder = match authorization {
         Some(authorization) => core_authz::menu_counts::MenuCounts::bind(builder, authorization),

@@ -193,5 +193,38 @@ import Testing
         #expect(snapshot.find("composer-attach")?.label == "Attach a file")
         #expect(snapshot.find("composer-submit") == nil)
     }
+    // Kn-dev spec p8/27: Home's sections.
+    @Test func theInboxDrawsUnreadRowsAndNothingWhenHidden() throws {
+        let model = #"""
+        {"status":"ready","title":"Notifications","items":[
+          {"key":"n1","title":"Task assigned","body":null,"unread":true,"unreadLabel":"Unread",
+           "createdAt":"2027-01-15T08:00:00Z","createdText":"2 min ago","opens":true}],
+         "viewAll":{"label":"View all","link":{"route":"core.app.records","params":{"collection":"notifications"}}},
+         "more":null,"markAll":{"label":"Mark all read","busy":false,"failed":false}}
+        """#
+        let store = try Self.store([Self.node("inbox", "kn.inbox", model: try Self.json(model))])
+        let snapshot = AccessibilitySnapshot.of(RootContent(session: RenderSession(store: store) { _, _, _ in }))
+        #expect(snapshot.find("inbox-open")?.label?.hasPrefix("Unread") == true, "\(snapshot)")
+        #expect(snapshot.find("inbox-mark-all")?.label == "Mark all read")
+        #expect(snapshot.find("inbox-view-all")?.label == "View all")
+
+        let hidden = try Self.store([Self.node("inbox", "kn.inbox", model: try Self.json(#"{"status":"hidden","title":"Notifications"}"#))])
+        let quiet = AccessibilitySnapshot.of(RootContent(session: RenderSession(store: hidden) { _, _, _ in }))
+        #expect(quiet.find("inbox-block") == nil, "\(quiet)")
+    }
+
+    @Test func recentItemsDrawOneLinkPerItemAndHideOnAForbiddenRead() throws {
+        let model = #"""
+        {"status":"ready","title":"Recently opened","items":[
+          {"key":"a","label":"Order 1001","icon":"file","link":{"route":"core.app.record","params":{"id":"1"}}}]}
+        """#
+        let store = try Self.store([Self.node("recent", "kn.recent-items", model: try Self.json(model))])
+        let snapshot = AccessibilitySnapshot.of(RootContent(session: RenderSession(store: store) { _, _, _ in }))
+        #expect(snapshot.find("recent-items-block-link")?.label == "Order 1001", "\(snapshot)")
+
+        let hidden = try Self.store([Self.node("favorites", "kn.favorites", model: try Self.json(#"{"status":"hidden","title":"Favorites"}"#))])
+        let quiet = AccessibilitySnapshot.of(RootContent(session: RenderSession(store: hidden) { _, _, _ in }))
+        #expect(quiet.find("favorites-block") == nil, "\(quiet)")
+    }
     #endif
 }

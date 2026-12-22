@@ -18,7 +18,7 @@ import {
   renderWithShell,
   USER_ID,
 } from '../testing/shell.tsx';
-import { countTotal, MenuCount, MenuCountSlots } from './MenuCount.tsx';
+import { countQuery, countTotal, MenuCount, MenuCountSlots, menuCountOf } from './MenuCount.tsx';
 
 const INTERVAL = 5000;
 
@@ -350,5 +350,29 @@ describe('menu counts (kn-dev spec p3/12 C10)', () => {
     await openMenu([counted('a', 'tasks')], { 'GET /api/tasks/_aggregate': aggregate(0) }, {}, false);
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.queryByTestId('nav-views-count')).not.toBeInTheDocument();
+  });
+});
+
+describe('menu count isnull filters (kn-dev spec p8/27 R14)', () => {
+  const link = {
+    key: 'bell',
+    route: 'core.app.home',
+    count: { collection: 'notifications', filters: [{ field: 'readAt', op: 'isnull', value: true }] },
+  } as unknown as UiMenuItems[number];
+
+  it('isnull', () => {
+    const count = menuCountOf(link);
+    expect(count?.filters[0]).toEqual({ field: 'readAt', op: 'isnull', value: true });
+    expect(count === null ? null : countQuery(count, USER_ID)).toEqual([['filter[readAt][isnull]', 'true']]);
+  });
+
+  it('refuses a non-boolean isnull value and an unknown op', () => {
+    const bad = (op: string, value: unknown) =>
+      menuCountOf({
+        ...link,
+        count: { collection: 'n', filters: [{ field: 'f', op, value }] },
+      } as unknown as UiMenuItems[number]);
+    expect(bad('isnull', 'true')).toBeNull();
+    expect(bad('gt', 1)).toBeNull();
   });
 });

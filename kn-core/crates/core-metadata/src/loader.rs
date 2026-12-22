@@ -301,6 +301,8 @@ fn collection_row(collection: &Collection) -> Record {
     row.insert("idPrefix".into(), json!(spec.id_prefix));
     // Kn-dev spec p10/15 R28.
     row.insert("deprecated".into(), json!(spec.deprecated));
+    // Kn-dev spec p8/27 R10: a system collection is never in the New menu.
+    row.insert("inNewMenu".into(), json!(false));
     row
 }
 

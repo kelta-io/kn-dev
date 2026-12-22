@@ -49,6 +49,9 @@
         },
         "collapseKey": {
           "$ref": "notification.v1.schema.json#/$defs/input/properties/collapseKey"
+        },
+        "params": {
+          "$ref": "notification.v1.schema.json#/$defs/input/properties/params"
         }
       }
     },

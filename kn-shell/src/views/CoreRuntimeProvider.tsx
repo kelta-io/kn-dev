@@ -412,6 +412,41 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       } as never);
   }, [runtime, manifest, clientSettings, permissions, userId, orgNode]);
 
+  // The caller's own zone and locale (spec p8/27 R25): a saved profile reaches the open core as a
+  // new host context, so dates and numbers follow without a reload.
+  const zone = shell.principal.timeZone;
+  const ownLocale = shell.principal.locale;
+  const sentContext = useRef<string | null>(null);
+  useEffect(() => {
+    if (runtime === null) return;
+    const key = `${zone ?? ''}|${ownLocale ?? ''}`;
+    if (sentContext.current === null) {
+      sentContext.current = key;
+      return;
+    }
+    if (sentContext.current === key) return;
+    sentContext.current = key;
+    const { settings, workspace, safeMode } = latest.current.shell;
+    const geolocation = geolocationOffered() ? navigator.geolocation : undefined;
+    runtime.send({
+      kind: 'context',
+      context: {
+        now: new Date().toISOString(),
+        timeZone: zone ?? deviceZone(),
+        locale: runtimeLocale({ locale: ownLocale }),
+        weekStart: weekStart(settings['calendar.week-start']),
+        renderer: 'web',
+        capabilities: [
+          'ink',
+          ...(scannerAvailable() ? ['scanner'] : []),
+          ...(geolocation === undefined ? [] : ['location']),
+        ],
+        slug: workspace.slug,
+        safeMode,
+      },
+    } as never);
+  }, [runtime, zone, ownLocale]);
+
   // To the route's `RouteError`, after every hook of this render.
   if (failed !== null) throw failed;
   const copy = (key: string): string => shell.messageText(key, {}) ?? key;

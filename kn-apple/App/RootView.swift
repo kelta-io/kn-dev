@@ -329,6 +329,7 @@ struct SignedInScreen: View {
                     Button("shell.menu.apiTokens") { openURL(url) }.accessibilityIdentifier("user-menu-\(key)")
                 }
             case "shell.impersonate": EmptyView() // web shell only (spec p10/14 R39)
+            case "shell.profile": EmptyView() // web shell only (kn-dev spec p8/27 R20)
             default: EmptyView()
             }
         case .group:

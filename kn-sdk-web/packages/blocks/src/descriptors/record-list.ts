@@ -9,7 +9,7 @@ export const recordListDescriptor: ComponentDescriptor = {
     "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
   category: 'data',
   icon: 'table',
-  version: '1.12.0',
+  version: '1.13.0',
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
@@ -256,6 +256,15 @@ export const recordListDescriptor: ComponentDescriptor = {
         maxLength: 64,
         'x-kn-state': 'string',
         'x-kn-order': 13,
+      },
+      limit: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 20,
+        title: 'Row limit',
+        description:
+          'Since 1.13.0 (kn-dev spec p8/27 R3): the first rows only, with no toolbar, filters, pager or favorite toggle, and a "View all" link to the list route. A 403 or 404 on its definition or rows draws nothing and shows no error, so a home section hides what the caller cannot read.',
+        'x-kn-order': 15,
       },
       selectable: {
         type: 'boolean',

@@ -6884,7 +6884,10 @@
         "pattern": "list"
       },
       "category": "data",
-      "codeExport": null,
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Favorites"
+      },
       "description": "The caller's favorite pages and records, in the order they were added, each a link. A record the caller can no longer read is hidden.",
       "displayName": "Favorites",
       "events": [],
@@ -6899,12 +6902,17 @@
         "type": "object"
       },
       "renderers": [
-        "web"
+        "web",
+        "apple"
       ],
       "slots": [],
       "surface": "runtime",
       "testIds": {
         "parts": [
+          {
+            "description": "A favorite's link.",
+            "id": "favorites-block-link"
+          },
           {
             "description": "The caller has no favorite yet.",
             "id": "favorites-empty"
@@ -9092,6 +9100,88 @@
           }
         ],
         "root": "kn-image"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves between the rows and the buttons; Enter opens a row.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled section with an h2 heading; each row is a button. An unread row also reads \"Unread\" before its title, so it is never marked by colour alone.",
+        "pattern": "list"
+      },
+      "category": "data",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "Inbox"
+      },
+      "description": "The caller's in-app notifications, newest first, unread shown distinctly. A row opens its page and is marked read; Mark all read clears the unread ones shown. Draws nothing where the caller cannot read the inbox.",
+      "displayName": "Inbox",
+      "events": [],
+      "icon": "bell",
+      "key": "kn.inbox",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "Show only the first rows, with a \"View all\" link to the inbox page. Without it the list pages.",
+            "maximum": 20,
+            "minimum": 1,
+            "title": "Row limit",
+            "type": "integer",
+            "x-kn-order": 0
+          },
+          "unreadOnly": {
+            "default": false,
+            "description": "Show only the notifications not yet read.",
+            "title": "Unread only",
+            "type": "boolean",
+            "x-kn-order": 1
+          }
+        },
+        "type": "object"
+      },
+      "renderers": [
+        "web",
+        "apple"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "testIds": {
+        "parts": [
+          {
+            "description": "No notification to show.",
+            "id": "inbox-empty"
+          },
+          {
+            "description": "Marks every notification shown as read.",
+            "id": "inbox-mark-all"
+          },
+          {
+            "description": "Shows the next notifications (without `limit`).",
+            "id": "inbox-more"
+          },
+          {
+            "description": "A row's button: opens its page and marks it read.",
+            "id": "inbox-open"
+          },
+          {
+            "description": "A notification: data-key its id, data-unread.",
+            "id": "inbox-row"
+          },
+          {
+            "description": "With `limit`: the link to the inbox page.",
+            "id": "inbox-view-all"
+          }
+        ],
+        "root": "inbox-block"
       },
       "version": "1.0.0"
     },
@@ -12302,8 +12392,11 @@
         "pattern": "list"
       },
       "category": "data",
-      "codeExport": null,
-      "description": "The last records the caller opened in this browser, newest first, each a link. A record that is gone or no longer readable is dropped.",
+      "codeExport": {
+        "module": "@kn/blocks",
+        "name": "RecentItems"
+      },
+      "description": "The records the caller opened last, newest first, each a link: the caller's own `ui.recent` setting, so they follow the caller to every device. A record that is gone or no longer readable is hidden and stays stored.",
       "displayName": "Recent items",
       "events": [],
       "icon": "clock",
@@ -12317,7 +12410,8 @@
         "type": "object"
       },
       "renderers": [
-        "web"
+        "web",
+        "apple"
       ],
       "slots": [],
       "surface": "runtime",
@@ -12326,6 +12420,10 @@
           {
             "description": "No record was opened yet.",
             "id": "recent-empty"
+          },
+          {
+            "description": "A record's link.",
+            "id": "recent-items-block-link"
           }
         ],
         "root": "recent-items-block"
@@ -13774,6 +13872,14 @@
             "type": "string",
             "x-kn-order": 11
           },
+          "limit": {
+            "description": "Since 1.13.0 (kn-dev spec p8/27 R3): the first rows only, with no toolbar, filters, pager or favorite toggle, and a \"View all\" link to the list route. A 403 or 404 on its definition or rows draws nothing and shows no error, so a home section hides what the caller cannot read.",
+            "maximum": 20,
+            "minimum": 1,
+            "title": "Row limit",
+            "type": "integer",
+            "x-kn-order": 15
+          },
           "routes": {
             "additionalProperties": false,
             "description": "The names of the sibling list, detail, new and edit routes; the shell fills their `collection` and `id` parameters.",
@@ -14229,7 +14335,7 @@
         ],
         "root": "record-list"
       },
-      "version": "1.12.0"
+      "version": "1.13.0"
     },
     {
       "a11y": {
@@ -20256,7 +20362,7 @@
       },
       "category": "pages",
       "codeExport": null,
-      "description": "The default start page: nothing below the chrome. A tenant defines its home by retargeting the home route to a view.",
+      "description": "A start page with nothing below the chrome, for a route a tenant points at it. The default home is the seeded view `core.home`; a tenant defines its own by retargeting the home route.",
       "displayName": "App home",
       "events": [],
       "icon": "home",

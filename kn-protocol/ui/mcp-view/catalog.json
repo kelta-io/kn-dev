@@ -1356,6 +1356,25 @@
   },
   {
     "events": [],
+    "key": "kn.favorites",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.grid",
     "placements": [
       "view"
@@ -1974,6 +1993,25 @@
   },
   {
     "events": [],
+    "key": "kn.recent-items",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.record-control",
     "placements": [
       "view"
@@ -2566,6 +2604,11 @@
           ],
           "type": "string"
         },
+        "limit": {
+          "maximum": 20,
+          "minimum": 1,
+          "type": "integer"
+        },
         "routes": {
           "additionalProperties": false,
           "properties": {
@@ -2646,7 +2689,7 @@
     ],
     "slots": [],
     "surface": "runtime",
-    "version": "1.12.0"
+    "version": "1.13.0"
   },
   {
     "events": [],

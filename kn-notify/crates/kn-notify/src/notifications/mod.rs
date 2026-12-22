@@ -17,6 +17,7 @@
 
 pub mod api;
 pub mod deliveries;
+pub mod events;
 pub mod ops;
 pub mod plan;
 pub mod receipts;
@@ -70,6 +71,9 @@ pub struct Input {
     pub target: Option<String>,
     /// R36's collapse key.
     pub collapse_key: Option<String>,
+    /// Route parameters the sender names (kn-dev spec p8/27 R29): at most 20 string members,
+    /// checked by `api::input_from`. They add to the record page's `{collection, id}`.
+    pub params: std::collections::BTreeMap<String, String>,
     /// The number a destination verification's code goes to (R16): set only by kn-notify's own
     /// verification route, never parsed from a request (R54).
     pub to: Option<String>,
@@ -299,13 +303,21 @@ const RECORD_ROUTE: &str = "core.app.record";
 
 /// The route parameters of an inbox row or a push: the record page's `{collection, id}` when the
 /// template routes there and the notification is about a record (kn-dev spec p8/25 R19).
-fn route_params(route: &str, record: Option<(&str, Uuid)>) -> Value {
-    match record {
-        Some((collection, id)) if route == RECORD_ROUTE => {
-            json!({"collection": collection, "id": id})
-        }
-        _ => json!({}),
+/// The sender's `params` (kn-dev spec p8/27 R29) are added first; the record's own parameters
+/// win on a clash.
+fn route_params(
+    route: &str,
+    record: Option<(&str, Uuid)>,
+    sent: &std::collections::BTreeMap<String, String>,
+) -> Value {
+    let mut params: Map<String, Value> = sent.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+    if let Some((collection, id)) = record
+        && route == RECORD_ROUTE
+    {
+        params.insert("collection".into(), json!(collection));
+        params.insert("id".into(), json!(id));
     }
+    Value::Object(params)
 }
 
 fn entry(channel: &str, status: Status, skip: Option<Skip>, provider: Option<&str>) -> Delivery {
@@ -786,17 +798,18 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                 }
             }
             channels::IN_APP => {
+                let new_row = Uuid::now_v7();
                 let row_id = store::inbox_write(
                     &mut tx,
                     &store::Inbox {
-                        id: Uuid::now_v7(),
+                        id: new_row,
                         recipient: user_id.ok_or(Failure::Unavailable)?,
                         title: &part("title"),
                         body: &part("body"),
                         route: Some(part("route"))
                             .filter(|route| !route.is_empty())
                             .as_deref(),
-                        params: &route_params(&part("route"), record),
+                        params: &route_params(&part("route"), record, &input.params),
                         category: &category_key,
                         template_key: &input.template_key,
                         collapse_key: input.collapse_key.as_deref(),
@@ -806,6 +819,13 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                 )
                 .await?;
                 inbox_id = Some(row_id);
+                // Kn-dev spec p8/27 R13: the row's record event, in this transaction.
+                let change = if row_id == new_row {
+                    events::Change::Created
+                } else {
+                    events::Change::Collapsed
+                };
+                receipts.push(events::emit(&mut tx, &api.outbox, &context, row_id, change).await?);
                 store::insert(
                     &mut tx,
                     &store::Row {
@@ -838,7 +858,7 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                         title: &title,
                         body: &body,
                         route: &route,
-                        params: &route_params(&route, record),
+                        params: &route_params(&route, record, &input.params),
                     },
                     &context,
                 )

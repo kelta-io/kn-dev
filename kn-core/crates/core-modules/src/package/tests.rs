@@ -476,10 +476,7 @@ fn a_distribution_package_seeds_its_setup_view() {
         "{kinds:?}"
     );
     assert_eq!(
-        kinds
-            .iter()
-            .filter(|(kind, key)| kind == "ui-messages" && !key.starts_with("module.kn-notify.inbox."))
-            .count(),
+        kinds.iter().filter(|(kind, _)| kind == "ui-messages").count(),
         3,
         "{kinds:?}"
     );

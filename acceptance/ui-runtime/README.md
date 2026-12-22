@@ -165,4 +165,8 @@ local run used its own (spec §9).
 | `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input` | @p2-43 |
 | `tests/metric-source.spec.ts` | `core.query.metrics`, `shell.stat` | @p8-09 |
 | `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress` | @p2-44 |
+| `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27 |
+| `tests/new-menu.spec.ts` | `shell.end-user-shell` | @p8-27 |
+| `tests/notification-bell.spec.ts` | `notify.in-app-notifications` | @p8-27 |
+| `tests/profile.spec.ts` | `core.identity-data.self-profile` | @p8-27 |
 | `tests/controls-input.spec.ts` | `shell.toggle-input`, `shell.slider-input`, `shell.tag-input`, `shell.signature-input`, `shell.image`, `shell.map`, `shell.scan-input`, `shell.wizard`, `shell.split-view`, `shell.dashboard` | @p2-45 |

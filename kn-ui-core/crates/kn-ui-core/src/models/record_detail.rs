@@ -362,6 +362,10 @@ pub(crate) fn answered(
     if record_page::related_answered(controller, io, env, node, step, reply) {
         return;
     }
+    if crate::models::record_links::owns_write(step) {
+        crate::models::record_links::write_answered(controller, io, env, node, step, reply);
+        return;
+    }
     match step {
         RECORD_STEP => {
             if record_write::include_refused(reply)
@@ -386,8 +390,9 @@ pub(crate) fn answered(
                 "etag",
                 record_write::etag_of(reply).map_or(Value::Null, Value::from),
             );
-            controller.set_local(io, node, "record", document);
+            controller.set_local(io, node, "record", document.clone());
             controller.set_local(io, node, "recordStatus", Value::from("ready"));
+            crate::models::record_links::visited(controller, io, env, node, &props, &document);
             crate::models::activity::record_read(controller, io, node);
             crate::models::signature::context_ready(controller, io, env, node);
             let Some(schema) = collection_of(&props)

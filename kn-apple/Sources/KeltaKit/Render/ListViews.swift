@@ -24,6 +24,9 @@ struct RecordListNode: View {
                 ModelErrorNotice(error: model["error"], session: session) { send("$retry") }
             case "misconfigured":
                 ErrorNotice(testId: "list-misconfigured", title: model["errorText"]?.string ?? "", copy: session.copy)
+            case "hidden":
+                // A list with `limit` the caller cannot read draws nothing (kn-dev spec p8/27 R3).
+                EmptyView()
             case "ready":
                 ListHeader(model: model, session: session, node: node.id)
                 ListBulk(model: model, session: session, node: node.id)
@@ -31,6 +34,10 @@ struct RecordListNode: View {
                     PlainList(model: model, session: session, node: node.id)
                 } else {
                     ViewsList(model: model, session: session, node: node.id)
+                }
+                if let viewAll = model["viewAll"], let link = viewAll["link"], link.object != nil {
+                    Button(viewAll["label"]?.string ?? "") { session.follow(link) }
+                        .accessibilityIdentifier("list-view-all")
                 }
             default:
                 ModelLoading(text: model["loadingText"]?.string, session: session)

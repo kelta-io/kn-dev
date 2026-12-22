@@ -578,5 +578,11 @@ the deliveries API, receipts, retention, the FCM client.
   (`notifications/retention.rs`), dry-run until armed.
 - **FCM** (`push/fcm.rs`): service-account JWT grant, in-memory token cache, HTTP v1 send; the credential test is
   `POST /modules/kn-notify/credential-tests/fcm-service-account` (`credential_test::fcm`).
+- **The inbox page and record events** (kn-dev spec p8/27 R13, R16, R29): the inbox page and route are core's
+  (`core.inbox`, `core.app.inbox`; `INBOX_ROUTE` in `channels.rs`), the module package has none (module 3.2.0). Each
+  inbox write (`inbox_write`, a collapse, `inbox-reads`) calls `notifications/events.rs` `emit`, which enqueues the
+  `notifications` record event through core's `Emitter` in the writing `TenantTx`; the row is read back as core serves
+  it. The send input takes `params` (string map, `api::params_from`), merged with the record's `{collection, id}` by
+  `route_params`, stored on the row and carried in the push payload. `inbox-reads` answers `201`.
 - **Tests**: `notifications::{tests, plan::tests, deliveries::tests, api::tests, receipts::tests}`,
   `channels::worker::tests`, `push::fcm::tests`, `credential_test::fcm::tests` (DB ones need `scripts/test-db.sh up`).

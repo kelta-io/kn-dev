@@ -43,6 +43,10 @@
       "enabled": true,
       "items": [
         {
+          "key": "profile",
+          "action": "shell.profile"
+        },
+        {
           "key": "switch",
           "action": "shell.switch-workspace"
         },
@@ -88,6 +92,30 @@
         {
           "key": "sign-out",
           "action": "shell.sign-out"
+        }
+      ]
+    },
+    {
+      "name": "bar",
+      "displayName": "Bar",
+      "region": "bar",
+      "sortOrder": 0,
+      "enabled": true,
+      "items": [
+        {
+          "key": "bell",
+          "route": "core.app.inbox",
+          "icon": "bell",
+          "count": {
+            "collection": "notifications",
+            "filters": [
+              {
+                "field": "readAt",
+                "op": "isnull",
+                "value": true
+              }
+            ]
+          }
         }
       ]
     }

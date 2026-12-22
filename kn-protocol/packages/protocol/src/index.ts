@@ -1277,6 +1277,14 @@ export type Principal = {
   timeZone?: string | null;
   /** (kn-dev spec p8/14 R29) The BCP 47 locale views format in (`en-US`): the user's own `locale`, else the tenant's `users.locale.default`, with `_` turned into `-`; null when neither is set, and the client uses the device's locale. Core always sends it; optional for readers of earlier answers. */
   locale?: string | null;
+  /** (kn-dev spec p8/27 R20) The user's own first name; null when unset. `PATCH /api/me` changes it. */
+  firstName?: string | null;
+  /** (kn-dev spec p8/27 R20) The user's own last name; null when unset. `PATCH /api/me` changes it. */
+  lastName?: string | null;
+  /** (kn-dev spec p8/27 R20) The user's own IANA time zone, null while the tenant's default applies (`timeZone` is the one in force). `PATCH /api/me` changes it. */
+  timezone?: string | null;
+  /** (kn-dev spec p8/27 R20) The user's own locale code as stored (`en_US`), null while the tenant's default applies (`locale` is the BCP 47 one in force). `PATCH /api/me` changes it. */
+  ownLocale?: string | null;
 };
 
 /**
@@ -2095,6 +2103,24 @@ export type RenderModelFavoriteToggle = {
 };
 
 /**
+ * kn.favorites render model v1
+ *
+ * The `model` of a `kn.favorites` node (kn-dev spec p8/27 R5, p2/22, core since 1.1.0): the links of the caller's personal `ui-menus` row in stored order whose route the manifest lists; a record favorite is titled by one read per collection and hidden (but kept) when the read does not return it. `status` as `kn.recent-items`. The renderer sends `open {key}`.
+ *
+ * Source: `schemas/ui/render-models/kn.favorites.v1.schema.json`.
+ */
+export type RenderModelFavorites = {
+  /** `hidden`: the source answered `403` or `404`; draw nothing (a `kn.section` of only hidden blocks is not drawn). */
+  status: "loading" | "ready" | "hidden" | "error";
+  title: string;
+  items?: RenderModelFavoritesItem[];
+  /** The one line of empty-state copy; present when `ready` with no item. */
+  emptyText?: string;
+  errorText?: string;
+  retryLabel?: string;
+};
+
+/**
  * kn.html-document render model v1
  *
  * The `model` of a `kn.html-document` node (kn-dev spec p4/16 G8, p2/46 R25, R44): `document` is the whole frame document the core built (its CSP, no referrer, the fixed style, the server's sanitized HTML), shown as given in a frame that can do nothing (the web's `sandbox=""`; a native content-only web view, scripts and network off). `blockedImages` counts the parked remote images; the renderer offers Load images (`blocks.htmlDocument.*`) while `imagesLoaded` is false and sends `loadImages`.
@@ -2125,6 +2151,28 @@ export type RenderModelImage = {
   expired: boolean;
   /** The alt text; empty when `decorative`. */
   alt: string;
+};
+
+/**
+ * kn.inbox render model v1
+ *
+ * The `model` of a `kn.inbox` node (kn-dev spec p8/27 R30): the caller's in-app inbox (`/api/notifications`, newest first, archived rows left out). `status`: `loading`; `ready`; `hidden` (the read answered `403` or `404`: draw nothing); `error` (`$retry` reads again). Props `limit` (1–20: `viewAll` is set, no `more`) and `unreadOnly`. A row's `unread` draws it distinctly (never by colour alone: `unreadLabel` is its text for assistive technology). Events: `open {key}` (the core marks the row read when it is unread, then navigates to its route with its params when the manifest lists that route; a row with `opens` false only marks), `more {}` (the next page by `links.next`), `markAll {}` (one `POST /api/notify/inbox-reads` with `before` the newest `createdAt` shown; `markAll` is null with nothing unread or after a `404`). Opening the page marks nothing read. A frame of `notifications` reads the first page again.
+ *
+ * Source: `schemas/ui/render-models/kn.inbox.v1.schema.json`.
+ */
+export type RenderModelInbox = {
+  status: "loading" | "ready" | "hidden" | "error";
+  title: string;
+  items?: RenderModelInboxItem[];
+  emptyText?: string;
+  errorText?: string;
+  retryLabel?: string;
+  viewAll?: (null | {
+    label: string;
+    link: (RenderModelInboxLink | null);
+  });
+  more?: (null | RenderModelInboxAction);
+  markAll?: (null | RenderModelInboxAction);
 };
 
 /**
@@ -2367,6 +2415,24 @@ export type RenderModelPropertyList = {
     name: string;
     value: string;
   }[];
+};
+
+/**
+ * kn.recent-items render model v1
+ *
+ * The `model` of a `kn.recent-items` node (kn-dev spec p8/27 R5–R9, core since 1.1.0): the caller's `ui.recent` entries, newest first, each titled by one read per collection (`filter[id][in]`); an entry the read does not return is hidden and stays stored. `status`: `loading` until the setting and the titles are read; `ready`; `hidden` (the setting read answered `403` or `404`); `error` (any other failure; `$retry` reads again). The renderer sends `open {key}` (an item's click: the core navigates to its `link`). The page's own record writes the setting (R7): the model never does.
+ *
+ * Source: `schemas/ui/render-models/kn.recent-items.v1.schema.json`.
+ */
+export type RenderModelRecentItems = {
+  /** `hidden`: the source answered `403` or `404`; draw nothing (a `kn.section` of only hidden blocks is not drawn). */
+  status: "loading" | "ready" | "hidden" | "error";
+  title: string;
+  items?: RenderModelRecentItemsItem[];
+  /** The one line of empty-state copy; present when `ready` with no item. */
+  emptyText?: string;
+  errorText?: string;
+  retryLabel?: string;
 };
 
 /**
@@ -2687,7 +2753,15 @@ export type RenderModelRecordInput = {
  * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json`.
  */
 export type RenderModelRecordList = {
-  status: "loading" | "error" | "misconfigured" | "noUser" | "ready";
+  /** `hidden` (kn-dev spec p8/27 R3): a list with `limit` whose definition or rows answered `403` or `404`: draw nothing, no error. */
+  status: "loading" | "error" | "misconfigured" | "noUser" | "ready" | "hidden";
+  /** Kn-dev spec p8/27 R3: present when the `limit` prop is set. The model then has no `create`, `search` (null), `filters` (empty), `favorite`, `pagination`, `selection` or row actions, and `viewAll`. */
+  limit?: number;
+  /** Kn-dev spec p8/27 R3: with `limit`, the "View all" link to `routes.list` with the `collection` (null when the manifest does not list it: draw no link). */
+  viewAll?: {
+    label: string;
+    link: (RenderModelRecordListLink | null);
+  };
   title: string;
   loadingText?: string;
   emptyText?: string;
@@ -4349,7 +4423,8 @@ export type UiMenuItemsCount = {
   collection: string;
   filters: ({
     field: string;
-    op: "eq";
+    /** `isnull` (kn-dev spec p8/27 R14) takes a boolean value: `true` matches null. */
+    op: "eq" | "isnull";
     /** A string, number or boolean, or the closed token `{"$user": "id"}`: the signed-in user's id. */
     value: (string | number | boolean | {
       $user: "id";
@@ -4379,7 +4454,7 @@ export type UiMenuItemsItem = {
   /** Expanded per caller in the manifest. setup-categories is top level only. */
   source?: "collections" | "setup-categories";
   /** Shell mechanism with a stable name. The catalog is closed: a new action is a schema change. */
-  action?: "shell.switch-workspace" | "shell.switch-assignment" | "shell.api-tokens" | "shell.impersonate" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
+  action?: "shell.profile" | "shell.switch-workspace" | "shell.switch-assignment" | "shell.api-tokens" | "shell.impersonate" | "shell.theme-mode" | "shell.density" | "shell.sign-out";
 } & (unknown | unknown | unknown | unknown);
 
 /**
@@ -8259,6 +8334,27 @@ export type PrincipalResource = {
 };
 
 /**
+ * (kn-dev spec p8/27 R20) The body of `PATCH /api/me`: a `principals` resource with the members to change and no relationship. A member the caller may not change here answers `403`, an unknown one `400`.
+ *
+ * Source: `schemas/core/principal.v1.schema.json#/$defs/update`.
+ */
+export type PrincipalUpdate = {
+  data: {
+    type: "principals";
+    /** The caller's own id as `GET /api/me` serves it; another answers `409`. */
+    id: string;
+    attributes: {
+      firstName?: string | null;
+      lastName?: string | null;
+      /** One of `ui.locales`, or the value the user already has. */
+      locale?: string | null;
+      /** An IANA time zone name. */
+      timezone?: string | null;
+    };
+  };
+};
+
+/**
  * The answer. With `include=permissions`, `included` holds the one `principal-permissions` resource; without it, no `included`.
  *
  * Source: `schemas/core/principal.v1.schema.json#/$defs/document`.
@@ -8267,6 +8363,8 @@ export type PrincipalDocument = JsonApiDocumentResourceDocument & ({
   data?: PrincipalResource;
   included?: PrincipalPermissionsResource[];
   meta?: {
+    /** (kn-dev spec p8/27 R20, R22) The profile fields this credential may change with `PATCH /api/me`: the four, narrowed by the tenant's `users.self-edit.fields`; empty for a token or an impersonation (R24). Core always sends it. */
+    editable?: ("firstName" | "lastName" | "locale" | "timezone")[];
     /** (kn-dev spec p10/14 R50) Present only on a request with an impersonation token: who acts as the caller and in which mode. Absent otherwise. `expiresAt` is not served: no assertion names it (deviation D1); the shell has it from the answer that opened the impersonation. */
     impersonation?: {
       by: {
@@ -8904,6 +9002,57 @@ export type RenderModelDashboardPlacement = {
   rows: number;
 };
 
+/**
+ * A destination as `{route, params}` (R44): a route the manifest lists.
+ *
+ * Source: `schemas/ui/render-models/kn.favorites.v1.schema.json#/$defs/link`.
+ */
+export type RenderModelFavoritesLink = {
+  route: string;
+  params: { [key: string]: string };
+};
+
+/** Source: `schemas/ui/render-models/kn.favorites.v1.schema.json#/$defs/item`. */
+export type RenderModelFavoritesItem = {
+  key: string;
+  /** The record's display value, or the favorite's label. */
+  label: string;
+  /** An icon name: the collection's, else the block's default. */
+  icon: string;
+  link: RenderModelFavoritesLink;
+};
+
+/**
+ * A destination as `{route, params}` (R44): a route the manifest lists.
+ *
+ * Source: `schemas/ui/render-models/kn.inbox.v1.schema.json#/$defs/link`.
+ */
+export type RenderModelInboxLink = {
+  route: string;
+  params: { [key: string]: string };
+};
+
+/** Source: `schemas/ui/render-models/kn.inbox.v1.schema.json#/$defs/item`. */
+export type RenderModelInboxItem = {
+  /** The notification's id. */
+  key: string;
+  title: string;
+  body?: string | null;
+  unread: boolean;
+  unreadLabel?: string | null;
+  createdAt: string;
+  createdText: string;
+  /** Whether the row has a route the manifest lists. */
+  opens: boolean;
+};
+
+/** Source: `schemas/ui/render-models/kn.inbox.v1.schema.json#/$defs/action`. */
+export type RenderModelInboxAction = {
+  label: string;
+  busy: boolean;
+  failed: boolean;
+};
+
 /** Source: `schemas/ui/render-models/kn.map.v1.schema.json#/$defs/position`. */
 export type RenderModelMapPosition = {
   left: number;
@@ -8985,6 +9134,26 @@ export type RenderModelOrgNodeUsageCell = {
 export type RenderModelOrgNodeUsageLink = {
   route: string;
   params: { [key: string]: string };
+};
+
+/**
+ * A destination as `{route, params}` (R44): a route the manifest lists.
+ *
+ * Source: `schemas/ui/render-models/kn.recent-items.v1.schema.json#/$defs/link`.
+ */
+export type RenderModelRecentItemsLink = {
+  route: string;
+  params: { [key: string]: string };
+};
+
+/** Source: `schemas/ui/render-models/kn.recent-items.v1.schema.json#/$defs/item`. */
+export type RenderModelRecentItemsItem = {
+  key: string;
+  /** The record's display value, or the favorite's label. */
+  label: string;
+  /** An icon name: the collection's, else the block's default. */
+  icon: string;
+  link: RenderModelRecentItemsLink;
 };
 
 /**

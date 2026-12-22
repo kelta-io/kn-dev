@@ -126,6 +126,7 @@ describe('wizard/steps', () => {
           displayName: 'Orders',
           active: true,
           composer: ['note', 'task'],
+          inNewMenu: true,
           displayField: 'title',
           fields: [
             { name: 'title', displayName: 'title', type: 'STRING', required: true },

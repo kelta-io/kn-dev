@@ -7,7 +7,7 @@
  * auth-methods: 0411aedd7dc93c7c34cb1b13c91c87ec640b9989b55706a2d72ddb5974576b26
  * calculation-kinds: 8043d8d4051492de14036635e9d24690ae1a8b5e5dd3556b961d3b118498b8ff
  * channel-providers: 111ba0d91eca0baf9a91eff04f383fd8bb2d996cbdd6a6e2319567348e39efc8
- * collections: 106f0c466db036334a84a234b19202d07a24bd3349b652de40bb7fa8a5f37d12
+ * collections: a875be4e4043feaff54c57c6fec30ce46c2d23724b53392484d50935a3f43f84
  * components: a183059e887d5134f7caca427ce6921ccca90ef4a435945ee93f0be12ace0b87
  * connected-apps: 90e343a686bc90768f30c64250c6acf75109383321b41713614b6ac98956767f
  * connectors: 2cc43550a691d39dcfd9703c5da058ba252f5f510265f5bd6e61c40ef507a70e
@@ -55,7 +55,7 @@
  * snapshot-specs: 1c7b242d4c158536d70fb9329f080e9f402cf5798ae04fdfadad5e32e859b4c2
  * trigger-types: 389373f7e8c5d469378c8b481b64a9661ad3162e01b8cd336f785b5b68dcee6c
  * ui-hierarchies: 213405785759a297a17f6424f1bda76698375ca2b2cf5fad5cce76c6ad52b9bf
- * ui-menus: 9a29b2b157efec5181e8a523a77ed201998bee16461e490a7e760bede482ad4a
+ * ui-menus: 95c0ddb5bff28c5acf573fa9a671e35ac7d34a3f0f5455deb3f88454508ab45a
  * ui-messages: 014215f84cfba00ec3d6d61a6b818ae7ff2b5348964b2d1b6b861a44d16185cd
  * ui-record-actions: d630f79b85ec68233956756b667a738a7a002bc083744fb29460b0f660da529e
  * ui-routes: 8a98d1f18a2921df08e6c09e4e534c1496a0cfe0ed13496d532c55964bdecfb1
@@ -1357,6 +1357,12 @@ export interface CollectionsAttributes {
    */
   readonly deprecated: boolean | null;
   /**
+   * inNewMenu
+   * Whether the collection is offered in the app's New menu: a button beside search that opens the create page. Off unless an admin turns it on; a system collection cannot be on.
+   * @default false
+   */
+  readonly inNewMenu: boolean | null;
+  /**
    * treeScope
    * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
    * @default "node"
@@ -1544,6 +1550,12 @@ export interface CollectionsCreate {
    */
     readonly deprecated?: boolean | null;
   /**
+   * inNewMenu
+   * Whether the collection is offered in the app's New menu: a button beside search that opens the create page. Off unless an admin turns it on; a system collection cannot be on.
+   * @default false
+   */
+    readonly inNewMenu?: boolean | null;
+  /**
    * treeScope
    * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
    * @default "node"
@@ -1694,6 +1706,12 @@ export interface CollectionsUpdate {
    * @default false
    */
     readonly deprecated?: boolean | null;
+  /**
+   * inNewMenu
+   * Whether the collection is offered in the app's New menu: a button beside search that opens the create page. Off unless an admin turns it on; a system collection cannot be on.
+   * @default false
+   */
+    readonly inNewMenu?: boolean | null;
   /**
    * treeScope
    * Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them).
@@ -10195,7 +10213,7 @@ export interface UiMenusAttributes {
    * The chrome region a shared row drives; null on a personal row.
    * @default "app"
    */
-  readonly region: "app" | "setup" | "user" | null;
+  readonly region: "app" | "setup" | "user" | "bar" | null;
   /**
    * items
    * The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item.
@@ -10265,7 +10283,7 @@ export interface UiMenusCreate {
    * The chrome region a shared row drives; null on a personal row.
    * @default "app"
    */
-    readonly region?: "app" | "setup" | "user" | null;
+    readonly region?: "app" | "setup" | "user" | "bar" | null;
   /**
    * items
    * The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item.
@@ -10322,7 +10340,7 @@ export interface UiMenusUpdate {
    * The chrome region a shared row drives; null on a personal row.
    * @default "app"
    */
-    readonly region?: "app" | "setup" | "user" | null;
+    readonly region?: "app" | "setup" | "user" | "bar" | null;
   /**
    * items
    * The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item.

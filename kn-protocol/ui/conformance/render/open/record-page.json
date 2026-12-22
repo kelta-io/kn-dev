@@ -1603,13 +1603,32 @@
             "id": "e9",
             "kind": "http",
             "method": "GET",
+            "path": "/api/me/setting-values",
+            "query": [
+              [
+                "filter[key]",
+                "ui.recent"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e10",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e11",
+            "kind": "http",
+            "method": "GET",
             "path": "/api/collection-definitions/tasks",
             "query": [],
             "timeoutMs": 30000
           },
           {
             "afterMs": 30000,
-            "id": "e10",
+            "id": "e12",
             "kind": "timer"
           }
         ],
@@ -2178,47 +2197,35 @@
       "expect": {
         "effects": [
           {
+            "body": {
+              "data": {
+                "attributes": {
+                  "key": "ui.recent",
+                  "value": [
+                    {
+                      "collection": "deals",
+                      "id": "r1"
+                    }
+                  ]
+                },
+                "type": "setting-values"
+              }
+            },
             "headers": {},
-            "id": "e11",
+            "id": "e13",
             "kind": "http",
-            "method": "GET",
-            "path": "/api/tasks",
-            "query": [
-              [
-                "filter[deal][eq]",
-                "r1"
-              ],
-              [
-                "page[number]",
-                "1"
-              ],
-              [
-                "page[size]",
-                "5"
-              ]
-            ],
+            "method": "POST",
+            "path": "/api/me/setting-values",
+            "query": [],
             "timeoutMs": 30000
           },
           {
             "afterMs": 30000,
-            "id": "e12",
+            "id": "e14",
             "kind": "timer"
           }
         ],
-        "patches": [
-          {
-            "generation": "2",
-            "ops": [
-              {
-                "id": "related-list-0",
-                "op": "add",
-                "path": "/model/title",
-                "value": "Tasks"
-              }
-            ],
-            "session": "s1"
-          }
-        ],
+        "patches": [],
         "tree": {
           "contractVersion": 1,
           "generation": "2",
@@ -2695,8 +2702,7 @@
                               "key": "kn.related-list",
                               "kind": "component",
                               "model": {
-                                "status": "loading",
-                                "title": "Tasks"
+                                "status": "loading"
                               },
                               "props": {
                                 "collection": "tasks",

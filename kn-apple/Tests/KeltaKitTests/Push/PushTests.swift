@@ -179,6 +179,34 @@ struct PushPayloadTests {
     }
 }
 
+@MainActor @Suite struct PushReadMarkTests {
+    @Test func aTapMarksTheRowReadOnce() async throws {
+        let http = RegistryHttp(status: 200)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(await PushReadMark.send(notificationId: "0190a0c0-0000-7000-8000-000000000001", workspace: workspace(), http: http, now: now))
+        let request = try #require(http.requests.first)
+        #expect(http.requests.count == 1)
+        #expect(request.method == "PATCH")
+        #expect(request.url.absoluteString == "https://kelta.example/acme/api/notifications/0190a0c0-0000-7000-8000-000000000001")
+        let body = try JSONValue.parse(data: try #require(request.body))
+        #expect(body["data"]?["type"]?.string == "notifications")
+        #expect(body["data"]?["attributes"]?["readAt"]?.string == "2027-01-15T08:00:00.000Z")
+    }
+
+    @Test func aNotFoundIsSilent() async {
+        // A push-only send has no inbox row: the id is the delivery's.
+        let http = RegistryHttp(status: 404)
+        #expect(await PushReadMark.send(notificationId: "delivery-1", workspace: workspace(), http: http) == false)
+        #expect(http.requests.count == 1)
+    }
+
+    @Test func anEmptyIdSendsNothing() async {
+        let http = RegistryHttp(status: 200)
+        #expect(await PushReadMark.send(notificationId: "", workspace: workspace(), http: http) == false)
+        #expect(http.requests.isEmpty)
+    }
+}
+
 struct CompatibilityTests {
     @Test func versionsCompareAsNumbers() throws {
         #expect(try #require(PlatformVersion("2026.11.2")) < #require(PlatformVersion("2026.11.10")))

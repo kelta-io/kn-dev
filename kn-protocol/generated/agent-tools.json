@@ -20002,7 +20002,11 @@
                     "maxLength": 100
                   },
                   "op": {
-                    "const": "eq"
+                    "enum": [
+                      "eq",
+                      "isnull"
+                    ],
+                    "description": "`isnull` (kn-dev spec p8/27 R14) takes a boolean value: `true` matches null."
                   },
                   "value": {
                     "description": "A string, number or boolean, or the closed token `{\"$user\": \"id\"}`: the signed-in user's id.",
@@ -20123,6 +20127,7 @@
             },
             "action": {
               "enum": [
+                "shell.profile",
                 "shell.switch-workspace",
                 "shell.switch-assignment",
                 "shell.api-tokens",
@@ -20398,7 +20403,11 @@
                 "maxLength": 100
               },
               "op": {
-                "const": "eq"
+                "enum": [
+                  "eq",
+                  "isnull"
+                ],
+                "description": "`isnull` (kn-dev spec p8/27 R14) takes a boolean value: `true` matches null."
               },
               "value": {
                 "description": "A string, number or boolean, or the closed token `{\"$user\": \"id\"}`: the signed-in user's id.",
@@ -20519,6 +20528,7 @@
         },
         "action": {
           "enum": [
+            "shell.profile",
             "shell.switch-workspace",
             "shell.switch-assignment",
             "shell.api-tokens",

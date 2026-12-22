@@ -32,7 +32,11 @@ expression: to_canonical_pretty(schema)
                     "type": "string"
                   },
                   "op": {
-                    "const": "eq"
+                    "description": "`isnull` (kn-dev spec p8/27 R14) takes a boolean value: `true` matches null.",
+                    "enum": [
+                      "eq",
+                      "isnull"
+                    ]
                   },
                   "value": {
                     "anyOf": [
@@ -245,6 +249,7 @@ expression: to_canonical_pretty(schema)
             "action": {
               "description": "Shell mechanism with a stable name. The catalog is closed: a new action is a schema change.",
               "enum": [
+                "shell.profile",
                 "shell.switch-workspace",
                 "shell.switch-assignment",
                 "shell.api-tokens",
@@ -428,7 +433,8 @@ expression: to_canonical_pretty(schema)
       "enum": [
         "app",
         "setup",
-        "user"
+        "user",
+        "bar"
       ],
       "title": "region",
       "type": "string",

@@ -1,19 +1,16 @@
 // The record blocks as route pages (`kn.record-list`, `kn.record-detail`, `kn.record-form`;
 // spec p1/11 → Page components): each reads its route row's `params` and renders the block. The
-// detail also remembers the record for the app home's "Recent Items" and follows its approval
-// events (kn-dev spec p3/12 C4).
+// detail follows its approval events (kn-dev spec p3/12 C4). Recents are the core's (spec p8/27 R7).
 import { LIST_PARAMS, RecordDetail, RecordForm, RecordPageProvider } from '@kn/blocks';
 import { CoreView } from '@kn/blocks/view-runtime';
 import { useT } from '@kn/ui';
-import { lazy, type ReactNode, Suspense, useEffect, useMemo } from 'react';
+import { lazy, type ReactNode, Suspense, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { ApprovalEvents } from '../approvals/events.tsx';
-import { recordVisit } from '../home/recent.ts';
 import { useRealtimeCollection } from '../realtime/provider.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
 import { fieldControls, type PageProps, routeNames, text, textList } from '../router/params.ts';
 import { parseTarget } from '../router/targets.ts';
-import { useShell } from '../shell/context.tsx';
 import { AssignedView, DefaultRecordPage, useRouteSlots, useTabParam } from '../slots/slots.tsx';
 import { withShellBlocks } from '../views/shellBlocks.tsx';
 import { hierarchyMode, scopeFilter } from './hierarchyMode.ts';
@@ -107,18 +104,12 @@ function StandardListPage({ scope, ...props }: PageProps & { readonly scope?: ob
 
 export function RecordDetailPage(props: PageProps): ReactNode {
   const route = useRouteName();
-  const { localStorage, workspace } = useShell();
   const collection = text(props.collection);
   const id = text(props.id);
   const routes = routeNames(props.routes);
   const slots = useRouteSlots(props.slots, collection);
   const { tab, onTabChange } = useTabParam();
   useRealtimeCollection(collection);
-  useEffect(() => {
-    if (collection !== null && id !== null) {
-      recordVisit(localStorage, workspace.slug, { collection, id });
-    }
-  }, [localStorage, workspace.slug, collection, id]);
   if (collection === null || id === null || routes === null) {
     return <Misconfigured route={route} />;
   }

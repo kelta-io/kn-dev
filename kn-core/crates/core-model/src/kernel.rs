@@ -185,6 +185,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         read_permission: None,
         write_permission: None,
         personal_field: None,
+        personal_read: None,
         node_field: None,
         grants: false,
         read_through: None,
@@ -508,6 +509,11 @@ fn collections_collection() -> CollectionSpec {
                 field("deprecated", "BOOLEAN").default_value(json!(false)).describe(
                     "Whether the collection is deprecated: its operations are marked deprecated in the tenant's \
                      OpenAPI document and the definition serves the flag. Nothing else changes.",
+                ),
+                // Kn-dev spec p8/27 R10.
+                field("inNewMenu", "BOOLEAN").default_value(json!(false)).describe(
+                    "Whether the collection is offered in the app's New menu: a button beside search that opens \
+                     the create page. Off unless an admin turns it on; a system collection cannot be on.",
                 ),
                 // Kn-dev spec p9/03 R13, R14: where the collection's rows sit in the org tree.
                 field("treeScope", "STRING")

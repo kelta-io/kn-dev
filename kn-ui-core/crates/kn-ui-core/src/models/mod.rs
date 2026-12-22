@@ -13,8 +13,11 @@ pub(crate) mod entry_form;
 #[cfg(test)]
 pub(crate) mod entry_harness;
 pub(crate) mod favorites;
+#[cfg(test)]
+pub(crate) mod home_harness;
 pub(crate) mod html_document;
 pub(crate) mod image;
+pub(crate) mod inbox;
 pub(crate) mod interval_tree;
 pub(crate) mod layout;
 pub(crate) mod line_grid;
@@ -31,6 +34,7 @@ pub(crate) mod record_composer;
 pub(crate) mod record_detail;
 pub(crate) mod record_form;
 pub(crate) mod record_input;
+pub(crate) mod record_links;
 pub(crate) mod record_list;
 pub(crate) mod record_list_views;
 pub(crate) mod record_page;

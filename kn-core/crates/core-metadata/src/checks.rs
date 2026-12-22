@@ -283,6 +283,14 @@ pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> 
                 ));
             }
         }
+        // kn-dev spec p8/27 R27: `personalRead` needs a `personalField`, and its one value is `self`.
+        if let Some(read) = &collection.spec.personal_read
+            && (collection.spec.personal_field.is_none() || read != "self")
+        {
+            problems.push(format!(
+                "collection {name}: personalRead needs a personalField and is `self`"
+            ));
+        }
         // kn-dev spec p9/08 C14: `nodeField` is a LOOKUP to `org-nodes`.
         if let Some(node) = &collection.spec.node_field {
             let lookup = collection.field(node).is_some_and(|f| {

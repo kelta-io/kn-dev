@@ -986,6 +986,23 @@ mod tests {
         ("formats.currency.default", r#"null"#, "P N", "client", false),
         // Kn-dev spec p8/14: the icon picker's recent names, a user's own.
         ("ui.icons.recent", r#"[]"#, "U", "client", false),
+        // Kn-dev spec p8/27 R6, R22, R23: recents, the locale choices, the self-edit allow-list.
+        ("ui.recent", r#"[]"#, "U", "client", false),
+        ("ui.recent.max", r#"10"#, "P T N", "client", false),
+        (
+            "ui.locales",
+            r#"["en_US","en_GB","es_ES","fr_FR","de_DE","it_IT","pt_BR","nl_NL","ja_JP","zh_CN"]"#,
+            "P N",
+            "client",
+            false,
+        ),
+        (
+            "users.self-edit.fields",
+            r#"["firstName","lastName","locale","timezone"]"#,
+            "P T N",
+            "client",
+            false,
+        ),
         // Kn-dev spec p2/45 R39: a split view's primary pane width, per user.
         ("ui.layout.split", r#"{}"#, "U", "client", false),
         // Spec p2/42 R25: a tree's expanded nodes, selection and scroll, per user.

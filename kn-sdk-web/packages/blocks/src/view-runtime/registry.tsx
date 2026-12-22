@@ -37,6 +37,7 @@ import { DefinedValuesNode } from '../defined/DefinedValues.tsx';
 import { FavoriteToggleNode } from '../FavoriteToggle.tsx';
 import { HtmlDocumentNode } from '../html-document/HtmlDocument.tsx';
 import { ImageNode } from '../image/Image.tsx';
+import { InboxNode } from '../inbox/Inbox.tsx';
 import { IntervalTreeNode } from '../interval-tree/IntervalTree.tsx';
 import { AccordionItemNode, AccordionNode } from '../layout/Accordion.tsx';
 import { AlertNode } from '../layout/Alert.tsx';
@@ -57,6 +58,7 @@ import { RecordListNode } from '../RecordList.tsx';
 import { RecordSectionNode } from '../RecordSection.tsx';
 import { RelatedListNode } from '../RelatedList.tsx';
 import { RecordComposerNode } from '../record-composer/RecordComposer.tsx';
+import { FavoritesNode, RecentItemsNode } from '../record-links/RecordLinks.tsx';
 import { ScanInputNode } from '../scan/ScanInput.tsx';
 import { SliderInputNode } from '../slider/SliderInput.tsx';
 import { SplitViewNode } from '../split-view/SplitView.tsx';
@@ -280,6 +282,9 @@ const IMPLEMENTATIONS: Readonly<
   'kn.stage-path': { Component: StagePathNode as never },
   'kn.timeline': { Component: TimelineNode as never },
   'kn.record-composer': { Component: RecordComposerNode as never },
+  'kn.inbox': { Component: InboxNode as never },
+  'kn.recent-items': { Component: RecentItemsNode as never },
+  'kn.favorites': { Component: FavoritesNode as never },
   'kn.org-node-usage': { Component: OrgNodeUsageNode as never },
   'kn.progress': { Component: ProgressNode as never },
   'kn.tree': {

@@ -239,7 +239,7 @@ struct RecordComposerNode: View {
                 session.dispatch(node.id, "submit")
             } label: {
                 HStack {
-                    if model["busy"]?.bool == true { ProgressView().controlSize(.small) }
+                    if model["busy"]?.bool == true { ProgressView().controlSize(.small).accessibilityHidden(true) }
                     Text(model["submitLabel"]?.string ?? "")
                 }
             }
@@ -259,7 +259,7 @@ struct RecordComposerNode: View {
             session.dispatch(node.id, "attach")
         } label: {
             HStack {
-                if busy { ProgressView().controlSize(.small) }
+                if busy { ProgressView().controlSize(.small).accessibilityHidden(true) }
                 Text(busy ? session.copy.text("blocks.upload.uploading") : attach["label"]?.string ?? "")
             }
         }

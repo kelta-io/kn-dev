@@ -51,11 +51,25 @@
       "area": "app",
       "chrome": "app",
       "target": {
-        "kind": "component",
-        "ref": "shell.app-home"
+        "kind": "view",
+        "ref": "core.home"
       },
       "title": "Home",
       "icon": "home",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.inbox",
+      "path": "/app/inbox",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.inbox"
+      },
+      "title": "Inbox",
+      "icon": "bell",
       "enabled": true,
       "sortOrder": 0
     },

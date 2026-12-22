@@ -12,17 +12,13 @@ import {
 import type { ComponentType } from 'react';
 import compiled from './compiled.json' with { type: 'json' };
 import { DocumentsBlock } from './documents.tsx';
-import { FavoritesBlock } from './favorites.tsx';
 import { FileInputBlock } from './fileInput.tsx';
-import { RecentItemsBlock } from './recentItems.tsx';
 
 type Contract = Omit<ViewRegistryEntry, 'Component' | 'bundle' | 'role' | 'children'>;
 
 const SHELL_BLOCKS: Readonly<Record<string, ComponentType<ViewComponentProps>>> = {
   'kn.documents': DocumentsBlock,
-  'kn.favorites': FavoritesBlock,
   'kn.file-input': FileInputBlock,
-  'kn.recent-items': RecentItemsBlock,
 };
 
 function entryOf(key: string, Component: ComponentType<ViewComponentProps>): ViewRegistryEntry {

@@ -217,6 +217,7 @@ Immutable: `idPrefix`.
 | `description` | `STRING` | `description` | ≤ 500 chars | Free-text description of what this record is for. |
 | `icon` | `STRING` | `icon` | ≤ 50 chars | The collection's icon, a name of the icon set: drawn beside its records' header, reference chips, related lists and menu links without an icon of their own. |
 | `deprecated` | `BOOLEAN` | `deprecated` | default `false` | Whether the collection is deprecated: its operations are marked deprecated in the tenant's OpenAPI document and the definition serves the flag. Nothing else changes. |
+| `inNewMenu` | `BOOLEAN` | `in_new_menu` | default `false` | Whether the collection is offered in the app's New menu: a button beside search that opens the create page. Off unless an admin turns it on; a system collection cannot be on. |
 | `treeScope` | `STRING` | `tree_scope` | default `"node"`, one of node, tenant, root, ≤ 10 chars | Where the collection's records sit in the org tree: node (each record belongs to a node and a binding reads its reach), tenant (shared data every node reads and only the root writes) or root (system collections: only a root binding reaches them). |
 | `treeReads` | `STRING` | `tree_reads` | one of down, down-and-up, ≤ 20 chars | On a node collection: down (a node reads its own and its descendants' records) or down-and-up (also its ancestors' records, read-only). Null on a tenant or root collection. |
 | `path` | `STRING` | `path` | system-maintained, ≤ 255 chars | API path the collection's records are served at. |
@@ -699,7 +700,7 @@ Immutable: `name`.
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The app switcher's label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the menu is for. |
 | `icon` | `STRING` | `icon` | ≤ 50 chars | A name of the icon set (kn-dev spec p8/14 R3), checked on write. |
-| `region` | `STRING` | `region` | default `"app"`, one of app, setup, user | The chrome region a shared row drives; null on a personal row. |
+| `region` | `STRING` | `region` | default `"app"`, one of app, setup, user, bar | The chrome region a shared row drives; null on a personal row. |
 | `items` | `JSON` | `items` | required, default `[]` | The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item. |
 | `enabled` | `BOOLEAN` | `enabled` | required, default `true` | False hides the menu. |
 | `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The app switcher's order, then name. |
