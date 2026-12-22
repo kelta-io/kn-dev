@@ -13,6 +13,9 @@ export { type ScanRequest, type ScanResult, scannerAvailable, webScan } from './
 import { type InkRequest, inkAllowed, renderInk } from './ink.ts';
 
 /** What a web host provides. Every member is the host's own implementation. */
+/** How a drawer's `routeQuery` effect changes the address (kn-dev spec p8/28 R13). */
+export type RouteHistory = 'replace' | 'push' | 'pop';
+
 export interface Host {
   /** Sends a request to `/{slug}` + `effect.path` on the host's origin; resolves its answer. */
   http(effect: HttpEffect, signal: AbortSignal): Promise<AnswerResult>;
@@ -55,9 +58,12 @@ export interface Host {
   inert?(session: string, action: string): void;
   /**
    * A list's state changed: the session's address query is now `query` (kn-dev spec p8/34 R2). A
-   * host with no address bar omits it.
+   * host with no address bar omits it. With `history` (kn-dev spec p8/28 R13) the effect is a
+   * drawer's: `query` holds only `panel` and `panelValue`, which the host changes (every other
+   * parameter stays) by `push` (a new entry), `pop` (back when the entry is the drawer's own, else
+   * a replace) or `replace`.
    */
-  routeQuery?(session: string, query: Readonly<Record<string, string>>): void;
+  routeQuery?(session: string, query: Readonly<Record<string, string>>, history?: RouteHistory): void;
   /**
    * A record action the host runs itself (`kn.record-detail`'s `action {key}`, R25): its own dialog
    * for the record as read. The web's detail opens its actions in the block, so the web omits it.
@@ -407,8 +413,9 @@ export function execute(
       return null;
     }
     case 'routeQuery': {
-      const written = effect as unknown as { session: string; query: Record<string, string> };
-      host.routeQuery?.(written.session, written.query);
+      const written = effect as unknown as { session: string; query: Record<string, string>; history?: RouteHistory };
+      if (written.history === undefined) host.routeQuery?.(written.session, written.query);
+      else host.routeQuery?.(written.session, written.query, written.history);
       return null;
     }
     case 'recordAction': {

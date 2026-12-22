@@ -1257,9 +1257,20 @@ export function catalogProblems(
   const details: string[] = [];
   // Every record block, for where a `visibleWhen` may stand (kn-dev spec p8/24 R3).
   const blocks: RecordBlock[] = [];
+  // The `kn.drawer` nodes seen so far, and those with an `openState` by id (kn-dev spec p8/28 R3, R5).
+  const drawers: string[] = [];
+  const stateDrawers = new Set<string>();
   for (const { node, pointer } of walkNodes(definition.nodes)) {
     if (!isRecord(node) || node.kind !== 'component' || typeof node.type !== 'string') {
       continue;
+    }
+    if (node.type === 'kn.drawer') {
+      if (drawers.some((outer) => pointer.startsWith(outer))) {
+        problems.push({ code: 'VIEW_DRAWER_NESTED', pointer: `${pointer}/type` });
+      }
+      drawers.push(`${pointer}/slots/`);
+      const open = isRecord(node.props) ? node.props.openState : undefined;
+      if (typeof open === 'string' && open !== '' && typeof node.id === 'string') stateDrawers.add(node.id);
     }
     if (node.type === 'kn.record-form') forms.push(`${pointer}/slots/`);
     if (node.type === 'kn.record-detail') details.push(`${pointer}/slots/`);
@@ -1284,6 +1295,18 @@ export function catalogProblems(
       );
       const inForm = forms.some((form) => pointer.startsWith(form));
       problems.push(...valueInputProblems(node, contract.key, inForm, pointer));
+    }
+  }
+  if (stateDrawers.size > 0 && isRecord(definition.actions)) {
+    for (const [name, action] of Object.entries(definition.actions)) {
+      if (
+        isRecord(action) &&
+        (action.kind === 'openDialog' || action.kind === 'closeDialog') &&
+        typeof action.nodeId === 'string' &&
+        stateDrawers.has(action.nodeId)
+      ) {
+        problems.push({ code: 'VIEW_DRAWER_STATE_AND_ACTION', pointer: `/actions/${name}/nodeId` });
+      }
     }
   }
   return problems;

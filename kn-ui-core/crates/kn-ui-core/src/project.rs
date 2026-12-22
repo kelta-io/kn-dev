@@ -79,7 +79,13 @@ fn project_with(
         blocks: BTreeMap::new(),
     };
     let nodes = controller.top_nodes();
-    let children = node_list(nodes, &mut context);
+    let mut children = node_list(nodes, &mut context);
+    // Kn-dev spec p8/28 R15: the composed create panel, while it is open.
+    if let Some(panel) = controller.panel_node()
+        && let Some(shaped) = node_of(&panel, &mut context)
+    {
+        children.push(shaped);
+    }
     Projection {
         children,
         holds: context.holds,
@@ -822,8 +828,13 @@ fn node_of(node: &Value, context: &mut Context<'_, '_>) -> Option<Value> {
         } else {
             Value::Null
         };
+        let mut dialog = object([("title", title)]);
+        if controller.is_drawer(id) {
+            dialog["presentation"] = Value::from("drawer");
+            dialog["size"] = Value::from(controller.drawer_size(id));
+        }
         if let Some(map) = shaped.as_object_mut() {
-            map.insert("dialog".to_owned(), object([("title", title)]));
+            map.insert("dialog".to_owned(), dialog);
         }
     }
     Some(shaped)

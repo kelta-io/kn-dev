@@ -13,3 +13,9 @@ export const CoreRuntimeContext = createContext<CoreRuntime | null>(null);
  * view it is null, and such a block has no child nodes to draw.
  */
 export const ChildNodeContext = createContext<ComponentType<{ readonly id: string }> | null>(null);
+
+/**
+ * The drawer the node is drawn in (kn-dev spec p8/28 R20): sends `$close` to it, as the drawer's
+ * own close button does. Null outside a drawer. A `kn.record-form`'s `cancel {close: true}` uses it.
+ */
+export const DrawerCloseContext = createContext<(() => void) | null>(null);

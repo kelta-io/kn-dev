@@ -16,6 +16,7 @@ export {
   type Located,
   type LocateRequest,
   pathAllowed,
+  type RouteHistory,
   type ScanRequest,
   type ScanResult,
   saveAllowed,

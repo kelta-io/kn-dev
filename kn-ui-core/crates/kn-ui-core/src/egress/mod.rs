@@ -366,6 +366,23 @@ impl Io {
         ]));
     }
 
+    /// A drawer's `routeQuery` effect (kn-dev spec p8/28 R13): `query` holds `panel` and
+    /// `panelValue` only (none: the drawer closed); `history` is `push` (open), `pop` (close) or
+    /// `replace` (one drawer for another). The host changes those two parameters and keeps the rest.
+    pub(crate) fn route_query_history(
+        &mut self,
+        session: u64,
+        query: Map<String, Value>,
+        history: &str,
+    ) {
+        self.effects.push(object([
+            ("kind", Value::from("routeQuery")),
+            ("session", Value::from(format!("s{session}"))),
+            ("query", Value::Object(query)),
+            ("history", Value::from(history)),
+        ]));
+    }
+
     /// An `openExternal` effect for a URL that passes [`external_url`]; false otherwise.
     pub(crate) fn open_external(&mut self, url: &str, new_tab: bool) -> bool {
         let Some(url) = external_url(url) else {

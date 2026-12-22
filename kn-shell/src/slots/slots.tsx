@@ -35,6 +35,8 @@ interface AssignedViewProps {
   readonly name: string;
   readonly area: string;
   readonly notFound?: ReactNode;
+  /** The page's own view has the address; a view in a slot item has none (kn-dev spec p8/28 R14a). */
+  readonly addressed?: boolean;
 }
 
 type SlotViewLoad = { readonly component: ComponentType<AssignedViewProps> } | { readonly error: unknown };

@@ -112,6 +112,23 @@ describe('router/effects', () => {
     await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
+  it('a panel change is the same page', async () => {
+    const { router } = renderShell('/a?sort=name', { rows: ROWS, registry: REGISTRY });
+    await screen.findByRole('heading', { name: 'Heading A' });
+    const before = screen.getByRole('button', { name: 'Before' });
+    before.focus();
+    // A drawer opens (push), changes (replace) and closes (back): no focus move, no announcement.
+    await act(() => router.navigate('/a?sort=name&panel=side&panelValue=r1'));
+    await act(() => router.navigate('/a?sort=name&panel=other', { replace: true }));
+    await act(() => router.navigate(-1));
+    expect(router.state.location.search).toBe('?sort=name');
+    expect(document.activeElement).toBe(before);
+    expect(screen.getByTestId('route-announcer')).toHaveTextContent('');
+    // A change of another parameter on the push still is a navigation.
+    await act(() => router.navigate('/a?sort=-name&panel=side'));
+    await waitFor(() => expect(screen.getByTestId('route-announcer')).toHaveTextContent('Page A'));
+  });
+
   it('focusHeadingWhenReady waits for a heading rendered later, then stops', async () => {
     const main = document.createElement('main');
     document.body.append(main);

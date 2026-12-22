@@ -727,6 +727,8 @@ pub(crate) fn field_event(
                 "editing",
                 object([
                     ("field", Value::from(field_name)),
+                    // Kept for the drawer's unsaved-work check (kn-dev spec p8/28 R8).
+                    ("original", control.clone()),
                     ("value", control),
                     ("error", Value::Null),
                 ]),

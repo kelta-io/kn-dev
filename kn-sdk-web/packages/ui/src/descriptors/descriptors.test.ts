@@ -16,6 +16,12 @@ describeDescriptors({
   providerSources: [],
   codeOnly: {
     'kn.combobox': { search: 'The options for a query: a data source, set by the code that renders it.' },
+    'kn.dialog': {
+      presentation:
+        "The view renderer's drawer (kn-dev spec p8/28 R21): the core's choice for a `kn.drawer` node, never metadata.",
+      size: "A drawer's width, the `kn.drawer` block's prop (the `kn.drawer` descriptor owns it).",
+      sheet: "A drawer at compact, the viewport's size class: the renderer's choice, never metadata.",
+    },
     'kn.field': {
       labelHidden:
         "A line grid cell's control (kn-dev spec p8/15 R24): its column header names it, so the label is read, not shown; the grid's choice, never metadata.",

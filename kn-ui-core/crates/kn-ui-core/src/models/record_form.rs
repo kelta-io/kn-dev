@@ -358,7 +358,11 @@ fn start_value<'a>(props: &'a Map<String, Value>, field: &str) -> Option<&'a Val
 /// The starting values of a create that the page's URL names (kn-dev spec p8/23 R12 `create-related`,
 /// Q6): the query member `values`, a JSON object of field name to value. A view's own
 /// `fieldControls.<field>.value` wins over it.
-pub(crate) fn url_values(controller: &Controller) -> Map<String, Value> {
+pub(crate) fn url_values(controller: &Controller, node: &str) -> Map<String, Value> {
+    // The composed create panel reads nothing from the page's query (p8/28 R15).
+    if controller.in_panel(node) {
+        return Map::new();
+    }
     controller
         .route_query()
         .get("values")
@@ -370,7 +374,10 @@ pub(crate) fn url_values(controller: &Controller) -> Map<String, Value> {
 
 /// The record a create returns to after its save (kn-dev spec p8/23 R12 `create-related`): the
 /// query member `returnTo`, a JSON object `{collection, id}`. A record, never a URL.
-fn return_to(controller: &Controller) -> Option<(String, String)> {
+fn return_to(controller: &Controller, node: &str) -> Option<(String, String)> {
+    if controller.in_panel(node) {
+        return None;
+    }
     let text = controller.route_query().get("returnTo")?.as_str()?;
     let value: Value = serde_json::from_str(text).ok()?;
     let part = |name: &str| {
@@ -397,7 +404,7 @@ fn reset_values(
     };
     let record = record_of(controller, node);
     let mut values = Map::new();
-    let from_url = url_values(controller);
+    let from_url = url_values(controller, node);
     for field in form_fields(controller, env, node, &schema, props) {
         let name = name_of(&field).to_owned();
         let renderer = renderer_of(&field, &types);
@@ -2265,11 +2272,19 @@ fn saved(
     if wired {
         toast(io, "success", message(env, "blocks.form.saved", &[]));
         controller.raise(io, env, node, SAVED, run);
+    } else if let Some(drawer) = controller.drawer_of(node) {
+        // R20: a form in a drawer with no wired `saved` closes it instead of navigating; the
+        // composed create panel then reads its page again (R16).
+        toast(io, "success", message(env, "blocks.form.saved", &[]));
+        if drawer == crate::controller::PANEL {
+            crate::models::record_actions::panel_saved(controller, io, env);
+        }
+        controller.close_drawer(io, &drawer);
     } else {
         // A create that came from a `create-related` link goes back to that record (p8/23 R12).
         let back = record_of(controller, node)
             .is_none()
-            .then(|| return_to(controller))
+            .then(|| return_to(controller, node))
             .flatten();
         match back {
             Some((parent, parent_id)) if route_name(props, "detail").is_some() => {
@@ -3548,7 +3563,13 @@ pub(crate) fn model(
         ),
     };
     let cancel = link(env, route_name(props, route), params);
-    model["cancel"] = if cancel.is_null() {
+    model["cancel"] = if controller.drawer_of(node).is_some() {
+        // R20: a form in a drawer cancels by closing it.
+        object([
+            ("label", text("blocks.form.cancel")),
+            ("close", Value::Bool(true)),
+        ])
+    } else if cancel.is_null() {
         Value::Null
     } else {
         object([("label", text("blocks.form.cancel")), ("link", cancel)])
@@ -4381,6 +4402,46 @@ mod tests {
             kinds(&effects),
             ["toast Saved.", "toast Done.", "navigate items.detail"]
         );
+    }
+
+    /// Kn-dev spec p8/28 R20 on `kn.record-form.saved-in-drawer.json`: a form in a drawer with no
+    /// wired `saved` closes the drawer after saving, not navigating; a wired one decides itself.
+    #[test]
+    fn saved_in_a_drawer_closes_it() {
+        let has = |core: &crate::UiCore, id: &str| {
+            format!("{}", core.tree("s1").expect("tree")["root"])
+                .contains(&format!("\"id\":\"{id}\""))
+        };
+        let (fixture, now) = load("saved-in-drawer", |_| {});
+        let mut core = core_of(&fixture);
+        // Through the typed name and Save: the POST is out, the drawer is open.
+        replay(&mut core, &fixture, &now, 0..=7);
+        assert!(has(&core, "side"));
+        let tree = core.tree("s1").expect("tree").clone();
+        assert!(
+            tree.to_string().contains(r#""cancel":{"close":true"#),
+            "{tree}"
+        );
+        let effects = replay(&mut core, &fixture, &now, 8..=8);
+        assert_eq!(kinds(&effects), ["toast Saved."], "{effects:?}");
+        assert!(!has(&core, "side"), "the drawer closed");
+
+        // A wired `saved` runs as today and decides for itself: the drawer stays open.
+        let (fixture, now) = load("saved-in-drawer", |fixture| {
+            let definition = definition_of(fixture);
+            definition["actions"]["after"] =
+                json!({"kind": "toast", "message": "Done", "severity": "success"});
+            definition["nodes"][1]["slots"]["children"][0]["events"] = json!({"saved": ["after"]});
+        });
+        let mut core = core_of(&fixture);
+        replay(&mut core, &fixture, &now, 0..=7);
+        let effects = replay(&mut core, &fixture, &now, 8..=8);
+        assert_eq!(
+            kinds(&effects),
+            ["toast Saved.", "toast Done"],
+            "{effects:?}"
+        );
+        assert!(has(&core, "side"));
     }
 
     #[test]

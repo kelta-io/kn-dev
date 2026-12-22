@@ -48,6 +48,7 @@ export {
   resolveRange,
 } from './date-range/model.ts';
 export { DefinedValuesNode as DefinedValues } from './defined/DefinedValues.tsx';
+export { DrawerNode as Drawer } from './drawer/Drawer.tsx';
 export { FavoriteToggle, type FavoriteToggleProps } from './FavoriteToggle.tsx';
 export { FieldControl, type FieldControlProps } from './FieldControl.tsx';
 export type { FieldDisplayEditorProps } from './FieldDisplayEditor.tsx';

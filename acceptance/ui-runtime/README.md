@@ -92,6 +92,10 @@ The `P8.26` cases ([list selection, mass edit and export](../../specs/p8/26-list
 page, the bar for `RUN_BULK_ACTIONS` holders with one confirmation, a job with a failed row and Retry, and Export. Not yet
 typechecked or run (this folder had no `node_modules` and no stack); the over-200 export refusal is the core's unit case.
 
+The `P8.28` cases ([`kn.drawer`](../../specs/p8/28-record-drawer.md)) are in `tests/drawer.spec.ts` (a views list's row choice opens the record
+in a drawer, a sheet at compact, Back and deep links, a bad panel, a sort that keeps `panel`, Back with unsaved input, an
+unreadable record) and `tests/record-actions.spec.ts` (create related stays on the page). Typechecked, not yet run.
+
 The `P8.25` cases ([record notes, tasks and the composer](../../specs/p8/25-record-notes-and-composer.md)) are in
 `tests/activity.spec.ts`, `tests/record-actions.spec.ts` and `tests/my-tasks.spec.ts` (fixtures in
 `support/entries.ts`). Its attachments case needs kn-files and its store (a Phase 6 stack). Typechecked, not yet run.

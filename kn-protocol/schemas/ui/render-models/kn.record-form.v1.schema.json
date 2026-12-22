@@ -320,6 +320,13 @@
           }
         },
         {
+          "type": "object",
+          "required": ["label", "close"],
+          "additionalProperties": false,
+          "description": "Kn-dev spec p8/28 R20: a form in a drawer cancels by closing it; the renderer sends `$close` on the drawer's node.",
+          "properties": { "label": { "type": "string" }, "close": { "const": true } }
+        },
+        {
           "type": "null"
         }
       ]

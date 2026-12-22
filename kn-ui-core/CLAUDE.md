@@ -125,9 +125,10 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `formulaTimeZone` at `Env.now`) become `kn.record-header`'s `actions` items and
   `kn.record-detail`'s `menu` (code actions, data actions, Delete last) and `primaryActions`
   (header slot with no header block; at most three, the first `primary`). Items are
-  `{key, label, tone, busy, icon?, disabled?{reason}, link?}`. `route` and `create-related` are
-  `link` items the renderer follows (no `navigate` query exists; the child's create form reads the
-  route query `values`, a JSON object, via `record_form::url_values`); the others send `action {key}`
+  `{key, label, tone, busy, icon?, disabled?{reason}, link?}`. `route` is a
+  `link` item the renderer follows (no `navigate` query exists); `create-related` is one too only when
+  the child has an assigned create page (its form reads the route query `values`, a JSON object, via
+  `record_form::url_values`), else a press that opens the composed drawer below (p8/28); the others send `action {key}`
   and the core runs them (step `ra`, node local `actionBusy`; a busy or disabled press is ignored;
   `confirm` rides `PendingKind::Confirm` with `run` 0; success toasts `blocks.action.done`, reads the
   record again; `STALE_WRITE` opens the detail's conflict dialog). Flow actions wait on one
@@ -136,6 +137,42 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `blocks.detail.approvalLocked`; a read-only or preview session draws them disabled
   (`blocks.action.readOnly`) and a press is `inert`. Tests `record_actions::tests`, fixtures
   `render/models/kn.record-header.actions{,-locked,-read-only}.json`.
+- **Drawers and the unsaved-work guard** (kn-dev spec p8/28, `controller/drawer.rs`). A `kn.drawer` node
+  and the composed create panel are dialog targets by being drawers: projected only while open (closed:
+  nothing mounts or reads), as `dialog {title, presentation: "drawer", size}` (`size` default `md`). Open is
+  the `openState` entry being a non-empty string (a user close writes `null`), else the `openDialog` set; one
+  at a time: `Controller::sync_drawers` runs in every reconcile and a newcomer closes the open one (its entry
+  written `null`). **R8**: `Controller::unsaved(drawer)` is true when a mounted block inside has a non-empty
+  form `dirty` set, a record-detail inline `editing` whose `value` differs from its `original`, or a line-grid
+  `draft` with a non-empty `dirty`; `$close` (`user_close`) and a replacement then ask with the `confirm`
+  effect (test id `unsaved`, `blocks.unsaved.{title,discard,keep}`, `name` the drawer's title; the
+  `PendingKind::Confirm` carries `{"$unsaved": true}` and the question waits in `Drawers::pending`); Keep
+  leaves it (a newcomer is put back), save, an authored write and `closeDialog` never ask. **Address**
+  (R10–R14a): a session has one only when its `open` target carried a `query` object (`Session.addressed`;
+  a drawer in a slot-assigned view, which the host opens without one, has none); the core then writes
+  `routeQuery {query: {panel, panelValue?}, history}` (`Io::route_query_history`, egress): `push` on open,
+  `pop` on close (`{}`), `replace` for one drawer replacing another. The `routeQuery` input calls
+  `address_changed`: it validates `panel`/`panelValue` as at open (`address_target`: a `kn.drawer` of the view,
+  `panelValue` present exactly when it has an `openState` and fitting the entry's schema; `action:<name>` with a
+  value; else ignored) and opens or closes with no effect back; Back over unsaved work restores the address
+  with `push` and asks. A list compares only its own parameters, so a `panel` change re-reads nothing. **The
+  composed create panel** (R15–R19, `record_actions::panel_spec`): a `create-related` item with no assigned
+  `form.page`/`form.section` (manifest `slotAssignments`, area app, the child's or no collection) is a press;
+  it registers two nodes (`$drawer` titled with the action's label, `$drawer-form` a `kn.record-form`) in the
+  controller's node table and the projection appends `$drawer` after the view's nodes. The form's props are
+  the `new` route row's target `params` (`{"$route": "collection"}` bound to the child), with
+  `fieldControls.<field>.value` set to the action's `values` and `field` = the record; it reads nothing from
+  the page's query (`record_form::url_values`, `return_to` take the node). Save closes the panel, toasts
+  `blocks.form.saved` and reads the detail, related lists and sources again (`panel_saved`); address
+  `panel=action:<name>&panelValue=<record id>` reopens it once a `kn.record-detail` has read that record and
+  the action shows (`panel_for_address`, `Drawers::wanted`). **R20**: a `kn.record-form` inside a drawer with
+  no wired `saved` closes the drawer after saving (`savedState` first) and its `cancel` is `{label, close:
+  true}`. **R4a**: a views-mode list with `selectState` has no row or gallery-card link and marks `selected`
+  (`record_list::with_selection`; kanban and calendar keep links). Tests: `controller::tests::{closed_drawer_reads_nothing,
+  state_opens_and_close_writes_null, second_drawer_closes_first, dirty_drawer_asks_before_close, ...}`,
+  `record_actions::tests::{create_related_opens_panel, assigned_form_stays_a_link, ...}`,
+  `record_form::tests::saved_in_a_drawer_closes_it`, fixtures `render/dialogs/drawer-*.json`,
+  `render/models/kn.record-form.saved-in-drawer.json`, `kn.record-list.views-select.json`.
 - **List selection, the bulk bar and Export** (kn-dev spec p8/26, `models/list_selection.rs`).
   `kn.record-list` with `selectable: true` draws a leading selection column in table mode (rows
   gain `selected` and `title`; model members `selection`, `bar`, `bulkConfirm`, `bulkJob`,

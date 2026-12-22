@@ -327,7 +327,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
       applyTheme: () => {},
       inert: (session, action) => made?.inert(session, action),
       // The view that owns the session writes its address (kn-dev spec p8/34 R2).
-      routeQuery: (session, query) => made?.writeQuery(session, query),
+      routeQuery: (session, query, history) => made?.writeQuery(session, query, history),
     };
     const { settings, principal, permissions, workspace, manifestDocument, safeMode } = latest.current.shell;
     const locale = runtimeLocale(principal);

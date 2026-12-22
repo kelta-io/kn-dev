@@ -1,13 +1,14 @@
 // The record blocks as route pages (`kn.record-list`, `kn.record-detail`, `kn.record-form`;
 // spec p1/11 → Page components): each reads its route row's `params` and renders the block. The
 // detail follows its approval events (kn-dev spec p3/12 C4). Recents are the core's (spec p8/27 R7).
-import { LIST_PARAMS, RecordDetail, RecordForm, RecordPageProvider } from '@kn/blocks';
+import { RecordDetail, RecordForm, RecordPageProvider } from '@kn/blocks';
 import { CoreView } from '@kn/blocks/view-runtime';
 import { useT } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { ApprovalEvents } from '../approvals/events.tsx';
 import { useRealtimeCollection } from '../realtime/provider.tsx';
+import { useAddressWriter } from '../router/address.ts';
 import { useCurrentRow } from '../router/navigation.ts';
 import { fieldControls, type PageProps, routeNames, text, textList } from '../router/params.ts';
 import { parseTarget } from '../router/targets.ts';
@@ -60,7 +61,8 @@ function StandardListPage({ scope, ...props }: PageProps & { readonly scope?: ob
   const route = useRouteName();
   const row = useCurrentRow();
   const pathParams = useParams();
-  const [search, setSearch] = useSearchParams();
+  const [search] = useSearchParams();
+  const writeAddress = useAddressWriter();
   const collection = text(props.collection);
   const routes = routeNames(props.routes);
   const slots = useRouteSlots(props.slots, collection);
@@ -86,17 +88,7 @@ function StandardListPage({ scope, ...props }: PageProps & { readonly scope?: ob
         target={{ component: { key: 'kn.record-list', props: componentProps }, params, query }}
         options={{ area: row?.area === 'setup' ? 'setup' : 'app' }}
         registry={registry}
-        onQuery={(written) =>
-          setSearch(
-            (previous) => {
-              const next = new URLSearchParams(previous);
-              for (const name of LIST_PARAMS) next.delete(name);
-              for (const [name, value] of Object.entries(written)) next.set(name, value);
-              return next;
-            },
-            { replace: true },
-          )
-        }
+        onQuery={writeAddress}
       />
     </RecordPageProvider>
   );
@@ -134,7 +126,7 @@ export function RecordDetailPage(props: PageProps): ReactNode {
       onTabChange={onTabChange}
       rail={slots.rail}
     >
-      {view === null ? standard : <AssignedView name={view.name} area={view.area} notFound={standard} />}
+      {view === null ? standard : <AssignedView name={view.name} area={view.area} notFound={standard} addressed />}
       <ApprovalEvents collection={collection} id={id} />
     </RecordPageProvider>
   );
@@ -191,7 +183,7 @@ export function RecordFormPage(props: PageProps): ReactNode {
   const view = slots.page('form.page');
   return (
     <RecordPageProvider routes={routes} sections={slots.sections}>
-      {view === null ? standard : <AssignedView name={view.name} area={view.area} notFound={standard} />}
+      {view === null ? standard : <AssignedView name={view.name} area={view.area} notFound={standard} addressed />}
     </RecordPageProvider>
   );
 }

@@ -287,6 +287,7 @@
             }
           ]
         },
+        "selected": { "type": "boolean", "description": "Kn-dev spec p8/28 R4a: with `selectState` a gallery card is chosen, not followed (no `link`); `selected` says its id is the entry's value." },
         "image": {
           "type": [
             "string",

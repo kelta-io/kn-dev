@@ -1419,9 +1419,14 @@ pub(crate) fn record_by_key(controller: &Controller, node: &str, payload: &Value
         .find(|record| str_of(record, "id") == Some(key))
 }
 
-/// With `selectState` (spec p2/45 R38) a row is chosen, not followed: it has no link, and
+/// With `selectState` (spec p2/45 R38; a views-mode list's table rows and gallery cards too,
+/// kn-dev spec p8/28 R4a) a row is chosen, not followed: it has no link, and
 /// `selected` says whether its id is the entry's value.
-fn with_selection(controller: &Controller, props: &Map<String, Value>, rows: &mut Value) {
+pub(crate) fn with_selection(
+    controller: &Controller,
+    props: &Map<String, Value>,
+    rows: &mut Value,
+) {
     let Some(state) = props.get("selectState").and_then(Value::as_str) else {
         return;
     };

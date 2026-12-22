@@ -77,6 +77,9 @@ pub(crate) struct Item {
     kind: String,
     /// `route` and `create-related`: where the renderer goes.
     link: Option<Value>,
+    /// `create-related` with no assigned create page (kn-dev spec p8/28 R15, R17): the props of the
+    /// composed form, the route row's `params` bound for the child, with the starting values.
+    panel: Option<Map<String, Value>>,
     /// Why a press does nothing now (read-only, locked), as text.
     disabled: Option<String>,
     /// `update`: the resolved `set`. `module`: the resolved `parameters`.
@@ -227,8 +230,14 @@ fn opens_composer(values: &Map<String, Value>) -> bool {
     !values.contains_key("title") && !values.contains_key("body")
 }
 
-/// The child's `new` route (a collection's own record form route, else the generic one).
-fn new_route<'a>(env: &Env<'a>, child: &str) -> Option<(&'a str, Map<String, Value>)> {
+/// The child's `new` route: its name, the link's params, and the target's bound props.
+type NewRoute<'a> = (&'a str, Map<String, Value>, Option<Map<String, Value>>);
+
+/// The child's `new` route (a collection's own record form route, else the generic one), with
+/// the route row's target `params` bound for the child as a component target binds them
+/// (kn-dev spec p2/46 R37; p8/28 R15): `{"$route": "collection"}` is the child; any other
+/// `$route` token leaves no binding (`None`).
+fn new_route<'a>(env: &Env<'a>, child: &str) -> Option<NewRoute<'a>> {
     let rows: Vec<&Value> = env
         .manifest
         .get("routes")
@@ -251,16 +260,45 @@ fn new_route<'a>(env: &Env<'a>, child: &str) -> Option<(&'a str, Map<String, Val
             .get("$route")
             .is_some()
     });
-    own.map(|row| (row, Map::new()))
-        .or_else(|| {
-            generic.map(|row| {
-                (
-                    row,
-                    Map::from_iter([("collection".to_owned(), Value::from(child))]),
-                )
-            })
+    let (row, params) = own.map(|row| (row, Map::new())).or_else(|| {
+        generic.map(|row| {
+            (
+                row,
+                Map::from_iter([("collection".to_owned(), Value::from(child))]),
+            )
         })
-        .and_then(|(row, params)| Some((str_of(row, "name")?, params)))
+    })?;
+    let bound = row["target"]["params"].as_object().and_then(|given| {
+        given
+            .iter()
+            .map(
+                |(name, value)| match value.get("$route").and_then(Value::as_str) {
+                    Some("collection") => Some((name.clone(), Value::from(child))),
+                    Some(_) => None,
+                    None => Some((name.clone(), value.clone())),
+                },
+            )
+            .collect::<Option<Map<String, Value>>>()
+    });
+    Some((str_of(row, "name")?, params, bound))
+}
+
+/// Kn-dev spec p8/28 R17: the child has an active `form.page` or `form.section` assignment for
+/// area `app`, which the core form cannot show, so the action stays a link.
+fn form_assigned(env: &Env<'_>, child: &str) -> bool {
+    env.manifest
+        .get("slotAssignments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|row| {
+            matches!(str_of(row, "slot"), Some("form.page" | "form.section"))
+                && str_of(row, "area").is_none_or(|area| area == "app")
+                && row
+                    .get("collection")
+                    .and_then(Value::as_str)
+                    .is_none_or(|collection| collection == child)
+        })
 }
 
 /// Every action of the detail's record that the caller sees, with its gates applied (R15, R16),
@@ -302,6 +340,7 @@ pub(crate) fn items(controller: &Controller, env: &Env<'_>, detail: &str) -> Vec
         let config = row.get("config").cloned().unwrap_or(Value::Null);
         let kind = str_of(row, "kind").unwrap_or_default();
         let mut link = None;
+        let mut panel = None;
         let mut values = Map::new();
         let mut flow = None;
         match kind {
@@ -399,7 +438,7 @@ pub(crate) fn items(controller: &Controller, env: &Env<'_>, detail: &str) -> Vec
                 {
                     continue;
                 }
-                let Some((route, params)) = new_route(env, child) else {
+                let Some((route, params, bound)) = new_route(env, child) else {
                     continue;
                 };
                 let Some(Value::Object(given)) = resolve(
@@ -424,7 +463,33 @@ pub(crate) fn items(controller: &Controller, env: &Env<'_>, detail: &str) -> Vec
                     ("values".to_owned(), Value::from(start)),
                     ("returnTo".to_owned(), Value::from(back)),
                 ]);
-                link = Some(link_with_query(env, Some(route), params, query));
+                match bound.filter(|_| !form_assigned(env, child)) {
+                    // R15: a press that opens the child's create form in a drawer.
+                    Some(mut props) => {
+                        let mut controls = props
+                            .get("fieldControls")
+                            .and_then(Value::as_object)
+                            .cloned()
+                            .unwrap_or_default();
+                        let given: Map<String, Value> =
+                            serde_json::from_str::<Value>(query["values"].as_str().unwrap_or("{}"))
+                                .ok()
+                                .and_then(|value| value.as_object().cloned())
+                                .unwrap_or_default();
+                        for (name, value) in given {
+                            let mut control = controls
+                                .get(&name)
+                                .and_then(Value::as_object)
+                                .cloned()
+                                .unwrap_or_default();
+                            control.insert("value".to_owned(), value);
+                            controls.insert(name, Value::Object(control));
+                        }
+                        props.insert("fieldControls".to_owned(), Value::Object(controls));
+                        panel = Some(props);
+                    }
+                    None => link = Some(link_with_query(env, Some(route), params, query)),
+                }
             }
             "log-activity" => {
                 let Some(entry) = record_composer::entry_type_of(&config) else {
@@ -476,6 +541,7 @@ pub(crate) fn items(controller: &Controller, env: &Env<'_>, detail: &str) -> Vec
             kind: kind.to_owned(),
             // An inert session draws a link item as a plain disabled button.
             link: if inert { None } else { link },
+            panel: if inert { None } else { panel },
             disabled,
             values,
             flow,
@@ -727,6 +793,17 @@ pub(crate) fn press(
     let collection = collection_of(&props).unwrap_or_default().to_owned();
     let id = str_of(&record, "id").unwrap_or_default().to_owned();
     let etag = controller.local(detail, "etag").cloned();
+    if item.kind == "create-related" {
+        // R15: the child's create form in a drawer, titled with the action's label.
+        if let Some(spec) = item
+            .panel
+            .as_ref()
+            .map(|props| panel_spec(env, detail, &id, item, props))
+        {
+            controller.open_panel(io, env, spec);
+        }
+        return true;
+    }
     let entry = record_composer::entry_type_of(&item.config);
     if item.kind == "log-activity" && opens_composer(&item.values) {
         if let Some(entry) = entry {
@@ -868,6 +945,110 @@ pub(crate) fn press(
         None => send(controller, io, &request),
     }
     true
+}
+
+/// The composed create panel (kn-dev spec p8/28 R15): a `kn.drawer` node `$drawer` titled with the
+/// action's label, holding a `kn.record-form` node `$drawer-form` with the child's props. Neither
+/// is part of the stored view.
+fn panel_spec(
+    env: &Env<'_>,
+    detail: &str,
+    record: &str,
+    item: &Item,
+    props: &Map<String, Value>,
+) -> crate::controller::PanelSpec {
+    let version = |key: &str| {
+        env.catalog
+            .get(key)
+            .and_then(|entry| entry.get("version"))
+            .filter(|version| version.is_string())
+            .cloned()
+            .unwrap_or_else(|| Value::from("1.0.0"))
+    };
+    let form = object([
+        ("id", Value::from(crate::controller::PANEL_FORM)),
+        ("componentVersion", version("kn.record-form")),
+        ("kind", Value::from("component")),
+        ("type", Value::from("kn.record-form")),
+        ("props", Value::Object(props.clone())),
+        ("slots", Value::Object(Map::new())),
+        ("events", Value::Object(Map::new())),
+    ]);
+    let drawer = object([
+        ("id", Value::from(crate::controller::PANEL)),
+        ("componentVersion", version("kn.drawer")),
+        ("kind", Value::from("component")),
+        ("type", Value::from("kn.drawer")),
+        (
+            "props",
+            object([
+                ("title", Value::from(item.label.as_str())),
+                ("size", Value::from("md")),
+            ]),
+        ),
+        (
+            "slots",
+            object([("children", Value::Array(vec![form.clone()]))]),
+        ),
+        ("events", Value::Object(Map::new())),
+    ]);
+    crate::controller::PanelSpec {
+        panel: crate::controller::Panel {
+            detail: detail.to_owned(),
+            action: item.name.clone(),
+            record: record.to_owned(),
+        },
+        drawer,
+        form,
+    }
+}
+
+/// R18: an address `panel=action:<name>&panelValue=<record id>`. `None` while no detail has read
+/// its record; `Some(None)` when one has and the action does not show for that record (ignored);
+/// else the panel to open.
+pub(crate) fn panel_for_address(
+    controller: &Controller,
+    env: &Env<'_>,
+    name: &str,
+    record: &str,
+) -> Option<Option<crate::controller::PanelSpec>> {
+    let mut read = false;
+    for detail in controller.block_nodes() {
+        if controller
+            .node(&detail)
+            .and_then(|node| str_of(node, "type"))
+            != Some("kn.record-detail")
+        {
+            continue;
+        }
+        let Some(loaded) = record_of(controller, &detail) else {
+            continue;
+        };
+        read = true;
+        if str_of(&loaded, "id") != Some(record) {
+            continue;
+        }
+        let items = items(controller, env, &detail);
+        if let Some(item) = items.iter().find(|item| item.name == name)
+            && let Some(props) = &item.panel
+            && item.disabled.is_none()
+        {
+            return Some(Some(panel_spec(env, &detail, record, item, props)));
+        }
+    }
+    read.then_some(None)
+}
+
+/// The composed panel's form saved (R16): the page's record, related lists and sources are read
+/// again, as after any record action (p8/23 R18).
+pub(crate) fn panel_saved(controller: &mut Controller, io: &mut Io, env: &Env<'_>) {
+    let Some(detail) = controller.open_panel_of().map(|panel| panel.detail.clone()) else {
+        return;
+    };
+    let props = controller.block_props(&detail).cloned().unwrap_or_default();
+    read(controller, io, env, &detail, &props);
+    controller.reread(io);
+    controller.collection_changed(io, env, None, None);
 }
 
 /// R18: `confirm` when set; for a flow without one, p8/19's launch confirmation with the flow's

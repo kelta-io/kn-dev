@@ -12,7 +12,16 @@ import {
 } from '@kn/sdk';
 import { type RecordWithEtag, useCreateRecord, useUpdateRecord, validationWarnings } from '@kn/sdk/react';
 import { Button, ErrorMessage, Page, PageHeader, Skeleton, toast, useT, VisuallyHidden } from '@kn/ui';
-import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentType,
+  type MouseEvent,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { BlockError } from './BlockError.tsx';
 import { CoreFieldControl, controlId as coreControlId } from './CoreFieldControl.tsx';
@@ -40,6 +49,7 @@ import { useDetailRecord } from './RecordDetail.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
 import { loadSharedFormula } from './view-runtime/formula.ts';
 import type { ViewComponentProps } from './view-runtime/registry.tsx';
+import { DrawerCloseContext } from './view-runtime/runtime.ts';
 import { focusControl } from './web/focus.ts';
 
 /**
@@ -849,6 +859,7 @@ function RecordFormBody({
  * `save-button`, `cancel-button`, the summary (`role="alert"`) and `record-conflict-dialog`.
  */
 export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<RenderModelRecordForm>): ReactNode {
+  const closeDrawer = useContext(DrawerCloseContext);
   const page = useRecordPage();
   const { fallbacks } = useBlocks();
   const root = useRef<HTMLDivElement>(null);
@@ -945,7 +956,11 @@ export function RecordFormNode({ model, slots, dispatch }: ViewComponentProps<Re
               {model.saveLabel}
             </Button>
           )}
-          {model.cancel === undefined || model.cancel === null ? null : (
+          {model.cancel === undefined || model.cancel === null ? null : 'close' in model.cancel ? (
+            <Button variant="secondary" testId="cancel-button" onClick={() => closeDrawer?.()}>
+              {model.cancel.label}
+            </Button>
+          ) : (
             <Button asChild variant="secondary" testId="cancel-button">
               <RouteLink route={model.cancel.link.route} params={model.cancel.link.params}>
                 {model.cancel.label}

@@ -39,6 +39,8 @@ public final class WorkspaceSession: CoreEffects {
     /// The route the core asked for (`navigate`), until the chrome takes it.
     public var navigation: (route: RouteRef, replace: Bool)?
     public var confirming: PendingConfirm?
+    /// The sheets drawn over the chrome: the confirm question is asked by the top one (p8/28 R8).
+    public var sheets = 0
     public private(set) var theme: JSONValue?
     public private(set) var focusRequest: (node: String, field: String?)?
     /// The workspace's message catalog, which overrides the renderer's own copy (R36).

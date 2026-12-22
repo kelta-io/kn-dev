@@ -1582,16 +1582,6 @@
                     },
                     "key": "tenant.add-task",
                     "label": "Add task",
-                    "link": {
-                      "params": {
-                        "collection": "tasks"
-                      },
-                      "query": {
-                        "values": "{\"item\":\"r1\",\"title\":\"Alpha\"}",
-                        "returnTo": "{\"collection\":\"items\",\"id\":\"r1\"}"
-                      },
-                      "route": "records.new"
-                    },
                     "tone": "neutral"
                   }
                 ]

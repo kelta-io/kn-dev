@@ -49,6 +49,29 @@ impl Page {
         let definition = &mut fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]
             ["definition"]["nodes"][0];
         definition["slots"]["header"][0]["props"] = header.unwrap_or_else(|| json!({}));
+        // The composed create panel (kn-dev spec p8/28) needs the drawer and the form in the catalog.
+        let render = |name: &str| -> Value {
+            let path = format!(
+                "{}/../../../kn-protocol/ui/conformance/render/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            serde_json::from_str(&std::fs::read_to_string(path).expect("fixture")).expect("json")
+        };
+        for (file, key) in [
+            ("dialogs/drawer-open-state.json", "kn.drawer"),
+            ("models/kn.record-form.saved.json", "kn.record-form"),
+        ] {
+            let source = render(file);
+            let entry = source["catalog"]
+                .as_array()
+                .and_then(|entries| entries.iter().find(|entry| entry["key"] == key))
+                .cloned()
+                .expect("entry");
+            fixture["catalog"]
+                .as_array_mut()
+                .expect("catalog")
+                .push(entry);
+        }
         fixture["manifest"]["recordActions"] = rows;
         fixture["manifest"]["routes"].as_array_mut().expect("routes").push(json!({
             "area": "app", "name": "records.new", "path": "/r/:collection/new", "permissions": [],
@@ -272,26 +295,200 @@ fn module() {
     );
 }
 
-#[test]
-fn create_related() {
-    let rows = json!([row(
+fn create_related_rows() -> Value {
+    json!([row(
         "tenant.task",
         "create-related",
         json!({"collection": "tasks", "field": "item", "values": {"title": {"$record": "name"}}})
-    )]);
-    let page = Page::open(rows.clone(), header(&["tenant.task"]), |_| {});
-    let link = &page.actions()[0]["link"];
-    assert_eq!(link["route"], "records.new");
-    assert_eq!(link["params"], json!({"collection": "tasks"}));
-    let values: Value =
-        serde_json::from_str(link["query"]["values"].as_str().expect("values")).expect("json");
-    assert_eq!(values, json!({"title": "Alpha", "item": "r1"}));
-    assert_eq!(
-        link["query"]["returnTo"],
-        r#"{"collection":"items","id":"r1"}"#
+    )])
+}
+
+/// The node `id` of the page's tree, wherever it is.
+fn find_node(tree: &Value, id: &str) -> Option<Value> {
+    if tree["id"] == id {
+        return Some(tree.clone());
+    }
+    tree["slots"]
+        .as_object()
+        .into_iter()
+        .flat_map(|slots| slots.values())
+        .flat_map(|children| children.as_array().into_iter().flatten())
+        .find_map(|child| find_node(child, id))
+}
+
+#[test]
+fn create_related_opens_panel() {
+    let mut page = Page::open(create_related_rows(), header(&["tenant.task"]), |_| {});
+    // R15: a press, not a link.
+    let item = page.actions()[0].clone();
+    assert!(item.get("link").is_none(), "{item}");
+    assert!(
+        page.tree()["root"]["slots"]["children"]
+            .as_array()
+            .is_some_and(|children| children.iter().all(|node| node["id"] != "$drawer"))
     );
+    let output = page.press("kn.record-header", "tenant.task");
+    // No address here: no routeQuery effect.
+    assert!(effects(&output, "routeQuery").is_empty(), "{output}");
+    let drawer = find_node(&page.tree()["root"], "$drawer").expect("the composed drawer");
+    assert_eq!(drawer["key"], "kn.drawer");
+    assert_eq!(drawer["props"]["title"], "tenant.task");
+    assert_eq!(
+        drawer["dialog"],
+        json!({"title": "tenant.task", "presentation": "drawer", "size": "md"})
+    );
+    let form = find_node(&drawer, "$drawer-form").expect("the form");
+    assert_eq!(form["key"], "kn.record-form");
+    assert_eq!(form["props"]["collection"], "tasks");
+    assert_eq!(form["props"]["fieldControls"]["title"]["value"], "Alpha");
+    assert_eq!(form["props"]["fieldControls"]["item"]["value"], "r1");
+    // The page already read the child's definition: the form is ready at once.
+    let form = find_node(&page.tree()["root"], "$drawer-form").expect("the form");
+    assert_eq!(form["model"]["status"], "ready", "{form}");
+    // `$close` closes it (nothing typed: no question).
+    let input = json!({"kind": "event", "session": "s1", "generation": "2",
+        "node": "$drawer", "name": "$close", "payload": {}});
+    let output = page.core.handle(&input, Some(&page.now)).to_json();
+    assert!(effects(&output, "confirm").is_empty(), "{output}");
+    assert!(find_node(&page.tree()["root"], "$drawer").is_none());
+}
+
+#[test]
+fn create_related_deep_link_and_address() {
+    // R18: the address reopens the panel once the record is read; a session with an address writes
+    // push on open and pop on close.
+    let page = Page::open(create_related_rows(), header(&["tenant.task"]), |fixture| {
+        fixture["steps"][0]["input"]["target"]["query"] =
+            json!({"panel": "action:tenant.task", "panelValue": "r1"});
+    });
+    assert!(find_node(&page.tree()["root"], "$drawer").is_some());
+    // An unknown action or another record is ignored.
+    for query in [
+        json!({"panel": "action:tenant.nope", "panelValue": "r1"}),
+        json!({"panel": "action:tenant.task", "panelValue": "r2"}),
+        json!({"panel": "action:tenant.task"}),
+    ] {
+        let page = Page::open(create_related_rows(), header(&["tenant.task"]), |fixture| {
+            fixture["steps"][0]["input"]["target"]["query"] = query.clone();
+        });
+        assert!(
+            find_node(&page.tree()["root"], "$drawer").is_none(),
+            "{query}"
+        );
+    }
+    let mut page = Page::open(create_related_rows(), header(&["tenant.task"]), |fixture| {
+        fixture["steps"][0]["input"]["target"]["query"] = json!({});
+    });
+    let output = page.press("kn.record-header", "tenant.task");
+    assert_eq!(
+        effects(&output, "routeQuery"),
+        vec![
+            json!({"kind": "routeQuery", "session": "s1", "history": "push",
+            "query": {"panel": "action:tenant.task", "panelValue": "r1"}})
+        ],
+        "{output}"
+    );
+    let input = json!({"kind": "event", "session": "s1", "generation": "2",
+        "node": "$drawer", "name": "$close", "payload": {}});
+    let output = page.core.handle(&input, Some(&page.now)).to_json();
+    assert_eq!(
+        effects(&output, "routeQuery")[0]["history"],
+        "pop",
+        "{output}"
+    );
+}
+
+#[test]
+fn create_related_save_closes_and_reads_again() {
+    let mut page = Page::open(create_related_rows(), header(&["tenant.task"]), |_| {});
+    let output = page.press("kn.record-header", "tenant.task");
+    let json_api = json!({"Content-Type": "application/vnd.api+json"});
+    let _ = output;
+    let form = find_node(&page.tree()["root"], "$drawer-form").expect("the form");
+    assert_eq!(form["model"]["status"], "ready", "{form}");
+    // Starting values, no field typed: the cancel closes.
+    assert_eq!(form["model"]["cancel"]["close"], true);
+    let by_name = |name: &str| {
+        form["model"]["fields"]
+            .as_array()
+            .and_then(|fields| fields.iter().find(|field| field["field"] == name))
+            .map(|field| field["value"].clone())
+    };
+    assert_eq!(by_name("title"), Some(json!("Alpha")));
+    assert_eq!(by_name("item"), Some(json!("r1")));
+    // Starting values are not unsaved work: closing asks nothing; type, then it asks.
+    let change = json!({"kind": "event", "session": "s1", "generation": "2",
+        "node": "$drawer-form", "name": "change", "payload": {"field": "title", "value": "Plan B"}});
+    page.core.handle(&change, Some(&page.now));
+    let close = json!({"kind": "event", "session": "s1", "generation": "2",
+        "node": "$drawer", "name": "$close", "payload": {}});
+    let output = page.core.handle(&close, Some(&page.now)).to_json();
+    let confirm = &effects(&output, "confirm")[0];
+    assert_eq!(confirm["prompt"]["testId"], "unsaved", "{output}");
+    let keep = json!({"kind": "answer", "id": confirm["id"], "result": {"confirmed": false}});
+    page.core.handle(&keep, Some(&page.now));
+    assert!(find_node(&page.tree()["root"], "$drawer").is_some());
+    // Save: POST, then 201 closes the panel, toasts and reads the record again.
+    let submit = json!({"kind": "event", "session": "s1", "generation": "2",
+        "node": "$drawer-form", "name": "submit"});
+    let output = page.core.handle(&submit, Some(&page.now)).to_json();
+    let post = effects(&output, "http")
+        .into_iter()
+        .find(|effect| effect["method"] == "POST")
+        .expect("the POST");
+    assert_eq!(post["path"], "/api/tasks");
+    assert_eq!(post["body"]["data"]["attributes"]["title"], "Plan B");
+    assert_eq!(
+        post["body"]["data"]["relationships"]["item"]["data"]["id"],
+        "r1"
+    );
+    let output = page.answer(
+        post["id"].as_str().expect("id"),
+        201,
+        json!({"jsonapi": {"version": "1.1"}, "data": {"type": "tasks", "id": "t9", "attributes": {"title": "Plan B", "item": "r1"}}}),
+        json_api,
+    );
+    assert!(find_node(&page.tree()["root"], "$drawer").is_none());
+    assert!(effects(&output, "navigate").is_empty(), "{output}");
+    assert_eq!(effects(&output, "toast")[0]["text"], "blocks.form.saved");
+    // The page's record reads again.
+    assert!(
+        effects(&output, "http")
+            .iter()
+            .any(|effect| effect["path"] == "/api/items/r1"),
+        "{output}"
+    );
+}
+
+#[test]
+fn assigned_form_stays_a_link() {
+    // R17: an active `form.page` or `form.section` assignment of the child keeps p8/23's link.
+    for slot in ["form.page", "form.section"] {
+        let page = Page::open(create_related_rows(), header(&["tenant.task"]), |fixture| {
+            fixture["manifest"]["slotAssignments"] = json!([
+                {"name": "a", "slot": slot, "area": "app", "collection": "tasks",
+                 "target": {"kind": "view", "ref": "tenant.task-form"}, "title": null, "sortOrder": 0}
+            ]);
+        });
+        assert_eq!(page.actions()[0]["link"]["route"], "records.new", "{slot}");
+    }
+    // Another collection's, a setup one or another slot's does not.
+    for assignment in [
+        json!({"slot": "form.page", "area": "app", "collection": "items"}),
+        json!({"slot": "form.page", "area": "setup", "collection": "tasks"}),
+        json!({"slot": "detail.page", "area": "app", "collection": "tasks"}),
+    ] {
+        let page = Page::open(create_related_rows(), header(&["tenant.task"]), |fixture| {
+            fixture["manifest"]["slotAssignments"] = json!([assignment.clone()]);
+        });
+        assert!(page.actions()[0].get("link").is_none(), "{assignment}");
+    }
+}
+
+#[test]
+fn create_related_needs_the_create_right() {
     // The caller must be allowed to create the child.
-    let page = Page::open(rows, header(&["tenant.task"]), |fixture| {
+    let page = Page::open(create_related_rows(), header(&["tenant.task"]), |fixture| {
         fixture["manifest"]["principal"]["permissions"]["objectPermissions"]["tasks"] =
             json!({"canRead": true, "canCreate": false});
     });
@@ -540,6 +737,17 @@ fn read_only_inert() {
 }
 
 #[test]
+fn read_only_create_related_is_inert() {
+    // R19: no drawer opens in a read-only session.
+    let mut page = Page::open(create_related_rows(), header(&["tenant.task"]), |fixture| {
+        fixture["steps"][0]["input"]["readOnly"] = json!(true);
+    });
+    let output = page.press("kn.record-header", "tenant.task");
+    assert_eq!(effects(&output, "inert").len(), 1, "{output}");
+    assert!(find_node(&page.tree()["root"], "$drawer").is_none());
+}
+
+#[test]
 fn order_placement_and_the_menu() {
     let mut rows = Vec::new();
     for (name, order, placement) in [
@@ -658,4 +866,62 @@ fn log_activity_follows_its_gates() {
                 .is_none()
         );
     }
+}
+
+/// Kn-dev spec p8/28 R8: an inline edit of a record field inside a drawer is unsaved work only
+/// while its value differs from the record's.
+#[test]
+fn inline_edit_in_a_drawer_is_unsaved_work() {
+    let wrapped = || {
+        Page::open(json!([]), None, |fixture| {
+            let definition = &mut fixture["steps"][2]["input"]["result"]["body"]["data"]["attributes"]
+                ["definition"];
+            let page = definition["nodes"][0].clone();
+            definition["nodes"] = json!([{"kind": "component", "id": "side", "type": "kn.drawer",
+                "componentVersion": "1.0.0", "props": {"title": "Item", "openState": "picked"},
+                "slots": {"children": [page]}, "events": {}}]);
+            definition["state"] = json!({"picked": {"default": "r1",
+                "schema": {"type": ["string", "null"], "maxLength": 64}}});
+        })
+    };
+    let send = |page: &mut Page, node: &str, name: &str, payload: Value| {
+        let input = json!({"kind": "event", "session": "s1", "generation": "2",
+            "node": node, "name": name, "payload": payload});
+        page.core.handle(&input, Some(&page.now)).to_json()
+    };
+    // Editing, nothing changed: closing asks nothing.
+    let mut page = wrapped();
+    assert!(find_node(&page.tree()["root"], "side").is_some());
+    send(&mut page, "f-name", "editField", json!({}));
+    let output = send(&mut page, "side", "$close", json!({}));
+    assert!(effects(&output, "confirm").is_empty(), "{output}");
+    assert!(find_node(&page.tree()["root"], "side").is_none());
+    // A changed value asks; the original value again does not.
+    let mut page = wrapped();
+    send(&mut page, "f-name", "editField", json!({}));
+    send(
+        &mut page,
+        "f-name",
+        "fieldChange",
+        json!({"value": "Alpha 2"}),
+    );
+    let output = send(&mut page, "side", "$close", json!({}));
+    assert_eq!(effects(&output, "confirm").len(), 1, "{output}");
+    assert!(find_node(&page.tree()["root"], "side").is_some());
+    let mut page = wrapped();
+    send(&mut page, "f-name", "editField", json!({}));
+    send(
+        &mut page,
+        "f-name",
+        "fieldChange",
+        json!({"value": "Alpha 2"}),
+    );
+    send(
+        &mut page,
+        "f-name",
+        "fieldChange",
+        json!({"value": "Alpha"}),
+    );
+    let output = send(&mut page, "side", "$close", json!({}));
+    assert!(effects(&output, "confirm").is_empty(), "{output}");
 }

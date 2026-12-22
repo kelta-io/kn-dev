@@ -1,6 +1,6 @@
 # P8.28 — `kn.drawer`: a panel over the page, opened by state, action or URL
 
-> **Status:** ⚪ Draft (2026-12-21). Q1–Q8 decided on Craig's delegation (§5); ready to build; not built. Slice C of
+> **Status:** 🟡 Built, PR open for Craig's review (2026-12-22). Q1–Q8 decided on Craig's delegation (§5). Deviations: the PR description. Not run end to end: the Playwright acceptance specs and the Swift build and tests (PR description). Slice C of
 > [p8/23 §9](23-record-page-work-surface.md); it resolves p8/23 Q6 ("the drawer of §9 later keeps the user on the page").
 > **Depends on:** p8/23 (built, #1109, with #1113 and #1114) and [p8/34](34-route-list-on-core.md), which adds the `routeQuery` effect and
 > input this slice extends (R13, R14). Build first of p8/28–30: p8/30 uses its unsaved-work guard (R8) and list selection fix (R4a).

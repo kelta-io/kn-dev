@@ -78,6 +78,9 @@ struct Session {
     view: String,
     params: Map<String, Value>,
     query: Map<String, Value>,
+    /// `open`'s target carried a `query`: the session has an address of its own (kn-dev spec p8/28
+    /// R14a), so its drawers write `routeQuery` effects.
+    addressed: bool,
     setup: bool,
     /// The render's area is `portal` (kn-dev spec p5/10 C16): a `PORTAL` caller's view.
     portal: bool,
@@ -574,6 +577,7 @@ impl UiCore {
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_default(),
+            addressed: target.get("query").is_some_and(Value::is_object),
             setup: area == Some("setup"),
             portal: false,
             preview: input.get("preview") == Some(&Value::Bool(true)),
@@ -1205,6 +1209,8 @@ impl UiCore {
             "app"
         };
         controller.query = session.query.clone();
+        controller.addressed = session.addressed;
+        controller.address_opened(&mut self.io);
         controller.view = session.view.clone();
         controller.messages = messages;
         controller.start(&mut self.io);
@@ -1471,6 +1477,7 @@ impl UiCore {
         controller.query = query.clone();
         let messages = controller.messages.clone();
         let env = shared.env_for(messages.as_deref(), controller.read_only());
+        controller.address_changed(&mut self.io, &env);
         for (node, props) in controller.list_nodes() {
             crate::models::record_list_views::route_changed(
                 controller,
@@ -1583,7 +1590,7 @@ impl UiCore {
                 return;
             }
             "$dismiss" => return controller.dismiss_failure(io, id),
-            "$close" => return controller.close_dialog(io, id),
+            "$close" => return controller.user_close(io, &env, id),
             _ => {}
         }
         if str_of(&shaped, "status") != Some("ready")

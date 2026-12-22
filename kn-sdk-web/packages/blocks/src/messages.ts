@@ -20,6 +20,10 @@ export const blocksMessages: Messages = {
   'blocks.view.retry': 'Retry',
   'blocks.view.cancel': 'Cancel',
   'blocks.view.dialog': 'Details',
+  // Kn-dev spec p8/28 R8: the core's unsaved-work question.
+  'blocks.unsaved.title': 'Discard unsaved changes?',
+  'blocks.unsaved.discard': 'Discard',
+  'blocks.unsaved.keep': 'Keep editing',
   'blocks.view.unsupported': 'This part of the view is not available in this version',
   'blocks.view.nodeError': 'This part of the view could not be shown',
   'blocks.view.controlError': 'A part of this view could not be checked, so it may be hidden',

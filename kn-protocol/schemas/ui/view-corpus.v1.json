@@ -1513,6 +1513,58 @@
       "renderers": [
         "web"
       ]
+    },
+    {
+      "key": "kn.drawer",
+      "version": "1.0.0",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "x-kn-bindable": true
+          },
+          "size": {
+            "enum": [
+              "sm",
+              "md",
+              "lg"
+            ]
+          },
+          "openState": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "maxLength": 64,
+            "x-kn-state": "string"
+          }
+        }
+      },
+      "events": [],
+      "slots": [
+        {
+          "name": "children",
+          "description": "Content.",
+          "multiple": true
+        },
+        {
+          "name": "footer",
+          "description": "Buttons.",
+          "multiple": true
+        }
+      ],
+      "surface": "runtime",
+      "renderers": [
+        "web",
+        "apple"
+      ]
     }
   ],
   "cases": [
@@ -7576,6 +7628,286 @@
       ],
       "schemaValid": true,
       "serverOnly": true
+    },
+    {
+      "name": "drawer with a state entry",
+      "description": "Kn-dev spec p8/28 R1, R3: a drawer opens by a string state entry.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "picked": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "side",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Detail",
+              "openState": "picked"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "drawer needs a title",
+      "description": "Kn-dev spec p8/28 R1.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "side",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_REQUIRED",
+          "pointer": "/nodes/0/props/title"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "drawer with an openState refuses openDialog",
+      "description": "Kn-dev spec p8/28 R3: one source of truth for open.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "picked": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "openDialog",
+            "nodeId": "side"
+          }
+        },
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "side",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Detail",
+              "openState": "picked"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_DRAWER_STATE_AND_ACTION",
+          "pointer": "/actions/go/nodeId"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "drawer with an openState refuses closeDialog",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {
+          "picked": {
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 64
+            },
+            "default": null
+          }
+        },
+        "sources": {},
+        "actions": {
+          "stop": {
+            "kind": "closeDialog",
+            "nodeId": "side"
+          }
+        },
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "side",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Detail",
+              "openState": "picked"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_DRAWER_STATE_AND_ACTION",
+          "pointer": "/actions/stop/nodeId"
+        }
+      ],
+      "schemaValid": true
+    },
+    {
+      "name": "drawer without openState takes openDialog",
+      "description": "Kn-dev spec p8/28 R3.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {
+          "go": {
+            "kind": "openDialog",
+            "nodeId": "side"
+          },
+          "stop": {
+            "kind": "closeDialog",
+            "nodeId": "side"
+          }
+        },
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "side",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
+    },
+    {
+      "name": "drawer inside a drawer",
+      "description": "Kn-dev spec p8/28 R5.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "outer",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "One"
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "inner",
+                  "type": "kn.drawer",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "Two"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_DRAWER_NESTED",
+          "pointer": "/nodes/0/slots/children/0/type"
+        }
+      ],
+      "onlyErrors": true,
+      "schemaValid": true
+    },
+    {
+      "name": "two drawers side by side",
+      "description": "Kn-dev spec p8/28 R5: only nesting is refused; one opens at a time at run time.",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "one",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "One"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "two",
+            "type": "kn.drawer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": "Two"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true
     }
   ]
 }

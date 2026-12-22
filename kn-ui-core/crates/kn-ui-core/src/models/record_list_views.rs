@@ -3284,7 +3284,7 @@ fn body_model(
             let image_name = image.as_ref().map(name_of).unwrap_or_default();
             let title_name = title_field.map(name_of).unwrap_or(display);
             let fields = card_fields(config.get("cardFields"), 4, &[image_name, title_name]);
-            object([
+            let mut gallery = object([
                 ("kind", Value::from("gallery")),
                 ("label", text("blocks.gallery.label")),
                 (
@@ -3316,7 +3316,9 @@ fn body_model(
                             .collect(),
                     ),
                 ),
-            ])
+            ]);
+            crate::models::record_list::with_selection(controller, props, &mut gallery["cards"]);
+            gallery
         }
         _ => {
             let shown: Shown = eff
@@ -3336,6 +3338,7 @@ fn body_model(
                 &document,
                 permitted,
             );
+            crate::models::record_list::with_selection(controller, props, &mut rows);
             crate::models::list_selection::mark_rows(
                 controller, env, node, props, schema, &records, &mut rows,
             );

@@ -28,7 +28,8 @@ struct NodeBody: View {
     var body: some View {
         if let node = box.record {
             if let dialog = node.dialog {
-                DialogNode(node: node, title: dialog["title"]?.string, session: session)
+                DialogNode(node: node, title: dialog["title"]?.string, presentation: dialog["presentation"]?.string,
+                           size: dialog["size"]?.string, session: session)
             } else {
                 content(node)
             }
@@ -137,26 +138,126 @@ struct FailureNotice: View {
     }
 }
 
-/// A node the core shows as a dialog: a sheet; closing it is `$close`.
+/// A node the core shows as a dialog: a sheet; closing it is `$close`. `presentation: "drawer"`
+/// (kn-dev spec p8/28 R9, R21) is the record drawer: a sheet on an iPhone, a form-width (`sm`,
+/// `md`) or page-width (`lg`) sheet on an iPad and a Mac, with a close button in its title bar. A
+/// build that lacks the member draws the plain dialog below, which is correct if plainer. A swipe
+/// down, the close button and the back gesture all send `$close`; when the core keeps the node (R8's
+/// question answered Keep) the sheet is drawn again.
 struct DialogNode: View {
     let node: NodeRecord
     let title: String?
+    var presentation: String?
+    var size: String?
     let session: RenderSession
     @State private var shown = true
+    @Environment(\.confirmHost) private var host
+
+    private var drawer: Bool { presentation == "drawer" }
 
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
-            .sheet(isPresented: $shown, onDismiss: { session.dispatch(node.id, "$close") }) {
+            .sheet(isPresented: $shown, onDismiss: dismissed) {
                 NavigationStack {
                     ScrollView {
                         NodeBody(box: session.store.box(node.id), session: session).contentOnly
                             .padding()
                     }
                     .navigationTitle(title ?? session.copy.text("blocks.view.dialog"))
+                    #if !os(watchOS)
+                    .toolbar {
+                        if drawer {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(session.copy.text("ui.dialog.close"), systemImage: "xmark") {
+                                    session.dispatch(node.id, "$close")
+                                }
+                                .labelStyle(.iconOnly)
+                                .accessibilityIdentifier("drawer-close")
+                            }
+                        }
+                    }
+                    #endif
                 }
                 .environment(\.renderSession, session)
+                .environment(\.dialogNode, node.id)
+                .modifier(Sized(size: drawer ? (size ?? "md") : nil))
+                .modifier(SheetConfirm(host: host))
+                .accessibilityIdentifier(drawer ? "drawer" : "dialog")
+            }
+            .onChange(of: host?.confirming == nil) { _, none in
+                if none { present() }
             }
     }
+
+    /// The sheet went away by the user (a swipe) or because the node is gone: `$close` either way,
+    /// which the core ignores for a node that is not open.
+    private func dismissed() {
+        session.dispatch(node.id, "$close")
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            present()
+        }
+    }
+
+    /// The core kept the node (Keep, R8): the sheet is back, once no question is open.
+    private func present() {
+        if !shown, host?.confirming == nil, session.store.box(node.id).record?.dialog != nil { shown = true }
+    }
+}
+
+/// A drawer's sheet width on an iPad and a Mac (a phone's sheet is full width).
+struct Sized: ViewModifier {
+    let size: String?
+
+    func body(content: Content) -> some View {
+        #if os(watchOS)
+        content
+        #else
+        switch size {
+        case "lg": content.presentationSizing(.page)
+        case .some: content.presentationSizing(.form)
+        case nil: content
+        }
+        #endif
+    }
+}
+
+/// The host's confirm question, asked above a sheet: the chrome's own cannot be presented while a
+/// sheet is up.
+struct SheetConfirm: ViewModifier {
+    let host: WorkspaceSession?
+
+    func body(content: Content) -> some View {
+        if let host {
+            content
+                .onAppear { host.sheets += 1 }
+                .onDisappear { host.sheets -= 1 }
+                .modifier(ConfirmDialog(session: host, active: true))
+        } else {
+            content
+        }
+    }
+}
+
+/// `kn.drawer` (kn-dev spec p8/28 R1): its children, then its footer buttons. The title is the
+/// sheet's; the core wraps the node as the dialog.
+struct DrawerNode: View {
+    let node: NodeRecord
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Slot(node: node)
+            if !node.children("footer").isEmpty {
+                HStack { Slot(node: node, name: "footer") }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension EnvironmentValues {
+    /// The dialog node a view is drawn in, so a form's Cancel can close it (kn-dev spec p8/28 R20).
+    @Entry var dialogNode: String?
 }
 
 extension NodeBody {

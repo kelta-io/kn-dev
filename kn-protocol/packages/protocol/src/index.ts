@@ -693,7 +693,7 @@ export type ViewRenderDocumentEffectiveLimits = {
 /** Source: `schemas/ui/view-validation.v1.schema.json#/$defs/diagnostic`. */
 export type ViewDiagnostic = {
   severity: "error" | "warning";
-  code: "PROTECTED_FIELD" | "VIEW_ACTION_INVALID" | "VIEW_ACTION_UNRESOLVED" | "VIEW_ADAPTER_UNAVAILABLE" | "VIEW_BINDING_POSITION" | "VIEW_BINDING_UNKNOWN" | "VIEW_COMPONENT_PLACEMENT" | "VIEW_COMPONENT_UNKNOWN" | "VIEW_COMPONENT_VERSION" | "VIEW_CONTRACT_UNSUPPORTED" | "VIEW_CONTROL_DEPENDENCY" | "VIEW_EVENT_UNKNOWN" | "VIEW_FIELD_DUPLICATE" | "VIEW_FIELD_UNKNOWN" | "VIEW_FORM_REQUIRED_FIELD_MISSING" | "VIEW_FORMULA_INVALID" | "VIEW_INVALID" | "VIEW_LIMIT_EXCEEDED" | "VIEW_NODE_DUPLICATE" | "VIEW_PROP_INVALID" | "VIEW_PROP_REQUIRED" | "VIEW_PROP_UNKNOWN" | "VIEW_RENDERER_MISSING" | "VIEW_SETUP_CODE" | "VIEW_SLOT_INVALID" | "VIEW_SLOT_UNKNOWN" | "VIEW_SOURCE_CYCLE" | "VIEW_SOURCE_INVALID" | "VIEW_SOURCE_PATH_INVALID" | "VIEW_SOURCE_UNRESOLVED" | "VIEW_STATE_ASSIGNMENT" | "VIEW_STATE_DEFAULT" | "VIEW_STATE_SCHEMA" | "VIEW_STATE_UNRESOLVED" | "VIEW_VISIBILITY_SOURCE_MODE" | "VIEW_WHEN_INVALID" | "VIEW_WHEN_REQUIRED_HIDDEN" | "VIEW_WHEN_SCOPE";
+  code: "PROTECTED_FIELD" | "VIEW_ACTION_INVALID" | "VIEW_ACTION_UNRESOLVED" | "VIEW_ADAPTER_UNAVAILABLE" | "VIEW_BINDING_POSITION" | "VIEW_BINDING_UNKNOWN" | "VIEW_COMPONENT_PLACEMENT" | "VIEW_COMPONENT_UNKNOWN" | "VIEW_COMPONENT_VERSION" | "VIEW_CONTRACT_UNSUPPORTED" | "VIEW_CONTROL_DEPENDENCY" | "VIEW_DRAWER_NESTED" | "VIEW_DRAWER_STATE_AND_ACTION" | "VIEW_EVENT_UNKNOWN" | "VIEW_FIELD_DUPLICATE" | "VIEW_FIELD_UNKNOWN" | "VIEW_FORM_REQUIRED_FIELD_MISSING" | "VIEW_FORMULA_INVALID" | "VIEW_INVALID" | "VIEW_LIMIT_EXCEEDED" | "VIEW_NODE_DUPLICATE" | "VIEW_PROP_INVALID" | "VIEW_PROP_REQUIRED" | "VIEW_PROP_UNKNOWN" | "VIEW_RENDERER_MISSING" | "VIEW_SETUP_CODE" | "VIEW_SLOT_INVALID" | "VIEW_SLOT_UNKNOWN" | "VIEW_SOURCE_CYCLE" | "VIEW_SOURCE_INVALID" | "VIEW_SOURCE_PATH_INVALID" | "VIEW_SOURCE_UNRESOLVED" | "VIEW_STATE_ASSIGNMENT" | "VIEW_STATE_DEFAULT" | "VIEW_STATE_SCHEMA" | "VIEW_STATE_UNRESOLVED" | "VIEW_VISIBILITY_SOURCE_MODE" | "VIEW_WHEN_INVALID" | "VIEW_WHEN_REQUIRED_HIDDEN" | "VIEW_WHEN_SCOPE";
   /** A JSON pointer rooted at the definition. */
   pointer: string;
   message: string;
@@ -2681,6 +2681,9 @@ export type RenderModelRecordForm = {
   cancel?: ({
     label: string;
     link: RenderModelRecordListLink;
+  } | {
+    label: string;
+    close: true;
   } | null);
   conflict?: {
     title: string;
@@ -4767,7 +4770,7 @@ export type RenderTreeSessionId = string;
 export type RenderTreeGeneration = string;
 
 /**
- * A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), or `$root`. `.` and `$` are outside the view grammar, so no id collides.
+ * A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), `$root`, or a composed node of kn-dev spec p8/28 R15 (`$drawer`, `$drawer-form`). `.` and `$` are outside the view grammar, so no id collides.
  *
  * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/nodeId`.
  */
@@ -4856,6 +4859,10 @@ export type RenderTreeComponent = {
   /** Present while the node is an open dialog target (`openDialog`): the renderer draws the node in a dialog; closing it sends `$close`. `title` is the node's resolved `title` prop when it is a string, else null (the renderer's default copy). */
   dialog?: {
     title: string | null;
+    /** Kn-dev spec p8/28 R21: `drawer` for a `kn.drawer` node and the composed create panel: a side panel from the inline end (a full-height sheet at compact). Absent is a dialog; a renderer that does not know the member draws a dialog. */
+    presentation?: "dialog" | "drawer";
+    /** A drawer's width (R1); absent with a dialog. */
+    size?: "sm" | "md" | "lg";
   };
   a11y: RenderTreeA11y;
   /** `view-node-<id>`; a renderer's inner ids follow the descriptor's `testIds`. */
@@ -4872,6 +4879,10 @@ export type RenderTreeText = {
   text: string;
   dialog?: {
     title: string | null;
+    /** Kn-dev spec p8/28 R21: `drawer` for a `kn.drawer` node and the composed create panel: a side panel from the inline end (a full-height sheet at compact). Absent is a dialog; a renderer that does not know the member draws a dialog. */
+    presentation?: "dialog" | "drawer";
+    /** A drawer's width (R1); absent with a dialog. */
+    size?: "sm" | "md" | "lg";
   };
   testId: string;
 };
@@ -5017,6 +5028,7 @@ export type CoreInputOpen = {
     recordPage: {
       collection: string;
     };
+    query?: CoreInputQuery;
     area?: "app" | "setup";
     params: {
       collection: string;
@@ -5082,7 +5094,7 @@ export type CoreInputEvent = {
 };
 
 /**
- * The address changed and the core did not cause it (kn-dev spec p8/34 R3: back, forward, a link to the same list). The session takes the query; its views-mode lists read their URL state again. A query whose list state equals the one a list last wrote or applied does nothing.
+ * The address changed and the core did not cause it (kn-dev spec p8/34 R3: back, forward, a link to the same list). The session takes the query; its views-mode lists read their URL state again. A query whose list state equals the one a list last wrote or applied does nothing. Kn-dev spec p8/28 R14: the core also validates `panel` and `panelValue` as at open and opens or closes its drawer; the session is not reopened, and a list compares only its own parameters.
  *
  * Source: `schemas/ui/core-input.v1.schema.json#/$defs/routeQuery`.
  */
@@ -5260,6 +5272,8 @@ export type CoreEffectRouteQuery = {
   kind: "routeQuery";
   session: RenderTreeSessionId;
   query: { [key: string]: string };
+  /** Kn-dev spec p8/28 R13. `replace` (default) is the list's. A drawer's effect carries only `panel` and `panelValue` in `query` (`push` on open, `pop` on close): the host changes those two parameters and keeps every other one. `push` goes through the host's router with a mark in the entry's state; `pop` goes back when the current entry is marked, else replaces. Apple ignores it. */
+  history?: "replace" | "push" | "pop";
 };
 
 /**
@@ -9522,6 +9536,8 @@ export type RenderModelRecordListCard = {
   key: string;
   title: string;
   link: (RenderModelRecordListLink | null);
+  /** Kn-dev spec p8/28 R4a: with `selectState` a gallery card is chosen, not followed (no `link`); `selected` says its id is the entry's value. */
+  selected?: boolean;
   image?: string | null;
   fields: {
     label: string;

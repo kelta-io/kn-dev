@@ -33,7 +33,11 @@ export interface NodeRecord {
       readonly values: Readonly<Record<string, string>>;
     };
   };
-  readonly dialog?: { readonly title: string | null };
+  readonly dialog?: {
+    readonly title: string | null;
+    readonly presentation?: 'dialog' | 'drawer';
+    readonly size?: 'sm' | 'md' | 'lg';
+  };
   readonly a11y?: Readonly<Record<string, unknown>>;
   readonly text?: string;
   readonly testId: string;

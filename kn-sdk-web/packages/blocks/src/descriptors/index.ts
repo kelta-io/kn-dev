@@ -19,6 +19,7 @@ import { dashboardDescriptor, dashboardTileDescriptor } from './dashboard.ts';
 import { dataTableDescriptor } from './data-table.ts';
 import { dateRangeInputDescriptor } from './date-range-input.ts';
 import { definedValuesDescriptor } from './defined-values.ts';
+import { drawerDescriptor } from './drawer.ts';
 import { favoriteToggleDescriptor } from './favorite-toggle.ts';
 import { fieldControlDescriptor } from './field-control.ts';
 import { fieldDisplayEditorDescriptor } from './field-display-editor.ts';
@@ -88,6 +89,7 @@ export {
   dataTableDescriptor,
   dateRangeInputDescriptor,
   definedValuesDescriptor,
+  drawerDescriptor,
   favoritesDescriptor,
   favoriteToggleDescriptor,
   fieldControlDescriptor,
@@ -218,4 +220,6 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   progressDescriptor,
   // Kn-dev spec p9/13 R10.
   orgNodeUsageDescriptor,
+  // Kn-dev spec p8/28.
+  drawerDescriptor,
 ];
