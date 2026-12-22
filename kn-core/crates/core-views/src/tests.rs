@@ -2249,9 +2249,7 @@ fn drawer_admission() {
                "props": props, "slots": {"children": children}, "events": {}})
     };
     let state = json!({"picked": {"schema": {"type": ["string", "null"], "maxLength": 64}, "default": null}});
-    let with = |nodes: Value, actions: Value| {
-        json!({"schemaVersion": 1, "state": state, "sources": {}, "actions": actions, "nodes": nodes})
-    };
+    let with = |nodes: Value, actions: Value| json!({"schemaVersion": 1, "state": state, "sources": {}, "actions": actions, "nodes": nodes});
     let check = |definition: &Value| {
         let report = run(definition, &catalog, true, Area::App, Limits::default());
         codes(&report)

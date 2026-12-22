@@ -5,17 +5,17 @@
   },
   "files": {
     "catalog.json": "a92e52cef5a38441bd274dfc72538e2b9bbaaa482471cd81c0b15bf8a077875c",
-    "view.html": "2ba85d60e8538f2d35803c25fa24b8bd78f4df559f82927a1e87653181e92ba1"
+    "view.html": "ea1d52a60f0cc4d17b518f1e43b613678db78e6fa53e718236191702bc7cde51"
   },
   "sizes": {
-    "brotliBytes": 1612179,
+    "brotliBytes": 1620434,
     "iconSheetRawBytes": 128968,
-    "rawBytes": 2747931,
-    "scriptRawBytes": 795477,
+    "rawBytes": 2759788,
+    "scriptRawBytes": 795550,
     "styleRawBytes": 61778,
-    "wasmBase64BrotliBytes": 1314868,
-    "wasmBase64RawBytes": 1761056
+    "wasmBase64BrotliBytes": 1323204,
+    "wasmBase64RawBytes": 1772840
   },
-  "sourceCommit": "80c300e4057b47ce5a486d23d5ec90ffbffb2204",
-  "uiCoreWasm": "56289788528bdf000e860041130c7539777dcf4c52f984260edf660580fc0136"
+  "sourceCommit": "829947e8c96a08ca3fab9efdc40bb3450d3daabc",
+  "uiCoreWasm": "cd857e317cbedeb7627fb132e1548658609d7b82ce6aa51ef04f5854e35afa86"
 }

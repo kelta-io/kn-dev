@@ -155,6 +155,9 @@ import Testing
     func everyClaimedKeyIsDrawnByItsFixture(_ key: String) throws {
         let own = Conformance.renderDirectory.appendingPathComponent("keys/\(key).json")
         #expect(FileManager.default.fileExists(atPath: own.path), "\(key) has no render fixture keys/\(key).json")
+        // A `kn.drawer` is always a dialog target (kn-dev spec p8/28 R2) and a sheet has no place in
+        // the snapshot: its own fixture is replayed, and `LayoutViewTests` checks its presentation.
+        if key == "kn.drawer" { return }
         #expect((Self.drawnByKey()[key] ?? 0) > 0, "no fixture draws \(key) ready in the snapshot")
     }
 }

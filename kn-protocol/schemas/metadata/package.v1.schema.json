@@ -8335,6 +8335,95 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Cycles inside the drawer.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Closes the innermost layer first, then the drawer; focus returns to the opener.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A modal dialog (aria-modal) named by its title; focus is trapped while open and returns to the opener, or to the page heading after a deep link. A phone sheet also closes by swiping down.",
+            "pattern": "dialog"
+          },
+          "category": "layout",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "Drawer"
+          },
+          "description": "A panel over the page that holds any blocks: a side panel on wide screens, a full-height sheet on a phone. It opens from an action, from a state entry such as a list selection, or from its address, and closes with its button, Escape, a click outside or Back.",
+          "displayName": "Drawer",
+          "events": [],
+          "icon": "layers",
+          "key": "kn.drawer",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "openState": {
+                "description": "The string state entry that opens the drawer while it is a non-empty text; closing writes null. Without it an openDialog action opens it.",
+                "maxLength": 64,
+                "pattern": "^[a-z][A-Za-z0-9]*$",
+                "title": "Open state entry",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-state": "string"
+              },
+              "size": {
+                "default": "md",
+                "description": "The side panel's width; a phone sheet is full width.",
+                "enum": [
+                  "sm",
+                  "md",
+                  "lg"
+                ],
+                "title": "Size",
+                "type": "string",
+                "x-kn-order": 1
+              },
+              "title": {
+                "description": "The panel's title and accessible name.",
+                "maxLength": 500,
+                "title": "Title",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "type": "object"
+          },
+          "renderers": [
+            "web",
+            "apple"
+          ],
+          "slots": [
+            {
+              "description": "The drawer's content: any blocks.",
+              "multiple": true,
+              "name": "children"
+            },
+            {
+              "description": "Buttons at the bottom.",
+              "multiple": true,
+              "name": "footer"
+            }
+          ],
+          "surface": "runtime",
+          "testIds": {
+            "parts": [],
+            "root": "kn-drawer"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves to the recipient input and the Send button.",
                 "keys": "Tab"
               }
