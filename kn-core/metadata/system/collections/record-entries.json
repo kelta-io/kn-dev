@@ -1,0 +1,132 @@
+{
+  "name": "record-entries",
+  "displayName": "Record entries",
+  "description": "A note or a task on one record (kn-dev spec p8/25): created, changed and deleted through the generic record API by a caller who may update that record, and read through it: one record's entries by filter[recordCollection] and filter[record], or the caller's own tasks by filter[assignee].",
+  "table": "record_entry",
+  "naturalKey": [
+    "record",
+    "createdAt"
+  ],
+  "idPrefix": "ent",
+  "kind": "data",
+  "fieldGrants": false,
+  "displayField": "title",
+  "flowAccess": "read",
+  "immutableFields": [
+    "entryType",
+    "record",
+    "recordCollection"
+  ],
+  "treeScope": "node",
+  "treeReads": "down-and-up",
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Notes and tasks on a record, as the caller: who may update the record."
+  },
+  "fields": [
+    {
+      "name": "orgNode",
+      "type": "LOOKUP",
+      "column": "org_node_id",
+      "reference": {
+        "collection": "org-nodes",
+        "relationshipName": "Org Node"
+      },
+      "systemMaintained": true,
+      "description": "The org node of the record the entry is on."
+    },
+    {
+      "name": "entryType",
+      "type": "STRING",
+      "column": "entry_type",
+      "required": true,
+      "enum": [
+        "note",
+        "task"
+      ],
+      "description": "note or task; immutable."
+    },
+    {
+      "name": "recordCollection",
+      "type": "STRING",
+      "column": "record_collection",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The collection of the record, by name: the type of the record relationship. Immutable."
+    },
+    {
+      "name": "record",
+      "type": "LOOKUP",
+      "column": "record_id",
+      "required": true,
+      "reference": {
+        "typeField": "recordCollection"
+      },
+      "description": "The record the entry is on: polymorphic, its type is recordCollection. Immutable."
+    },
+    {
+      "name": "title",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "Required for a task."
+    },
+    {
+      "name": "body",
+      "type": "RICH_TEXT",
+      "description": "A rich-text.v1 document; a write may send HTML. Required for a note."
+    },
+    {
+      "name": "assignee",
+      "type": "LOOKUP",
+      "column": "assignee_id",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "A task's assignee."
+    },
+    {
+      "name": "dueDate",
+      "type": "DATE",
+      "column": "due_date",
+      "description": "A task's due date."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "enum": [
+        "open",
+        "done"
+      ],
+      "description": "A task's status; open when a task is created."
+    },
+    {
+      "name": "completedAt",
+      "type": "DATETIME",
+      "column": "completed_at",
+      "systemMaintained": true,
+      "description": "When the task was done."
+    },
+    {
+      "name": "completedBy",
+      "type": "LOOKUP",
+      "column": "completed_by",
+      "reference": {
+        "collection": "users"
+      },
+      "systemMaintained": true,
+      "description": "Who completed the task."
+    },
+    {
+      "name": "editedAt",
+      "type": "DATETIME",
+      "column": "edited_at",
+      "systemMaintained": true,
+      "description": "When its title, body, assignee or due date last changed."
+    }
+  ]
+}

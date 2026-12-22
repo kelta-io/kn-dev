@@ -129,6 +129,29 @@ pub fn record_actions_for(
     rows
 }
 
+/// Kn-dev spec p8/25 R27: `rows` without the `log-activity` actions whose entry type their
+/// collection's `composer` (in `collections`, the definitions) does not list.
+pub fn composed(mut rows: Vec<Map<String, Value>>, collections: &[Map<String, Value>]) -> Vec<Map<String, Value>> {
+    rows.retain(|row| {
+        if text(row, "kind") != "log-activity" {
+            return true;
+        }
+        let Some(kind) = row
+            .get("config")
+            .and_then(|config| config.get("entryType"))
+            .and_then(Value::as_str)
+        else {
+            return false;
+        };
+        collections
+            .iter()
+            .filter(|collection| text(collection, "name") == text(row, "collection"))
+            .filter_map(|collection| collection.get("composer").and_then(Value::as_array))
+            .any(|types| types.iter().any(|t| t.as_str() == Some(kind)))
+    });
+    rows
+}
+
 /// The theme collection (spec p2/23).
 pub const UI_THEMES: &str = "ui-themes";
 
@@ -509,7 +532,8 @@ pub struct MenuRows<'a> {
 }
 
 /// The `collections` fields the menus read: [`label`], the active state and the system flag.
-pub const COLLECTION_FIELDS: &[&str] = &["name", "displayName", "active", "systemCollection"];
+/// `composer` gates a `log-activity` action ([`composed`]).
+pub const COLLECTION_FIELDS: &[&str] = &["name", "displayName", "active", "systemCollection", "composer"];
 
 /// The `components` fields the manifest reads: the key, the setup rule's `surface` and `bundle`
 /// ([`setup_keys`]) and the prop descriptors ([`collection_props`]).

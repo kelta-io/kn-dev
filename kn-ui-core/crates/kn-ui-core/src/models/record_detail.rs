@@ -162,6 +162,7 @@ pub(crate) fn start(
         return;
     };
     controller.hold_collections(io, node, std::collections::BTreeSet::from([collection]));
+    crate::models::activity::detail_started(controller, io, env, node);
     resume(controller, io, env, node, props);
 }
 
@@ -387,6 +388,7 @@ pub(crate) fn answered(
             );
             controller.set_local(io, node, "record", document);
             controller.set_local(io, node, "recordStatus", Value::from("ready"));
+            crate::models::activity::record_read(controller, io, node);
             crate::models::signature::context_ready(controller, io, env, node);
             let Some(schema) = collection_of(&props)
                 .and_then(|name| controller.schema_of(name))
@@ -842,6 +844,10 @@ fn save_answered(
     if reply.ok_body().is_some() {
         controller.set_local(io, node, "editing", Value::Null);
         read(controller, io, env, node, props);
+        // Kn-dev spec p8/25 R26: the user's own write shows on their timeline at once.
+        if let (Some(collection), Some(id)) = (collection_of(props), id_of(props)) {
+            crate::models::activity::refresh_record(controller, io, collection, id);
+        }
         return;
     }
     let field = str_of(&editing, "field").unwrap_or_default().to_owned();
@@ -1156,7 +1162,7 @@ pub(crate) struct Placed {
 impl Placed {
     pub(crate) fn of(controller: &Controller, node: &str) -> Self {
         let mut placed = Self::default();
-        for slot in ["header", "body", "tabs", "rail"] {
+        for slot in ["header", "body", "tabs", "footer", "rail"] {
             for child in slot_nodes(controller, node, slot).unwrap_or_default() {
                 placed.add(&child);
             }
@@ -1387,12 +1393,15 @@ pub(crate) fn model(
     model["rail"] = Value::Bool(!rail.is_empty() && record_page::any_shows(controller, env, &rail));
     // Kn-dev spec ops/ui-ledger R23: a view that places the record's activity (`kn.timeline`
     // with `activity`) shows it there, so the page's own activity panel stays out.
-    if ["header", "body", "tabs", "rail"].iter().any(|slot| {
-        slot_nodes(controller, node, slot)
-            .unwrap_or_default()
-            .iter()
-            .any(places_activity)
-    }) {
+    if ["header", "body", "tabs", "footer", "rail"]
+        .iter()
+        .any(|slot| {
+            slot_nodes(controller, node, slot)
+                .unwrap_or_default()
+                .iter()
+                .any(places_activity)
+        })
+    {
         model["activityPlaced"] = Value::Bool(true);
     }
     model["railLabel"] = text("blocks.detail.rail");

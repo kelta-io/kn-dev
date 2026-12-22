@@ -101,6 +101,20 @@
       "sortOrder": 0
     },
     {
+      "name": "core.app.tasks",
+      "path": "/app/tasks",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.tasks.mine"
+      },
+      "title": "My tasks",
+      "icon": "check-square",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.bulk-jobs",
       "path": "/bulk-jobs",
       "area": "app",

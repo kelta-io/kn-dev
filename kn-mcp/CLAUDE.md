@@ -156,6 +156,10 @@ The endpoint is `<origin>/<slug>/modules/kn-mcp` (C6). Two ways reach it (kn-dev
   code here knows how the caller signed in. An install on an older version has no flag until the
   admin upgrades it; the flag is a consent widening.
 
+## Record entries (kn-dev spec p8/25 R16)
+
+`create_record` and `update_record` admit `record-entries`, the one system collection whose generated agent row is `write: direct` and whose grant the manifest lists (`permissions.delegated.objects`: read, create, edit; never delete): `catalog::agent_writes`. The call goes through core's record routes, so the caller's gates (create needs update on the record, the author and assignee rules) decide. A polymorphic relationship (`record`) takes `{type, id}`. `seed_records` and `delete_record` never name it. Test: `catalog::tests::the_agent_writes_entries_and_no_other_system_collection`.
+
 ## Rules
 
 - **The caller's, never more.** Every platform call carries the call's delegated token; kn-mcp

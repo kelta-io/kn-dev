@@ -2151,11 +2151,13 @@ impl Controller {
             return;
         };
         match reply.ok_body() {
-            Some(document) if key == "field-types" => {
+            // Both are lists paged by their sort key (`fetchAllByKey`).
+            Some(document) if key == "field-types" || key == crate::models::activity::SOURCES => {
+                let by = if key == "field-types" { "key" } else { "name" };
                 let rows = document["data"].as_array().cloned().unwrap_or_default();
                 let last = rows
                     .last()
-                    .and_then(|row| row["attributes"]["key"].as_str())
+                    .and_then(|row| row["attributes"][by].as_str())
                     .map(str::to_owned);
                 read.rows.extend(rows);
                 read.pages += 1;
@@ -2163,7 +2165,7 @@ impl Controller {
                     !document["links"]["next"].is_null() && document["links"].get("next").is_some();
                 if let (true, Some(last)) = (more && read.pages < 100, last) {
                     let mut query = read.query.clone();
-                    query.push(("filter[key][gt]".to_owned(), last));
+                    query.push((format!("filter[{by}][gt]"), last));
                     let path = read.path.clone();
                     if self.catalog_read(io, key, path, query) {
                         return;
@@ -2196,6 +2198,17 @@ impl Controller {
             .map(|read| std::mem::take(&mut read.waiting))
             .unwrap_or_default();
         self.resume_waiting(io, env, waiting);
+    }
+
+    /// The `activity-sources` rows (kn-dev spec p8/25 R20), every page by name, once per session.
+    pub(crate) fn activity_sources(&mut self, io: &mut Io, node: &str) -> Catalog {
+        self.catalog(
+            io,
+            node,
+            crate::models::activity::SOURCES,
+            "/api/activity-sources".to_owned(),
+            vec![("sort".to_owned(), "name".to_owned())],
+        )
     }
 
     /// A catalog's state as last read, without asking for it.

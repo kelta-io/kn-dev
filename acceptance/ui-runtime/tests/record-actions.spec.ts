@@ -1,6 +1,7 @@
 /** Draft P8.23 record actions are data (specs/p8/23-record-page-work-surface.md, R11-R19). No mocked replies. */
 import { forSlice } from '../support/slices';
 import { api, attributes, expect, required, resource, signIn, test, type Json } from '../support/runtime';
+import { enableComposer, entryRows } from '../support/entries';
 import { Owned, expectFieldError, key, makeRecord, manifest, profileName, rowsOf, shellPath, update, write } from '../support/routing';
 
 const recordUrl = (collection: string, id: string) => shellPath(`/app/o/${collection}/${id}`);
@@ -115,5 +116,26 @@ test.describe('P8.23 record actions', forSlice('p8/23'), () => {
     await page.getByRole('button', { name: 'Close it' }).click();
     await page.getByTestId('record-action-confirm').click();
     await expect(page.getByTestId('field-values')).toContainText('Close it');
+  });
+});
+
+// Kn-dev spec p8/25 R27.
+test.describe('P8.25 the log-activity record action', forSlice('p8/25'), () => {
+  let owned: Owned;
+  test.beforeEach(({ request }) => { owned = new Owned(request); });
+  test.afterEach(async () => { await owned.drop(); });
+
+  test('log-activity', async ({ page, request }) => {
+    const fixture = await makeRecord(request, owned);
+    await enableComposer(request, fixture.collectionId, ['note', 'task']);
+    await makeAction(request, owned, actionRow(fixture.collection, 'Plan a call', { kind: 'log-activity', placement: 'primary',
+      config: { entryType: 'task', title: 'Call them back', dueInDays: 1, assignee: '$caller' } }));
+    await signIn(page);
+    await page.goto(recordUrl(fixture.collection, fixture.record));
+    await page.getByRole('button', { name: 'Plan a call' }).click();
+    await expect(page.getByTestId('record-activity').getByText('Call them back')).toBeVisible();
+    const rows = await entryRows(request, fixture);
+    expect(rows.map((row) => row.attributes)).toMatchObject([{ entryType: 'task', title: 'Call them back', status: 'open' }]);
+    expect(rows[0]?.attributes.dueDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });

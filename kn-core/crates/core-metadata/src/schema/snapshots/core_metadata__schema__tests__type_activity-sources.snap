@@ -1,5 +1,5 @@
 ---
-source: crates/core-metadata/src/schema/tests.rs
+source: kn-core/crates/core-metadata/src/schema/tests.rs
 expression: to_canonical_pretty(schema)
 ---
 {
@@ -14,7 +14,7 @@ expression: to_canonical_pretty(schema)
       "title": "actorField",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 6
+      "x-kn-order": 7
     },
     "detailField": {
       "description": "The attribute of a result shown as a second line of text (`entries`).",
@@ -22,18 +22,27 @@ expression: to_canonical_pretty(schema)
       "title": "detailField",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 10
+      "x-kn-order": 11
     },
     "kind": {
-      "description": "`versions` renders record versions; `entries` renders generic results through the attribute names below.",
+      "description": "`versions` renders record versions; `entries` renders generic results through the attribute names below; `notes` renders record notes and tasks with their composer.",
       "enum": [
         "versions",
-        "entries"
+        "entries",
+        "notes"
       ],
       "title": "kind",
       "type": "string",
       "x-kn-field-type": "STRING",
       "x-kn-order": 2
+    },
+    "link": {
+      "description": "Where a result's content is saved, under `/api/` or `/modules/<moduleId>/`. Its only placeholder is `{id}`, the result's id.",
+      "maxLength": 200,
+      "title": "link",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 4
     },
     "name": {
       "description": "The natural key.",
@@ -60,10 +69,10 @@ expression: to_canonical_pretty(schema)
       "description": "Query parameters by name. A value may use the same two placeholders.",
       "title": "params",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 4
+      "x-kn-order": 5
     },
     "path": {
-      "description": "The API read, under `/api/`. Its only placeholders are `{collection}` and `{id}`.",
+      "description": "The API read, under `/api/` or `/modules/<moduleId>/`. Its only placeholders are `{collection}` and `{id}`.",
       "maxLength": 200,
       "title": "path",
       "type": "string",
@@ -76,7 +85,7 @@ expression: to_canonical_pretty(schema)
       "title": "timeField",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 5
+      "x-kn-order": 6
     },
     "titleField": {
       "description": "The attribute of a result that holds its title (`entries`).",
@@ -84,7 +93,7 @@ expression: to_canonical_pretty(schema)
       "title": "titleField",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 7
+      "x-kn-order": 8
     },
     "titleMessage": {
       "description": "A `ui-messages` key of area `app` that titles an entry (`entries`): `<titleMessage>.<titleVariant's value>` when that message exists, else `<titleMessage>`; its `{name}` placeholders take the result's attribute values.",
@@ -92,7 +101,7 @@ expression: to_canonical_pretty(schema)
       "title": "titleMessage",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 8
+      "x-kn-order": 9
     },
     "titleVariant": {
       "description": "An enum attribute of the result whose value picks the message `<titleMessage>.<value>`; needs `titleMessage`.",
@@ -100,7 +109,7 @@ expression: to_canonical_pretty(schema)
       "title": "titleVariant",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 9
+      "x-kn-order": 10
     }
   },
   "readOnly": true,

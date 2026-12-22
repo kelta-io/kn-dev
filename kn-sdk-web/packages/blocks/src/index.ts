@@ -164,6 +164,7 @@ export {
 } from './RecordList.tsx';
 export { RecordSection, type RecordSectionProps } from './RecordSection.tsx';
 export { RelatedList, type RelatedListProps } from './RelatedList.tsx';
+export { RecordComposerNode as RecordComposer } from './record-composer/RecordComposer.tsx';
 export {
   type RecordFormContextValue,
   RecordPageProvider,

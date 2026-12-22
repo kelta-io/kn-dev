@@ -4,6 +4,7 @@
     {"profileId": "System Administrator", "permissionName": "API_ACCESS"},
     {"profileId": "System Administrator", "permissionName": "CUSTOMIZE_APPLICATION"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_APPROVALS"},
+    {"profileId": "System Administrator", "permissionName": "MANAGE_RECORD_ENTRIES"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_ANALYTICS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_CALENDARS"},
     {"profileId": "System Administrator", "permissionName": "RUN_CALCULATIONS"},

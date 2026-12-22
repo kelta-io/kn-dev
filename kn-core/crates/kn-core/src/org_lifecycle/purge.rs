@@ -441,7 +441,8 @@ impl Purge {
         size: i64,
     ) -> Result<Vec<PendingReceipt>, BoxError> {
         // Children before parents where a foreign key would cascade anyway.
-        const TABLES: [&str; 24] = [
+        const TABLES: [&str; 25] = [
+            "record_entry",
             // Calculation runs, snapshots and the p10 logs (R46): leaves first, a run before the
             // snapshot it read.
             "calculation_subject_input",

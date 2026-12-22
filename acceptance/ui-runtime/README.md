@@ -87,6 +87,10 @@ its metric).
 
 ## Draft P2/22, P2/23 and P2/28 cases
 
+The `P8.25` cases ([record notes, tasks and the composer](../../specs/p8/25-record-notes-and-composer.md)) are in
+`tests/activity.spec.ts`, `tests/record-actions.spec.ts` and `tests/my-tasks.spec.ts` (fixtures in
+`support/entries.ts`). Its attachments case needs kn-files and its store (a Phase 6 stack). Typechecked, not yet run.
+
 `tests/menus.spec.ts`, `tests/themes.spec.ts` and `tests/list-views.spec.ts` are the draft cases of
 [menus](../../specs/p2/22-menus.md), [themes and user settings](../../specs/p2/23-themes-user-settings.md)
 and [list views](../../specs/p2/28-list-views.md), decisions recorded on 2026-11-06. P2/22's cases are built

@@ -37,6 +37,7 @@ describe('the view registry', () => {
         'kn.page',
         'kn.page-header',
         'kn.property-list',
+        'kn.record-composer',
         'kn.record-control',
         'kn.record-detail',
         'kn.record-field',

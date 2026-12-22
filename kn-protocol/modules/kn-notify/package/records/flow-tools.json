@@ -132,8 +132,8 @@
         "properties": {
           "recipient": {
             "type": "string",
-            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
-            "description": "The user's id. Exactly one of `recipient` and `target`."
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[a-z]{3}_[0-9A-Za-z]{22})$",
+            "description": "The user's id (a UUID or a wire id). Exactly one of `recipient` and `target`."
           },
           "target": {
             "type": "string",
@@ -190,8 +190,8 @@
               },
               "id": {
                 "type": "string",
-                "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
-                "description": "The record's id, a UUID."
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[a-z]{3}_[0-9A-Za-z]{22})$",
+                "description": "The record's id: a UUID or a wire id."
               }
             }
           },

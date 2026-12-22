@@ -44,9 +44,10 @@
       "required": true,
       "enum": [
         "versions",
-        "entries"
+        "entries",
+        "notes"
       ],
-      "description": "`versions` renders record versions; `entries` renders generic results through the attribute names below."
+      "description": "`versions` renders record versions; `entries` renders generic results through the attribute names below; `notes` renders record notes and tasks with their composer."
     },
     {
       "name": "path",
@@ -55,7 +56,15 @@
       "validation": {
         "maxLength": 200
       },
-      "description": "The API read, under `/api/`. Its only placeholders are `{collection}` and `{id}`."
+      "description": "The API read, under `/api/` or `/modules/<moduleId>/`. Its only placeholders are `{collection}` and `{id}`."
+    },
+    {
+      "name": "link",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "Where a result's content is saved, under `/api/` or `/modules/<moduleId>/`. Its only placeholder is `{id}`, the result's id."
     },
     {
       "name": "params",

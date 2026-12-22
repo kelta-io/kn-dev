@@ -449,6 +449,8 @@ struct RecordDetailNode: View {
         } else if tab == nil || tab == groups.first?["name"]?.string || groups.isEmpty {
             details(model)
         }
+        // Kn-dev spec p8/25 R25: the composer and the timeline, in the main column below the sections and tabs.
+        Slot(node: node, name: "footer")
         if model["rail"]?.bool == true {
             // No container of its own: one with a single field would take the field node's id.
             VStack(alignment: .leading, spacing: 12) {

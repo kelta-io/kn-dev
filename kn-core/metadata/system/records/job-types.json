@@ -847,6 +847,39 @@
       "since": "p10/17"
     },
     {
+      "key": "core.record-entries.sweep",
+      "displayName": "Record entry sweep",
+      "description": "Removes the notes and tasks whose record no longer exists (kn-dev spec p8/25 R6).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "removed"
+        ],
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "timeoutSeconds": 300,
+      "retry": {
+        "maxAttempts": 2,
+        "backoffSeconds": 30
+      },
+      "since": "p8/25"
+    },
+    {
       "key": "core.snapshots.retention",
       "displayName": "Snapshot retention",
       "description": "Deletes data snapshots whose retainUntil is past and that no LOOKUP field references, each with its items and a data-snapshot.deleted event (reason retention, the digest, never content). Never a dry run; matched and deleted count snapshots (kn-dev spec p10/07 R20, R21).",

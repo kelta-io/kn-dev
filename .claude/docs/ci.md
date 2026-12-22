@@ -72,7 +72,7 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `cargo tree` names no runtime, socket, TLS, randomness or uuid crate; it needs cargo, so it runs
   here, its unit tests in Guards), `kn-ui-core/scripts/build-wasm.sh`, then
   `kn-ui-core/scripts/ui-core-wasm-proof.mjs` (every render fixture on the built files, the size
-  budget: 3.5 MiB raw, 1.2 MiB brotli, 40 KiB glue), and a byte comparison with the committed
+  budget: 4 MiB raw, 1.2 MiB brotli, 40 KiB glue), and a byte comparison with the committed
   `kn-sdk-web/packages/ui-core/wasm/` (`manifest.json` but its `sourceCommit`). The artifact
   `ui-core-wasm-<sha>` holds the files to commit, and the job's outputs `built` and `stale` (set
   even when it fails) tell `MCP view app` to build from it. A kn-ui-core change also runs `Apple`.

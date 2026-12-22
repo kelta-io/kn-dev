@@ -12,7 +12,7 @@
 //! read-only set included) and that kn-mcp's generated grant reads (its manifest's
 //! `permissions.delegated.objects`). The write tools stay user collections only.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
@@ -247,6 +247,50 @@ pub fn agent_readable(name: &str, permissions: &Value) -> bool {
             .iter()
             .any(|p| held("systemPermissions", p) || held("readOnlySystemPermissions", p))
 }
+
+/// The system collections the agent writes as records (kn-dev spec p8/25 R16): tagged
+/// `agent.write: direct` and granted the action by the manifest. A config type is `direct` too,
+/// but the grant holds only its `read`, so the record tools never write one.
+pub fn agent_writes(name: &str, action: &str) -> bool {
+    AGENT_DIRECT.contains(name)
+        && GRANT_ACTIONS
+            .get(name)
+            .is_some_and(|actions| actions.contains(action))
+}
+
+static AGENT_DIRECT: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
+    serde_json::from_str::<Value>(SYSTEM_COLLECTION_AGENTS)
+        .ok()
+        .and_then(|doc| doc.get("collections").and_then(Value::as_array).cloned())
+        .into_iter()
+        .flatten()
+        .filter(|c| c.pointer("/agent/write").and_then(Value::as_str) == Some("direct"))
+        .filter_map(|c| c.get("name").and_then(Value::as_str).map(str::to_owned))
+        .collect()
+});
+
+/// Each granted system collection's actions.
+static GRANT_ACTIONS: LazyLock<BTreeMap<String, BTreeSet<String>>> = LazyLock::new(|| {
+    let Ok(manifest) = serde_json::from_slice::<Value>(crate::package::MANIFEST) else {
+        return BTreeMap::new();
+    };
+    manifest
+        .pointer("/permissions/delegated/objects")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|o| {
+            let name = o.get("collection").and_then(Value::as_str)?.to_owned();
+            let actions = o
+                .get("actions")
+                .and_then(Value::as_array)?
+                .iter()
+                .filter_map(|a| a.as_str().map(str::to_owned))
+                .collect();
+            Some((name, actions))
+        })
+        .collect()
+});
 
 /// The page size of the definitions read (C11).
 pub const DEFINITIONS_PAGE_SIZE: usize = 200;
@@ -634,24 +678,24 @@ impl Catalog {
     }
 
     /// The collections an action of `tool` may name, by name: the user collections of its action
-    /// (C11) and, for a read tool, the system collections the agent may read (spec p8/06 R6). A
-    /// write tool never names a system collection. `seed_records` names `create_record`'s (spec
-    /// p5/15 C12).
+    /// (C11) and, for a read tool, the system collections the agent may read (spec p8/06 R6).
+    /// `create_record` and `update_record` name the system collections the agent writes
+    /// ([`agent_writes`], kn-dev spec p8/25 R16). `seed_records` names `create_record`'s user
+    /// collections (spec p5/15 C12).
     pub fn enum_of(&self, tool: &str) -> Vec<&str> {
+        let seeding = tool == SEED_RECORDS;
         let allowed = |c: &Collection, tool: &str| match tool {
-            CREATE_RECORD => !c.system && c.actions.create,
-            UPDATE_RECORD => !c.system && c.actions.edit,
+            CREATE_RECORD => {
+                c.actions.create && (!c.system || (!seeding && agent_writes(&c.name, "create")))
+            }
+            UPDATE_RECORD => c.actions.edit && (!c.system || agent_writes(&c.name, "edit")),
             DELETE_RECORD => !c.system && c.actions.delete,
             LIST_RECORDS | GET_RECORD | DESCRIBE_COLLECTION => {
                 c.actions.read && (!c.system || c.agent_read)
             }
             _ => !c.system && c.actions.read,
         };
-        let tool = if tool == SEED_RECORDS {
-            CREATE_RECORD
-        } else {
-            tool
-        };
+        let tool = if seeding { CREATE_RECORD } else { tool };
         self.collections
             .iter()
             .filter(|c| allowed(c, tool))
@@ -730,10 +774,10 @@ impl Catalog {
         let relationships = json!({
             "type": "object",
             "additionalProperties": {
-                "type": ["string", "null"],
+                "type": ["string", "object", "null"],
                 "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
             },
-            "description": "Reference fields by name: the target record's id, or null to clear it. The collection's schema marks each with x-kn-ref."
+            "description": "Reference fields by name: the target record's id, or null to clear it. The collection's schema marks each with x-kn-ref. A reference whose target collection varies (record-entries' record) takes {\"type\": <collection>, \"id\": <id>}."
         });
         let mut properties = Map::new();
         properties.insert("collection".into(), collection);
@@ -1957,6 +2001,35 @@ pub(crate) mod tests {
     fn a_missing_permissions_entry_reads_as_every_action() {
         let catalog = Catalog::of(&[definition("notes", false, json!({}))], &json!({}), 500);
         assert_eq!(enum_names(&catalog, DELETE_RECORD), ["notes"]);
+    }
+
+    /// Kn-dev spec p8/25 R16: the record tools write `record-entries` and no other system
+    /// collection.
+    #[test]
+    fn the_agent_writes_entries_and_no_other_system_collection() {
+        let all = json!({"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true});
+        let catalog = Catalog::of(
+            &[
+                definition("record-entries", true, json!({})),
+                definition("flows", true, json!({})),
+                definition("orders", false, json!({})),
+            ],
+            &json!({"objectPermissions": {"record-entries": all, "flows": all, "orders": all}}),
+            500,
+        );
+        for tool in [CREATE_RECORD, UPDATE_RECORD] {
+            assert_eq!(
+                enum_names(&catalog, tool),
+                ["orders", "record-entries"],
+                "{tool}"
+            );
+        }
+        assert_eq!(
+            enum_names(&catalog, DELETE_RECORD),
+            ["orders"],
+            "{DELETE_RECORD}"
+        );
+        assert!(!enum_names(&catalog, SEED_RECORDS).contains(&"record-entries".to_owned()));
     }
 
     #[test]

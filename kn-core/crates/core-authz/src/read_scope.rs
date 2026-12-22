@@ -146,6 +146,32 @@ pub fn cedar_access(
         crate::compiler::Subject::Guest => ApiError::no_credential(),
     };
     let stamp = collection.authorization_version.ok_or_else(denied)?;
+    // Kn-dev spec p8/25 R8, R10: no caller reads the entries as a list of their own (the record
+    // scope and the assignee's read follow this refusal), and a signed-in user's write goes to
+    // the decision about its record (`record_entries::judge`).
+    if collection.name() == crate::record_entries::RECORD_ENTRIES {
+        return match (operation, subject) {
+            (Operation::Read, _) | (_, crate::compiler::Subject::Guest) => Err(denied()),
+            (_, crate::compiler::Subject::User(principal)) if principal.has("API_ACCESS") => {
+                // A delegated write also needs the agent's own grant of the action (R16).
+                if let Some(side) = crate::delegated::side(principal) {
+                    let action = match operation {
+                        Operation::Create => crate::access::Action::Create,
+                        Operation::Delete => crate::access::Action::Delete,
+                        _ => crate::access::Action::Edit,
+                    };
+                    let granted = authorization
+                        .row_decision(tenant, crate::compiler::Subject::User(&side), stamp, collection, action)
+                        .is_some_and(|decision| !matches!(decision, crate::compiler::Decision::Deny));
+                    if !granted {
+                        return Err(denied());
+                    }
+                }
+                Ok(entries_all(collection, Some(stamp)))
+            }
+            _ => Err(denied()),
+        };
+    }
     let action = match operation {
         Operation::Read => crate::access::Action::Read,
         Operation::Create => crate::access::Action::Create,
@@ -337,6 +363,88 @@ pub fn own_run_scope(
         ReadScope::from_access_stage(Some(rows), Some(crate::run_scope::fields()), runs.authorization_version)
             .with_reduced(reduced, &members),
     ))
+}
+
+/// Every row and served field of `record-entries`: a write's scope, whose decision the write
+/// hook makes, and the answer of a write it admitted.
+pub(crate) fn entries_all(collection: &Collection, stamp: Option<core_model::AuthorizationVersion>) -> ReadScope {
+    ReadScope::from_access_stage(
+        None,
+        Some(crate::field_access::FieldAccess::default().readable(collection)),
+        stamp,
+    )
+}
+
+/// **The record scope of `record-entries`** (kn-dev spec p8/25 R8): the entries of the one user
+/// collection's record the caller's read gate admitted, or none.
+///
+/// # Errors
+/// `401` for a caller with no user.
+pub fn entries_record_scope(
+    caller: &RecordCaller,
+    entries: &Collection,
+    through: &core_api::record_scope::Through<'_>,
+) -> Result<ReadScope, ApiError> {
+    if !matches!(caller, RecordCaller::User(_)) {
+        return Err(ApiError::no_credential());
+    }
+    let rows = through
+        .record
+        .as_ref()
+        .filter(|record| record.collection.origin == core_model::Origin::User)
+        .and_then(|record| {
+            Some(vec![
+                eq(
+                    entries,
+                    "recordCollection",
+                    core_query::Typed::Text(record.collection.name().to_owned()),
+                )?,
+                eq(entries, "record", core_query::Typed::Uuid(record.id))?,
+            ])
+        })
+        .unwrap_or_else(|| vec![Condition::Nothing]);
+    Ok(ReadScope::from_access_stage(
+        Some(rows),
+        Some(crate::field_access::FieldAccess::default().readable(entries)),
+        entries.authorization_version,
+    ))
+}
+
+/// **The caller's own assignments** (kn-dev spec p8/25 R17): the entries assigned to them on the
+/// records of `readable`, which the route read through the access stage as the caller.
+///
+/// # Errors
+/// `401` for a caller with no user.
+pub fn entries_assigned_scope(
+    caller: &RecordCaller,
+    entries: &Collection,
+    readable: &[uuid::Uuid],
+) -> Result<ReadScope, ApiError> {
+    let RecordCaller::User(principal) = caller else {
+        return Err(ApiError::no_credential());
+    };
+    let mine = eq(entries, "assignee", core_query::Typed::Uuid(principal.user_id));
+    let records = core_query::grammar::query_field(entries, "record").map(|field| Condition::In {
+        field,
+        values: readable.iter().map(|id| core_query::Typed::Uuid(*id)).collect(),
+    });
+    let rows = match (mine, records) {
+        (Some(mine), Some(records)) if !readable.is_empty() => vec![mine, records],
+        _ => vec![Condition::Nothing],
+    };
+    Ok(ReadScope::from_access_stage(
+        Some(rows),
+        Some(crate::field_access::FieldAccess::default().readable(entries)),
+        entries.authorization_version,
+    ))
+}
+
+fn eq(collection: &Collection, name: &str, value: core_query::Typed) -> Option<Condition> {
+    Some(Condition::Compare {
+        field: core_query::grammar::query_field(collection, name)?,
+        op: core_query::Operator::Eq,
+        value,
+    })
 }
 
 /// The Cedar subject of `caller`. No subject is the `401` of a request with no credential.

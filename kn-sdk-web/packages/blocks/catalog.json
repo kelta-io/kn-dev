@@ -4823,6 +4823,113 @@
     "a11y": {
       "keyboard": [
         {
+          "action": "Focusing the one-line form opens it and moves to its first field.",
+          "keys": "Tab"
+        },
+        {
+          "action": "In a single-line field, adds the entry.",
+          "keys": "Enter"
+        }
+      ],
+      "notes": "A named section holding a form. The type buttons are toggle buttons; a refusal and an upload failure are announced with `role=\"alert\"`, an attached file with `role=\"status\"`.",
+      "pattern": "none"
+    },
+    "category": "data",
+    "codeExport": {
+      "module": "@kn/blocks",
+      "name": "RecordComposer"
+    },
+    "description": "Adds a note, a task or a file to a record, as its collection's composer allows and the user may. Shown only when there is something the user may add.",
+    "displayName": "Record composer",
+    "events": [],
+    "icon": "pencil",
+    "key": "kn.record-composer",
+    "placements": [
+      "view"
+    ],
+    "propsSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "description": "The record's collection. Default: the enclosing record detail's.",
+          "title": "Collection",
+          "type": "string",
+          "x-kn-bindable": true,
+          "x-kn-order": 0,
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "collections"
+          }
+        },
+        "record": {
+          "description": "Default: the enclosing record detail's.",
+          "title": "Record id",
+          "type": "string",
+          "x-kn-bindable": true,
+          "x-kn-order": 1
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "testIds": {
+      "parts": [
+        {
+          "description": "Attaches a file to the record.",
+          "id": "composer-attach"
+        },
+        {
+          "description": "The attached file, announced.",
+          "id": "composer-attach-done"
+        },
+        {
+          "description": "The module's message, or why the upload failed.",
+          "id": "composer-attach-error"
+        },
+        {
+          "description": "The hidden file input the button opens.",
+          "id": "composer-attach-input"
+        },
+        {
+          "description": "Clears the form.",
+          "id": "composer-cancel"
+        },
+        {
+          "description": "Why the entry was refused; the draft is kept.",
+          "id": "composer-failure"
+        },
+        {
+          "description": "The one-line form, until focused.",
+          "id": "composer-placeholder"
+        },
+        {
+          "description": "Adds the entry.",
+          "id": "composer-submit"
+        },
+        {
+          "description": "Chooses a note or a task.",
+          "id": "composer-type-{type}"
+        },
+        {
+          "description": "A field's control, as the record form's.",
+          "id": "field-{field}"
+        }
+      ],
+      "root": "record-composer"
+    },
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
+      "keyboard": [
+        {
           "action": "Cycles Close, Keep editing and Reload latest.",
           "keys": "Tab"
         },
@@ -5123,6 +5230,11 @@
         "name": "body"
       },
       {
+        "description": "Drawn in the main column below the sections and tabs.",
+        "multiple": true,
+        "name": "footer"
+      },
+      {
         "description": "Replaces the title; Edit and More actions stay beside it.",
         "multiple": true,
         "name": "header"
@@ -5200,7 +5312,7 @@
       ],
       "root": "record-detail"
     },
-    "version": "1.5.0"
+    "version": "1.6.0"
   },
   {
     "a11y": {

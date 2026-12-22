@@ -15589,6 +15589,14 @@
               "description": "The fields the default record page's header shows after the title and the stage badge (kn-dev spec p8/23 R8, `key-fields.v1`); `null` means `[]`.",
               "$ref": "schemas/metadata/key-fields.v1.schema.json#"
             },
+            "composer": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "description": "What the collection's records take from the composer (kn-dev spec p8/25 R9, `composer.v1`); `null` means `[]`.",
+              "$ref": "schemas/metadata/composer.v1.schema.json#"
+            },
             "rangeKeys": {
               "type": [
                 "array",
@@ -16016,6 +16024,14 @@
           "description": "The fields the default record page's header shows after the title and the stage badge (kn-dev spec p8/23 R8, `key-fields.v1`); `null` means `[]`.",
           "$ref": "schemas/metadata/key-fields.v1.schema.json#"
         },
+        "composer": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "What the collection's records take from the composer (kn-dev spec p8/25 R9, `composer.v1`); `null` means `[]`.",
+          "$ref": "schemas/metadata/composer.v1.schema.json#"
+        },
         "rangeKeys": {
           "type": [
             "array",
@@ -16264,6 +16280,21 @@
           ],
           "description": "Required on FORMULA fields only; no stored column or caller-provided record value."
         }
+      }
+    },
+    "schemas/metadata/composer.v1.schema.json#": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json",
+      "description": "A collection's `composer` (kn-dev spec p8/25 R9): what a record of the collection takes from its composer.",
+      "type": "array",
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "note",
+          "task",
+          "file"
+        ]
       }
     },
     "schemas/metadata/derive.v1.schema.json#": {

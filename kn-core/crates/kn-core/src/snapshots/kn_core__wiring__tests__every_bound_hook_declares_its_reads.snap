@@ -1513,6 +1513,8 @@ approval-processes on AnyUpdate: fields.collectionId
 approval-processes on AnyUpdate: fields.name
 approval-processes on AnyUpdate: reach-relations.name
 approval-processes on Delete: approval-processes.name
+record-entries on AnyCreate: collections.composer
+record-entries on AnyCreate: collections.name
 user-entitlements on AnyUpdate: user-entitlements.provider
 user-entitlements on Delete: user-entitlements.provider
 member-quotas on write name: member-quotas.name

@@ -6,7 +6,7 @@ expression: to_canonical_pretty(schema)
   "$defs": {
     "ui-record-action-config.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-record-action-config.v1.schema.json",
-      "description": "The `config` of a `ui-record-actions` row (kn-dev spec p8/23 R12, R13): the settings of its `kind`, one of five shapes. `route`: `{route, params}` opens a route as `kn.action-button` does. `update`: `{set}` is a map of field name to a literal or `{\"$record\": <field>}`, sent as one `PATCH` with the record's `If-Match`. `flow`: `{flow}` launches a flow with this record (kn-dev spec p8/19). `module`: `{action, parameters}` is one module action call with this record's collection and id. `create-related`: `{collection, field, values}` opens the child's create form with `field` set to this record. The only binding is the token `{\"$record\": <field>}`, which reads a field of the page's record where a value may stand (`route.params`, `update.set`, `module.parameters`, `create-related.values`); `400 recordActionFieldUnknown` when the collection has no such field. The row's `kind` must match the shape (`400`).",
+      "description": "The `config` of a `ui-record-actions` row (kn-dev spec p8/23 R12, R13): the settings of its `kind`, one of six shapes. `route`: `{route, params}` opens a route as `kn.action-button` does. `update`: `{set}` is a map of field name to a literal or `{\"$record\": <field>}`, sent as one `PATCH` with the record's `If-Match`. `flow`: `{flow}` launches a flow with this record (kn-dev spec p8/19). `module`: `{action, parameters}` is one module action call with this record's collection and id. `create-related`: `{collection, field, values}` opens the child's create form with `field` set to this record. `log-activity`: `{entryType, title, body, dueInDays, assignee}` writes a note or a task on this record (kn-dev spec p8/25 R27). The only binding is the token `{\"$record\": <field>}`, which reads a field of the page's record where a value may stand (`route.params`, `update.set`, `module.parameters`, `create-related.values`, `log-activity.assignee`); `400 recordActionFieldUnknown` when the collection has no such field. The row's `kind` must match the shape (`400`).",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -131,6 +131,61 @@ expression: to_canonical_pretty(schema)
           ],
           "title": "create-related",
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "assignee": {
+              "description": "A task's assignee: `$caller`, or a user reference of this record.",
+              "oneOf": [
+                {
+                  "const": "$caller"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "$record": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "$record"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "body": {
+              "description": "The entry's body (text or HTML, imported).",
+              "maxLength": 10000,
+              "type": "string"
+            },
+            "dueInDays": {
+              "description": "A task's due date, days after today.",
+              "maximum": 36500,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "entryType": {
+              "description": "The entry written. The collection's `composer` must list it.",
+              "enum": [
+                "note",
+                "task"
+              ]
+            },
+            "title": {
+              "description": "The entry's title. With no title and no body the press opens the composer.",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          "required": [
+            "entryType"
+          ],
+          "title": "log-activity",
+          "type": "object"
         }
       ],
       "title": "Record action config v1"
@@ -215,7 +270,8 @@ expression: to_canonical_pretty(schema)
         "update",
         "flow",
         "module",
-        "create-related"
+        "create-related",
+        "log-activity"
       ],
       "title": "kind",
       "type": "string",

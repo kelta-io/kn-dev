@@ -126,6 +126,14 @@
           "description": "The fields the default record page's header shows after the title and the stage badge (kn-dev spec p8/23 R8, `key-fields.v1`); `null` means `[]`.",
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/key-fields.v1.schema.json"
         },
+        "composer": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "What the collection's records take from the composer (kn-dev spec p8/25 R9, `composer.v1`); `null` means `[]`.",
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/composer.v1.schema.json"
+        },
         "rangeKeys": {
           "type": [
             "array",

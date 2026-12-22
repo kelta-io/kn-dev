@@ -85,7 +85,7 @@ impl Scoped {
 }
 
 /// Whether `key` filters on `field` (`filter[<field>]` or `filter[<field>][<operator>]…`).
-fn names(key: &str, field: &str) -> bool {
+pub(crate) fn names(key: &str, field: &str) -> bool {
     key.strip_prefix("filter[")
         .and_then(|rest| rest.strip_prefix(field))
         .is_some_and(|rest| rest == "]" || rest.starts_with("]["))

@@ -876,6 +876,7 @@ mod tests {
                 "quota.max-users",
                 "quota.module-installs",
                 "quota.module-versions",
+                "quota.record-entries",
                 "quota.schedules-per-calendar",
                 "quota.ui-messages",
                 "quota.ui-record-actions",

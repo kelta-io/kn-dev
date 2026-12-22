@@ -323,10 +323,11 @@ keeps them out of a tenant's config tree. It carries no secret, so it has no per
 |---|---|
 | `name` | natural key |
 | `order` | tie-break for equal times |
-| `kind` | closed: `versions` (rendered as R23) or `entries` (generic) |
+| `kind` | closed: `versions` (rendered as R23), `entries` (generic) or `notes` (kn-dev spec p8/25 R21: entries of kind note or task, drawn as cards with a body; a task's status and due date) |
 | `path` | under `/api/`, with only the placeholders `{collection}` and `{id}` |
 | `params` | query parameters; values may use the same two placeholders |
-| `timeField`, `actorField`, `titleField` | attributes of a result, for `entries` |
+| `timeField`, `actorField`, `titleField` | attributes of a result, for `entries` and `notes`; `actorField` may name a to-one user relationship (`createdBy`, `createdByUser`) |
+| `link` | optional (kn-dev spec p8/25 R22): a path template for opening one row, under `/api/` or `/modules/<moduleId>/`, with the placeholder `{id}` only |
 | `titleMessage`, `titleVariant`, `detailField` | an `app` copy key for the title, the attribute choosing its variant, and an attribute shown as a second line (spec p3/12 C9) |
 
 Seeds: core `record-versions` (`versions`, `/api/{collection}/{id}/_history`), and kn-notify

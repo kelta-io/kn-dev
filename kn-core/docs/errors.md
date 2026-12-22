@@ -704,6 +704,19 @@ The flow tools raise `Calendar.NotDefined`, `Calendar.NoWorkingDay`, `Calendar.R
 | `400` | `relatedListWhenInvalid` | a `relatedLists` entry's `visibleWhen` does not compile as a BOOLEAN formula over this collection's fields or reads a protected field, at `/data/attributes/relatedLists/<i>/visibleWhen` (`meta.diagnostics`, spec p8/24 R19) |
 | `400` | `recordActionWhenInvalid` | a `visibleWhen` that does not compile as a BOOLEAN formula over the collection's fields, at `/data/attributes/visibleWhen` (`meta.diagnostics`) |
 
+## Record notes and tasks (kn-dev spec p8/25, `crates/core-metadata/src/record_entry_rules.rs`, `crates/core-authz/src/record_entries.rs`, `crates/core-api/src/assigned.rs`)
+
+| Status | Code | When |
+|---|---|---|
+| `400` | `entryFieldNotForType` | a member that does not belong to the entry's type (a task's `status` or `dueDate` on a note, a note's `body` on a task), at the member's pointer; an empty note body is `VALIDATION_FAILED` at `/data/attributes/body` |
+| `409` | `ENTRY_TYPE_NOT_ENABLED` | the record's collection does not list the type in its `composer` (R9); turning a type off keeps the entries and reads |
+| `422` | `ENTRY_TOO_LARGE` | a body whose canonical form is over `entries.max-body-bytes` (R4) |
+| `422` | `ENTRY_LIMIT_REACHED` | the record holds `entries.max-per-record` entries (R7, counted under an advisory lock); the tenant's `quota.record-entries` is the generic `QUOTA_EXCEEDED` |
+| `404` | `NOT_FOUND` | the record is unreadable to the caller, or the collection is a system collection (R3), or `GET /api/record-entries/{id}` (R8: only the two list shapes are served) |
+| `400` / `403` | | any other list of `record-entries`; `403` to read another user's tasks (R17) |
+
+A create or an assignee-changing `PATCH` answers `data.meta.assigneeCanRead: false` when the assignee cannot read the record (Q9); the core shows the notice. Reads and writes are decided by the parent record (`record_entries::judge`): there is no object grant on `record-entries`; `MANAGE_RECORD_ENTRIES` lets a holder edit, complete and delete any entry on a record they may read.
+
 ## Decision tables (kn-dev spec p10/05, `crates/core-decisions/`, `crates/core-metadata/src/decisions.rs`)
 
 | Status | Code | When |

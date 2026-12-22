@@ -11,8 +11,11 @@
 //!   then one tab per related list the collection opted into (`relatedLists`, p8/23 R1-R4) with
 //!   its count and its columns, sort and limit; no entry, no tab bar; the record's History stays
 //!   the last tab (the detail's own);
-//! - the side column: the record's activity (collapsed, read once opened) and its record info
-//!   (the audit fields). A count is the tab's badge only (p8/23 R5).
+//! - the activity (kn-dev spec p8/25 R25): with a `composer` on the collection, the composer and
+//!   the timeline, open, in the detail's `footer` slot, below the record's sections and related
+//!   lists; with none, the side column's collapsed activity, read once opened;
+//! - the side column: that activity and the record info (the audit fields). A count is the tab's
+//!   badge only (p8/23 R5).
 //!
 //! Every count is an `aggregate` source over the child collection, filtered on the record, so the
 //! caller's own access decides it. Permissions are not applied here: the blocks apply them per
@@ -178,25 +181,40 @@ pub(crate) fn default_record_view(
     }
 
     let mut rail: Vec<Value> = Vec::new();
-    // The record's activity, collapsed: its timeline reads only once opened, as the page's own
-    // Activity panel does (#740).
+    let mut footer: Vec<Value> = Vec::new();
+    let collection = str_of(schema, "name").unwrap_or_default();
+    let composed = schema["systemCollection"] != Value::Bool(true)
+        && schema["composer"]
+            .as_array()
+            .is_some_and(|list| !list.is_empty());
     let timeline = nodes.leaf(
         "activity-timeline",
         "kn.timeline",
         json!({"activity": true}),
     );
-    let item = nodes.node(
-        "activity-item",
-        "kn.accordion-item",
-        json!({"key": "activity", "title": {"$message": "blocks.detail.activity"}}),
-        slot("children", vec![timeline]),
-    );
-    rail.push(nodes.node(
-        "activity",
-        "kn.accordion",
-        json!({"label": {"$message": "blocks.detail.activity"}}),
-        slot("items", vec![item]),
-    ));
+    if composed {
+        footer.push(nodes.leaf(
+            "composer",
+            "kn.record-composer",
+            json!({"collection": collection, "record": {"$route": "id"}}),
+        ));
+        footer.push(timeline);
+    } else {
+        // The record's activity, collapsed: its timeline reads only once opened, as the page's own
+        // Activity panel does (#740).
+        let item = nodes.node(
+            "activity-item",
+            "kn.accordion-item",
+            json!({"key": "activity", "title": {"$message": "blocks.detail.activity"}}),
+            slot("children", vec![timeline]),
+        );
+        rail.push(nodes.node(
+            "activity",
+            "kn.accordion",
+            json!({"label": {"$message": "blocks.detail.activity"}}),
+            slot("items", vec![item]),
+        ));
+    }
     if !audit.is_empty() {
         let info: Vec<Value> = audit
             .iter()
@@ -287,6 +305,9 @@ pub(crate) fn default_record_view(
     }
     slots.insert("tabs".to_owned(), Value::Array(tabs));
     slots.insert("rail".to_owned(), Value::Array(rail));
+    if !footer.is_empty() {
+        slots.insert("footer".to_owned(), Value::Array(footer));
+    }
     let record = nodes.node(
         "record",
         "kn.record-detail",
@@ -530,6 +551,48 @@ mod tests {
     }
 
     /// Kn-dev spec p8/24 R19, R21: an entry's `visibleWhen` is its tab section's, and no other's.
+    /// Kn-dev spec p8/25 R24, R25: a `composer` puts the composer and the open timeline in the
+    /// main column; an empty one changes nothing.
+    #[test]
+    fn composer_moves_activity_to_main() {
+        let catalog: BTreeMap<String, Value> = crate::models::entry_harness::catalog()
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|entry| {
+                (
+                    entry["key"].as_str().unwrap_or_default().to_owned(),
+                    entry.clone(),
+                )
+            })
+            .collect();
+        let build = |composer: Value| {
+            let mut schema = tasks();
+            schema["composer"] = composer;
+            default_record_view(&schema, Body::Generated, &catalog).expect("a view")
+        };
+        let view = build(json!(["note", "file"]));
+        admitted(&view, &catalog);
+        let detail = &view["nodes"][0];
+        let footer = slot(detail, "footer");
+        let types: Vec<&Value> = footer.iter().map(|node| &node["type"]).collect();
+        assert_eq!(types, ["kn.record-composer", "kn.timeline"]);
+        assert_eq!(footer[1]["props"], json!({"activity": true}));
+        let rail: Vec<&Value> = slot(detail, "rail")
+            .iter()
+            .map(|node| &node["type"])
+            .collect();
+        assert_eq!(rail, ["kn.card"]);
+
+        let without = build(json!([]));
+        assert_eq!(without, build(Value::Null));
+        assert!(without["nodes"][0]["slots"].get("footer").is_none());
+        assert_eq!(
+            slot(&without["nodes"][0], "rail")[0]["type"],
+            "kn.accordion"
+        );
+    }
+
     #[test]
     fn related_tab_copies_visible_when() {
         let mut schema = staged();

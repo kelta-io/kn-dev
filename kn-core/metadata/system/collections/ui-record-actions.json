@@ -87,7 +87,8 @@
         "update",
         "flow",
         "module",
-        "create-related"
+        "create-related",
+        "log-activity"
       ],
       "description": "What a press does; `config` has the shape of its kind (`ui-record-action-config.v1`)."
     },

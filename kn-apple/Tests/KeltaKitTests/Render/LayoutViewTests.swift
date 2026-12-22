@@ -161,11 +161,37 @@ import Testing
         #expect(sent == ["tabs select schedule"])
     }
 
-    @Test func theActivityTimelineSaysItIsNotHereYet() throws {
+    static let activityModel = #"""
+    {"mode":"activity","label":"Timeline","data":"ready","empty":false,"emptyText":"No activity yet.","listFailed":null,
+     "failures":[],"more":true,"moreLabel":"Show more","entries":[
+       {"key":"record-entries:t1","source":"record-entries","kind":"task","time":"2026-11-21T09:00:00Z","timeText":"09:00",
+        "actor":"Ada","title":"Call back","detail":null,"version":null,"download":null,
+        "note":{"id":"t1","body":null,"editedText":null,"busy":false,"confirm":null,"editing":null,
+          "task":{"done":false,"dueDate":"2026-11-20","dueText":"Overdue: Nov 20","overdue":true,"assignee":"Ada"},
+          "actions":{"edit":"Edit","remove":null,"toggleDone":"Mark done"}}}]}
+    """#
+
+    @Test func theActivityTimelineDrawsTheCoresEntries() throws {
         let store = try Self.store([Self.node("activity", "kn.timeline", props: ["activity": true],
-                                              model: ["mode": "activity", "label": "Timeline"])])
+                                              model: try Self.json(Self.activityModel))])
         let snapshot = AccessibilitySnapshot.of(RootContent(session: RenderSession(store: store) { _, _, _ in }))
-        #expect(snapshot.find("view-node-activity-activity")?.label == RendererCopy().text("blocks.native.activityUnavailable"))
+        #expect(snapshot.find("activity-toggle-done-record-entries:t1")?.label == "Mark done", "\(snapshot)")
+        #expect(snapshot.find("activity-edit-record-entries:t1") != nil)
+        #expect(snapshot.find("activity-remove-record-entries:t1") == nil)
+        #expect(snapshot.find("view-node-activity-more")?.label == "Show more")
+    }
+
+    @Test func theComposerDrawsOneLineUntilOpened() throws {
+        let model = #"""
+        {"shown":true,"label":"Add to this record","expanded":false,"placeholder":"Add a note","type":"note",
+         "types":[{"value":"note","label":"Note"}],"fields":[],"busy":false,"canSubmit":false,"submitLabel":"Add",
+         "cancelLabel":"Cancel","failure":null,"attach":{"label":"Attach a file","busy":false,"failure":null,"done":null}}
+        """#
+        let store = try Self.store([Self.node("composer", "kn.record-composer", model: try Self.json(model))])
+        let snapshot = AccessibilitySnapshot.of(RootContent(session: RenderSession(store: store) { _, _, _ in }))
+        #expect(snapshot.find("composer-placeholder")?.label == "Add a note", "\(snapshot)")
+        #expect(snapshot.find("composer-attach")?.label == "Attach a file")
+        #expect(snapshot.find("composer-submit") == nil)
     }
     #endif
 }

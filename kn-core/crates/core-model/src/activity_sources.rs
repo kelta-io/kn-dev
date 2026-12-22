@@ -25,6 +25,8 @@ pub enum Kind {
     Versions,
     /// Generic results, through the `*Field` attributes.
     Entries,
+    /// Record notes and tasks, with their composer (kn-dev spec p8/25 R21).
+    Notes,
 }
 
 /// One `activity-sources` record (`activity-sources.v1`).
@@ -37,8 +39,12 @@ pub struct SourceRow {
     pub order: i64,
     /// How it renders.
     pub kind: Kind,
-    /// The read, under `/api/`.
+    /// The read, under `/api/` or a module's `/modules/<moduleId>/`.
     pub path: String,
+    /// The path that saves a result's content, with the result's id at `{id}` (kn-dev spec p8/25
+    /// R22).
+    #[serde(default)]
+    pub link: Option<String>,
     /// Its query parameters.
     #[serde(default)]
     pub params: BTreeMap<String, String>,
@@ -171,6 +177,11 @@ pub fn row_problems(row: &SourceRow) -> Vec<String> {
     if let Err(why) = check_path(&row.path) {
         problems.push(format!("activity source {}: path {why}", row.name));
     }
+    if let Some(link) = &row.link
+        && let Err(why) = check_link(link)
+    {
+        problems.push(format!("activity source {}: link {why}", row.name));
+    }
     for (name, value) in &row.params {
         if let Err(why) = check_placeholders(value) {
             problems.push(format!("activity source {}: param {name} {why}", row.name));
@@ -190,18 +201,48 @@ pub fn row_problems(row: &SourceRow) -> Vec<String> {
     problems
 }
 
-/// A `path` stays under the tenant's own `/api/`, whatever the placeholders hold: the shell
-/// encodes both values, so only the template's own text can leave it.
+/// A `path` stays under the tenant's own `/api/` or one module's `/modules/<moduleId>/` (kn-dev
+/// spec p8/25 C4), whatever the placeholders hold: the shell encodes both values, so only the
+/// template's own text can leave it.
 fn check_path(path: &str) -> Result<(), String> {
-    if !path.starts_with("/api/") {
-        return Err("must start /api/".to_owned());
+    check_prefix(path)?;
+    check_placeholders(path)
+}
+
+/// A `link` has a path's prefix and character rules; its only placeholder is `{id}`, the id of
+/// the result it saves.
+fn check_link(link: &str) -> Result<(), String> {
+    check_prefix(link)?;
+    if link.replace("{id}", "").contains(['{', '}']) {
+        return Err("names a placeholder other than {id}".to_owned());
+    }
+    Ok(())
+}
+
+/// The prefix and character rules of a template.
+fn check_prefix(path: &str) -> Result<(), String> {
+    let module = path
+        .strip_prefix("/modules/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(id, _)| is_module_id(id));
+    if !path.starts_with("/api/") && !module {
+        return Err("must start /api/ or /modules/<moduleId>/".to_owned());
     }
     for refused in ["..", "%", "?", "#", "//", "\\"] {
         if path.contains(refused) {
             return Err(format!("must not contain {refused}"));
         }
     }
-    check_placeholders(path)
+    Ok(())
+}
+
+/// The manifest's module id grammar (`manifest.v2` `moduleId`).
+fn is_module_id(id: &str) -> bool {
+    (2..=63).contains(&id.len())
+        && id.starts_with(|c: char| c.is_ascii_lowercase())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// `text` names only `{collection}` and `{id}`, and has no other brace.
@@ -225,6 +266,7 @@ mod tests {
             order: 0,
             kind: Kind::Versions,
             path: path.into(),
+            link: None,
             params: BTreeMap::new(),
             time_field: None,
             actor_field: None,
@@ -379,5 +421,64 @@ mod tests {
         );
         assert_eq!(path_collection("/api/flow-runs"), Some("flow-runs"));
         assert_eq!(path_collection("/api/{collection}/{id}"), None);
+    }
+
+    /// Kn-dev spec p8/25 C4: one module's prefix passes; another root, a bad module id, traversal
+    /// and encoding do not.
+    #[test]
+    fn module_path_prefix() {
+        for path in ["/modules/kn-files/files", "/modules/kn-files/records/{collection}/{id}"] {
+            assert!(row_problems(&row(path)).is_empty(), "{path}");
+        }
+        for path in [
+            "/modules/kn-files",
+            "/modules//x",
+            "/modules/Kn-files/x",
+            "/modules/kn-files/../api/x",
+            "/modules/kn-files/%2e",
+            "/modules/kn-files/x?y",
+            "/modules/kn-files/{user}",
+            "/modules/{collection}/x",
+        ] {
+            assert!(!row_problems(&row(path)).is_empty(), "{path}");
+        }
+    }
+
+    /// R22: a `link` has the path's rules and only `{id}`.
+    #[test]
+    fn link() {
+        let mut with = row("/api/x");
+        with.link = Some("/modules/kn-files/files/{id}/content".into());
+        assert!(row_problems(&with).is_empty());
+        for link in [
+            "/modules/kn-files/files/{collection}/content",
+            "https://example.com/{id}",
+            "/api/x/../{id}",
+        ] {
+            with.link = Some(link.into());
+            assert_eq!(row_problems(&with).len(), 1, "{link}");
+        }
+    }
+
+    /// R21: `notes` is a kind; it takes no `timeField` or title.
+    #[test]
+    fn kind_notes() {
+        let parsed: SourceRow = serde_json::from_value(serde_json::json!({
+            "name": "record-entries", "order": 60, "kind": "notes", "path": "/api/record-entries",
+            "params": {"filter[recordCollection]": "{collection}", "filter[record]": "{id}"}
+        }))
+        .unwrap();
+        assert_eq!(parsed.kind, Kind::Notes);
+        assert!(row_problems(&parsed).is_empty());
+    }
+
+    /// C4: `{id}` is opaque text (the platform's prefixed id or a UUID); no other placeholder
+    /// grammar is admitted.
+    #[test]
+    fn id_grammar() {
+        assert!(row_problems(&row("/api/{collection}/{id}")).is_empty());
+        for path in ["/api/x/{id:uuid}", "/api/x/{recordId}", "/api/x/{ id }", "/api/x/{id"] {
+            assert!(!row_problems(&row(path)).is_empty(), "{path}");
+        }
     }
 }

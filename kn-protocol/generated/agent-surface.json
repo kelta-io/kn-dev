@@ -5093,6 +5093,14 @@
       "detail": "A relation decides who may approve which records: an agent drafts plans a person approves (spec p10/10 R1)."
     },
     {
+      "name": "record-entries",
+      "kind": "data",
+      "readOnly": false,
+      "read": true,
+      "write": "direct",
+      "detail": "Notes and tasks on a record, as the caller: who may update the record."
+    },
+    {
       "name": "record-transitions",
       "kind": "log",
       "readOnly": true,

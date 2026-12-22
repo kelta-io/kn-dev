@@ -29,8 +29,10 @@ fn every_collection_is_served_at_api_name() {
         // `document-templates` and `document-assets` (kn-dev spec p6/12), `org-node-types` and
         // `org-nodes` (kn-dev spec p9/01), `org-node-domains` and `org-node-domain-checks` (kn-dev
         // spec p9/10), `org-node-email-domains` and `org-node-email-domain-checks` (kn-dev spec p9/09), `seal-rules` (kn-dev spec p2/47).
+        // `record-entries` (kn-dev spec p8/25).
         if ![
             "activity-sources",
+            "record-entries",
             "audit-events",
             "config-applies",
             "components",

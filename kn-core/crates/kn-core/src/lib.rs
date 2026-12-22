@@ -67,6 +67,7 @@ pub mod org_lifecycle;
 pub mod protection;
 pub mod quota;
 pub mod realtime;
+pub mod record_entries;
 pub mod record_tools;
 pub mod routes;
 pub mod schema;
@@ -620,6 +621,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     .with_meta(Arc::new(core_approvals::meta::ApprovalMeta))
     // Kn-dev spec p10/15 R9: a connected app's `meta.warnings`, its origins the tenant API's CORS refuses.
     .with_meta(Arc::new(app_origin_warnings::AppOriginWarnings));
+    // Kn-dev spec p8/25 Q9: whether an entry's assignee reads its record, asked through the same
+    // records state (without this port).
+    let records = records
+        .clone()
+        .with_assignee_access(record_entries::AssigneeReads::new(records));
     // Kn-dev spec p4/11 → Host functions: a capability's record reads go through this entry, as
     // its install's principal.
     module_bindings.bind(records.clone());
@@ -719,6 +725,13 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
             records.clone(),
             core_flow_runs::records::RecordRuns::new(job_queue.clone()),
         )),
+        settings::work(&settings),
+    ));
+    // Kn-dev spec p8/25 R6: a deleted or erased record's entries go with it.
+    let entry_cleanup = Arc::new(kn_nats::work::Work::new(
+        &nats,
+        record_entries::SUBSCRIPTION,
+        record_entries::handler(record_entries::RecordEntryCleanup::new(db.clone(), tenants.clone())),
         settings::work(&settings),
     ));
     // Kn-dev spec p4/05 C6: the module fan-out copies subscribed events to `KN_MODULE_DELIVERIES`.
@@ -1059,6 +1072,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                         operation_plans::SWEEP_TYPE,
                         operation_plans::sweep::Sweep::new(operation_plans.clone()),
                     ),
+                    // Kn-dev spec p8/25 R6: entries whose record is gone.
+                    (record_entries::SWEEP_TYPE, record_entries::Sweep::new(records.clone())),
                     // Kn-dev spec p10/08 R8, R20, R25: retention, and the erasure requests' plan and run.
                     (
                         erasure_jobs::RETENTION_TYPE,
@@ -1412,6 +1427,10 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         }))
         .background_task(BackgroundTask::critical(flow_records::LABEL, move |cancel| {
             let consumer = flow_records.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(record_entries::LABEL, move |cancel| {
+            let consumer = entry_cleanup.clone();
             async move { consumer.run(cancel).await.map_err(BoxError::from) }
         }))
         .background_task(BackgroundTask::critical(module_fanout::RECORDS_LABEL, move |cancel| {

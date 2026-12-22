@@ -9,13 +9,17 @@
 //!   the record's `If-Match`; `flow` is `POST /api/flow-runs` with this record; `module` is one
 //!   `POST /api/module-action-calls` with this record. A `create-related` link carries the child's
 //!   `field` and `values` as one `values` query member (a JSON object), which the child's create
-//!   form takes as starting values (`record_form::url_values`).
+//!   form takes as starting values (`record_form::url_values`); `log-activity` (kn-dev spec
+//!   p8/25 R27) is one `POST /api/record-entries`, or, with no title and no body, the page's
+//!   composer opened on its `entryType`.
 //! - **Tokens** (R13): `{"$record": "<field>"}` reads a field of the page's record (`id` too).
 //! - **Gates** (R15, R14): the collection matches; `visibleWhen` is true (a failing or non-boolean
 //!   formula hides: fail closed); then the kind's: `route` the route is listed; `update` the caller
 //!   may edit every field of `set`; `create-related` the caller may create the child and see the
 //!   field, and a `new` route exists; `flow` the flow is among the caller's launchable flows;
-//!   `module` the module host is present. Hiding is presentation: every write is the normal API
+//!   `module` the module host is present; `log-activity` the type is enabled, the caller may
+//!   update the record (an approval lock does not stop it), a `$record` assignee is readable, and
+//!   a press that opens the composer has one to open. Hiding is presentation: every write is the normal API
 //!   write.
 //! - **Order** (R16): `sortOrder`, then `name`; at most three `primary` actions are header
 //!   buttons (the first with the `primary` tone), the others go to the menu.
@@ -40,6 +44,7 @@ use crate::egress::{Request, route_listed};
 use crate::fields::{field_value, fields_of, is_editable, name_of, object_permission};
 use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
 use crate::json::{object, str_of};
+use crate::models::record_composer;
 use crate::models::record_detail::{
     approval_pending, collection_of, read, record_of, schema_types,
 };
@@ -166,6 +171,56 @@ fn visible(
     };
     let values = rule_values(env, schema, types, Some(record), &[], &Map::new());
     record_when::holds(controller, env, schema, types, &values, when) == Ok(true)
+}
+
+/// A `log-activity` config as the members of the entry to write (kn-dev spec p8/25 R27): `title`,
+/// `body`, and for a task `dueDate` (`dueInDays` after today) and `assignee` (`$caller`, or a
+/// reference of the record). `None` hides the action: an assignee the caller may not read, or a
+/// token that names nothing.
+fn log_values(
+    env: &Env<'_>,
+    config: &Value,
+    entry: &str,
+    collection: &str,
+    record: &Value,
+) -> Option<Map<String, Value>> {
+    let mut values = Map::new();
+    for name in ["title", "body"] {
+        if let Some(text) = str_of(config, name).filter(|text| !text.trim().is_empty()) {
+            values.insert(name.to_owned(), Value::from(text));
+        }
+    }
+    if entry != "task" {
+        return Some(values);
+    }
+    if let Some(days) = config.get("dueInDays").and_then(Value::as_i64) {
+        values.insert(
+            "dueDate".to_owned(),
+            Value::from(record_composer::due_date(env, days)?),
+        );
+    }
+    let user = match config.get("assignee") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(token)) if token == "$caller" => crate::relative::Who::of(env.manifest)
+            .user
+            .map(str::to_owned),
+        Some(token @ Value::Object(_)) => {
+            let field = str_of(token, "$record")?;
+            if crate::fields::field_visibility(env, collection, field) == "HIDDEN" {
+                return None;
+            }
+            text_of(&resolve(token, record)?)
+        }
+        Some(_) => return None,
+    };
+    if let Some(user) = user {
+        values.insert("assignee".to_owned(), Value::from(user));
+    }
+    Some(values)
+}
+
+fn opens_composer(values: &Map<String, Value>) -> bool {
+    !values.contains_key("title") && !values.contains_key("body")
 }
 
 /// The child's `new` route (a collection's own record form route, else the generic one).
@@ -367,12 +422,36 @@ pub(crate) fn items(controller: &Controller, env: &Env<'_>, detail: &str) -> Vec
                 ]);
                 link = Some(link_with_query(env, Some(route), params, query));
             }
+            "log-activity" => {
+                let Some(entry) = record_composer::entry_type_of(&config) else {
+                    continue;
+                };
+                if inert {
+                    if !crate::models::entry_form::enabled(&schema, entry) {
+                        continue;
+                    }
+                } else if !record_composer::may_create(env, &schema, collection, entry) {
+                    continue;
+                }
+                let Some(given) = log_values(env, &config, entry, collection, &record) else {
+                    continue;
+                };
+                if !inert
+                    && opens_composer(&given)
+                    && record_composer::composer_of(controller, env, collection, &id, entry)
+                        .is_none()
+                {
+                    continue;
+                }
+                values = given;
+            }
             _ => continue,
         }
         if link.as_ref().is_some_and(Value::is_null) {
             continue;
         }
-        let writes = !matches!(kind, "route");
+        // An entry is not a field write: the lock does not stop it (p8/25 R10).
+        let writes = !matches!(kind, "route" | "log-activity");
         let disabled = if inert {
             Some(message(env, "blocks.action.readOnly", &[]))
         } else if locked && writes {
@@ -539,7 +618,29 @@ pub(crate) fn press(
     let collection = collection_of(&props).unwrap_or_default().to_owned();
     let id = str_of(&record, "id").unwrap_or_default().to_owned();
     let etag = controller.local(detail, "etag").cloned();
+    let entry = record_composer::entry_type_of(&item.config);
+    if item.kind == "log-activity" && opens_composer(&item.values) {
+        if let Some(entry) = entry {
+            record_composer::open(controller, io, env, &collection, &id, entry, &item.values);
+        }
+        return true;
+    }
     let request = match item.kind.as_str() {
+        "log-activity" => {
+            let Some(entry) = entry else {
+                return true;
+            };
+            let request = record_composer::create_request(&collection, &id, entry, &item.values);
+            prepared(
+                controller,
+                detail,
+                name,
+                "POST",
+                request.path,
+                request.body.unwrap_or(Value::Null),
+                None,
+            )
+        }
         "update" => {
             let Some((schema, _)) = schema_types(controller, &props) else {
                 return true;
@@ -707,6 +808,13 @@ fn send(controller: &mut Controller, io: &mut Io, prepared: &Value) {
     } else {
         "POST"
     };
+    if str_of(prepared, "path") == Some("/api/record-entries") {
+        for header in ["Content-Type", "Accept"] {
+            request
+                .headers
+                .insert(header.into(), Value::from(crate::controller::JSON_API));
+        }
+    }
     if let Some(etag) = prepared["etag"].as_str() {
         request.headers.insert("If-Match".into(), Value::from(etag));
     }
@@ -755,6 +863,7 @@ pub(crate) fn answered(
         });
     if let (Some(_), None) = (reply.ok_body(), &module_error) {
         toast(io, "success", message(env, "blocks.action.done", &[]));
+        record_composer::notice(io, env, reply);
         read(controller, io, env, node, &props);
         controller.reread(io);
         controller.collection_changed(io, env, None, None);

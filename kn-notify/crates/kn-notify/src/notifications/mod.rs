@@ -294,6 +294,20 @@ fn event(context: &EventContext, tenant: Uuid, id: Uuid) -> Result<OutboxMessage
 }
 
 /// What a channel decided: its entry in the answer.
+/// The record page, the one route a template names that the notification's record fills.
+const RECORD_ROUTE: &str = "core.app.record";
+
+/// The route parameters of an inbox row or a push: the record page's `{collection, id}` when the
+/// template routes there and the notification is about a record (kn-dev spec p8/25 R19).
+fn route_params(route: &str, record: Option<(&str, Uuid)>) -> Value {
+    match record {
+        Some((collection, id)) if route == RECORD_ROUTE => {
+            json!({"collection": collection, "id": id})
+        }
+        _ => json!({}),
+    }
+}
+
 fn entry(channel: &str, status: Status, skip: Option<Skip>, provider: Option<&str>) -> Delivery {
     Delivery {
         channel: channel.to_owned(),
@@ -782,7 +796,7 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                         route: Some(part("route"))
                             .filter(|route| !route.is_empty())
                             .as_deref(),
-                        params: &json!({}),
+                        params: &route_params(&part("route"), record),
                         category: &category_key,
                         template_key: &input.template_key,
                         collapse_key: input.collapse_key.as_deref(),
@@ -824,7 +838,7 @@ pub async fn send(api: &Api, ctx: &Ctx<'_>, input: Input) -> Result<Answer, Fail
                         title: &title,
                         body: &body,
                         route: &route,
-                        params: &json!({}),
+                        params: &route_params(&route, record),
                     },
                     &context,
                 )

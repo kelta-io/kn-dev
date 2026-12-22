@@ -2,7 +2,7 @@
  * `kn.timeline`, the web renderer (kn-dev spec p2/44 R32–R36): dated entries grouped by day, from
  * the core's model (`render-models/kn.timeline.v1`, `timelineEntries`). Show more is `more`, which
  * shows more of the rows already read; choosing an entry is `select {key}`. In activity mode it is
- * the record page's activity timeline of the record in context.
+ * the record page's activity timeline of the record in context (`ActivityTimeline`).
  */
 import type { RenderModelTimeline } from '@kn/protocol';
 import { Button, cn, ErrorMessage, Icon, Skeleton, useT } from '@kn/ui';
@@ -13,7 +13,7 @@ import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 type Ready = Extract<RenderModelTimeline, { data: 'ready' }>;
 type Entry = Ready['groups'][number]['entries'][number];
 
-const Activity = lazy(async () => ({ default: (await import('../RecordActivity.tsx')).RecordActivity }));
+const Activity = lazy(async () => ({ default: (await import('./ActivityTimeline.tsx')).ActivityTimeline }));
 
 const TONE_ICON: Readonly<Record<string, string>> = {
   info: 'info',
@@ -67,12 +67,13 @@ export function TimelineNode({ model, dispatch }: ViewComponentProps<RenderModel
     return <Skeleton testId="kn-timeline-loading" className="h-24 w-full" />;
   }
   if (model.mode === 'activity') {
-    return (
-      <section data-testid="kn-timeline" aria-label={model.label}>
+    // `data: none`: no record in context, or a system collection.
+    return model.data === 'none' ? null : (
+      <div data-testid="kn-timeline">
         <Suspense fallback={<Skeleton className="h-24 w-full" />}>
-          <Activity />
+          <Activity model={model} dispatch={dispatch} />
         </Suspense>
-      </section>
+      </div>
     );
   }
   if (model.data === 'error') {

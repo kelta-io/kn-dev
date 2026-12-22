@@ -476,6 +476,11 @@
       "treeScope": "root"
     },
     {
+      "name": "record-entries",
+      "treeReads": "down-and-up",
+      "treeScope": "node"
+    },
+    {
       "name": "record-transitions",
       "treeReads": "down",
       "treeScope": "node"

@@ -586,6 +586,29 @@ impl Gate for RecordGate {
                     .begin_tenant(&scope, self.binding(identity))
                     .await
                     .map_err(|e| ApiError::internal(&e))?;
+                // Kn-dev spec p8/25 R12: an entry's assignee sets its status even where the entry
+                // sits above their node. The write binds the entry's node; the write hook still
+                // judges by the caller's own reach, so nothing but the status may change there.
+                if collection == crate::record_entries::RECORD_ENTRIES
+                    && operation == core_api::records::Operation::Update
+                    && !identity.is_delegated()
+                    && !self.at_root(identity)
+                    && let (Some(user), Some(entry)) = (identity.user, resource.and_then(|id| Uuid::parse_str(id).ok()))
+                    && let Some(binding) = user.binding
+                    && let Some(node) =
+                        crate::record_entries::assigned_above(&mut tx, entry, user.id, binding.assignment)
+                            .await
+                            .map_err(|e| ApiError::internal(&e))?
+                {
+                    tx.rollback().await.map_err(|e| ApiError::internal(&e))?;
+                    tx = db
+                        .begin_tenant(
+                            &scope,
+                            kn_db::NodeBinding::assigned(node, binding.assignment).with_user(user.id),
+                        )
+                        .await
+                        .map_err(|e| ApiError::internal(&e))?;
+                }
                 if ui_input(collection) {
                     tx.export_write_guard(ExportGuardMode::RowExclusive)
                         .await
@@ -949,6 +972,7 @@ impl Gate for RecordGate {
         match name {
             crate::run_scope::FLOW_RUNS => Some(crate::run_scope::PAIR),
             core_model::RECORD_TRANSITIONS => Some(crate::transition_scope::PAIR),
+            crate::record_entries::RECORD_ENTRIES => Some(crate::record_entries::PAIR),
             _ => None,
         }
     }
@@ -959,6 +983,9 @@ impl Gate for RecordGate {
         collection: &'a Collection,
         id: &'a str,
     ) -> BoxFuture<'a, Result<Option<(String, Uuid)>, ApiError>> {
+        if collection.name() == crate::record_entries::RECORD_ENTRIES {
+            return Box::pin(crate::record_entries::subject_of(tx, collection, id));
+        }
         Box::pin(crate::transition_scope::subject_of(tx, collection, id))
     }
 
@@ -974,7 +1001,39 @@ impl Gate for RecordGate {
         if collection.name() == core_model::RECORD_TRANSITIONS {
             return Box::pin(async move { crate::read_scope::transition_record_scope(caller, collection, through) });
         }
+        if collection.name() == crate::record_entries::RECORD_ENTRIES {
+            return Box::pin(async move { crate::read_scope::entries_record_scope(caller, collection, through) });
+        }
         Box::pin(crate::read_scope::run_record_scope(caller, tx, collection, through))
+    }
+
+    fn written_scope(&self, _caller: &RecordCaller, collection: &Collection) -> Option<ReadScope> {
+        // Kn-dev spec p8/25 R10 to R12: the write was judged by the entry's record, which the
+        // writer reads.
+        (collection.name() == crate::record_entries::RECORD_ENTRIES)
+            .then(|| crate::read_scope::entries_all(collection, collection.authorization_version))
+    }
+
+    fn assigned_field(&self, name: &str) -> Option<&'static str> {
+        (name == crate::record_entries::RECORD_ENTRIES).then_some("assignee")
+    }
+
+    fn assigned_records<'a>(
+        &'a self,
+        caller: &'a RecordCaller,
+        tx: &'a mut TenantTx<'_>,
+        user: Uuid,
+    ) -> BoxFuture<'a, Result<Vec<(String, Uuid)>, ApiError>> {
+        Box::pin(crate::record_entries::assigned(caller, tx, user))
+    }
+
+    fn assigned_scope(
+        &self,
+        caller: &RecordCaller,
+        collection: &Collection,
+        readable: &[Uuid],
+    ) -> Result<ReadScope, ApiError> {
+        crate::read_scope::entries_assigned_scope(caller, collection, readable)
     }
 
     fn own_scope(&self, caller: &RecordCaller, collection: &Collection) -> Result<Option<ReadScope>, ApiError> {
@@ -2191,6 +2250,24 @@ impl AccessHook for CedarPermission {
                 Access::Update => crate::access::Action::Edit,
                 Access::Delete => crate::access::Action::Delete,
             };
+            // Kn-dev spec p8/25 R10 to R13: an entry has no grants of its own; its record decides.
+            if context.collection.name() == crate::record_entries::RECORD_ENTRIES && !apply {
+                let (Some(principal), false) = (principal, context.in_cascade) else {
+                    return Err(deny("policy"));
+                };
+                if !principal.has("API_ACCESS") {
+                    return Err(deny("policy"));
+                }
+                let assignment = match evidence.bound {
+                    Bound::Root => None,
+                    Bound::Assignment(id) => Some(id),
+                    Bound::Unbound => return Err(deny("unbound")),
+                };
+                return crate::record_entries::judge(
+                    &self.0, &context, tx, principal, assignment, stamp, access, stored, body,
+                )
+                .await;
+            }
             let subject = principal.map_or(crate::compiler::Subject::Guest, crate::compiler::Subject::User);
             // Kn-dev spec p4/13 C2, p6/05 R1: a cascade is no caller's write. On a collection only
             // module principals write (`writableBy: module` or `modules`), a delete or a reference

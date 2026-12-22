@@ -32,7 +32,7 @@ const FIELDS: [&str; 19] = [
 /// The UUID a `filter[record]` or `filter[flowRun]` value names (kn-dev spec p8/23 R22): the
 /// platform's wire id (`<prefix>_<body>`, p10/09 R1) of any prefix, as every other service serves
 /// and takes it, or a bare UUID, which this service still serves in `record.id`. Never nil.
-fn id_filter(value: &str) -> Option<Uuid> {
+pub(crate) fn id_filter(value: &str) -> Option<Uuid> {
     kn_wire_id::decode(value)
         .map(|(_, id)| id)
         .ok()

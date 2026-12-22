@@ -233,7 +233,7 @@ struct TimelineModel: Equatable {
     }
 
     enum Shape: Equatable {
-        /// `activity`: the record in context's activity (p2/30), which this app does not draw yet.
+        /// `activity`: the record in context's activity, drawn by `ActivityView`.
         case activity
         case pending
         case error
@@ -300,10 +300,8 @@ struct TimelineNode: View {
                 ErrorNotice(testId: "\(node.testId)-error", title: session.copy.text("blocks.error.title"),
                             retry: { session.dispatch(node.id, "$retry") }, copy: session.copy)
             case .activity:
-                // The record's activity model is still the web's (spec p8/02's follow-up list).
-                Text(session.copy.text("blocks.native.activityUnavailable"))
-                    .font(.subheadline).foregroundStyle(ThemeColor(.mutedFg))
-                    .accessibilityIdentifier("\(node.testId)-activity")
+                // The record's activity (kn-dev spec p8/25): `ActivityViews`.
+                ActivityView(node: node, session: session)
             case .ready:
                 ready(model)
             }

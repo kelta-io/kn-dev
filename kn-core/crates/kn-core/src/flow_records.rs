@@ -377,9 +377,13 @@ impl FlowRecords {
                 .map_err(transient)?;
             let (trigger, record) = match &acting {
                 Acting::As { user, via, .. } => {
-                    let projection = record_tools::projection(&self.records, tenant, *user, *via, tx, &collection)
-                        .await
-                        .map_err(|error| refused(&error))?;
+                    let projection = if collection.name() == core_authz::record_entries::RECORD_ENTRIES {
+                        crate::record_entries::projection(&self.records, tenant, *user, *via, &collection, &values)
+                            .await
+                    } else {
+                        record_tools::projection(&self.records, tenant, *user, *via, tx, &collection).await
+                    }
+                    .map_err(|error| refused(&error))?;
                     state(event, &collection, &values, projection.as_ref())
                 }
                 // C5, C7: a refused run keeps no state and names no field.

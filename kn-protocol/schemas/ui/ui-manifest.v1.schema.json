@@ -394,7 +394,7 @@
             "collection": { "type": "string" },
             "label": { "type": "string", "minLength": 1, "maxLength": 60 },
             "icon": { "type": ["string", "null"] },
-            "kind": { "enum": ["route", "update", "flow", "module", "create-related"] },
+            "kind": { "enum": ["route", "update", "flow", "module", "create-related", "log-activity"] },
             "config": { "$ref": "ui-record-action-config.v1.schema.json" },
             "visibleWhen": { "type": ["string", "null"] },
             "confirm": { "oneOf": [{ "type": "null" }, { "$ref": "ui-record-action-confirm.v1.schema.json" }] },

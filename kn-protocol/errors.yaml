@@ -1426,6 +1426,24 @@ codes:
     detail: "A currency is never deleted"
     since: p10/03
     description: "A delete of a `currencies` row, for every row (kn-dev spec p10/03 R11): a stored amount cannot be read without its exponent, so a currency is deactivated (`active: false`), never deleted. Nothing is written."
+  - code: ENTRY_TYPE_NOT_ENABLED
+    status: 409
+    title: Conflict
+    detail: "This collection does not take this kind of entry"
+    since: p8/25
+    description: "A create of a `record-entries` row whose `entryType` the parent record's collection does not list in `composer` (kn-dev spec p8/25 R3, R9). Nothing is written."
+  - code: ENTRY_TOO_LARGE
+    status: 422
+    title: Unprocessable Entity
+    detail: "The entry's text is too long"
+    since: p8/25
+    description: "A `record-entries` body whose canonical rich-text form is over the setting `entries.max-body-bytes` (kn-dev spec p8/25 R4). Pointer `/data/attributes/body`. Nothing is written."
+  - code: ENTRY_LIMIT_REACHED
+    status: 422
+    title: Unprocessable Entity
+    detail: "This record holds as many entries as it may"
+    since: p8/25
+    description: "A create of a `record-entries` row on a record that already holds `entries.max-per-record` entries (kn-dev spec p8/25 R7). The tenant's total is the quota `quota.record-entries` (`409` `QUOTA_EXCEEDED`). Nothing is written."
   - code: RECORD_SEALED
     status: 409
     title: Conflict
@@ -2712,6 +2730,9 @@ constraints:
   - code: reservedField
     since: p10/04
     description: "A field whose name is one of a ledger's six system fields (`entryGroup`, `line`, `postingKey`, `entryGroupHash`, `postedAt`, `reverses`) on a ledger collection (kn-dev spec p10/04 R4)."
+  - code: entryFieldNotForType
+    since: p8/25
+    description: "A `record-entries` member the entry's type does not take: `title`, `assignee`, `dueDate` or `status` on a note (kn-dev spec p8/25 R2). The pointer is the member's."
   - code: ledgerRunningScope
     since: p10/04
     description: "`runningBalance` without a filter on one account, or with a `groupBy` other than the account and dimensions (kn-dev spec p10/04 R21)."

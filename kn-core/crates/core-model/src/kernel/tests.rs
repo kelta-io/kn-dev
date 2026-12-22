@@ -220,7 +220,7 @@ fn kernel_matches_reference() {
                 let at = fields.iter().position(|f| f["name"] == "ledger").unwrap() + 1;
                 fields.insert(at, erasure);
                 // Kn-dev spec p8/23 R1, R8: related lists and key fields follow `erasureDeleteAllowed`.
-                for name in ["keyFields", "relatedLists"] {
+                for name in ["composer", "keyFields", "relatedLists"] {
                     let added_field = added["fields"]
                         .as_array()
                         .unwrap()

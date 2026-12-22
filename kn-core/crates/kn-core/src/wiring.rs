@@ -308,6 +308,8 @@ fn bind_authorization(
     let builder = core_metadata::hierarchies::Rules::bind(builder);
     // Kn-dev spec p8/23 R12-R14: a record action's config, its tokens and its `visibleWhen`.
     let builder = core_metadata::record_actions::Rules::bind(builder, settings);
+    // Kn-dev spec p8/25 R2-R9, R12, R15: the field rules of record entries.
+    let builder = core_metadata::record_entry_rules::Rules::bind(builder, settings);
     // Kn-dev spec p10/11: the definition sets' and items' seal, publish and item rules.
     let builder = core_metadata::defined_sets::Rules::bind(builder).effect(
         core_metadata::defined_sets::SETS,

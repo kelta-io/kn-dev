@@ -41,6 +41,10 @@ auto-merges.
 - Docker's target cache is `sharing=locked`; refresh copied source/manifests inside that same
   locked RUN before building/copying the binary. Source labels cannot prove a stale binary.
 
+## The task-assigned notice (kn-dev spec p8/25 R19)
+
+The module's package carries the category `record-task-assigned`, the template `record.task_assigned` (in-app and push, the route `core.app.record`) and the flow `core-record-entry-assigned` (`records/flows.json`: a record trigger on `record-entries` created or `assignee` changed; it calls `kn-notify.notify` for an assignee other than the actor). The tool takes a wire id for `recipient` and `record.id`; `notifications::route_params` fills the route's `{collection, id}` from the delivery's record. Tests: `notifications::tests::{the_record_route_takes_the_record, a_flows_wire_ids_name_the_recipient_and_the_record}`, kn-core `authz_it::notify_seed`.
+
 ## Test commands
 
 From the kn-dev root (never the whole workspace locally; `python3 scripts/affected.py --base

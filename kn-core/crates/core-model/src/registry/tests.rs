@@ -108,6 +108,7 @@ fn built_from_embedded_package_without_db() {
             "config-git-pushes",
             "sandboxes",
             "approval-processes",
+            "record-entries",
             "approval-requests",
             "approval-assignments",
             "module-tasks",

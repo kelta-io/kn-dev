@@ -997,6 +997,8 @@ fn build(
         "rangeKeys": range_keys_served(collection, system),
         // Kn-dev spec p8/23 R8: as stored; core-authz keeps the names the caller may read.
         "keyFields": collection.get("keyFields").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
+        // Kn-dev spec p8/25 R9.
+        "composer": collection.get("composer").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
         "fields": out,
         "schema": json_schema,
         "schemaHash": schema_hash,

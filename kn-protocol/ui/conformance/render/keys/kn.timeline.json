@@ -360,6 +360,7 @@
                         "key": "kn.timeline",
                         "kind": "component",
                         "model": {
+                          "data": "none",
                           "label": "blocks.timeline.label",
                           "mode": "activity"
                         },

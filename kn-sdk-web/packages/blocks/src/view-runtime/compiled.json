@@ -2398,6 +2398,35 @@
   },
   {
     "a11y": {
+      "pattern": "none"
+    },
+    "bundle": null,
+    "events": [],
+    "key": "kn.record-composer",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "record": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "renderers": [
+      "web",
+      "apple"
+    ],
+    "slots": [],
+    "surface": "runtime",
+    "version": "1.0.0"
+  },
+  {
+    "a11y": {
       "pattern": "form"
     },
     "bundle": null,
@@ -2509,6 +2538,10 @@
       },
       {
         "multiple": true,
+        "name": "footer"
+      },
+      {
+        "multiple": true,
         "name": "header"
       },
       {
@@ -2521,7 +2554,7 @@
       }
     ],
     "surface": "runtime",
-    "version": "1.5.0"
+    "version": "1.6.0"
   },
   {
     "a11y": {

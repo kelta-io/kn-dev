@@ -52,7 +52,7 @@ pub fn refused(failure: Failure) -> Result<Value, ApiError> {
     })
 }
 
-fn input_of(
+pub(super) fn input_of(
     parameters: &Value,
     variable_bytes: usize,
     idempotency_key: Option<String>,
@@ -63,12 +63,18 @@ fn input_of(
     let mut attributes: Map<String, Value> = object.clone();
     let recipient = match attributes.remove("recipient") {
         None | Some(Value::Null) => None,
-        Some(Value::String(id)) => match Uuid::parse_str(&id) {
-            Ok(id) => Some(id),
-            Err(_) => return Err(error("Notify.Invalid", "format at /recipient".to_owned())),
+        // A flow's run state holds wire ids (kn-dev specs p10/09 R1, p8/25 R19).
+        Some(Value::String(id)) => match crate::email_log::id_filter(&id) {
+            Some(id) => Some(id),
+            None => return Err(error("Notify.Invalid", "format at /recipient".to_owned())),
         },
         Some(_) => return Err(error("Notify.Invalid", "type at /recipient".to_owned())),
     };
+    if let Some(id) = attributes.get_mut("record").and_then(|r| r.get_mut("id"))
+        && let Some(uuid) = id.as_str().and_then(crate::email_log::id_filter)
+    {
+        *id = Value::String(uuid.to_string());
+    }
     if idempotency_key.is_some() && !attributes.contains_key("idempotencyKey") {
         attributes.insert("idempotencyKey".to_owned(), idempotency_key.into());
     }

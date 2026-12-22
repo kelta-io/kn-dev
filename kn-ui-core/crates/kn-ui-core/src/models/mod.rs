@@ -1,6 +1,7 @@
 //! The pure control models (kn-dev spec p2/46 R25, R48): what a key's widget derives from its
 //! props and data, each checked on its shared vectors in kn-protocol `ui/conformance/<control>/`.
 
+pub(crate) mod activity;
 pub(crate) mod blocks;
 pub(crate) mod chart;
 pub(crate) mod chart_axes;
@@ -8,6 +9,9 @@ pub(crate) mod dashboard;
 pub(crate) mod data_table;
 pub(crate) mod date_range;
 pub(crate) mod defined_values;
+pub(crate) mod entry_form;
+#[cfg(test)]
+pub(crate) mod entry_harness;
 pub(crate) mod favorites;
 pub(crate) mod html_document;
 pub(crate) mod image;
@@ -22,6 +26,7 @@ pub(crate) mod org_node_usage;
 pub(crate) mod own_setting;
 pub(crate) mod property_list;
 pub(crate) mod record_actions;
+pub(crate) mod record_composer;
 pub(crate) mod record_detail;
 pub(crate) mod record_form;
 pub(crate) mod record_input;
@@ -73,8 +78,11 @@ pub(crate) mod tests {
         "calendarStep",
         "calendarToday",
         "cancel",
+        "toggleDone",
+        "attach",
         "cancelAction",
         "cancelDelete",
+        "cancelRemove",
         "cancelField",
         "change",
         "choose",
@@ -83,14 +91,18 @@ pub(crate) mod tests {
         "commitField",
         "confirmAction",
         "confirmDelete",
+        "confirmRemove",
         "delete",
         "dialogCancel",
         "dialogSubmit",
         "dismiss",
         "dismissMove",
         "divider",
+        "download",
         "drag",
+        "edit",
         "editField",
+        "expand",
         "fieldChange",
         "groupTab",
         "keepEditing",
@@ -115,6 +127,7 @@ pub(crate) mod tests {
         "retry",
         "rowAction",
         "save",
+        "setType",
         "scanStart",
         "search",
         "select",

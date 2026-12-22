@@ -37,6 +37,7 @@ import { moduleRouteButtonDescriptor } from './module-route-button.ts';
 import { orgNodeUsageDescriptor } from './org-node-usage.ts';
 import { progressDescriptor } from './progress.ts';
 import { propertyListDescriptor } from './property-list.ts';
+import { recordComposerDescriptor } from './record-composer.ts';
 import { recordConflictDialogDescriptor } from './record-conflict-dialog.ts';
 import { recordControlDescriptor } from './record-control.ts';
 import { recordDetailDescriptor } from './record-detail.ts';
@@ -103,6 +104,7 @@ export {
   orgNodeUsageDescriptor,
   progressDescriptor,
   propertyListDescriptor,
+  recordComposerDescriptor,
   recordConflictDialogDescriptor,
   recordControlDescriptor,
   recordDetailDescriptor,
@@ -204,6 +206,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   alertDescriptor,
   stagePathDescriptor,
   timelineDescriptor,
+  recordComposerDescriptor,
   progressDescriptor,
   // Kn-dev spec p9/13 R10.
   orgNodeUsageDescriptor,

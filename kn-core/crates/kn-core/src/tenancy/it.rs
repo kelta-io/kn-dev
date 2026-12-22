@@ -348,10 +348,10 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
     // come with its registered
     // version (kn-dev spec p4/07 C27), which this stack does not have.
     // 56: the p10 slices' grants (kn-dev spec p10/03 to p10/19) are seeded rows of System Administrator and the
-    // other seeded profiles.
-    assert_eq!(grants.len(), 56, "the row is the grant (spec p2/04 R3): only held rows");
+    // other seeded profiles; 57: kn-dev spec p8/25 R12 gives System Administrator `MANAGE_RECORD_ENTRIES`.
+    assert_eq!(grants.len(), 57, "the row is the grant (spec p2/04 R3): only held rows");
     let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
-    assert_eq!(admin_grants, 37);
+    assert_eq!(admin_grants, 38);
     assert!(
         grants.iter().all(|(_, name)| name != "MANAGE_TENANTS"),
         "no profile row names the grant (C10)"

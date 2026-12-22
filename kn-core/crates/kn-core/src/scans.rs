@@ -354,6 +354,7 @@ const ROOT_BINDINGS: &[(&str, &str)] = &[
     ("kn-core:org_lifecycle/export", BACKGROUND),
     ("kn-core:erasure_jobs", BACKGROUND),
     ("kn-core:erasure_reapply", OPERATOR),
+    ("kn-core:record_entries", BACKGROUND),
     ("kn-core:org_lifecycle/erase", BACKGROUND),
     ("offboarding-blockers", BACKGROUND),
     ("org-node-purge", BACKGROUND),
@@ -507,6 +508,14 @@ fn request_handlers_bind_the_caller() {
         ROOT_BINDINGS.iter().filter(|(_, why)| *why == ROUTE).count() > 0,
         "request handlers that refuse below the root are classified"
     );
+}
+
+/// Kn-dev spec p8/25 R14: `record-entries` is written and read by the generic record routes
+/// alone; no declared route names it.
+#[test]
+fn record_entries_have_no_route() {
+    let routes = include_str!("../../../metadata/system/routes.json");
+    assert!(!routes.contains("record-entries"), "a route of its own");
 }
 
 /// Kn-dev spec p9/12 R38: an export's parts are read only by its job (which writes them and
