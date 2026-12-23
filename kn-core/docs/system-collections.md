@@ -564,6 +564,7 @@ Immutable: `profileId`, `collectionId`.
 | `canRead` | `BOOLEAN` | `can_read` | required, default `false` | Read records. |
 | `canEdit` | `BOOLEAN` | `can_edit` | required, default `false` | Edit records. |
 | `canDelete` | `BOOLEAN` | `can_delete` | required, default `false` | Delete records. |
+| `ownerCustodian` | `BOOLEAN` | `owner_custodian` |  | For an ALL owner-scoped data collection, applies the profile’s granted CRUD actions without the owner predicate; organization scope and record guards still apply. |
 
 ## `profile-field-permissions`
 

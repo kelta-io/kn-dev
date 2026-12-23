@@ -359,6 +359,61 @@ async fn a_lookup_owner_is_stamped_and_immutable(pool: PgPoolOptions, connect: P
     assert_eq!(status, StatusCode::OK, "{body}");
 }
 
+/// An explicit collection custodian may issue a row to another user, but receives no extra CRUD.
+#[sqlx::test(migrations = false)]
+async fn collection_custody_preserves_recipient_and_crud(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    w.scope("assignee", "ALL", true).await;
+    let admin = w.h.b.admin;
+    let name = "Collection custodian";
+    let (status, body) = w.h.post(&w.h.b, admin, "profiles", json!({"name":name})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    let (status, body) =
+        w.h.post(
+            &w.h.b,
+            admin,
+            "profile-system-permissions",
+            json!({"profileId":profile,"permissionName":"API_ACCESS"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = w.h.post(&w.h.b, admin, "profile-object-permissions", json!({"profileId":profile,"collectionId":w.collection,"canRead":true,"canCreate":true,"canEdit":true,"canDelete":false,"ownerCustodian":true})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let users = w.h.collection_id(&w.h.b, "users").await;
+    let (status, body) =
+        w.h.post(
+            &w.h.b,
+            admin,
+            "profile-object-permissions",
+            json!({"profileId":profile,"collectionId":users,"canRead":true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let custodian = w.h.user(&w.h.b, "custodian@b.example.com", name).await;
+    let row = json!({"data":{"type":COLLECTION,"attributes":{"title":"issued"},"relationships":{"assignee":{"data":{"type":"users","id":w.second}}}}});
+    let path = api_path(&w.h.b, COLLECTION);
+    let (status, body) = w.h.call(Method::POST, &path, &w.h.b, Some(custodian), Some(row)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(
+        body["data"]["relationships"]["assignee"]["data"]["id"],
+        w.second.to_string()
+    );
+    let id = resource_id(&body);
+    assert_eq!(w.read(w.second, &format!("/{id}")).await.0, StatusCode::OK);
+    assert_eq!(w.read(w.first, &format!("/{id}")).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(w.read(custodian, &format!("/{id}")).await.0, StatusCode::OK);
+    let (status, body) =
+        w.h.patch(&w.h.b, custodian, COLLECTION, &id, json!({"title":"delivered"}))
+            .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let path = api_path(&w.h.b, &format!("{COLLECTION}/{id}"));
+    assert_eq!(
+        w.h.call(Method::DELETE, &path, &w.h.b, Some(custodian), None).await.0,
+        StatusCode::FORBIDDEN
+    );
+}
+
 /// R7: a row with no owner is outside every scoped caller's scope.
 #[sqlx::test(migrations = false)]
 async fn a_row_with_no_owner_is_nobodys(pool: PgPoolOptions, connect: PgConnectOptions) {

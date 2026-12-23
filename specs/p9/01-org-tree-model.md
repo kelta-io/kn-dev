@@ -99,7 +99,7 @@ collection has.
 | R20 | **Writes need `MANAGE_ORG_TREE`;** reads need `MANAGE_ORG_TREE` or `VIEW_SETUP`. A caller without it: `403 FORBIDDEN` on a write, and the read refusal of spec p1/08 on a read. Slice 07 widens both to a node admin's reach. | design call 9 (until slice 07) |
 | R21 | **Tenant isolation.** A node of tenant B is `404` to tenant A by id: a read, a `PATCH` or a `DELETE` of it, which changes nothing. As a `parent`, on a create or a move, it is an unknown reference (`400` `reference`, R10, R11). Tenant A's closure holds no row of tenant B. | CLAUDE.md rule 4 |
 | R22 | **Events.** Every pipeline write of a node emits its record event (every kind does, spec p1/03; `create_root` emits none, R7). In the write's transaction, every node write also emits one security audit event (spec p2/11) per facet it changes: `org-node.created`, `org-node.moved` (old parent, new parent, the moved subtree's node count), `org-node.retyped`, `org-node.status-changed`, `org-node.updated` (`meta.fields`: which of `name`, `description` and `externalKey` changed, never their values), `org-node.deleted`. A `PATCH` that moves and retypes emits `moved` and `retyped`. They name ids and field names, never a node's `name` or `externalKey` (provider data). | spec p2/11 |
-| R23 | **The quotas are settings.** Both are seeded definitions of core (owner `core`, category `quota`, exposure `admin`, `protected: true`, scopes P T N) and appear in `GET /api/admin/settings?filter[category][eq]=quota`. `quota.max-org-nodes` has the `count` counter and `meta.usage`, schema `{"type": "integer", "minimum": 0, "maximum": 10000}`: 10,000 is what the result measured, so a raise past it is a release that measures it (§5 Q1). `quota.max-tree-depth` has no counter and no `meta.usage`, as the guest budgets (spec p2/25). Defaults: §5 Q1. | spec p2/06 |
+| R23 | **The quotas are settings.** Both are seeded definitions of core (owner `core`, category `quota`, exposure `admin`, `protected: true`, scopes P T N) and appear in `GET /api/admin/settings?filter[category][eq]=quota`. `quota.max-org-nodes` has the `count` counter and `meta.usage`, schema `{"type": "integer", "minimum": 0, "maximum": 30000}`: platform administrators may set a tenant override up to 30,000. The original tier defaults in §5 Q1 are retained. `quota.max-tree-depth` has no counter and no `meta.usage`, as the guest budgets (spec p2/25). Defaults: §5 Q1. | spec p2/06 |
 
 ### The shape (from the result)
 
@@ -226,8 +226,7 @@ For Craig: product calls only, each with a recommendation. All three ✅ decided
 
   The default is the `PROFESSIONAL` value, as for every core quota (spec p2/06). FREE holds only
   the root, so the tree stays invisible there. UNLIMITED is 10,000 and not `null`, unlike the
-  other core quotas: above 10,000 nothing is measured, so a provider who needs more asks, and the
-  raise is a measured one (spec 00 Q2's reasoning). `quota.max-tree-depth` has no tier values:
+  other core quotas. A tenant override may raise the count to 30,000 after a sizing run on a tree of about 27,000 nodes with about 150,000 records. The original tier defaults are retained (spec 00 Q2's reasoning). `quota.max-tree-depth` has no tier values:
   8 everywhere, which a platform admin can raise per tenant up to the schema's 12.
 - **Q2. May a suspended subtree still be reorganized?** ✅ Decided as recommended (Craig,
   2026-12-12): yes. R14 lets a `MANAGE_ORG_TREE` holder
@@ -390,6 +389,6 @@ proposal; the table says why.
 | N5: the closure has no `created_at` | The shape keeps it without one (as measured) and names the `Convention::Types` exception with its reason. |
 | N6: one migration's locks; the old-form fixtures | Tenant data schemas move to the post-migrate step `rewrite-tenant-isolation`, one `PlatformTx` per tenant. C6 lists the fixtures. |
 | N7: decommissioned tenants | R6 and R8 skip `DECOMMISSIONED` tenants, as spec p1/03 Q21. |
-| N8: `quota.max-org-nodes` has no maximum | Schema maximum 10,000 (R23), which Q1's measured raise implies. |
+| N8: `quota.max-org-nodes` has no maximum | Schema maximum 30,000 (R23), with the original Q1 defaults retained. |
 | N9: pointers for retype and R2 codes | R2 and R12 give each pointer. |
 | N10: a type write would hold the lock for a whole apply | Fixed differently: type writes take no tree lock (R17). Node writes read the types they judge `FOR SHARE` under the lock, and the foreign key and delete guard keep a used type. This is spec 00's scope, node writes only. |

@@ -43048,6 +43048,11 @@
           "name": "canDelete",
           "required": true,
           "type": "BOOLEAN"
+        },
+        {
+          "description": "For an ALL owner-scoped data collection, applies the profile’s granted CRUD actions without the owner predicate; organization scope and record guards still apply.",
+          "name": "ownerCustodian",
+          "type": "BOOLEAN"
         }
       ],
       "grants": true,
@@ -90581,7 +90586,7 @@
           ],
           "category": "quota",
           "default": 1000,
-          "description": "Nodes of the tenant's org tree, the root included (kn-dev spec p9/01 R15). At most 10,000: the size the closure-table design was measured at (spec p9/00); a raise past it is a release that measures it. Lowering it removes nothing.",
+          "description": "Nodes of the tenant's org tree, the root included (kn-dev spec p9/01 R15). A platform administrator may set a tenant quota up to 30,000. Lowering it removes nothing.",
           "exposure": "admin",
           "key": "quota.max-org-nodes",
           "label": "Org nodes",
@@ -90591,7 +90596,7 @@
             "counter": "count"
           },
           "schema": {
-            "maximum": 10000,
+            "maximum": 30000,
             "minimum": 0,
             "type": "integer"
           }

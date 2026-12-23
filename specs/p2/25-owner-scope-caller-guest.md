@@ -856,3 +856,7 @@ kelta-io/kn-core#123 and #125.
   (`503`), concurrency cap (`429`), ledger debit, so a capped request spends nothing; one budget
   null and another unknown answers `401`; a Cedar error on a guest answers `401`; `create` for the
   ledger is `method == POST`, which spec p2/18 may refine.
+
+### Collection-level custody
+
+A regular profile’s object grant may set `ownerCustodian` for an `ALL` owner-scoped user collection. The flag requires `canRead` and an administrator holding `MODIFY_ALL_DATA` to change it. It removes only the owner predicate and owner stamp for the collection's positive CRUD actions. It grants no additional CRUD actions, keeps organization-tree and field scope, validation, seal and lifecycle rules, and has no effect for portal or guest callers. Existing grants without the flag remain scoped. Module install custody continues under the existing module provenance rule.

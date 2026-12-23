@@ -45,7 +45,7 @@ const GUEST: &str = "SELECT id FROM profile WHERE tenant_id = $1 AND name = 'Gue
 const SYSTEM: &str = "SELECT profile_id, permission_name FROM profile_system_permission WHERE tenant_id = $1 ORDER BY profile_id, permission_name";
 const CATALOG: &str = "SELECT name, platform_only, data_actions, coalesce(copies, '[]'::jsonb), service_grantable, delegation_grantable, delegation_readable FROM permission WHERE tenant_id = $1 ORDER BY name";
 const COLLECTIONS: &str = "SELECT id, name, coalesce(system_collection, false) FROM collection WHERE tenant_id = $1 AND coalesce(active, true) ORDER BY id";
-const OBJECTS: &str = "SELECT g.profile_id, g.collection_id, g.can_create, g.can_read, g.can_edit, g.can_delete \
+const OBJECTS: &str = "SELECT g.profile_id, g.collection_id, g.can_create, g.can_read, g.can_edit, g.can_delete, coalesce(g.owner_custodian, false) \
     FROM profile_object_permission g JOIN collection c ON c.tenant_id = g.tenant_id AND c.id = g.collection_id \
     WHERE g.tenant_id = $1 AND coalesce(c.active, true) ORDER BY g.profile_id, g.collection_id";
 const FIELD_GRANTS: &str = "SELECT g.profile_id, g.field_id, g.visibility \
@@ -287,12 +287,24 @@ where
             .permissions
             .insert(name);
     }
-    let object_rows: Vec<(Uuid, Uuid, bool, bool, bool, bool)> = sqlx::query_as(OBJECTS)
+    type ObjectRow = (Uuid, Uuid, bool, bool, bool, bool, bool);
+    let object_rows: Vec<ObjectRow> = sqlx::query_as(OBJECTS)
         .bind(id)
         .fetch_all(tx.conn())
         .await
         .map_err(refused)?;
-    for (profile, collection, create, read, edit, delete) in object_rows {
+    let mut custodians: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
+    for (profile, collection, create, read, edit, delete, custodian) in object_rows {
+        // Explicit custody never adds a record action. A grant must include read to
+        // qualify, keeping the reference lookup exception limited to readable rows.
+        if custodian
+            && read
+            && Some(profile) != guest_profile
+            && !service_profiles.contains(&profile)
+            && !delegation_profiles.contains(&profile)
+        {
+            custodians.entry(collection).or_default().insert(profile);
+        }
         profiles
             .get_mut(&profile)
             .ok_or_else(|| refused("unknown object-grant profile"))?
@@ -347,7 +359,6 @@ where
         .fetch_all(tx.conn())
         .await
         .map_err(refused)?;
-    let mut custodians: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
     for (collection, package) in module_created {
         custodians
             .entry(collection)

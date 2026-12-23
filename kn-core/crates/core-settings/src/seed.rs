@@ -1650,16 +1650,17 @@ mod tests {
     }
 
     /// Kn-dev spec p9/01 R23, C3, C8, §5 Q1: the org tree's two quotas and its lock wait. The
-    /// node count never goes past the 10,000 the design was measured at (and is never unlimited);
+    /// node count permits a measured tenant override up to 30,000 (and is never unlimited);
     /// the depth is 1-12 and has no counter; the lock wait is a platform value.
     #[test]
     fn org_tree_settings_definitions() {
         let defs = embedded();
         let nodes = find(&defs, "quota.max-org-nodes").unwrap();
-        assert_eq!(nodes.schema, json!({"type": "integer", "minimum": 0, "maximum": 10000}));
+        assert_eq!(nodes.schema, json!({"type": "integer", "minimum": 0, "maximum": 30000}));
         assert_eq!((nodes.default.clone(), nodes.category.as_str()), (json!(1000), "quota"));
         assert!(nodes.protected);
-        assert!(!violations(nodes, json!(10_001)).is_empty());
+        assert!(violations(nodes, json!(30_000)).is_empty());
+        assert!(!violations(nodes, json!(30_001)).is_empty());
         assert!(!violations(nodes, Value::Null).is_empty(), "never unlimited");
         let depth = find(&defs, "quota.max-tree-depth").unwrap();
         assert_eq!(depth.schema, json!({"type": "integer", "minimum": 1, "maximum": 12}));
