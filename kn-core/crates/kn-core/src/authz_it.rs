@@ -542,13 +542,19 @@ impl Harness {
 
 async fn read(response: reqwest::Response) -> (StatusCode, Value) {
     let status = response.status();
+    // An internal route speaks UUIDs (kn-protocol `openapi/internal`), except the module routes
+    // (kn-dev spec p10/09 R38).
+    let path = response.url().path();
+    let public = !path.starts_with("/internal/") || path.starts_with("/internal/modules/");
     let bytes = response.bytes().await.unwrap();
     let mut body = if bytes.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&bytes).unwrap_or(Value::Null)
     };
-    crate::testing::assert_wire_errors(&body);
+    if public {
+        crate::testing::assert_wire_errors(&body);
+    }
     crate::testing::unwire_value(&mut body);
     (status, body)
 }
