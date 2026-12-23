@@ -261,6 +261,9 @@ extension EnvironmentValues {
     /// The workspace session whose `confirm` question a sheet asks itself (kn-dev spec p8/28 R8). Declared
     /// here, not in the chrome, which is not built for the watch.
     @Entry public var confirmHost: WorkspaceSession?
+    /// The route column's size class (R37): a record is dragged at medium and expanded only (kn-dev spec
+    /// p8/31 R21). Declared here because `CoreScreen` sets it on every platform.
+    @Entry var columnSizeClass: ContainerSizeClass = .expanded
 }
 
 extension NodeBody {

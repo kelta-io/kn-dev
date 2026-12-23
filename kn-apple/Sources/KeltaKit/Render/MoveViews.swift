@@ -6,8 +6,6 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    /// The route column's size class (R37). A record is dragged at medium and expanded only (R21).
-    @Entry var columnSizeClass: ContainerSizeClass = .expanded
     /// The record whose "Move…" dialog just closed: it takes accessibility focus again (R9).
     @Entry var movedRecord: String?
 }
