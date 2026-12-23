@@ -18,7 +18,7 @@ export const ENGINE = {
     source: 'kelta-io/kn-dev',
     tag: 'workspace',
     world: 'kn:extension/js-engine@1.0.0',
-    sha256: '39d4d54a4dc31bfbda9466f06defa136ea97c2b6207e60bbdadc237ee01ec09a',
+    sha256: '61176f6c9164885f2af9f771e19772ca8cd85ebcf214892d0a03311466f222c4',
 };
 const ENGINE_FILE = new URL('../engine/kn-js-engine.wasm', import.meta.url);
 /** The engine's bytes. Throws unless their `sha256` is the pinned one. */
