@@ -8,7 +8,7 @@
  * calculation-kinds: 8043d8d4051492de14036635e9d24690ae1a8b5e5dd3556b961d3b118498b8ff
  * channel-providers: 111ba0d91eca0baf9a91eff04f383fd8bb2d996cbdd6a6e2319567348e39efc8
  * collections: ff64a6d171218e22db543e021d80c9c3037729106b54cf35b3b4720a5b4c8b0e
- * components: a183059e887d5134f7caca427ce6921ccca90ef4a435945ee93f0be12ace0b87
+ * components: 0ebc1ef3f56c73ec9fe0342928e3ed6ebbc321f509dd7a6d206ff60b8810749b
  * connected-apps: 90e343a686bc90768f30c64250c6acf75109383321b41713614b6ac98956767f
  * connectors: 2cc43550a691d39dcfd9703c5da058ba252f5f510265f5bd6e61c40ef507a70e
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
@@ -1915,6 +1915,11 @@ export interface ComponentsAttributes {
    * The state initializer the view runtime runs for a placed node before any source starts (kn-dev spec p2/43 R31): `date-range` resolves the node's `defaultPreset` against the clock and writes `fromState`, `toState`, `previousFromState`, `previousToState` and `presetState`. Absent: none.
    */
   readonly stateInit: "date-range" | null;
+  /**
+   * framesPage
+   * Whether the component draws the page's own frame, its margins included (kn-dev spec p8/35 R7). A view opened as a page puts each run of top-level nodes without it inside one implicit `kn.page`, so no page touches the screen's edge; a component with it stands beside the frame, never inside a second one. Absent: it does not.
+   */
+  readonly framesPage: boolean | null;
   /**
    * authorPermission
    * The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring.

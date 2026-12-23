@@ -864,13 +864,6 @@ fn seeded_and_packaged_views_pass() {
 #[test]
 fn the_home_and_the_templates_title_once_inside_a_page() {
     const SELF_TITLED: [&str; 4] = ["kn.inbox", "kn.recent-items", "kn.favorites", "kn.record-list"];
-    const SELF_FRAMED: [&str; 5] = [
-        "kn.page",
-        "kn.record-detail",
-        "kn.record-list",
-        "kn.record-form",
-        "kn.drawer",
-    ];
     fn walk(node: &Value, titled: bool, name: &str) {
         let kind = node["type"].as_str().unwrap_or_default();
         assert!(
@@ -908,6 +901,17 @@ fn the_home_and_the_templates_title_once_inside_a_page() {
         .unwrap()
         .iter()
         .filter(|view| view["area"] == "app" || view["area"] == "portal");
+    // What frames itself is the descriptor's to say (R7); a drawer opens over the page.
+    let catalog = file(include_str!("../../../metadata/system/records/components.json"));
+    let framed: Vec<&str> = catalog
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["framesPage"] == true)
+        .filter_map(|entry| entry["key"].as_str())
+        .chain(["kn.drawer"])
+        .collect();
+    assert!(framed.contains(&"kn.page"));
     let rows: Vec<&Value> = pages.chain(templates.as_array().unwrap()).collect();
     for name in [
         "core.home",
@@ -925,7 +929,7 @@ fn the_home_and_the_templates_title_once_inside_a_page() {
         let name = row["name"].as_str().unwrap();
         for node in row["definition"]["nodes"].as_array().unwrap() {
             let kind = node["type"].as_str().unwrap();
-            assert!(SELF_FRAMED.contains(&kind), "{name}: {kind} touches the screen's edge");
+            assert!(framed.contains(&kind), "{name}: {kind} touches the screen's edge");
             walk(node, false, name);
         }
     }

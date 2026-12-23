@@ -1695,6 +1695,11 @@
           "type": "STRING"
         },
         {
+          "description": "Whether the component draws the page's own frame, its margins included (kn-dev spec p8/35 R7). A view opened as a page puts each run of top-level nodes without it inside one implicit `kn.page`, so no page touches the screen's edge; a component with it stands beside the frame, never inside a second one. Absent: it does not.",
+          "name": "framesPage",
+          "type": "BOOLEAN"
+        },
+        {
           "description": "The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring.",
           "name": "authorPermission",
           "type": "STRING",
@@ -13557,6 +13562,7 @@
           "description": "A page's frame: width, padding and spacing.",
           "displayName": "Page",
           "events": [],
+          "framesPage": true,
           "icon": "layout-grid",
           "key": "kn.page",
           "placements": [
@@ -14642,6 +14648,7 @@
           "description": "One record's fields with inline edit, Edit and Delete, and the record actions a route offers. Its own h1 is the record's display value.",
           "displayName": "Record detail",
           "events": [],
+          "framesPage": true,
           "icon": "file",
           "key": "kn.record-detail",
           "placements": [
@@ -15195,6 +15202,7 @@
               }
             }
           ],
+          "framesPage": true,
           "icon": "pencil",
           "key": "kn.record-form",
           "placements": [
@@ -15634,6 +15642,7 @@
           "description": "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
           "displayName": "Record list",
           "events": [],
+          "framesPage": true,
           "icon": "table",
           "key": "kn.record-list",
           "placements": [

@@ -77,6 +77,11 @@ export interface OpenOptions {
   readonly preview?: boolean;
   /** A session that never writes (kn-dev spec p8/10 R14): set by a host that must only read. */
   readonly readOnly?: boolean;
+  /**
+   * The view is the page, not a part of one (kn-dev spec p8/35 R7): the core puts its content in the
+   * page's frame. A slot, a dialog, the setup area and an embedding host leave it out.
+   */
+  readonly page?: boolean;
 }
 
 export interface CoreRuntimeOptions {

@@ -16,7 +16,8 @@ import {
   renderWithShell,
   SEED_ROUTES,
 } from '../testing/shell.tsx';
-import { DefaultRecordView } from './ViewPage.tsx';
+import { CoreRuntimeProvider } from '../views/CoreRuntimeProvider.tsx';
+import { DefaultRecordView, SlotView } from './ViewPage.tsx';
 
 const LIMITS = {
   maxBytes: 262144,
@@ -219,6 +220,57 @@ describe('shell.view routes', () => {
     });
     expect(await screen.findByTestId('view-node-mode')).toHaveTextContent('edit');
     expect(screen.getByTestId('view-node-id')).toHaveTextContent('r7');
+  });
+});
+
+describe('the default page frame (kn-dev spec p8/35 R7)', () => {
+  const api = { 'GET /api/ui-views/core.sample/render': () => render('core.sample', 'app', HEADING) };
+  /** Opens the socket and answers the view's lease, so the app view paints. */
+  async function admit(sockets: ReturnType<typeof realtime>['sockets']): Promise<void> {
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const socket = sockets[0];
+    act(() => socket?.serverOpen());
+    await waitFor(() => expect(subscribedId(socket ?? { sent: [] })).not.toBe(''));
+    act(() =>
+      socket?.serverSend({
+        type: 'view.subscribed',
+        subscriptionId: subscribedId(socket),
+        watchGeneration: LEASE,
+        sequence: '1',
+      }),
+    );
+  }
+  const heading = () => screen.findByRole('heading', { name: 'Sample view' });
+  /** The view under a core that has the test's socket. */
+  const inRuntime = (feed: ReturnType<typeof realtime>, view: ReactNode): ReactNode =>
+    feed.wrap(<CoreRuntimeProvider>{view}</CoreRuntimeProvider>);
+
+  it('a view route frames content without a kn.page', async () => {
+    const { sockets, wrap } = realtime();
+    renderShell('/app/views/core.sample', { wrap, api });
+    await admit(sockets);
+    expect((await heading()).closest('.kn-page')).not.toBeNull();
+  });
+
+  it('a slot view has no frame, and one that stands in for the page has', async () => {
+    const part = realtime();
+    const slot = renderWithShell(inRuntime(part, <SlotView name="core.sample" area="app" />), { api });
+    await admit(part.sockets);
+    expect((await heading()).closest('.kn-page')).toBeNull();
+    slot.unmount();
+
+    const whole = realtime();
+    renderWithShell(inRuntime(whole, <SlotView name="core.sample" area="app" page />), { api });
+    await admit(whole.sockets);
+    expect((await heading()).closest('.kn-page')).not.toBeNull();
+  });
+
+  it('a setup view leaves the margins to the setup chrome', async () => {
+    renderShell('/setup/sample/r7', {
+      rows: [...SEED_ROUTES, setupRow],
+      api: { 'GET /api/ui-views/core.sample/render': () => render('core.sample', 'setup', HEADING) },
+    });
+    expect((await heading()).closest('.kn-page')).toBeNull();
   });
 });
 

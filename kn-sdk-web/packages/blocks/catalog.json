@@ -5482,6 +5482,7 @@
     "description": "One record's fields with inline edit, Edit and Delete, and the record actions a route offers. Its own h1 is the record's display value.",
     "displayName": "Record detail",
     "events": [],
+    "framesPage": true,
     "icon": "file",
     "key": "kn.record-detail",
     "placements": [
@@ -6035,6 +6036,7 @@
         }
       }
     ],
+    "framesPage": true,
     "icon": "pencil",
     "key": "kn.record-form",
     "placements": [
@@ -6474,6 +6476,7 @@
     "description": "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
     "displayName": "Record list",
     "events": [],
+    "framesPage": true,
     "icon": "table",
     "key": "kn.record-list",
     "placements": [

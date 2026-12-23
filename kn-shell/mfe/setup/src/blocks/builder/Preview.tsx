@@ -281,7 +281,7 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
                 params: given(samples, collection === null ? '' : record),
                 messages,
               }}
-              options={{ area, preview: true }}
+              options={{ area, preview: true, page: true }}
               registry={registry}
               onInert={onInert}
             />

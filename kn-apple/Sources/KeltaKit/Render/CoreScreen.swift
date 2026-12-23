@@ -75,7 +75,7 @@ public struct CoreScreen: View {
     private func open() {
         guard view == nil, opens.indices.contains(step) else { return }
         do {
-            view = try runtime.open(target: opens[step].target, sizeClass: size.core)
+            view = try runtime.open(target: opens[step].target, sizeClass: size.core, page: true)
             failed = false
         } catch {
             failed = true

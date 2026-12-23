@@ -53,6 +53,7 @@ const ATTRIBUTES = [
   'description',
   'displayName',
   'events',
+  'framesPage',
   'icon',
   'key',
   'placements',

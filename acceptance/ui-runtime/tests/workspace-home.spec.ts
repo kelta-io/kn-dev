@@ -1,6 +1,6 @@
 /** Draft P8.27 the default home and recents (specs/p8/27-workspace-home-notifications.md, R1-R9). No mocked replies. */
 import { forSlice } from '../support/slices';
-import { api, expect, required, resource, signIn, test } from '../support/runtime';
+import { api, definition, expect, type Json, required, resource, signIn, test } from '../support/runtime';
 import { writeTenantSetting } from '../support/config';
 import { Owned, makeRecord, makeRoute, makeView, routeRow, segment, shellPath } from '../support/routing';
 
@@ -101,6 +101,30 @@ test.describe('P8.35 the home and its links', forSlice('p8/35'), () => {
       const box = await heading.boundingBox();
       const main = await page.locator('main').boundingBox();
       expect(box!.x - main!.x).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  // R7: an author who forgets `kn.page` gets its margins, on a wide and on a phone screen.
+  test('a view without a page frame gets the page\'s margins', async ({ page, request }) => {
+    const node = (id: string, type: string, props: Json, children?: Json[]): Json => ({ kind: 'component', id, type,
+      componentVersion: '1.0.0', props, slots: children === undefined ? {} : { children }, events: {} });
+    const header = node('title', 'kn.page-header', { title: 'Margins' });
+    const inset = async (nodes: Json[]) => {
+      const view = await makeView(request, owned, definition(nodes));
+      const row = await makeRoute(request, owned, routeRow(`/app/${segment()}`, { kind: 'view', ref: view.name }));
+      await page.goto(shellPath(row.path));
+      const title = page.locator('main header', { has: page.getByRole('heading', { level: 1, name: 'Margins' }) });
+      await expect(title).toBeVisible();
+      const box = (await title.boundingBox())!;
+      const main = (await page.locator('main').boundingBox())!;
+      return { left: Math.round(box.x - main.x), right: Math.round(main.x + main.width - box.x - box.width) };
+    };
+    await signIn(page);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const framed = await inset([node('page', 'kn.page', {}, [header])]);
+      expect(framed.left).toBeGreaterThanOrEqual(8);
+      expect(await inset([header])).toEqual(framed);
     }
   });
 

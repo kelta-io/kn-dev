@@ -142,6 +142,11 @@
       "description": "The state initializer the view runtime runs for a placed node before any source starts (kn-dev spec p2/43 R31): `date-range` resolves the node's `defaultPreset` against the clock and writes `fromState`, `toState`, `previousFromState`, `previousToState` and `presetState`. Absent: none."
     },
     {
+      "name": "framesPage",
+      "type": "BOOLEAN",
+      "description": "Whether the component draws the page's own frame, its margins included (kn-dev spec p8/35 R7). A view opened as a page puts each run of top-level nodes without it inside one implicit `kn.page`, so no page touches the screen's edge; a component with it stands beside the frame, never inside a second one. Absent: it does not."
+    },
+    {
       "name": "authorPermission",
       "type": "STRING",
       "validation": {

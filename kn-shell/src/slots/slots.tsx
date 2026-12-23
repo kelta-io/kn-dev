@@ -37,6 +37,8 @@ interface AssignedViewProps {
   readonly notFound?: ReactNode;
   /** The page's own view has the address; a view in a slot item has none (kn-dev spec p8/28 R14a). */
   readonly addressed?: boolean;
+  /** The view is the whole page (kn-dev spec p8/35 R7); default `addressed`. */
+  readonly page?: boolean;
 }
 
 type SlotViewLoad = { readonly component: ComponentType<AssignedViewProps> } | { readonly error: unknown };
@@ -310,7 +312,7 @@ export function ViewRouteSlots({
       toolbar={slots.toolbar}
       sections={slots.sections}
     >
-      {view === null ? children : <AssignedView name={view.name} area={view.area} notFound={children} />}
+      {view === null ? children : <AssignedView name={view.name} area={view.area} notFound={children} page />}
     </RecordPageProvider>
   );
 }
