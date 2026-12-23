@@ -210,7 +210,7 @@ impl NormalizeHook for Hooks {
 impl DefaultsHook for Hooks {
     fn fill<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a mut Record,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
@@ -230,7 +230,7 @@ impl DefaultsHook for Hooks {
                 return Err(WriteError::Conflict {
                     code: "CONFLICT",
                     detail: "The tenant already has a domain with this host".to_owned(),
-                    meta: Map::from_iter([("id".to_owned(), json!(id))]),
+                    meta: Map::from_iter([("id".to_owned(), json!(context.pipeline.wire_id(DOMAINS, id)))]),
                 });
             }
             // R8: the daily adds, in the write's transaction (rolled back with it).
@@ -375,7 +375,7 @@ struct NodeDomains;
 impl DeleteGuard for NodeDomains {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
@@ -393,7 +393,7 @@ impl DeleteGuard for NodeDomains {
             }
             let dependants: Vec<Value> = ids
                 .iter()
-                .map(|id| json!({"type": DOMAINS, "key": id.to_string(), "path": "/orgNode"}))
+                .map(|id| json!({"type": DOMAINS, "key": context.pipeline.wire_id(DOMAINS, id), "path": "/orgNode"}))
                 .collect();
             Err(WriteError::Conflict {
                 code: "IN_USE",

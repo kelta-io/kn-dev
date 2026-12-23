@@ -91,7 +91,7 @@ pub async fn validate(
             errors.push(FieldError::new(name, "unique", render("unique", &[])));
         }
         if let Some(target) = field.target() {
-            check_reference(field, target, value, lookups, &mut errors).await?;
+            check_reference(collection, field, target, value, lookups, &mut errors).await?;
         }
     }
     Ok(errors)
@@ -255,6 +255,7 @@ fn meets_type_rules(field: &Field, value: &Value) -> bool {
 }
 
 async fn check_reference(
+    collection: &Collection,
     field: &Field,
     target: &str,
     value: &Value,
@@ -278,9 +279,11 @@ async fn check_reference(
         .with_meta(meta)
     };
     let missing_record = || {
+        // The id as the caller wrote it: a write is decoded to stored ids first (spec p10/09 R14).
+        let text = collection.prefixes.wire(target, &text);
         let mut meta = Map::new();
         meta.insert("field".into(), Value::from(name));
-        meta.insert("value".into(), Value::from(text.clone()));
+        meta.insert("value".into(), Value::from(text.as_str()));
         meta.insert("targetCollection".into(), Value::from(target));
         FieldError::new(
             name,

@@ -354,14 +354,17 @@ export class BuilderStore {
     }
   }
 
-  /** One committed edit of the definition: undoable, and checked by the server. */
+  /**
+   * One committed edit of the definition: undoable, and checked by the server. An announced edit is
+   * one whole act and its own undo step; only the unannounced ones, a field typed in, merge (R11).
+   */
   edit(change: (definition: ViewDefinition) => ViewDefinition, announcement = ''): void {
     const next = change(this.definition);
     if (next === this.definition) {
       return;
     }
     this.set({
-      history: commit(this.value.history, next, this.timers.now()),
+      history: commit(this.value.history, next, this.timers.now(), announcement !== ''),
       published: false,
       announcement,
     });

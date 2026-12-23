@@ -8,11 +8,18 @@ const recordUrl = (collection: string, id: string) => shellPath(`/app/o/${collec
 test.describe('P8.23 related lists', forSlice('p8/23'), () => {
   let owned: Owned;
   test.beforeEach(({ request }) => { owned = new Owned(request); });
-  test.afterEach(async () => { await owned.drop(); });
+  let parents: string[];
+  test.beforeEach(() => { parents = []; });
+  // A related list names the child's field, which keeps the child from being deleted (`409 IN_USE`).
+  test.afterEach(async ({ request }) => {
+    for (const id of parents) expect((await optIn(request, id, [])).status, 'clear the related lists').toBe(200);
+    await owned.drop();
+  });
 
   /** A parent and a child whose `parent` lookup points at it, with `count` child rows under the parent record. */
   async function family(request: Parameters<typeof makeRecord>[0], count: number) {
     const parent = await makeRecord(request, owned);
+    parents.push(parent.collectionId);
     const child = await makeRecord(request, owned);
     const link = await api(request, 'POST', '/api/fields', { data: { type: 'fields',
       attributes: { name: 'parent', displayName: 'Parent', fieldType: 'LOOKUP' },

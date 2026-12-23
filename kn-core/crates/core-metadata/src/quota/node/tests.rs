@@ -117,7 +117,7 @@ fn refusal_hides_an_ancestors_numbers() {
         default: Some(2),
         message: None,
     };
-    let node = Uuid::from_u128(9);
+    let node = "nod_wire";
     let WriteError::Conflict { code, detail, meta } = exceeded(&quota, node, 2, 2, true) else {
         panic!("a conflict");
     };

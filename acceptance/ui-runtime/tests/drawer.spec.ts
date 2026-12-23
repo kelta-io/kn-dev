@@ -132,14 +132,14 @@ test.describe('P8.28 record drawer', forSlice('p8/28'), () => {
     await expect(field).toHaveValue('Row 00');
     await field.fill('Changed');
     await page.goBack();
-    const ask = page.getByTestId('unsaved');
+    const ask = page.getByTestId('unsaved-dialog');
     await expect(ask).toContainText('Discard unsaved changes?');
     await ask.getByRole('button', { name: 'Keep editing' }).click();
     await expect(drawer).toBeVisible();
     await expect(field).toHaveValue('Changed');
     expect(new URL(page.url()).searchParams.get('panel')).toBe('side');
     await page.goBack();
-    await page.getByTestId('unsaved').getByRole('button', { name: 'Discard' }).click();
+    await page.getByTestId('unsaved-dialog').getByRole('button', { name: 'Discard' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 

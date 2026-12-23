@@ -327,6 +327,7 @@ impl DeleteGuard for BuiltInProfiles {
             let query = sqlx::query_scalar::<_, bool>(HELD_BY_USERS).bind(tenant).bind(id);
             let held = on_conn!(tx, |conn| query.fetch_one(conn).await).map_err(WriteError::Database)?;
             if held {
+                let id = context.pipeline.wire_id(PROFILES, id);
                 return Err(WriteError::Conflict {
                     code: REFERENCED_RECORD,
                     detail: format!(

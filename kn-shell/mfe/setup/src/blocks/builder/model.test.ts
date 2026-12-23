@@ -108,6 +108,14 @@ describe('undo', () => {
     expect(commit(second, edit('z'), 1000 + 2 * COALESCE_MS).past).toHaveLength(2);
   });
 
+  it('keeps a whole edit a step of its own, before and after typing', () => {
+    const typed = commit(startHistory(TREE), edit('x'), 1000);
+    const whole = commit(typed, edit('y'), 1001, true);
+    expect(whole.past).toHaveLength(2);
+    expect(commit(whole, edit('z'), 1002, true).past).toHaveLength(3);
+    expect(commit(whole, edit('z'), 1002).past).toHaveLength(3);
+  });
+
   it('keeps fifty steps, and a new edit drops the redo list', () => {
     let history = startHistory(TREE);
     for (let step = 0; step < UNDO_DEPTH + 10; step += 1) {

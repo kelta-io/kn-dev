@@ -384,6 +384,7 @@ impl DeleteGuard for ExtraHooks {
 /// # Errors
 /// A database error.
 pub(crate) async fn node_dependants(
+    context: &HookContext<'_>,
     tx: &mut Tx<'_, '_>,
     node: Uuid,
     limit: i64,
@@ -406,7 +407,7 @@ pub(crate) async fn node_dependants(
     let ids = run!(tx, query, fetch_all).map_err(failed("assignment node ids"))?;
     Ok((
         ids.iter()
-            .map(|id| json!({"type": IN_USE_TYPE, "key": id.to_string(), "path": "/node"}))
+            .map(|id| json!({"type": IN_USE_TYPE, "key": context.pipeline.wire_id(IN_USE_TYPE, id), "path": "/node"}))
             .collect(),
         count,
     ))

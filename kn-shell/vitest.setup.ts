@@ -24,6 +24,7 @@ if (typeof window !== 'undefined') {
     disconnect(): void {}
   }
   globalThis.ResizeObserver ??= ResizeObserverStub;
+  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
   if (!Element.prototype.hasPointerCapture) {
     Element.prototype.hasPointerCapture = () => false;
     Element.prototype.releasePointerCapture = () => {};

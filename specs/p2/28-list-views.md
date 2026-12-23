@@ -5,6 +5,8 @@
 > `RecordListNode` (and by Apple); the React `RecordList` is the plain list only, and the tests of its views mode named in
 > §6 are gone.
 > all-in-one stack with one worker (2026-11-07), not yet on a pinned `kn` or in a gate run (§9).
+> 2026-12-23: `409 DEFAULT_VIEW_EXISTS` names the other view by its wire id (`lvi_…`) in `meta.existing` and `detail`;
+> it was the raw UUID, and the suite's case failed on it. A list with row selection has the role `grid`, not `table`.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 

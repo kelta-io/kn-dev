@@ -173,6 +173,7 @@ impl NodeHooks {
     /// R11, R12 for an update of `before` into `after`.
     async fn judge_update(
         &self,
+        context: &HookContext<'_>,
         tx: &mut Tx<'_, '_>,
         before: &Record,
         after: &Record,
@@ -223,7 +224,7 @@ impl NodeHooks {
         }
         if retyped && let Some(child) = closure::child_refusing(tx, id, &node_type).await? {
             let mut meta = Map::new();
-            meta.insert("child".into(), json!(child.to_string()));
+            meta.insert("child".into(), json!(context.pipeline.wire_id(crate::NODES, child)));
             return Ok(vec![
                 FieldError::new(
                     NODE_TYPE,
@@ -363,7 +364,7 @@ impl NormalizeHook for NodeHooks {
 impl ValidatorHook for NodeHooks {
     fn validate<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         before: Option<&'a Record>,
         after: &'a Record,
@@ -371,7 +372,7 @@ impl ValidatorHook for NodeHooks {
         async move {
             match before {
                 None => self.judge_create(tx, after).await,
-                Some(before) => self.judge_update(tx, before, after).await,
+                Some(before) => self.judge_update(&context, tx, before, after).await,
             }
         }
         .boxed()

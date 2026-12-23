@@ -144,6 +144,18 @@ settings, so those groups run serially, and no other writer may share the tenant
 KN_PHASE=2 KN_SLICES=p2/22,p2/23,p2/28 npm test
 ```
 
+## Run of 2026-12-23
+
+Neither PR CI nor the nightly runs these Playwright cases, so 11 of them had failed on `main` unreported. They pass on a local
+all-in-one stack (`compose/overlays/test.yaml`) of images built from the branch that fixed them, with `KN_PHASE=8`, one worker,
+and the accounts of `acceptance/gate/fixtures.sh` (admin, a Standard User member, a portal user, tenant B):
+
+- a product bug: `list-views` (a second default is refused), `routes` (a route by keyboard; provenance) and `builder` (the
+  stage's toolbar): specs [28](../../specs/p2/28-list-views.md), [33](../../specs/p2/33-routes-navigation.md),
+  [35](../../specs/p2/35-view-builder.md) and [p10/09](../../specs/p10/09-wire-ids.md);
+- a stale case: `list-views` (a switched mode), `builder` (undo and the unsaved guard; a record page), `related-lists` (opt in),
+  `record-pages` (the same write twice), `runtime` (member denied source) and `drawer` (back with unsaved work).
+
 ## Routes, record pages and the builder — draft P2/33, P2/34, P2/35
 
 `tests/routes.spec.ts` is spec [33](../../specs/p2/33-routes-navigation.md), which is built; its 19 cases passed on a local all-in-one stack with one worker (2026-11-07, spec §8). R32/R33's generated form, provenance and revert (2026-12-06) rewrote the keyboard case and added three; those four have not run on a stack yet.

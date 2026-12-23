@@ -391,7 +391,7 @@ pub(crate) fn write_error(
         Kind::ForeignKey(name) => match constraint::reference_field(collection, &name) {
             Some(field) => {
                 let target = collection.field(field).and_then(|f| f.target()).unwrap_or_default();
-                let value = text(body.get(field));
+                let value = collection.prefixes.wire(target, &text(body.get(field)));
                 EngineError::Write(WriteError::Validation(vec![FieldError::new(
                     field,
                     "reference",

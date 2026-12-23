@@ -2,6 +2,7 @@
 import { memberToken, removeOwnSetting } from '../support/config';
 import { forSlice } from '../support/slices';
 import { api, attributes, definition, expect, required, resource, signIn, test, type Json } from '../support/runtime';
+import { encodeKey } from '../../support/tree-key';
 import { Owned, expectFieldError, expectViewDiagnostic, expectNoReload, grantMemberRead, key, makeRecord, makeSlot, makeView, manifest, markDocument, profileName, rowsOf, shellPath, update, write } from '../support/routing';
 
 const node = (id: string, type: string, props: Json = {}, slots: Json = {}): Json =>
@@ -22,9 +23,6 @@ const ruledPage = (collection: string): Json => ({ ...definition([node('page', '
   { body: [button('reveal', 'Reveal', 'reveal'),
     node('main', 'kn.record-section', { title: 'Ruled' }, { children: [{ ...node('subject', 'kn.record-field', { field: 'subject', label: 'What' }), visible: { $state: 'show' } }] })] })]),
   state: { show: { schema: { type: 'boolean' }, default: false } }, actions: { reveal: { kind: 'setState', name: 'show', value: true } } });
-/** p2/20's file-name spelling of a natural key (acceptance/config `encodeKey`). */
-const treeKey = (key: string) => Array.from(Buffer.from(key, 'utf8'))
-  .map(byte => /[a-z0-9_-]/.test(String.fromCharCode(byte)) ? String.fromCharCode(byte) : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`).join('');
 const action = (label: string) => ({ kind: 'component', ref: 'kn.action-button', params: { label, route: 'core.app' } });
 const recordUrl = (collection: string, id: string) => shellPath(`/app/o/${collection}/${id}`);
 
@@ -303,7 +301,7 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     const before = await api(request, 'GET', `/api/ui-slot-assignments/${slot.id}`);
     const exported = await api(request, 'POST', '/api/admin/config/exports', { data: { type: 'config-exports', attributes: {} } }, { timeout: 30_000 });
     expect(exported.status, 'export the tree').toBe(200);
-    const paths = [`ui-views/k~${treeKey(view.name)}.json`, `ui-slot-assignments/k~${treeKey(slot.name)}.json`];
+    const paths = [`ui-views/k~${encodeKey(view.name)}.json`, `ui-slot-assignments/k~${encodeKey(slot.name)}.json`];
     // A plan file is `{ path, content }` alone (spec p2/31): the export's other members are refused.
     const files = (attributes(exported.body).files as Json[]).filter(file => paths.includes(String(file.path)))
       .map(file => ({ path: String(file.path), content: String(file.content) }));

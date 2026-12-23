@@ -633,7 +633,7 @@ async fn holders(tx: &mut Tx<'_, '_>, id: Uuid) -> Result<(Vec<Uuid>, i64), Writ
 impl DeleteGuard for NodeInUse {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
@@ -645,20 +645,20 @@ impl DeleteGuard for NodeInUse {
             let (ids, count) = holders(tx, node).await?;
             let mut dependants: Vec<Value> = ids
                 .iter()
-                .map(|id| json!({"type": ASSIGNMENTS, "key": id.to_string(), "path": "/orgNode"}))
+                .map(|id| json!({"type": ASSIGNMENTS, "key": context.pipeline.wire_id(ASSIGNMENTS, id), "path": "/orgNode"}))
                 .collect();
             // Kn-dev spec p9/03 R30 (reviewer N4): the node's records, after its assignments, in
             // the same answer.
             let left = usize::try_from(DEPENDANTS)
                 .unwrap_or(0)
                 .saturating_sub(dependants.len());
-            let (records, collections) = crate::records::dependants(tx, node, left).await?;
+            let (records, collections) = crate::records::dependants(&context, tx, node, left).await?;
             dependants.extend(records);
             // Kn-dev spec p10/10 R17: the extra-node rows that name the node, in the same answer.
             let left = usize::try_from(DEPENDANTS)
                 .unwrap_or(0)
                 .saturating_sub(dependants.len());
-            let (rows, extras) = crate::extras::node_dependants(tx, node, i64::try_from(left).unwrap_or(0)).await?;
+            let (rows, extras) = crate::extras::node_dependants(&context, tx, node, i64::try_from(left).unwrap_or(0)).await?;
             dependants.extend(rows);
             let count = count + extras;
             let detail = match (count, collections) {

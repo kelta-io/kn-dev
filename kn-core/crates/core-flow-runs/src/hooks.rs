@@ -637,7 +637,7 @@ struct ActiveRuns;
 impl DeleteGuard for ActiveRuns {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
@@ -658,7 +658,12 @@ impl DeleteGuard for ActiveRuns {
             let mut meta = Map::new();
             meta.insert(
                 "activeRuns".into(),
-                Value::Array(active.iter().map(|id| json!(id.to_string())).collect()),
+                Value::Array(
+                    active
+                        .iter()
+                        .map(|id| json!(context.pipeline.wire_id(FLOW_RUNS, id)))
+                        .collect(),
+                ),
             );
             Err(WriteError::Conflict {
                 code: FLOW_HAS_ACTIVE_RUNS,

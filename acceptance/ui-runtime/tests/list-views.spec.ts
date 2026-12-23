@@ -282,7 +282,8 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
       const context = await browser.newContext();
       const admin = await context.newPage();
       await open(admin, collection, `?view=${id}`, false);
-      await expect(admin.getByRole('table')).toBeVisible();
+      // A list with row selection is a grid (spec p8/26).
+      await expect(admin.getByRole('grid')).toBeVisible();
       await context.close();
     } finally {
       await removeOwnSetting(request, 'ui.list.mode-choices', token);

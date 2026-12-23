@@ -11,5 +11,5 @@ expression: "lines.join(\"\\n\")"
 /data/attributes/code maxLength | Length must be <= 5 | {}
 /data/attributes/colour enum | Value must be one of: RED, BLUE | {}
 /data/attributes/code unique | Value must be unique | {}
-/data/attributes/owner reference | Referenced record '0190b4f0-0000-7000-8000-000000000001' does not exist in collection 'users' (field owner) | {"field":"owner","targetCollection":"users","value":"0190b4f0-0000-7000-8000-000000000001"}
+/data/attributes/owner reference | Referenced record 'usr_02x7emjOdHHuLKQfH1XMhN' does not exist in collection 'users' (field owner) | {"field":"owner","targetCollection":"users","value":"usr_02x7emjOdHHuLKQfH1XMhN"}
 /data/attributes/elsewhere reference | Referenced collection does not exist: nowhere | {"field":"elsewhere","targetCollection":"nowhere"}

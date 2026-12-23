@@ -972,7 +972,7 @@ pub(crate) async fn remove(
                     StatusCode::CONFLICT,
                     "CALCULATION_RUN_ACTIVE",
                     "the run is not final",
-                    &[("runId", json!(run.id.to_string()))],
+                    &[("runId", json!(state.records.wire_id(CALCULATION_RUNS, run.id)))],
                 ));
             }
         }

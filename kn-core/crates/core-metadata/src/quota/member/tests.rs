@@ -66,7 +66,7 @@ fn a_row_counts_only_when_it_matches_and_adds() {
 
 #[test]
 fn the_refusal_names_the_member_quota() {
-    let owner = Uuid::now_v7();
+    let owner = "usr_wire";
     let WriteError::Conflict { code, detail, meta } = exceeded(&quota(Vec::new()), 5, 5, owner) else {
         panic!("a conflict");
     };
@@ -77,7 +77,7 @@ fn the_refusal_names_the_member_quota() {
     assert_eq!(meta["entitlement"], "projects");
     assert_eq!(meta["limit"], 5);
     assert_eq!(meta["used"], 5);
-    assert_eq!(meta["owner"], json!(owner));
+    assert_eq!(meta["owner"], owner);
     let mut own = quota(Vec::new());
     own.message = Some("Upgrade your plan".into());
     let WriteError::Conflict { detail, .. } = exceeded(&own, 1, 1, owner) else {

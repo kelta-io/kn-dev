@@ -29,6 +29,7 @@ import {
   siblingPlace,
   updateNode,
 } from './model.ts';
+import { drawnBox } from './stageBox.ts';
 import { type Box, type DropTarget, dropTarget, type StageBox } from './stageDrop.ts';
 
 const NODE = '[data-testid^="view-node-"]';
@@ -40,13 +41,19 @@ function nodeIdOf(target: EventTarget | null): string | null {
   return id === undefined || id === '' ? null : id;
 }
 
-/** A node's box on the stage, relative to the stage. */
+/** Where a selected node that draws nothing has its toolbar: the stage's corner. */
+const CORNER: Box = { left: 0, top: 0, right: 0, bottom: 0 };
+
+const nodeOf = (surface: HTMLElement, id: string): Element | null =>
+  surface.querySelector(`[data-testid="view-node-${CSS.escape(id)}"]`);
+
+/** A node's box on the stage, relative to the stage; null when the node draws nothing. */
 function measure(surface: HTMLElement, id: string): Box | null {
-  const element = surface.querySelector(`[data-testid="view-node-${CSS.escape(id)}"]`);
-  if (element === null) {
+  const element = nodeOf(surface, id);
+  const at = element === null ? null : drawnBox(element);
+  if (at === null) {
     return null;
   }
-  const at = element.getBoundingClientRect();
   const origin = surface.getBoundingClientRect();
   return {
     left: at.left - origin.left,
@@ -244,7 +251,10 @@ export function StageOverlay({ surface }: { readonly surface: RefObject<HTMLDivE
       : t('core.builder.text');
   };
   const hovered = hover !== null && hover !== selected && element !== null ? measure(element, hover) : null;
-  const chosen = selected !== null && element !== null ? measure(element, selected) : null;
+  const chosen =
+    selected !== null && element !== null && nodeOf(element, selected) !== null
+      ? (measure(element, selected) ?? CORNER)
+      : null;
 
   const commit = (text: string) => {
     if (inline === null) {

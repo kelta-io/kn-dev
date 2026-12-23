@@ -18,6 +18,8 @@ use crate::{NODES, ROOT_TYPE, ROOT_TYPE_HAS_NO_PARENTS, TYPES};
 const ALLOWED_PARENTS: &str = "allowedParents";
 /// How many dependants a refused delete names (spec p2/08 G2's cap).
 const DEPENDANTS: i64 = 50;
+/// The collection whose fan-out names a type.
+const SCHEDULES: &str = "scheduled-jobs";
 
 /// The hooks; they read nothing but the write's transaction.
 pub(crate) struct TypeHooks;
@@ -86,7 +88,7 @@ impl ValidatorHook for TypeHooks {
 impl DeleteGuard for TypeHooks {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
@@ -106,12 +108,12 @@ impl DeleteGuard for TypeHooks {
             }
             let mut dependants: Vec<Value> = ids
                 .iter()
-                .map(|id| json!({"type": NODES, "key": id.to_string(), "path": "/nodeType"}))
+                .map(|id| json!({"type": NODES, "key": context.pipeline.wire_id(NODES, id), "path": "/nodeType"}))
                 .collect();
             dependants.extend(
                 schedules
                     .iter()
-                    .map(|id| json!({"type": "scheduled-jobs", "key": id.to_string(), "path": "/fanOut/nodeType"})),
+                    .map(|id| json!({"type": SCHEDULES, "key": context.pipeline.wire_id(SCHEDULES, id), "path": "/fanOut/nodeType"})),
             );
             let mut meta = Map::new();
             meta.insert("dependantCount".into(), json!(count));

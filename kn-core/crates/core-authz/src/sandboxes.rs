@@ -384,7 +384,7 @@ fn status_of(row: &SandboxRow) -> &'static str {
     row.status.as_str()
 }
 
-fn name_taken(row: &SandboxRow) -> ApiError {
+fn name_taken(state: &AuthzState, row: &SandboxRow) -> ApiError {
     ApiError::at(
         StatusCode::CONFLICT,
         "unique",
@@ -393,7 +393,7 @@ fn name_taken(row: &SandboxRow) -> ApiError {
     )
     .with_meta(meta(&[(
         "conflicting",
-        json!({"id": row.id, "name": row.name, "status": status_of(row)}),
+        json!({"id": state.pipeline.wire_id(SANDBOXES, row.id), "name": row.name, "status": status_of(row)}),
     )]))
 }
 
@@ -428,7 +428,7 @@ pub(crate) async fn create(
     // R7: any status, archived included.
     if let Some(row) = rows::by_name(&mut tx, &new.name).await? {
         tx.rollback().await?;
-        return Err(name_taken(&row));
+        return Err(name_taken(&state, &row));
     }
     // R6: a slug another tenant holds, from the registry.
     if state.tenants.by_slug(&sandbox_slug).is_some() {

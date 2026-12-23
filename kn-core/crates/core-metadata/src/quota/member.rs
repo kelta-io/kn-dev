@@ -152,8 +152,9 @@ fn uuid_of(record: &Record, field: &str) -> Option<Uuid> {
         .and_then(|text| Uuid::parse_str(text).ok())
 }
 
-/// The refusal (spec p4/13 C6): spec p2/06's `409 QUOTA_EXCEEDED` with `meta.kind` `member`.
-pub fn exceeded(quota: &MemberQuota, limit: i64, used: i64, owner: Uuid) -> WriteError {
+/// The refusal (spec p4/13 C6): spec p2/06's `409 QUOTA_EXCEEDED` with `meta.kind` `member` and
+/// `meta.owner` the member's wire id.
+pub fn exceeded(quota: &MemberQuota, limit: i64, used: i64, owner: &str) -> WriteError {
     let mut meta = Map::new();
     meta.insert("quota".into(), json!(quota.name));
     meta.insert("kind".into(), json!("member"));
@@ -235,7 +236,8 @@ pub(crate) async fn check(
         // the collection's meter trigger keeps, read under the lock above.
         let used = store::member_quota_used(tx, quota.id, owner).await?;
         if used >= limit {
-            return Err(exceeded(&quota, limit, used, owner));
+            let owner = collection.prefixes.wire("users", &owner.to_string());
+            return Err(exceeded(&quota, limit, used, &owner));
         }
     }
     Ok(())

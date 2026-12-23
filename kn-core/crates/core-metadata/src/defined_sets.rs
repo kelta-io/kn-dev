@@ -722,7 +722,7 @@ struct FieldGuard;
 impl DeleteGuard for FieldGuard {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
@@ -747,7 +747,7 @@ impl DeleteGuard for FieldGuard {
             Err(in_use(
                 "A defined-values field is used by definition sets",
                 sets.iter()
-                    .map(|id| json!({"type": SETS, "key": id, "path": "/field"}))
+                    .map(|id| json!({"type": SETS, "key": context.pipeline.wire_id(SETS, id), "path": "/field"}))
                     .collect(),
             ))
         }

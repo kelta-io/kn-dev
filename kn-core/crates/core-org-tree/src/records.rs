@@ -3,23 +3,30 @@
 //! the node's assignments, in one `409 IN_USE` (reviewer N4).
 
 use core_metadata::WriteError;
+use core_metadata::hooks::HookContext;
 use core_metadata::store::Tx;
+use core_model::Prefixes;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::closure::failed;
 
-/// The records at `node`, one `LIMIT` probe per `node` table (its `no_<t>` index): at most `left`
-/// dependants `{type, key, path: "/orgNode"}` (at least one per table that holds any), and how
-/// many collections hold records there.
-pub(crate) async fn dependants(tx: &mut Tx<'_, '_>, node: Uuid, left: usize) -> Result<(Vec<Value>, u64), WriteError> {
+/// The records at `node`, one `LIMIT` probe per `node` table (its `no_<t>` index): at most
+/// `left` dependants `{type, key, path: "/orgNode"}`, the key the record's wire id (at least
+/// one per table that holds any), and how many collections hold records there.
+pub(crate) async fn dependants(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    node: Uuid,
+    left: usize,
+) -> Result<(Vec<Value>, u64), WriteError> {
     // A node is deleted in its tenant's own transaction; a platform write has no table.
     let Tx::Tenant(tx) = tx else {
         return Ok((Vec::new(), 0));
     };
     let tenant = tx.tenant().as_uuid();
-    let names: Vec<String> = sqlx::query_scalar(
-        "SELECT name FROM collection WHERE tenant_id = $1 AND tree_scope = 'node' \
+    let owners: Vec<(String, String)> = sqlx::query_as(
+        "SELECT name, coalesce(id_prefix, '') FROM collection WHERE tenant_id = $1 AND tree_scope = 'node' \
          AND system_collection IS NOT TRUE ORDER BY name",
     )
     .bind(tenant)
@@ -28,7 +35,8 @@ pub(crate) async fn dependants(tx: &mut Tx<'_, '_>, node: Uuid, left: usize) -> 
     .map_err(failed("node collections"))?;
     let mut dependants = Vec::new();
     let mut collections = 0u64;
-    for name in names {
+    for (name, prefix) in owners {
+        let prefixes = Prefixes::of([(name.as_str(), prefix.as_str())]);
         let table = tx.user_table(&name)?.quoted();
         let limit = i64::try_from(left.saturating_sub(dependants.len()).max(1)).unwrap_or(1);
         let mut qb =
@@ -49,7 +57,8 @@ pub(crate) async fn dependants(tx: &mut Tx<'_, '_>, node: Uuid, left: usize) -> 
         collections += 1;
         for id in ids {
             if dependants.len() < left {
-                dependants.push(json!({"type": name, "key": id.to_string(), "path": "/orgNode"}));
+                let key = prefixes.wire(&name, &id.to_string());
+                dependants.push(json!({"type": name, "key": key, "path": "/orgNode"}));
             }
         }
     }
@@ -70,7 +79,7 @@ pub(crate) async fn dependants(tx: &mut Tx<'_, '_>, node: Uuid, left: usize) -> 
         collections += 1;
         for id in ids {
             if dependants.len() < left {
-                dependants.push(json!({"type": name, "key": id.to_string(), "path": "/orgNode"}));
+                dependants.push(json!({"type": name, "key": context.pipeline.wire_id(name, id), "path": "/orgNode"}));
             }
         }
     }

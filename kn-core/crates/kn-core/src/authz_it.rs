@@ -548,6 +548,7 @@ async fn read(response: reqwest::Response) -> (StatusCode, Value) {
     } else {
         serde_json::from_slice(&bytes).unwrap_or(Value::Null)
     };
+    crate::testing::assert_wire_errors(&body);
     crate::testing::unwire_value(&mut body);
     (status, body)
 }

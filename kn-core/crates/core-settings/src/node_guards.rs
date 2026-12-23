@@ -47,10 +47,10 @@ fn failed(what: &'static str) -> impl Fn(sqlx::Error) -> WriteError {
     move |error| WriteError::Internal(format!("read the node values ({what}): {error}"))
 }
 
-fn in_use(ids: &[Uuid], count: i64, path: &str, detail: String) -> WriteError {
+fn in_use(context: &HookContext<'_>, ids: &[Uuid], count: i64, path: &str, detail: String) -> WriteError {
     let dependants: Vec<Value> = ids
         .iter()
-        .map(|id| json!({"type": SETTING_VALUES, "key": id.to_string(), "path": path}))
+        .map(|id| json!({"type": SETTING_VALUES, "key": context.pipeline.wire_id(SETTING_VALUES, id), "path": path}))
         .collect();
     WriteError::Conflict {
         code: core_metadata::guards::references::IN_USE,
@@ -123,7 +123,7 @@ pub struct NodeValues;
 impl DeleteGuard for NodeValues {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
@@ -143,6 +143,7 @@ impl DeleteGuard for NodeValues {
                 return Ok(());
             }
             Err(in_use(
+                &context,
                 &ids,
                 count,
                 "/orgNodeId",
@@ -219,6 +220,7 @@ impl DeleteGuard for NodeReferences {
                 return Ok(());
             }
             Err(in_use(
+                &context,
                 &ids,
                 count,
                 "/value",
