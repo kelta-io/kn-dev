@@ -40,6 +40,8 @@ async function publish(request: APIRequestContext, id: string) {
   expect(reply.status, JSON.stringify(reply.body)).toBe(200);
 }
 
+/** The name the Record page step gives a collection's view: the config-item grammar has no `_`. */
+const recordPageName = (collection: string) => `tenant.record-page.${collection.replaceAll('_', '-')}`;
 const viewPath = (name: string) => shellPath(`/app/views/${encodeURIComponent(name)}`);
 
 test.describe('P8.33 view templates', forSlice('p8/33'), () => {
@@ -57,7 +59,7 @@ test.describe('P8.33 view templates', forSlice('p8/33'), () => {
     await page.getByTestId(`template-${SUMMARY}`).check();
     await page.getByRole('button', { name: 'Create record page' }).click();
     await expect(page).toHaveURL(/record-page\..*\/edit$/);
-    const summary = await named(request, 'ui-views', `tenant.record-page.${collection}`);
+    const summary = await named(request, 'ui-views', recordPageName(collection));
     owned.add('ui-views', summary.id);
     expect(JSON.stringify(summary.attributes.definition)).not.toContain('$fill');
   });
@@ -89,7 +91,7 @@ test.describe('P8.33 view templates', forSlice('p8/33'), () => {
     await expect(page.getByTestId('template-builtin')).toBeChecked();
     await page.getByTestId(`template-${SUMMARY}`).check();
     await page.getByRole('button', { name: 'Create record page' }).click();
-    const name = `tenant.record-page.${collection}`;
+    const name = recordPageName(collection);
     await expect(page).toHaveURL(new RegExp(`${name.replaceAll('.', '\\.')}/edit$`));
     const view = await named(request, 'ui-views', name);
     owned.add('ui-views', view.id);
@@ -99,7 +101,7 @@ test.describe('P8.33 view templates', forSlice('p8/33'), () => {
     await expect(page.getByTestId('record-detail')).toContainText('Acceptance subject');
     await page.goto(step);
     await expect(page).toHaveURL(new RegExp(`${name.replaceAll('.', '\\.')}/edit$`));
-    const all = await api(request, 'GET', `/api/ui-views?filter[name][contains]=${encodeURIComponent(collection)}`);
+    const all = await api(request, 'GET', `/api/ui-views?filter[name][contains]=${encodeURIComponent(name)}`);
     expect((all.body.data as unknown[]).length).toBe(1);
   });
 

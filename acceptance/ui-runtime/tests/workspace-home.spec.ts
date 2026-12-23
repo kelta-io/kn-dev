@@ -22,12 +22,17 @@ test.describe('P8.27 workspace home', forSlice('p8/27'), () => {
     for (const section of ['Waiting on me', 'Notifications', 'Recently opened', 'Favorites']) {
       await expect(page.getByRole('heading', { name: section })).toBeVisible();
     }
-    // A tenant retargets Home to its own view with the route override, and the override wins (R4).
+    // R4: a tenant replaces Home with `ui.home.route`; its own route cannot take the path `/app/home`.
     const view = await makeView(request, owned);
-    const row = await makeRoute(request, owned, routeRow('/app/home', { kind: 'view', ref: view.name }, { name: 'tenant.acc-home' }));
-    expect(row.name).toBeTruthy();
-    await page.goto(shellPath('/app/home'));
-    await expect(page.getByRole('heading', { name: 'Waiting on me' })).toHaveCount(0);
+    const row = await makeRoute(request, owned, routeRow(`/app/${segment()}`, { kind: 'view', ref: view.name }));
+    const restore = await writeTenantSetting(request, 'ui.home.route', row.name);
+    try {
+      await page.goto(shellPath('/'));
+      await expect(page).toHaveURL(new RegExp(`${shellPath(row.path)}$`));
+      await expect(page.getByRole('heading', { name: 'Waiting on me' })).toHaveCount(0);
+    } finally {
+      await restore();
+    }
   });
 
   // R3: a section the caller cannot read draws nothing; an empty one says so.
@@ -36,7 +41,10 @@ test.describe('P8.27 workspace home', forSlice('p8/27'), () => {
     await page.goto(shellPath('/app/home'));
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByTestId('view-error')).toHaveCount(0);
-    await expect(page.getByText('Nothing here yet').first()).toBeVisible();
+    const empty = page.getByText('No records yet')
+      .or(page.getByText("You're all caught up."))
+      .or(page.getByText('Nothing opened yet.'));
+    await expect(empty.first()).toBeVisible();
   });
 
   // R6, R7: the core records an opened record, newest first; the entry survives a reload.
@@ -79,6 +87,21 @@ test.describe('P8.35 the home and its links', forSlice('p8/35'), () => {
     const heading = await page.getByRole('heading', { level: 1 }).boundingBox();
     const main = await page.locator('main').boundingBox();
     expect(heading!.x - main!.x).toBeGreaterThanOrEqual(8);
+  });
+
+  // R6: one page heading each, inside the page's margin.
+  test('the seeded app pages title once and keep the margin', async ({ page }) => {
+    await signIn(page);
+    for (const [path, title] of [['/app/approvals', 'Approvals'], ['/app/inbox', 'Inbox'],
+      ['/bulk-jobs', 'Bulk jobs'], ['/bulk-jobs/new', 'New Bulk jobs']] as const) {
+      await page.goto(shellPath(path));
+      const heading = page.getByRole('heading', { level: 1 });
+      await expect(heading).toHaveText(title);
+      await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(1);
+      const box = await heading.boundingBox();
+      const main = await page.locator('main').boundingBox();
+      expect(box!.x - main!.x).toBeGreaterThanOrEqual(8);
+    }
   });
 
   // R2, R3: the caller's `ui.home.route`, not the seeded app home.

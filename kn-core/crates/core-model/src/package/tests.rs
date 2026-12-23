@@ -1206,11 +1206,7 @@ fn bulk_jobs_pages_are_seeded() {
 
     let app: Map<String, Value> =
         serde_json::from_str(include_str!("../../../../metadata/ui-messages.app.en.json")).unwrap();
-    for key in [
-        "core.bulkJobs.list.title",
-        "core.bulkJobs.detail.results",
-        "core.bulkJobs.new.title",
-    ] {
+    for key in ["core.bulkJobs.list.title", "core.bulkJobs.detail.results"] {
         assert!(app.contains_key(key), "{key}");
     }
 }

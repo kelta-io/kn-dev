@@ -47,7 +47,7 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.app.records`, `.record-new`, `.record`, `.record-edit` | `/app/o/:collection[/new \| /:id[/edit]]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` |
 | `core.app.search` | `/app/search` | `shell.search-results` (spec p2/32) |
 | `core.portal` | `/portal` | area `portal`, chrome `none`: redirect → `core.portal.home` (kn-dev spec p5/10 C15) |
-| `core.portal.home` | `/portal/home` | area `portal`, chrome `app`: the portal view `core.portal.home` (a `kn.page-header` with the app message `core.portal.home.heading`, "Welcome") |
+| `core.portal.home` | `/portal/home` | area `portal`, chrome `app`: the portal view `core.portal.home` (a `kn.page` holding a `kn.page-header` with the app message `core.portal.home.heading`, "Welcome") |
 | `core.unauthorized` | `/unauthorized` | `shell.access-denied` |
 | `core.account.password` | `/account/password` | `shell.change-password` |
 | `core.setup` | `/setup` | `core.setup-hub` (`VIEW_SETUP`; the setup bundle's hub, spec p2/09a) |

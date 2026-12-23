@@ -553,7 +553,10 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
 
     const view = (await row(request, 'ui-views', 'core.approvals.inbox')).attributes;
     expect(view).toMatchObject({ area: 'app', active: true, published: true });
-    const lists = (json(view.definition).nodes as unknown[]).map(json).filter((node) => node.type === 'kn.record-list');
+    // One `kn.page` holds the header and the two lists (kn-dev spec p8/35 R6).
+    const [frame] = (json(view.definition).nodes as unknown[]).map(json);
+    expect(frame?.type).toBe('kn.page');
+    const lists = (json(frame?.slots).children as unknown[]).map(json).filter((node) => node.type === 'kn.record-list');
     const byId = new Map(lists.map((node) => [String(node.id), json(node.props)]));
     expect(byId.get('waiting')).toMatchObject({
       collection: 'approval-assignments',
