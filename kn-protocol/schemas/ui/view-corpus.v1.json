@@ -1133,6 +1133,13 @@
         {
           "name": "sections",
           "multiple": true
+        },
+        {
+          "name": "lines",
+          "multiple": true,
+          "accepts": [
+            "kn.related-list"
+          ]
         }
       ],
       "surface": "runtime",
@@ -1449,6 +1456,11 @@
                 }
               }
             }
+          },
+          "minRows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20
           },
           "totalsOf": {
             "type": "string",
@@ -8488,6 +8500,319 @@
         }
       ],
       "schemaValid": true
+    },
+    {
+      "name": "related list in a form's lines",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "lines": [
+                {
+                  "kind": "component",
+                  "id": "lines",
+                  "type": "kn.related-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "tasks",
+                    "field": "ticket",
+                    "create": true,
+                    "delete": true,
+                    "columns": [
+                      "title",
+                      "hours"
+                    ],
+                    "orderField": "position",
+                    "minRows": 1
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "related list in a form section",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "sections": [
+                {
+                  "kind": "component",
+                  "id": "section",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "Lines"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "lines",
+                        "type": "kn.related-list",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "collection": "tickets",
+                          "field": "assignee"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FIELD_UNKNOWN",
+          "pointer": "/nodes/0/slots/sections/0/slots/children/0/props/field"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "lines slot takes only related lists",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "lines": [
+                {
+                  "kind": "component",
+                  "id": "section",
+                  "type": "kn.record-section",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": "Lines"
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SLOT_INVALID",
+          "pointer": "/nodes/0/slots/lines/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "related list in a form targets the form's collection",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "lines": [
+                {
+                  "kind": "component",
+                  "id": "lines",
+                  "type": "kn.related-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "tasks",
+                    "field": "parent",
+                    "create": true,
+                    "delete": true,
+                    "columns": [
+                      "title",
+                      "ticket"
+                    ],
+                    "orderField": "position",
+                    "minRows": 1
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FIELD_UNKNOWN",
+          "pointer": "/nodes/0/slots/lines/0/props/field"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "lines of a form need the required columns",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "lines": [
+                {
+                  "kind": "component",
+                  "id": "lines",
+                  "type": "kn.related-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "tasks",
+                    "field": "ticket",
+                    "create": true,
+                    "delete": true,
+                    "columns": [
+                      "hours"
+                    ],
+                    "orderField": "position",
+                    "minRows": 1
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_FORM_REQUIRED_FIELD_MISSING",
+          "pointer": "/nodes/0/slots/lines/0"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true,
+      "serverOnly": true
+    },
+    {
+      "name": "related list min rows is at most 20",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tickets"
+            },
+            "slots": {
+              "lines": [
+                {
+                  "kind": "component",
+                  "id": "lines",
+                  "type": "kn.related-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "tasks",
+                    "field": "ticket",
+                    "minRows": 21
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_PROP_INVALID",
+          "pointer": "/nodes/0/slots/lines/0/props/minRows"
+        }
+      ],
+      "schemaValid": true,
+      "onlyErrors": true
     }
   ]
 }

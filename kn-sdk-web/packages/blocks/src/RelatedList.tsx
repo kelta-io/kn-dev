@@ -60,6 +60,8 @@ export interface RelatedListProps {
     | readonly { readonly measure: 'sum' | 'avg' | 'min' | 'max' | 'count'; readonly field?: string }[]
     | undefined;
   readonly totalsOf?: 'all' | 'roots' | undefined;
+  /** A create form's draft grid (kn-dev spec p8/32 R2): the rows its save needs. */
+  readonly minRows?: number | undefined;
   readonly testId?: string | undefined;
 }
 

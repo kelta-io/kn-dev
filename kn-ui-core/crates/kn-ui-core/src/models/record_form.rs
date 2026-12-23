@@ -51,6 +51,7 @@ use crate::fields::{
 use crate::io::{Io, Job, REQUEST_TIMEOUT_MS, Reply, StepOutcome};
 use crate::json::{object, str_of};
 use crate::models::defined_values;
+use crate::models::draft_grid;
 use crate::models::record_detail::{collection_of, record_of, references_of, schema_types};
 use crate::models::record_list::{error_of, link, read_reference_targets, route_name};
 use crate::models::record_when;
@@ -74,6 +75,11 @@ pub(crate) const FIELD_CONTROLS: [&str; 6] = [
 ];
 const RECORD_STEP: &str = "record";
 const SAVE_STEP: &str = "save";
+/// Kn-dev spec p8/32 R11: the media type and path of an atomic request.
+const ATOMIC_MEDIA: &str = "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\"";
+const ATOMIC_PATH: &str = "/api/operations";
+/// The parent's local id in an atomic request.
+const PARENT_LID: &str = "p";
 const SEARCH_STEP: &str = "search:";
 const DEFINITION_STEP: &str = "defined:";
 const LOOKUP_STEP: &str = "lookup:";
@@ -102,7 +108,7 @@ fn phase<'a>(controller: &'a Controller, node: &str) -> &'a str {
         .unwrap_or("loading")
 }
 
-fn local_object(controller: &Controller, node: &str, name: &str) -> Map<String, Value> {
+pub(crate) fn local_object(controller: &Controller, node: &str, name: &str) -> Map<String, Value> {
     controller
         .local(node, name)
         .and_then(Value::as_object)
@@ -110,7 +116,7 @@ fn local_object(controller: &Controller, node: &str, name: &str) -> Map<String, 
         .unwrap_or_default()
 }
 
-fn local_strings(controller: &Controller, node: &str, name: &str) -> Vec<String> {
+pub(crate) fn local_strings(controller: &Controller, node: &str, name: &str) -> Vec<String> {
     controller
         .local(node, name)
         .and_then(Value::as_array)
@@ -154,6 +160,13 @@ pub(crate) fn start(
         "deriveWaiting",
         "labels",
         "definitions",
+        "lines",
+        "lineSeq",
+        "lineOpen",
+        "lineProblems",
+        "dirtyLines",
+        "idemKey",
+        "atomic",
     ] {
         controller.set_local(io, node, name, Value::Null);
     }
@@ -684,6 +697,9 @@ pub(crate) fn answered(
             controller.set_local(io, node, "definitions", Value::Object(definitions));
         }
         SAVE_STEP => save_answered(controller, io, env, node, &props, reply),
+        _ if step.starts_with(draft_grid::ROW_PREFIX) => {
+            draft_grid::lookup_answered(controller, io, env, node, step, reply);
+        }
         _ if step.starts_with(LABEL_STEP) => label_answered(controller, io, node, step, reply),
         _ if step.starts_with(SEARCH_STEP) => search_answered(controller, io, node, step, reply),
         _ if step.starts_with(CHOICES_STEP) => choices_answered(controller, io, node, step, reply),
@@ -1459,7 +1475,7 @@ fn reference_target(schema: &Value, reference: &str) -> Option<String> {
 }
 
 /// The collections the schema's lookups read (R19), whose definitions type them.
-fn lookup_targets(schema: &Value) -> BTreeSet<String> {
+pub(crate) fn lookup_targets(schema: &Value) -> BTreeSet<String> {
     fields_of(schema)
         .iter()
         .filter(|field| derive_of(field).is_some_and(|derive| derive.contains_key("expression")))
@@ -1619,12 +1635,14 @@ fn lookup(
     controller: &mut Controller,
     io: &mut Io,
     node: &str,
+    prefix: &str,
     schema: &Value,
     all: &[Derivation],
     reference: &str,
     id: Option<&str>,
 ) -> Lookup {
-    let mut lookups = local_object(controller, node, "lookups");
+    let kept_as = format!("{prefix}lookups");
+    let mut lookups = local_object(controller, node, &kept_as);
     let wanted = id.map_or(Value::Null, Value::from);
     if let Some(kept) = lookups.get(reference).filter(|kept| kept["id"] == wanted) {
         return match str_of(kept, "status") {
@@ -1633,7 +1651,7 @@ fn lookup(
             _ => Lookup::Failed,
         };
     }
-    let step = format!("{LOOKUP_STEP}{reference}");
+    let step = format!("{prefix}{LOOKUP_STEP}{reference}");
     let Some(id) = id else {
         controller.block_cancel(io, node, &step);
         lookups.insert(
@@ -1644,7 +1662,7 @@ fn lookup(
                 ("values", object([])),
             ]),
         );
-        controller.set_local(io, node, "lookups", Value::Object(lookups));
+        controller.set_local(io, node, &kept_as, Value::Object(lookups));
         return Lookup::Ready(Map::new());
     };
     let Some(target) = reference_target(schema, reference) else {
@@ -1682,12 +1700,50 @@ fn lookup(
             ("values", object([])),
         ]),
     );
-    controller.set_local(io, node, "lookups", Value::Object(lookups));
+    controller.set_local(io, node, &kept_as, Value::Object(lookups));
     if sent {
         Lookup::Waiting
     } else {
         Lookup::Failed
     }
+}
+
+/// A lookup's answer kept under `prefix`: the target's values the schema's derivations read.
+/// `false` when no lookup of that reference is kept.
+pub(crate) fn keep_lookup(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    prefix: &str,
+    schema: &Value,
+    reference: &str,
+    reply: &Reply,
+) -> bool {
+    let kept_as = format!("{prefix}lookups");
+    let mut lookups = local_object(controller, node, &kept_as);
+    let Some(kept) = lookups.get_mut(reference) else {
+        return false;
+    };
+    match reply.ok_body() {
+        Some(document) if document["data"].is_object() => {
+            let mut values = Map::new();
+            for each in fields_of(schema).iter().flat_map(lookups_of) {
+                if each.reference == reference {
+                    values.insert(
+                        each.field.clone(),
+                        field_value(&document["data"], &each.field)
+                            .cloned()
+                            .unwrap_or(Value::Null),
+                    );
+                }
+            }
+            kept["status"] = Value::from("ready");
+            kept["values"] = Value::Object(values);
+        }
+        _ => kept["status"] = Value::from("error"),
+    }
+    controller.set_local(io, node, &kept_as, Value::Object(lookups));
+    true
 }
 
 /// A lookup's answer: the target's values, then the derivations that waited on it (R19). A
@@ -1702,37 +1758,12 @@ fn lookup_answered(
     reply: &Reply,
 ) {
     let reference = step.trim_start_matches(LOOKUP_STEP);
-    let mut lookups = local_object(controller, node, "lookups");
-    let Some(kept) = lookups.get_mut(reference) else {
+    let Some((schema, _)) = schema_types(controller, props) else {
         return;
     };
-    match reply.ok_body() {
-        Some(document) if document["data"].is_object() => {
-            let mut values = Map::new();
-            let names: Vec<String> = schema_types(controller, props)
-                .map(|(schema, _)| {
-                    fields_of(&schema)
-                        .iter()
-                        .flat_map(lookups_of)
-                        .filter(|each| each.reference == reference)
-                        .map(|each| each.field)
-                        .collect()
-                })
-                .unwrap_or_default();
-            for name in names {
-                values.insert(
-                    name.clone(),
-                    field_value(&document["data"], &name)
-                        .cloned()
-                        .unwrap_or(Value::Null),
-                );
-            }
-            kept["status"] = Value::from("ready");
-            kept["values"] = Value::Object(values);
-        }
-        _ => kept["status"] = Value::from("error"),
+    if !keep_lookup(controller, io, node, "", &schema, reference, reply) {
+        return;
     }
-    controller.set_local(io, node, "lookups", Value::Object(lookups));
     let waiting = local_strings(controller, node, "deriveWaiting");
     derive(controller, io, env, node, props, &[], &waiting, &[]);
     refresh_applicability(controller, io, env, node, props);
@@ -1756,27 +1787,65 @@ fn derive(
     let Some((schema, types)) = schema_types(controller, props) else {
         return;
     };
-    if !fields_of(&schema)
-        .iter()
-        .any(|field| derive_of(field).is_some())
-    {
+    if !has_derivations(&schema) {
         return;
     }
-    let all = derivations(controller, &schema, &types);
+    let record = record_of(controller, node);
+    let fields = form_fields(controller, env, node, &schema, props);
+    derive_in(
+        controller,
+        io,
+        env,
+        node,
+        "",
+        &schema,
+        &types,
+        record.as_ref(),
+        &fields,
+        changed,
+        include,
+        skip,
+    );
+}
+
+pub(crate) fn has_derivations(schema: &Value) -> bool {
+    fields_of(schema)
+        .iter()
+        .any(|field| derive_of(field).is_some())
+}
+
+/// [`derive`] over the values kept on `node` under `prefix` (a form's own, or a draft line's,
+/// kn-dev spec p8/32 R8): `values`, `derived`, `deriveWaiting` and `lookups`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn derive_in(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    prefix: &str,
+    schema: &Value,
+    types: &FieldTypes,
+    record: Option<&Value>,
+    fields: &[Value],
+    changed: &[String],
+    include: &[String],
+    skip: &[String],
+) {
+    let all = derivations(controller, schema, types);
     let chosen = affected(&all, changed, include, skip);
     if chosen.is_empty() {
         return;
     }
-    let zone = str_of(&schema, "formulaTimeZone").unwrap_or("UTC");
+    let zone = str_of(schema, "formulaTimeZone").unwrap_or("UTC");
     let Ok(environment) = Environment::new(env.now, zone) else {
         return;
     };
-    let record = record_of(controller, node);
-    let fields = form_fields(controller, env, node, &schema, props);
-    let mut values = local_object(controller, node, "values");
-    let mut live = rule_values(env, &schema, &types, record.as_ref(), &fields, &values);
-    let mut derived = local_strings(controller, node, "derived");
-    let mut waiting = local_strings(controller, node, "deriveWaiting");
+    let [values_as, derived_as, waiting_as] =
+        ["values", "derived", "deriveWaiting"].map(|name| format!("{prefix}{name}"));
+    let mut values = local_object(controller, node, &values_as);
+    let mut live = rule_values(env, schema, types, record, fields, &values);
+    let mut derived = local_strings(controller, node, &derived_as);
+    let mut waiting = local_strings(controller, node, &waiting_as);
     let engine = Engine::default();
     for each in chosen {
         waiting.retain(|name| name != &each.field);
@@ -1795,7 +1864,8 @@ fn derive(
                 controller,
                 io,
                 node,
-                &schema,
+                prefix,
+                schema,
                 &all,
                 reference,
                 id.as_deref(),
@@ -1829,7 +1899,7 @@ fn derive(
             continue;
         };
         let control = to_control_value(
-            renderer_of(field, &types),
+            renderer_of(field, types),
             &result,
             &Map::new(),
             env.time_zone,
@@ -1849,12 +1919,12 @@ fn derive(
             derived.push(each.field.clone());
         }
     }
-    controller.set_local(io, node, "values", Value::Object(values));
-    controller.set_local(io, node, "derived", Value::from(derived));
+    controller.set_local(io, node, &values_as, Value::Object(values));
+    controller.set_local(io, node, &derived_as, Value::from(derived));
     controller.set_local(
         io,
         node,
-        "deriveWaiting",
+        &waiting_as,
         if waiting.is_empty() {
             Value::Null
         } else {
@@ -1864,7 +1934,11 @@ fn derive(
 }
 
 /// The attributes of a field and its companions (`<field>_<suffix>`).
-fn without_field(attributes: &mut Map<String, Value>, field: &Value, types: &FieldTypes) {
+pub(crate) fn without_field(
+    attributes: &mut Map<String, Value>,
+    field: &Value,
+    types: &FieldTypes,
+) {
     attributes.remove(name_of(field));
     for suffix in companions_of(field, types) {
         attributes.remove(&crate::fields::companion_attribute(field, suffix));
@@ -1911,7 +1985,7 @@ pub(crate) fn write_of(
     attributes
 }
 
-fn toast(io: &mut Io, severity: &str, text: String) {
+pub(crate) fn toast(io: &mut Io, severity: &str, text: String) {
     io.push(object([
         ("kind", Value::from("toast")),
         ("severity", Value::from(severity)),
@@ -1927,7 +2001,7 @@ fn focus(io: &mut Io, node: &str, field: &str) {
     ]));
 }
 
-fn error_entry(kind: &str, message: String) -> Value {
+pub(crate) fn error_entry(kind: &str, message: String) -> Value {
     object([
         ("type", Value::from(kind)),
         ("message", Value::from(message)),
@@ -1935,7 +2009,12 @@ fn error_entry(kind: &str, message: String) -> Value {
 }
 
 /// The first field in form order with an error gets focus (R19).
-fn focus_first_invalid(controller: &Controller, io: &mut Io, node: &str, fields: &[Value]) {
+pub(crate) fn focus_first_invalid(
+    controller: &Controller,
+    io: &mut Io,
+    node: &str,
+    fields: &[Value],
+) {
     let errors = local_object(controller, node, "errors");
     let order: Vec<String> = fields
         .iter()
@@ -1955,6 +2034,11 @@ fn resume_run(controller: &mut Controller, io: &mut Io, node: &str, outcome: Ste
             outcome,
         });
     }
+}
+
+/// Whether the form's save is out.
+pub(crate) fn saving(controller: &Controller, node: &str) -> bool {
+    controller.block_busy(node, SAVE_STEP)
 }
 
 /// The form's submit (`onSubmit`): `Some` when it ended at once, `None` while the save is out (a
@@ -2000,6 +2084,19 @@ pub(crate) fn submit(
     controller.set_local(io, node, "submits", Value::from(submits + 1));
     controller.set_local(io, node, "summary", Value::Null);
     controller.set_local(io, node, "failure", Value::Null);
+    // Kn-dev spec p8/32 R5, R10: every line is checked with the parent, before any request.
+    if !update && let Some(text) = draft_grid::blocked(controller, env, node) {
+        controller.set_local(io, node, "summary", Value::Array(vec![Value::from(text)]));
+        return Some(StepOutcome::Stop);
+    }
+    let lines = if update {
+        draft_grid::Checked::default()
+    } else {
+        draft_grid::check(controller, io, env, node)
+    };
+    if lines.waiting {
+        return Some(StepOutcome::Stop);
+    }
     // Kn-dev spec p8/24 R18: a hidden control's value is sent, not checked.
     let hidden = hidden_fields(controller, env, node);
     let drawn = applying(&fields, &hidden);
@@ -2071,17 +2168,35 @@ pub(crate) fn submit(
         focus_first_invalid(controller, io, node, &drawn);
         return Some(StepOutcome::Stop);
     }
-    for failure in &failures {
-        toast(io, "warning", failure.message.clone());
+    if let Some(invalid) = &lines.invalid {
+        draft_grid::focus(controller, io, env, node, invalid);
+        return Some(StepOutcome::Stop);
+    }
+    // Each distinct warning once, the parent's and the lines' alike.
+    let warnings: Vec<(&str, &str)> = failures
+        .iter()
+        .map(|failure| (failure.rule.as_str(), failure.message.as_str()))
+        .chain(
+            lines
+                .warnings
+                .iter()
+                .map(|(rule, message)| (rule.as_str(), message.as_str())),
+        )
+        .collect();
+    let mut toasted = BTreeSet::new();
+    for (_, text) in &warnings {
+        if toasted.insert(*text) {
+            toast(io, "warning", (*text).to_owned());
+        }
     }
     controller.set_local(
         io,
         node,
         "shown",
         Value::Array(
-            failures
+            warnings
                 .iter()
-                .map(|failure| Value::from(failure.rule.as_str()))
+                .map(|(rule, _)| Value::from(*rule))
                 .collect(),
         ),
     );
@@ -2120,6 +2235,7 @@ pub(crate) fn submit(
         .and_then(|record| str_of(record, "id"))
         .map(str::to_owned);
     if update && attributes.is_empty() {
+        controller.set_local(io, node, "atomic", Value::Null);
         controller.set_local(io, node, "dirty", Value::Array(Vec::new()));
         saved(
             controller,
@@ -2133,6 +2249,40 @@ pub(crate) fn submit(
         );
         return Some(StepOutcome::Done);
     }
+    // Kn-dev spec p8/32 R11, R16: with a line, or a key an earlier send still holds, the parent
+    // and its lines are one atomic request.
+    let held = controller
+        .local(node, "idemKey")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if !update && (!lines.lines.is_empty() || held.is_some()) {
+        let key = held.unwrap_or_else(|| io.uuid());
+        controller.set_local(io, node, "idemKey", Value::from(key.as_str()));
+        let mut request = Request::post(
+            ATOMIC_PATH,
+            atomic_body(&collection, &all, &attributes, &lines.lines),
+            REQUEST_TIMEOUT_MS,
+        );
+        request
+            .headers
+            .insert("Content-Type".into(), Value::from(ATOMIC_MEDIA));
+        request
+            .headers
+            .insert("Idempotency-Key".into(), Value::from(key));
+        let sent: Vec<Value> = lines
+            .lines
+            .iter()
+            .map(|line| {
+                Value::Array(vec![
+                    Value::from(line.list.as_str()),
+                    Value::from(line.key.as_str()),
+                ])
+            })
+            .collect();
+        controller.set_local(io, node, "atomic", Value::Array(sent));
+        return send_save(controller, io, node, request, run);
+    }
+    controller.set_local(io, node, "atomic", Value::Null);
     let path = match &id {
         Some(id) if update => format!(
             "/api/{}/{}",
@@ -2157,6 +2307,17 @@ pub(crate) fn submit(
             request.headers.insert("If-Match".into(), Value::from(etag));
         }
     }
+    send_save(controller, io, node, request, run)
+}
+
+/// Sends the save: `None` while it is out.
+fn send_save(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    request: Request,
+    run: Option<u64>,
+) -> Option<StepOutcome> {
     if !controller.block_http(io, node, SAVE_STEP, request) {
         controller.set_local(
             io,
@@ -2168,6 +2329,201 @@ pub(crate) fn submit(
     }
     controller.set_local(io, node, "run", run.map_or(Value::Null, Value::from));
     None
+}
+
+/// The atomic request (kn-dev spec p8/32 R11): the parent's `add` as `lid` `p`, then each
+/// line's, a line's parent line before it.
+fn atomic_body(
+    collection: &str,
+    fields: &[Value],
+    attributes: &Map<String, Value>,
+    lines: &[draft_grid::Line],
+) -> Value {
+    let add = |lid: &str, mut data: Value| {
+        data["lid"] = Value::from(lid);
+        object([("op", Value::from("add")), ("data", data)])
+    };
+    let identifier = |kind: &str, lid: &str| {
+        object([(
+            "data",
+            object([("type", Value::from(kind)), ("lid", Value::from(lid))]),
+        )])
+    };
+    let mut operations = vec![add(
+        PARENT_LID,
+        record_write::body(collection, None, fields, attributes)["data"].take(),
+    )];
+    for line in lines {
+        let mut data =
+            record_write::body(&line.collection, None, &line.fields, &line.attributes)["data"]
+                .take();
+        data["relationships"][&line.field] = identifier(collection, PARENT_LID);
+        if let Some((name, under)) = &line.under {
+            data["relationships"][name] = identifier(&line.collection, under);
+        }
+        operations.push(add(&line.key, data));
+    }
+    object([("atomic:operations", Value::Array(operations))])
+}
+
+/// Toasts the server's warnings the client has not shown, each distinct one once.
+fn server_warnings<'a>(
+    controller: &Controller,
+    io: &mut Io,
+    node: &str,
+    warnings: impl Iterator<Item = &'a Value>,
+) {
+    let shown = local_strings(controller, node, "shown");
+    let mut toasted = BTreeSet::new();
+    for warning in warnings {
+        let rule = str_of(warning, "rule").unwrap_or_default();
+        let text = str_of(warning, "message").unwrap_or_default();
+        if !shown.iter().any(|each| each == rule) && toasted.insert(text.to_owned()) {
+            toast(io, "warning", text.to_owned());
+        }
+    }
+}
+
+/// An atomic request's answer (kn-dev spec p8/32 R13–R16). `sent` are its lines, in operation
+/// order after the parent.
+#[allow(clippy::too_many_arguments)]
+fn atomic_answered(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    reply: &Reply,
+    sent: &[(String, String)],
+) {
+    // R16: a `200` and a `4xx` but `429` are definitive; after anything else the next send
+    // uses the same key.
+    let definitive = reply.ok_body().is_some()
+        || reply
+            .error_status()
+            .is_some_and(|status| (400..500).contains(&status) && status != 429);
+    if definitive {
+        controller.set_local(io, node, "idemKey", Value::Null);
+    }
+    if let Some(body) = reply.ok_body() {
+        let results = body["atomic:results"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        server_warnings(
+            controller,
+            io,
+            node,
+            results.iter().flat_map(|result| {
+                result["meta"]["validationWarnings"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+            }),
+        );
+        let id = results
+            .first()
+            .and_then(|result| str_of(&result["data"], "id"))
+            .unwrap_or_default()
+            .to_owned();
+        controller.set_local(io, node, "dirty", Value::Array(Vec::new()));
+        draft_grid::clear(controller, io, node);
+        let run = controller.local(node, "run").and_then(Value::as_u64);
+        resume_run(controller, io, node, StepOutcome::Done);
+        controller.record_written(io);
+        let collection = draft_grid::parent_type(props);
+        saved(controller, io, env, node, props, &collection, &id, run);
+        return;
+    }
+    if !definitive {
+        controller.set_local(io, node, "failure", error_of(reply));
+        resume_run(controller, io, node, StepOutcome::Stop);
+        return;
+    }
+    let errors = match reply {
+        Reply::Answer {
+            body: Some(body), ..
+        } => body["errors"].as_array().cloned().unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    // A refusal that names nothing (a proxy's `413`) is the form's failure.
+    if errors.is_empty() {
+        controller.set_local(io, node, "failure", error_of(reply));
+    }
+    let fields = applying(
+        &applying(
+            &schema_types(controller, props).map_or_else(Vec::new, |(schema, _)| {
+                editable_fields(controller, env, node, &schema, props)
+            }),
+            &off_fields(controller, node),
+        ),
+        &hidden_fields(controller, env, node),
+    );
+    let mut parent = local_object(controller, node, "errors");
+    let mut lines: BTreeMap<usize, draft_grid::Refused> = BTreeMap::new();
+    let mut parent_failed = false;
+    let mut summary = Vec::new();
+    for error in &errors {
+        if str_of(error, "code") == Some("IDEMPOTENCY_KEY_REUSED") {
+            summary.push(message(env, "blocks.form.lines.savedEarlier", &[]));
+            continue;
+        }
+        let text = str_of(error, "detail")
+            .or_else(|| str_of(error, "title"))
+            .unwrap_or_default()
+            .to_owned();
+        let place = str_of(&error["source"], "pointer")
+            .and_then(|pointer| pointer.strip_prefix("/atomic:operations/"))
+            .and_then(|rest| {
+                let at = rest.find('/').unwrap_or(rest.len());
+                Some((rest[..at].parse::<usize>().ok()?, &rest[at..]))
+            });
+        let Some((operation, rest)) = place else {
+            summary.push(text);
+            continue;
+        };
+        let field = record_write::pointer_field(Some(rest))
+            .or_else(|| str_of(&error["meta"], "field").map(str::to_owned));
+        // R15: a collection that cannot join an atomic write refuses the whole request.
+        if field.is_none() && str_of(error, "code") == Some("FORBIDDEN") {
+            summary.push(text);
+            continue;
+        }
+        if operation == 0 {
+            parent_failed = true;
+            match field.filter(|name| fields.iter().any(|each| name_of(each) == name)) {
+                Some(name) => {
+                    parent.insert(name, error_entry("server", text));
+                }
+                None => summary.push(text),
+            }
+        } else if operation <= sent.len() {
+            let line = lines.entry(operation - 1).or_default();
+            match field {
+                Some(name) => line.cells.push((name, text)),
+                None => line.row.push(text),
+            }
+        } else {
+            summary.push(text);
+        }
+    }
+    controller.set_local(io, node, "errors", Value::Object(parent.clone()));
+    controller.set_local(
+        io,
+        node,
+        "summary",
+        Value::Array(summary.into_iter().map(Value::from).collect()),
+    );
+    let first = draft_grid::refused(controller, io, env, node, sent, &lines, parent_failed);
+    if fields
+        .iter()
+        .any(|field| parent.contains_key(name_of(field)))
+    {
+        focus_first_invalid(controller, io, node, &fields);
+    } else if let Some(invalid) = first {
+        draft_grid::focus(controller, io, env, node, &invalid);
+    }
+    resume_run(controller, io, node, StepOutcome::Stop);
 }
 
 /// The form's checks of `names` only, for a wizard step over the form (kn-dev spec p2/45 R33):
@@ -2321,6 +2677,14 @@ fn save_answered(
     props: &Map<String, Value>,
     reply: &Reply,
 ) {
+    if let Some(sent) = controller.local(node, "atomic").and_then(Value::as_array) {
+        let sent: Vec<(String, String)> = sent
+            .iter()
+            .filter_map(|line| Some((line[0].as_str()?.to_owned(), line[1].as_str()?.to_owned())))
+            .collect();
+        atomic_answered(controller, io, env, node, props, reply, &sent);
+        return;
+    }
     let Some((schema, types)) = schema_types(controller, props) else {
         return;
     };
@@ -2340,21 +2704,15 @@ fn save_answered(
         .or_else(|| matches!(reply, Reply::Answer { status: 204, .. }).then(Value::default))
     {
         // The server's warnings, but for those the client has shown.
-        let shown = local_strings(controller, node, "shown");
-        for warning in body["meta"]["validationWarnings"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            let rule = str_of(warning, "rule").unwrap_or_default();
-            if !shown.iter().any(|each| each == rule) {
-                toast(
-                    io,
-                    "warning",
-                    str_of(warning, "message").unwrap_or_default().to_owned(),
-                );
-            }
-        }
+        server_warnings(
+            controller,
+            io,
+            node,
+            body["meta"]["validationWarnings"]
+                .as_array()
+                .into_iter()
+                .flatten(),
+        );
         let id = str_of(&body["data"], "id")
             .map(str::to_owned)
             .or_else(|| {
@@ -3542,6 +3900,10 @@ pub(crate) fn model(
             ),
         ]);
     }
+    // Kn-dev spec p8/32 R5: required lines the caller may not create.
+    if let Some(text) = draft_grid::blocked(controller, env, node) {
+        model["blocked"] = Value::from(text);
+    }
     let saving = controller.block_busy(node, SAVE_STEP);
     model["saving"] = Value::Bool(saving);
     // A wizard over the form saves it from its last step (spec p2/45 R32): no Save of its own.
@@ -3731,6 +4093,293 @@ pub(crate) fn control(
 
 #[cfg(test)]
 mod tests {
+    use crate::models::entry_harness::http;
+    use crate::models::lines_harness as lines;
+
+    #[test]
+    fn create_form_draws_marked_grids_and_saves_them_atomically() {
+        let mut page = lines::open(&lines::edit());
+        let grid = lines::grid(&page);
+        assert_eq!(grid["status"], "ready", "{grid}");
+        assert_eq!(grid["draft"], true);
+        let columns: Vec<&str> = grid["columns"]
+            .as_array()
+            .expect("columns")
+            .iter()
+            .filter_map(|column| column["field"].as_str())
+            .collect();
+        assert_eq!(columns, ["product", "qty"]);
+        lines::number(&mut page, "A-1");
+        let first = lines::add_line(&mut page, None, "Bolt", "2");
+        lines::add_line(&mut page, Some(&first), "Washer", "4");
+        // A blank row is not sent.
+        lines::line_event(&mut page, "addRow", serde_json::json!({}));
+        let grid = lines::grid(&page);
+        assert_eq!(
+            grid["totals"]["cells"][1]["text"], "⟦number:6|digits=3⟧",
+            "{grid}"
+        );
+        assert!(http(&page.effects, "POST").is_empty(), "rows write nothing");
+        let effects = lines::submit(&mut page);
+        let posts = http(&effects, "POST");
+        assert_eq!(posts.len(), 1, "{effects:?}");
+        let post = posts[0];
+        assert_eq!(post["path"], "/api/operations");
+        assert_eq!(
+            post["headers"]["Content-Type"],
+            "application/vnd.api+json; ext=\"https://jsonapi.org/ext/atomic\""
+        );
+        assert!(post["headers"]["Idempotency-Key"].is_string());
+        assert_eq!(
+            post["body"],
+            serde_json::json!({"atomic:operations": [
+                {"op": "add", "data": {"type": "orders", "lid": "p", "attributes": {"number": "A-1"}}},
+                {"op": "add", "data": {"type": "lines", "lid": "n1",
+                    "attributes": {"product": "Bolt", "qty": 2, "position": 1024},
+                    "relationships": {"order": {"data": {"type": "orders", "lid": "p"}}}}},
+                {"op": "add", "data": {"type": "lines", "lid": "n2",
+                    "attributes": {"product": "Washer", "qty": 4, "position": 1024},
+                    "relationships": {"order": {"data": {"type": "orders", "lid": "p"}},
+                        "parent": {"data": {"type": "lines", "lid": "n1"}}}}}
+            ]})
+        );
+        let done = page.answer(
+            &post["id"].clone(),
+            200,
+            serde_json::json!({"atomic:results": [
+                {"data": {"type": "orders", "id": "o1"}},
+                {"data": {"type": "lines", "id": "l1"},
+                    "meta": {"validationWarnings": [{"rule": "w", "message": "Check this"}]}},
+                {"data": {"type": "lines", "id": "l2"},
+                    "meta": {"validationWarnings": [{"rule": "w", "message": "Check this"}]}}
+            ]}),
+        );
+        let toasts = done
+            .iter()
+            .filter(|effect| effect["kind"] == "toast" && effect["text"] == "Check this")
+            .count();
+        assert_eq!(toasts, 1, "{done:?}");
+        let navigate = done.iter().find(|effect| effect["kind"] == "navigate");
+        assert!(
+            navigate.is_some_and(|effect| effect.to_string().contains("o1")),
+            "{done:?}"
+        );
+    }
+
+    #[test]
+    fn a_form_with_no_lines_posts_as_today() {
+        let mut edit = lines::edit();
+        edit.as_object_mut().expect("edit").remove("minRows");
+        let mut page = lines::open(&edit);
+        lines::number(&mut page, "A-1");
+        let effects = lines::submit(&mut page);
+        let posts = http(&effects, "POST");
+        assert_eq!(posts[0]["path"], "/api/orders", "{effects:?}");
+        assert!(posts[0]["headers"].get("Idempotency-Key").is_none());
+    }
+
+    #[test]
+    fn edit_form_draws_no_draft_grid() {
+        let mut props = lines::form_props();
+        props["id"] = serde_json::json!("o1");
+        let page = lines::open_props(
+            lines::server(&lines::edit()),
+            lines::manifest(true),
+            props,
+            false,
+            false,
+        );
+        // An edit is today's single node: no definition read for lines, no grid.
+        assert!(page.node("kn.related-list").is_null());
+        assert!(
+            !page
+                .effects
+                .iter()
+                .any(|effect| effect["path"] == "/api/collection-definitions/lines")
+        );
+    }
+
+    #[test]
+    fn lines_need_create_permission() {
+        let mut page = lines::open_props(
+            lines::server(&lines::edit()),
+            lines::manifest(false),
+            lines::form_props(),
+            false,
+            false,
+        );
+        assert_eq!(lines::grid(&page)["status"], "hidden");
+        // `minRows` cannot be met: the form says so and sends nothing.
+        assert_eq!(
+            lines::form(&page)["blocked"],
+            "You may not add the required Lines"
+        );
+        lines::number(&mut page, "A-1");
+        let effects = lines::submit(&mut page);
+        assert!(http(&effects, "POST").is_empty(), "{effects:?}");
+    }
+
+    #[test]
+    fn line_checks_run_before_the_request() {
+        let mut page = lines::open(&lines::edit());
+        lines::number(&mut page, "A-1");
+        // `minRows` first.
+        let effects = lines::submit(&mut page);
+        assert!(http(&effects, "POST").is_empty());
+        assert_eq!(lines::grid(&page)["problem"], "Lines: add at least 1");
+        // A required field and a rule, each at its cell; the parent's own error too.
+        let first = lines::add_line(&mut page, None, "", "1");
+        lines::add_line(&mut page, None, "Nut", "0");
+        lines::line_event(
+            &mut page,
+            "cellChange",
+            serde_json::json!({"key": first, "field": "qty", "value": "3"}),
+        );
+        lines::line_event(&mut page, "saveRow", serde_json::json!({"key": first}));
+        let effects = lines::submit(&mut page);
+        assert!(http(&effects, "POST").is_empty(), "{effects:?}");
+        let rows = lines::grid(&page)["rows"].clone();
+        assert_eq!(
+            rows[0]["problems"]["cells"]["product"], "product is required.",
+            "{rows}"
+        );
+        assert_eq!(
+            rows[1]["problems"]["cells"]["qty"]
+                .as_str()
+                .or_else(|| rows[1]["problems"]["row"][0].as_str()),
+            Some("Quantity must be positive"),
+            "{rows}"
+        );
+        // The first invalid row opens at its cell and takes focus.
+        assert_eq!(rows[0]["editing"]["field"], "product");
+        let focus = effects.iter().find(|effect| effect["kind"] == "focus");
+        assert_eq!(focus.expect("focus")["field"], "product");
+    }
+
+    #[test]
+    fn add_stops_at_max_operations() {
+        let mut manifest = lines::manifest(true);
+        manifest["settings"] = serde_json::json!({"atomic.max-operations": 3});
+        let mut page = lines::open_props(
+            lines::server(&lines::edit()),
+            manifest,
+            lines::form_props(),
+            false,
+            false,
+        );
+        lines::add_line(&mut page, None, "A", "1");
+        lines::add_line(&mut page, None, "B", "1");
+        let grid = lines::grid(&page);
+        assert!(grid.get("add").is_none(), "{grid}");
+        assert_eq!(grid["addUnavailable"], "At most 2 lines");
+        lines::line_event(&mut page, "addRow", serde_json::json!({}));
+        assert_eq!(lines::grid(&page)["rows"].as_array().map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn preview_submit_is_inert() {
+        let mut page = lines::open_props(
+            lines::server(&lines::edit()),
+            lines::manifest(true),
+            lines::form_props(),
+            false,
+            true,
+        );
+        lines::number(&mut page, "A-1");
+        lines::add_line(&mut page, None, "Bolt", "1");
+        let effects = lines::submit(&mut page);
+        assert!(http(&effects, "POST").is_empty(), "{effects:?}");
+        assert!(effects.iter().any(|effect| effect["kind"] == "inert"));
+    }
+
+    #[test]
+    fn a_refused_save_maps_errors_and_keeps_the_key_until_definitive() {
+        let mut page = lines::open(&lines::edit());
+        lines::number(&mut page, "A-1");
+        let first = lines::add_line(&mut page, None, "Bolt", "2");
+        lines::add_line(&mut page, Some(&first), "Washer", "4");
+        let send = |page: &mut crate::models::entry_harness::Page| {
+            let effects = lines::submit(page);
+            http(&effects, "POST")[0].clone()
+        };
+        let lost = send(&mut page);
+        page.answer(&lost["id"].clone(), 503, serde_json::json!({}));
+        let again = send(&mut page);
+        assert_eq!(
+            again["headers"]["Idempotency-Key"],
+            lost["headers"]["Idempotency-Key"]
+        );
+        page.answer(
+            &again["id"].clone(),
+            422,
+            serde_json::json!({"errors": [{"status": "422", "code": "VALIDATION_FAILED",
+                "detail": "Too long",
+                "source": {"pointer": "/atomic:operations/1/data/attributes/product"}}]}),
+        );
+        let rows = lines::grid(&page)["rows"].clone();
+        assert_eq!(
+            rows[0]["problems"]["cells"]["product"], "Too long",
+            "{rows}"
+        );
+        assert_eq!(rows[0]["editing"]["field"], "product");
+        assert_eq!(rows[1]["notChecked"], "Not checked", "{rows}");
+        let next = send(&mut page);
+        assert_ne!(
+            next["headers"]["Idempotency-Key"],
+            lost["headers"]["Idempotency-Key"]
+        );
+        page.answer(
+            &next["id"].clone(),
+            409,
+            serde_json::json!({"errors": [{"status": "409", "code": "IDEMPOTENCY_KEY_REUSED",
+                "source": {"header": "Idempotency-Key"}}]}),
+        );
+        assert_eq!(
+            lines::form(&page)["summary"]["items"][0]["text"],
+            "An earlier save went through",
+            "{}",
+            lines::form(&page)
+        );
+    }
+
+    #[test]
+    fn rows_move_cancel_and_delete() {
+        let mut page = lines::open(&lines::edit());
+        let first = lines::add_line(&mut page, None, "A", "1");
+        let second = lines::add_line(&mut page, None, "B", "1");
+        let keys = |page: &crate::models::entry_harness::Page| -> Vec<String> {
+            lines::grid(page)["rows"]
+                .as_array()
+                .expect("rows")
+                .iter()
+                .filter_map(|row| row["key"].as_str().map(str::to_owned))
+                .collect()
+        };
+        lines::line_event(&mut page, "moveUp", serde_json::json!({"key": second}));
+        assert_eq!(keys(&page), [second.clone(), first.clone()]);
+        lines::line_event(
+            &mut page,
+            "editCell",
+            serde_json::json!({"key": first, "field": "qty"}),
+        );
+        lines::line_event(
+            &mut page,
+            "cellChange",
+            serde_json::json!({"key": first, "field": "qty", "value": "9"}),
+        );
+        lines::line_event(&mut page, "cancelRow", serde_json::json!({"key": first}));
+        assert_eq!(
+            lines::grid(&page)["totals"]["cells"][1]["text"],
+            "⟦number:2|digits=3⟧"
+        );
+        // A new row never kept goes with its cancel.
+        lines::line_event(&mut page, "addRow", serde_json::json!({}));
+        lines::line_event(&mut page, "cancelRow", serde_json::json!({"key": "n3"}));
+        lines::add_line(&mut page, Some(&first), "C", "1");
+        lines::line_event(&mut page, "delete", serde_json::json!({"key": first}));
+        assert_eq!(keys(&page), [second]);
+    }
+
     use serde_json::json;
 
     use super::*;

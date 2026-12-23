@@ -55,6 +55,8 @@ pub(crate) struct Grid {
     pub(crate) max_depth: u64,
     pub(crate) totals: Vec<(String, Option<String>)>,
     pub(crate) totals_roots: bool,
+    /// Kn-dev spec p8/32 R2: the fewest lines a create takes; only a draft grid reads it.
+    pub(crate) min_rows: u64,
 }
 
 impl Grid {
@@ -80,6 +82,11 @@ impl Grid {
                 .unwrap_or(3),
             totals_roots: parent.is_some()
                 && props.get("totalsOf").and_then(Value::as_str) == Some("roots"),
+            min_rows: props
+                .get("minRows")
+                .and_then(Value::as_u64)
+                .filter(|n| *n <= 20)
+                .unwrap_or(0),
             parent,
             totals: props
                 .get("totals")
@@ -577,7 +584,7 @@ pub(crate) fn merged(controller: &Controller, node: &str, document: &Value) -> V
 
 /// Whether `field` is a column whose cells edit in place for the caller (R8); `create` judges a
 /// new row's cells.
-fn cell_editable(
+pub(crate) fn cell_editable(
     env: &Env<'_>,
     schema: &Value,
     related: &Related,
@@ -598,7 +605,7 @@ fn cell_editable(
 }
 
 /// Whether the model offers `add` (R16, R17).
-fn can_add(env: &Env<'_>, schema: &Value, related: &Related) -> bool {
+pub(crate) fn can_add(env: &Env<'_>, schema: &Value, related: &Related) -> bool {
     related.grid.create
         && object_permission(env, &related.collection).create
         && field_named(schema, &related.field)
@@ -847,13 +854,13 @@ fn close_draft(controller: &mut Controller, io: &mut Io, node: &str) {
 
 /// The record stage 8a sees for the draft: the row as read merged with the draft's values, and
 /// the fields that do not apply cleared.
-struct Judged {
-    fields: Vec<Value>,
-    off: Vec<String>,
+pub(crate) struct Judged {
+    pub(crate) fields: Vec<Value>,
+    pub(crate) off: Vec<String>,
     clears: Vec<String>,
 }
 
-fn judge(
+pub(crate) fn judge(
     env: &Env<'_>,
     schema: &Value,
     types: &FieldTypes,

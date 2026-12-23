@@ -699,6 +699,7 @@ The flow tools raise `Calendar.NotDefined`, `Calendar.NoWorkingDay`, `Calendar.R
 | `400` | `relatedListTargetMismatch` | the entry's field is not an active reference field that targets this collection |
 | `400` | `relatedListDuplicate` | the same collection and field twice, at `/data/attributes/relatedLists/<i>` |
 | `400` | `relatedListColumnUnknown` | a `columns` member or `sortField` that is no active field of the child, at `/data/attributes/relatedLists/<i>/columns/<j>` or `/sortField` |
+| `400` | `relatedListOnCreateInvalid` | an entry has `onCreate: true` without `edit.create: true`, at `/data/attributes/relatedLists/<i>/onCreate` (kn-dev spec p8/32 R4) |
 | `400` | `keyFieldInvalid` | a `keyFields` name that is unknown, inactive, of a long type, protected or repeated, at `/data/attributes/keyFields/<i>` |
 | `400` | `recordActionFieldUnknown` | a `ui-record-actions` row whose `$record` token, `update.set` name or `create-related` child field is no field of its collection (an audit field cannot be set), at the member's pointer under `/data/attributes/config` |
 | `400` | `relatedListWhenInvalid` | a `relatedLists` entry's `visibleWhen` does not compile as a BOOLEAN formula over this collection's fields or reads a protected field, at `/data/attributes/relatedLists/<i>/visibleWhen` (`meta.diagnostics`, spec p8/24 R19) |

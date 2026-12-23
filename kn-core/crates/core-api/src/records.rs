@@ -4307,6 +4307,9 @@ pub struct ToolAnswer {
     pub pending: Vec<kn_outbox::PendingReceipt>,
     /// The stored record written by this call, for checks over a group of writes.
     pub touched: Option<core_metadata::Touched>,
+    /// The true `WARNING` rules of the write (spec p2/26 C1); an atomic result reports them
+    /// (kn-dev spec p8/32 R13a).
+    pub warnings: Vec<core_metadata::hooks::RuleWarning>,
 }
 
 /// **The record entry's part before a step's transaction** (C3): the actor's authorization has
@@ -4625,11 +4628,13 @@ async fn entry_call<G: Gate>(
                         document: Some(answer.document),
                         pending: Vec::new(),
                         touched: None,
+                        warnings: Vec::new(),
                     },
                     Entered::Write(wrote) => ToolAnswer {
                         touched: touched_by(&op, collection, &wrote.written),
                         document: wrote.data.map(|data| json!({ "data": data })),
                         pending: wrote.written.pending,
+                        warnings: wrote.written.warnings,
                     },
                 });
             }

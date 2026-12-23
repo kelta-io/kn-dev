@@ -42,6 +42,11 @@ function weekStart(value: unknown): number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 7 ? value : 1;
 }
 
+/** `context.seed` (kn-dev spec p8/32 R17): 32 hex digits, so this core's idempotency keys are its own. */
+function randomSeed(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function deviceZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
@@ -317,7 +322,9 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
           field === undefined
             ? null
             : (root?.querySelector<HTMLElement>(`#${CSS.escape(`record-field-${field}`)}`) ??
-              root?.querySelector<HTMLElement>(`[name="${CSS.escape(field)}"]`));
+              root?.querySelector<HTMLElement>(`[name="${CSS.escape(field)}"]`) ??
+              // A draft line's control (kn-dev spec p8/32): `record-field-<field>:<row key>`.
+              root?.querySelector<HTMLElement>(`[id^="${CSS.escape(`record-field-${field}:`)}"]`));
         const target =
           byField ??
           root?.querySelector<HTMLElement>('input, select, textarea, button, [tabindex]:not([tabindex="-1"])');
@@ -353,6 +360,7 @@ export function CoreRuntimeProvider({ children }: { readonly children: ReactNode
             ],
             slug: workspace.slug,
             safeMode,
+            seed: randomSeed(),
           },
           CORE_WASM.bytes,
           intlLocale(locale),

@@ -73,6 +73,17 @@ struct Readmit {
     delay: u64,
 }
 
+/// A component target's definition: its one node, with empty state, sources and actions.
+fn component_page(node: Value) -> Value {
+    object([
+        ("schemaVersion", Value::from(1)),
+        ("nodes", Value::Array(vec![node])),
+        ("state", object([])),
+        ("sources", object([])),
+        ("actions", object([])),
+    ])
+}
+
 struct Session {
     number: u64,
     view: String,
@@ -104,6 +115,9 @@ struct Session {
     /// A `recordPage` target's collection (`record_view.rs`): its definition is read, the default
     /// record page built from it and opened as a local definition. A failed read is retryable.
     record_page: Option<String>,
+    /// A create form's collection and component target (kn-dev spec p8/32 R4b): its definition
+    /// is read before the form opens.
+    create_form: Option<(String, Value)>,
     /// That read's definition resource, primed into the session's controller as its shared
     /// `collection:<name>` catalog, so the page reads it once.
     prime: Option<Value>,
@@ -292,6 +306,8 @@ impl UiCore {
             manifest_reading: false,
             manifest_again: false,
         };
+        // Only the first context's seed counts.
+        core.io.seed(str_of(&context, "seed"));
         core.set_context(context);
         core.theme = theme::resolve(&core.manifest, core.context.get("appearance"));
         core
@@ -598,6 +614,7 @@ impl UiCore {
             size_class: str_of(input, "sizeClass").unwrap_or("regular").to_owned(),
             local,
             record_page: record_page.clone(),
+            create_form: None,
             prime: None,
             safe: self.context.get("safeMode") == Some(&Value::Bool(true)),
             readmit: Readmit {
@@ -618,7 +635,13 @@ impl UiCore {
                 .map(|messages| Arc::new(messages.clone()));
             self.open_definition(index, definition, messages);
         } else if let Some(component) = component {
-            self.open_component(index, &component);
+            match self.create_form(index, &component) {
+                Some(collection) => {
+                    self.sessions[index].create_form = Some((collection, component));
+                    self.read_create_page(index);
+                }
+                None => self.open_component(index, &component),
+            }
         } else if record_page.is_some() {
             self.read_record_page(index);
         } else if view.is_some() {
@@ -630,6 +653,12 @@ impl UiCore {
     /// literal props and empty state, sources and actions. The route row was authorized by the
     /// manifest, so nothing is read and nothing watched.
     fn open_component(&mut self, index: usize, component: &Value) {
+        let definition = component_page(self.component_node(component));
+        self.open_definition(index, definition, None);
+    }
+
+    /// The node `page` of a component target.
+    fn component_node(&self, component: &Value) -> Value {
         let key = str_of(component, "key").unwrap_or_default();
         let props = component
             .get("props")
@@ -645,7 +674,7 @@ impl UiCore {
             .filter(|version| version.is_string())
             .cloned()
             .unwrap_or_else(|| Value::from("1.0.0"));
-        let node = object([
+        object([
             ("id", Value::from(PAGE)),
             ("componentVersion", version),
             ("kind", Value::from("component")),
@@ -653,14 +682,69 @@ impl UiCore {
             ("props", props),
             ("slots", empty_object()),
             ("events", empty_object()),
-        ]);
-        let definition = object([
-            ("schemaVersion", Value::from(1)),
-            ("nodes", Value::Array(vec![node])),
-            ("state", empty_object()),
-            ("sources", empty_object()),
-            ("actions", empty_object()),
-        ]);
+        ])
+    }
+
+    /// The collection of a component target that is a create form which may hold draft grids
+    /// (kn-dev spec p8/32 R4b): `kn.record-form` with no `id`, in a catalog whose form has the
+    /// `lines` slot.
+    fn create_form(&self, index: usize, component: &Value) -> Option<String> {
+        if str_of(component, "key") != Some(crate::models::record_form::KEY) {
+            return None;
+        }
+        let lines = self.catalog.get(crate::models::record_form::KEY)?["slots"]
+            .as_array()?
+            .iter()
+            .any(|slot| str_of(slot, "name") == Some("lines"));
+        let props = &component["props"];
+        if !lines || props.get("id").is_some_and(|id| !id.is_null()) {
+            return None;
+        }
+        match &props["collection"] {
+            Value::String(name) => Some(name.clone()),
+            bound => str_of(bound, "$route")
+                .and_then(|name| self.sessions[index].params.get(name))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        }
+        .filter(|collection| !collection.is_empty())
+    }
+
+    /// A create form's read of its collection's definition (R4b).
+    fn read_create_page(&mut self, index: usize) {
+        let session = &mut self.sessions[index];
+        let Some((collection, _)) = &session.create_form else {
+            return;
+        };
+        session.phase = Phase::Reading;
+        let path = format!(
+            "/api/collection-definitions/{}",
+            crate::controller::encode_component(collection)
+        );
+        let request = Request::get(path, Vec::new(), REQUEST_TIMEOUT_MS);
+        let (number, generation) = (session.number, session.generation);
+        let cont = HttpCont::RecordPage {
+            session: number,
+            generation,
+        };
+        if self.io.http(number, request, cont).is_none() {
+            self.record_page_answered(number, generation, &Reply::Failed(Failure::Network));
+        }
+    }
+
+    /// The create form's definition answered: with draft grids when it marks related lists,
+    /// else (and after any failed read) the single node, which reads for itself.
+    fn create_page_answered(&mut self, index: usize, component: &Value, reply: &Reply) {
+        let node = self.component_node(component);
+        let resource = reply.ok_body().map(|body| &body["data"]);
+        let built = resource.and_then(|resource| {
+            let attributes = &resource["attributes"];
+            crate::record_view::create_page_node(attributes, node.clone(), &self.catalog)
+        });
+        if let Some(resource) = resource.filter(|resource| resource["attributes"].is_object()) {
+            self.sessions[index].prime = Some(resource.clone());
+        }
+        let definition = component_page(built.unwrap_or(node));
         self.open_definition(index, definition, None);
     }
 
@@ -718,6 +802,12 @@ impl UiCore {
             return;
         };
         if self.sessions[index].generation != generation {
+            return;
+        }
+        if let Some((_, component)) = self.sessions[index].create_form.clone() {
+            if !matches!(reply, Reply::Failed(Failure::Cancelled)) {
+                self.create_page_answered(index, &component, reply);
+            }
             return;
         }
         let Some(body) = reply.ok_body() else {

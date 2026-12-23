@@ -1,12 +1,19 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { BlocksProvider } from './context.tsx';
+import { NO_FILES } from './files.ts';
 import { RecordForm } from './RecordForm.tsx';
+import { component, renderCoreView } from './testing/coreView.tsx';
 import { errorResponse, jsonResponse } from './testing/fakeServer.ts';
 import {
+  ALL_ALLOWED,
+  AUDIT,
   CURRENCIES,
   CURRENCY_RECORDS,
   etagOfFixture,
+  FIELD_TYPES,
+  field,
   id,
   PEOPLE,
   PEOPLE_RECORDS,
@@ -15,8 +22,8 @@ import {
   VENUE_RECORDS,
   VENUES,
 } from './testing/fixtures.ts';
-import { ROUTES, sampleServer } from './testing/harness.tsx';
-import { renderBlock } from './testing/render.tsx';
+import { FALLBACKS, ROUTES, sampleServer } from './testing/harness.tsx';
+import { MESSAGES, renderBlock } from './testing/render.tsx';
 
 function requests(server: ReturnType<typeof sampleServer>, method: string) {
   return server.requests.filter((request) => request.method === method);
@@ -494,5 +501,132 @@ describe('RecordForm write-only fields', () => {
     await user.click(screen.getByTestId('save-button'));
     await waitFor(() => expect(requests(rendered.server, 'PATCH')).toHaveLength(1));
     expect(JSON.stringify(requests(rendered.server, 'PATCH')[0]?.body)).toContain('new-value');
+  });
+});
+
+const SUBTASKS = {
+  ...TASKS,
+  name: 'subtasks',
+  displayName: 'Subtasks',
+  fields: [
+    ...AUDIT,
+    field('title', 'STRING', { required: true }),
+    field('hours', 'INTEGER'),
+    field('task', 'LOOKUP', {
+      reference: { target: 'tasks', targetField: 'id', relationshipType: 'MASTER_DETAIL', relationshipName: null },
+    }),
+  ],
+};
+
+const ATOMIC = 'application/vnd.api+json; ext="https://jsonapi.org/ext/atomic"';
+
+/** A create form with a draft grid, through the shared core (kn-dev spec p8/32). */
+async function renderLines(answer: () => Response) {
+  const list = component('lines', 'kn.related-list', {
+    collection: 'subtasks',
+    field: 'task',
+    columns: ['title', 'hours'],
+    create: true,
+    delete: true,
+  });
+  const form = component(
+    'form',
+    'kn.record-form',
+    { collection: 'tasks', routes: ROUTES },
+    { slots: { lines: [list] } },
+  );
+  const allowed = { canCreate: true, canRead: true, canEdit: true, canDelete: true };
+  return renderCoreView({
+    definition: { nodes: [form] },
+    manifest: {
+      messages: Object.fromEntries(Object.entries(MESSAGES).filter(([, value]) => typeof value === 'string')),
+      routes: [],
+      principal: {
+        id: 'u1',
+        permissions: { objectPermissions: { tasks: allowed, subtasks: allowed }, systemPermissions: {} },
+      },
+    },
+    server: {
+      collections: [
+        { schema: TASKS, records: [] },
+        { schema: SUBTASKS, records: [] },
+        { schema: PEOPLE, records: PEOPLE_RECORDS },
+      ],
+      fieldTypes: FIELD_TYPES,
+      intercept: (request) => (request.path === '/api/operations' ? answer() : undefined),
+    },
+    wrap: (children) => (
+      <BlocksProvider
+        navigation={{ href: () => '/', navigate: () => {}, openExternal: () => {} }}
+        permissions={ALL_ALLOWED}
+        fallbacks={FALLBACKS}
+        files={NO_FILES}
+      >
+        {children}
+      </BlocksProvider>
+    ),
+  });
+}
+
+describe('RecordForm draft grid', () => {
+  it('draft grid keyboard and no write on row leave', async () => {
+    const user = userEvent.setup();
+    const { server, settle } = await renderLines(() =>
+      jsonResponse(200, {
+        'atomic:results': [{ data: { type: 'tasks', id: 't1' } }, { data: { type: 'subtasks', id: 's1' } }],
+      }),
+    );
+    const writes = () => server.requests.filter((request) => request.method !== 'GET');
+    await user.click(await screen.findByTestId('related-add'));
+    const grid = within(await screen.findByRole('grid'));
+    const title = await grid.findByRole('textbox', { name: /title/i });
+    // The line's control has its own id, apart from the form's field of the same name.
+    expect(title).toHaveAttribute('id', 'record-field-title:n1');
+    await user.type(title, 'First{Enter}');
+    await settle();
+    expect(writes()).toHaveLength(0);
+    // Escape leaves the control; arrows move between cells.
+    await user.type(title, '{Escape}');
+    expect(screen.getByTestId('related-cell-0-title')).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByTestId('related-cell-0-hours')).toHaveFocus();
+    // Leaving the row writes nothing and keeps what was typed.
+    await user.click(screen.getByTestId('related-add'));
+    await settle();
+    expect(writes()).toHaveLength(0);
+    expect(screen.getByTestId('related-cell-0-title')).toHaveTextContent('First');
+    expect(screen.getByTestId('related-row-1')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/^title/i, { selector: '#record-field-title' }), 'Order');
+    await user.click(screen.getByTestId('save-button'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const [sent] = writes();
+    expect(sent?.path).toBe('/api/operations');
+    expect(sent?.headers.get('Content-Type')).toBe(ATOMIC);
+    expect(sent?.headers.get('Idempotency-Key')).toBeTruthy();
+    // The blank second row is not sent.
+    expect(sent).toMatchObject({ body: { 'atomic:operations': [{ op: 'add' }, { op: 'add' }] } });
+  });
+
+  it('a refused line shows its error at the cell and keeps the drafts', async () => {
+    const user = userEvent.setup();
+    await renderLines(() =>
+      jsonResponse(422, {
+        errors: [
+          {
+            status: '422',
+            code: 'X',
+            detail: 'Title is taken',
+            source: { pointer: '/atomic:operations/1/data/attributes/title' },
+          },
+        ],
+      }),
+    );
+    await user.type(await screen.findByLabelText(/^title/i), 'Order');
+    await user.click(screen.getByTestId('related-add'));
+    await user.type(await within(screen.getByRole('grid')).findByRole('textbox', { name: /title/i }), 'Dup');
+    await user.click(screen.getByTestId('save-button'));
+    expect((await screen.findAllByText('Title is taken')).length).toBeGreaterThan(0);
+    expect(screen.getByTestId('related-row-0')).toBeInTheDocument();
   });
 });

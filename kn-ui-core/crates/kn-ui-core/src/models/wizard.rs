@@ -22,7 +22,9 @@ use serde_json::Value;
 use crate::controller::{Controller, Env, Resolved};
 use crate::io::Io;
 use crate::json::{object, str_of};
+use crate::models::draft_grid;
 use crate::models::record_form;
+use crate::models::record_page::RELATED_KEY;
 
 pub(crate) const KEY: &str = "kn.wizard";
 pub(crate) const STEP_KEY: &str = "kn.wizard-step";
@@ -181,6 +183,23 @@ enum Invalid {
     Field { form: String, field: String },
     /// A view input (`required` with a `state` entry) or the step's own `valid`.
     Node(String),
+    /// A draft grid's line or `minRows` (kn-dev spec p8/32 R20).
+    Line {
+        form: String,
+        at: draft_grid::Invalid,
+    },
+}
+
+/// The draft grids among `nodes`, as `(form, list)`.
+fn grids(controller: &Controller, nodes: &[&Value]) -> Vec<(String, String)> {
+    nodes
+        .iter()
+        .filter(|node| str_of(node, "type") == Some(RELATED_KEY))
+        .filter_map(|node| {
+            let list = str_of(node, "id")?;
+            Some((draft_grid::form_of(controller, list)?, list.to_owned()))
+        })
+        .collect()
 }
 
 /// The checks of one step (R33), in its nodes' order; `None` while a form it holds cannot check.
@@ -240,6 +259,15 @@ fn check_step(
             out.push(Invalid::Node(id));
         }
     }
+    for (form, list) in grids(controller, &nodes) {
+        let checked = draft_grid::check_one(controller, io, env, &form, &list);
+        if checked.waiting {
+            return None;
+        }
+        if let Some(at) = checked.invalid {
+            out.push(Invalid::Line { form, at });
+        }
+    }
     if let Some(valid) = step["props"].get("valid")
         && !matches!(
             controller.resolve(valid, env),
@@ -253,8 +281,12 @@ fn check_step(
     Some(out)
 }
 
-fn focus(io: &mut Io, invalid: &Invalid) {
+fn focus(controller: &mut Controller, io: &mut Io, env: &Env<'_>, invalid: &Invalid) {
     let effect = match invalid {
+        Invalid::Line { form, at } => {
+            draft_grid::focus(controller, io, env, form, at);
+            return;
+        }
         Invalid::Field { form, field } => object([
             ("kind", Value::from("focus")),
             ("node", Value::from(form.as_str())),
@@ -293,7 +325,7 @@ fn passes(
         .iter()
         .filter_map(|each| match each {
             Invalid::Node(id) => Some(Value::from(id.as_str())),
-            Invalid::Field { .. } => None,
+            Invalid::Field { .. } | Invalid::Line { .. } => None,
         })
         .collect();
     let step_id = str_of(step, "id").unwrap_or_default();
@@ -309,7 +341,7 @@ fn passes(
         .iter()
         .find(|each| !matches!(each, Invalid::Node(id) if id == step_id))
     {
-        focus(io, first);
+        focus(controller, io, env, first);
     }
     false
 }
@@ -443,12 +475,32 @@ pub(crate) fn finished(
             .local(form, "errors")
             .and_then(|errors| errors.get(field))
             .is_some()
-    });
-    if let Some((key, form, field)) = found {
+    })
+    .map(|(key, form, field)| (key, Invalid::Field { form, field }));
+    // The first step with an error, a parent field's or a line's (kn-dev spec p8/32 R20).
+    let line = steps
+        .iter()
+        .filter(|step| shows(controller, env, step))
+        .find_map(|step| {
+            let mut nodes = Vec::new();
+            descendants(controller, env, step, &mut nodes);
+            grids(controller, &nodes)
+                .into_iter()
+                .find_map(|(form, list)| {
+                    let at = draft_grid::error_of_grid(controller, &form, &list)?;
+                    Some((step_key(step), Invalid::Line { form, at }))
+                })
+        });
+    let place = |key: &str| fields.iter().position(|(step, _)| step == key);
+    let found = match (found, line) {
+        (Some(field), Some(line)) if place(&line.0) < place(&field.0) => Some(line),
+        (field, line) => field.or(line),
+    };
+    if let Some((key, invalid)) = found {
         controller.set_local(io, node, "step", Value::from(key));
         controller.set_local(io, node, "refused", Value::Bool(true));
         controller.set_local(io, node, "message", Value::from("incomplete"));
-        focus(io, &Invalid::Field { form, field });
+        focus(controller, io, env, &invalid);
     }
 }
 
@@ -611,5 +663,39 @@ mod tests {
         assert!(is_empty(Some(&json!([]))));
         assert!(!is_empty(Some(&json!(false))));
         assert!(!is_empty(Some(&json!(0))));
+    }
+
+    #[test]
+    fn lines_block_next_and_refused_submit() {
+        use crate::models::lines_harness as lines;
+
+        let mut page = lines::open_wizard(&lines::edit());
+        let wizard = |page: &crate::models::entry_harness::Page| page.model("kn.wizard");
+        assert_eq!(wizard(&page)["key"], "lines");
+        // `minRows` holds Next back.
+        page.event("kn.wizard", "next", json!({}));
+        assert_eq!(wizard(&page)["key"], "lines", "{}", wizard(&page));
+        assert_eq!(lines::grid(&page)["problem"], "Lines: add at least 1");
+        lines::add_line(&mut page, None, "Bolt", "1");
+        page.event("kn.wizard", "next", json!({}));
+        assert_eq!(wizard(&page)["key"], "done");
+        // The last step's Submit runs the form's: the parent is incomplete and a line is sent
+        // nowhere. The server's refusal of the line goes back to its step.
+        lines::number(&mut page, "A-1");
+        let effects = page.event("kn.wizard", "submit", json!({}));
+        let post = crate::models::entry_harness::http(&effects, "POST")[0].clone();
+        page.answer(
+            &post["id"].clone(),
+            422,
+            json!({"errors": [{"status": "422", "code": "VALIDATION_FAILED", "detail": "No",
+                "source": {"pointer": "/atomic:operations/1/data/attributes/product"}}]}),
+        );
+        let model = wizard(&page);
+        assert_eq!(model["key"], "lines", "{model}");
+        assert_eq!(model["refused"], true);
+        assert_eq!(
+            lines::grid(&page)["rows"][0]["problems"]["cells"]["product"],
+            "No"
+        );
     }
 }

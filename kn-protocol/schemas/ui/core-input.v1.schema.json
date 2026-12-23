@@ -282,6 +282,7 @@
           "items": { "enum": ["capture", "share", "scanner", "location", "ink"] },
           "uniqueItems": true
         },
+        "seed": {"type": "string", "pattern": "^[0-9a-fA-F]{32}$", "description": "Kn-dev spec p8/32 R17: random per core instance; the core's UUIDs, so its idempotency keys, are built from it. Only the first context's counts."},
         "slug": { "type": "string" },
         "safeMode": {
           "type": "boolean",

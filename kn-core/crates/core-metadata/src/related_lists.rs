@@ -37,6 +37,8 @@ pub const COLUMN_UNKNOWN: &str = "relatedListColumnUnknown";
 /// `400`: an entry's `visibleWhen` is not a BOOLEAN formula over this collection's fields.
 pub const WHEN_INVALID: &str = "relatedListWhenInvalid";
 const VISIBLE_WHEN: &str = "visibleWhen";
+/// `400`: `onCreate` without `edit.create` (kn-dev spec p8/32 R4).
+pub const ON_CREATE_INVALID: &str = "relatedListOnCreateInvalid";
 /// `400`: a key field is unknown, inactive, of a long type or protected.
 pub const KEY_FIELD_INVALID: &str = "keyFieldInvalid";
 
@@ -200,6 +202,7 @@ pub async fn problems(
         ));
         return Ok(errors);
     };
+    errors.extend(on_create_problems(&lists));
     if lists.is_empty() || tx.tenant().is_none() {
         return Ok(errors);
     }
@@ -282,6 +285,23 @@ pub async fn problems(
         }
     }
     Ok(errors)
+}
+
+/// Kn-dev spec p8/32 R4: a list the create page offers adds rows.
+fn on_create_problems(lists: &[&serde_json::Map<String, Value>]) -> Vec<FieldError> {
+    let flag = |value: Option<&Value>| value.and_then(Value::as_bool) == Some(true);
+    lists
+        .iter()
+        .enumerate()
+        .filter(|(_, list)| flag(list.get("onCreate")) && !flag(list.get("edit").and_then(|edit| edit.get("create"))))
+        .map(|(i, _)| {
+            FieldError::new(
+                &format!("{RELATED_LISTS}/{i}/onCreate"),
+                ON_CREATE_INVALID,
+                "A list on the create page adds rows: set edit.create",
+            )
+        })
+        .collect()
 }
 
 fn clone_facts(f: &Facts) -> Facts {
@@ -395,5 +415,68 @@ mod tests {
         assert!(items(&row).is_none());
         assert!(key_fields(&row).is_none());
         assert_eq!(items(&record(json!({}))).unwrap().len(), 0);
+    }
+
+    /// Kn-dev spec p8/32 R4: `onCreate` needs `edit.create`; `edit` takes its own members only.
+    #[test]
+    fn on_create_needs_edit_create_and_edit_is_typed() {
+        let list = |extra: Value| {
+            let mut entry = json!({"collection": "lines", "field": "order"});
+            entry
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().cloned().unwrap());
+            record(json!({"relatedLists": [entry]}))
+        };
+        let pointers = |row: &Record| {
+            on_create_problems(&items(row).unwrap())
+                .into_iter()
+                .map(|e| (e.code().to_owned(), e.field.clone()))
+                .collect::<Vec<_>>()
+        };
+        for bad in [
+            json!({"onCreate": true}),
+            json!({"onCreate": true, "edit": {}}),
+            json!({"onCreate": true, "edit": {"create": false}}),
+        ] {
+            assert_eq!(
+                pointers(&list(bad)),
+                [(ON_CREATE_INVALID.to_owned(), Some("relatedLists/0/onCreate".to_owned()))]
+            );
+        }
+        for good in [
+            json!({"onCreate": true, "edit": {"create": true}}),
+            json!({"onCreate": false}),
+            json!({"edit": {"delete": true}}),
+        ] {
+            assert_eq!(pointers(&list(good)), []);
+        }
+
+        let shape = |edit: Value| {
+            let row = list(json!({"edit": edit}));
+            crate::theme::shape(
+                RELATED_LISTS,
+                core_model::protocol::RELATED_LISTS_SCHEMA_ID,
+                row.get(RELATED_LISTS).unwrap(),
+            )
+            .into_iter()
+            .map(|e| (e.code().to_owned(), e.field.clone().unwrap_or_default()))
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            shape(
+                json!({"create": true, "delete": true, "orderField": "position", "parentField": "parent",
+                "maxDepth": 2, "totals": [{"measure": "sum", "field": "amount"}], "totalsOf": "roots", "minRows": 1})
+            ),
+            Vec::<(String, String)>::new()
+        );
+        assert_eq!(
+            shape(json!({"sort": true})),
+            [("additionalProperties".to_owned(), "relatedLists/0/edit/sort".to_owned())]
+        );
+        assert_eq!(
+            shape(json!({"minRows": 21})),
+            [("maximum".to_owned(), "relatedLists/0/edit/minRows".to_owned())]
+        );
     }
 }

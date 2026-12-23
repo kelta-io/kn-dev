@@ -2685,6 +2685,9 @@ constraints:
   - code: relatedListColumnUnknown
     since: p8/23
     description: "A `relatedLists` item whose `columns` entry or `sortField` is no active field of the child collection, pointer `/data/attributes/relatedLists/<i>/columns/<k>` or `/sortField` (kn-dev spec p8/23 R2)."
+  - code: relatedListOnCreateInvalid
+    since: p8/32
+    description: "A `relatedLists` item with `onCreate: true` whose `edit.create` is not `true`, pointer `/data/attributes/relatedLists/<i>/onCreate` (kn-dev spec p8/32 R4)."
   - code: keyFieldInvalid
     since: p8/23
     description: "A `keyFields` entry that is no active field of the collection, is of a long type (`TEXT`, `RICH_TEXT`, `JSON`, `ARRAY`, `ENTITLEMENTS`, `GEOLOCATION`), is protected, or repeats an earlier entry, pointer `/data/attributes/keyFields/<i>` (kn-dev spec p8/23 R8)."

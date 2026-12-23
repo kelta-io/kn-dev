@@ -4,6 +4,8 @@
 // and a context-menu item through the model's confirmation; move is the list's edit mode and the
 // context menu's Move up / Move down; the totals are the list's footer. The core decides every
 // permission, check, position and write: these views draw its model and send its events.
+// A create form's draft grid (kn-dev spec p8/32 R21) is the same list and sheet: the sheet's
+// Save keeps the row in the draft, and the form's Save is the only write.
 #if !os(watchOS)
 import SwiftUI
 
@@ -15,7 +17,9 @@ struct LineGridIntents {
 
     /// R22: a grid has one of the write members; a plain list has none.
     static func isGrid(_ model: JSONValue) -> Bool {
-        if model["add"]?.object != nil || model["reorder"]?.object != nil || model["totals"]?.object != nil {
+        if model["add"]?.object != nil || model["reorder"]?.object != nil || model["totals"]?.object != nil
+            || model["draft"]?.bool == true
+        {
             return true
         }
         if (model["columns"]?.array ?? []).contains(where: { $0["editable"]?.bool == true }) { return true }
@@ -29,6 +33,22 @@ struct LineGridIntents {
     var editingRow: JSONValue? { rows.first { $0["editing"]?.object != nil } }
     var conflictRow: JSONValue? { rows.first { $0["conflict"]?.object != nil } }
     var movable: Bool { model["reorder"]?["available"]?.bool == true }
+
+    /// A row's refusals as the core words them: its own error, truncated children, and a draft
+    /// row's `problems` (kn-dev spec p8/32 R10, R14), a cell's under its column's label, in
+    /// column order.
+    func notes(of row: JSONValue) -> [String] {
+        var out = (row["error"]?.string).map { [$0] } ?? []
+        out += (row["problems"]?["row"]?.array ?? []).compactMap(\.string)
+        out += columns.compactMap { column in
+            guard let field = column["field"]?.string, let text = row["problems"]?["cells"]?[field]?.string else {
+                return nil
+            }
+            return column["label"]?.string.map { "\($0): \(text)" } ?? text
+        }
+        if let truncated = row["childrenTruncated"]?["text"]?.string { out.append(truncated) }
+        return out
+    }
 
     /// The editable fields of a row, in column order, without those that do not apply to it.
     func editableFields(of row: JSONValue) -> [String] {
@@ -143,6 +163,14 @@ struct LineGridView: View {
                     .accessibilityIdentifier("related-add")
                 }
             }
+            if let problem = model["problem"]?.string {
+                Label(problem, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.red)
+                    .accessibilityIdentifier("related-problem")
+            }
+            if let limit = model["addUnavailable"]?.string {
+                Text(limit).font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("related-add-unavailable")
+            }
             List {
                 if drawn.isEmpty {
                     Text(model["emptyText"]?.string ?? "").foregroundStyle(.secondary)
@@ -159,7 +187,9 @@ struct LineGridView: View {
                 }
             }
             .listStyle(.plain)
-            .frame(minHeight: CGFloat(max(drawn.count, 1)) * 52 + (model["totals"]?.object != nil ? 64 : 0))
+            .frame(minHeight: CGFloat(max(drawn.count, 1)) * 52 + CGFloat(drawn.reduce(0) { total, row in
+                total + intents.notes(of: row).count + (row["notChecked"]?.string == nil ? 0 : 1)
+            }) * 18 + (model["totals"]?.object != nil ? 64 : 0))
             #if os(iOS)
             .environment(\.editMode, $editMode)
             #endif
@@ -212,26 +242,28 @@ struct LineGridRow: View {
         let key = row["key"]?.string ?? ""
         let depth = Int(row["depth"]?.number ?? 0)
         let actions = row["actions"]
-        HStack(alignment: .top, spacing: 6) {
-            if intents.hasChildren(key) {
-                let open = !collapsed.contains(key)
-                Button {
-                    if open { collapsed.insert(key) } else { collapsed.remove(key) }
-                } label: {
-                    Image(systemName: open ? "chevron.down" : "chevron.right")
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: 6) {
+                if intents.hasChildren(key) {
+                    let open = !collapsed.contains(key)
+                    Button {
+                        if open { collapsed.insert(key) } else { collapsed.remove(key) }
+                    } label: {
+                        Image(systemName: open ? "chevron.down" : "chevron.right")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(row["cells"]?[0]?["text"]?.string ?? key)
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(row["cells"]?[0]?["text"]?.string ?? key)
+                Button {
+                    if !intents.open(row), let link = row["link"], link.object != nil { session.follow(link) }
+                } label: {
+                    RowCells(row: row, columns: labels, session: session).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            Button {
-                if !intents.open(row), let link = row["link"], link.object != nil { session.follow(link) }
-            } label: {
-                RowCells(row: row, columns: labels, session: session).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            notes
         }
         .padding(.leading, CGFloat(depth) * 20)
-        .overlay(alignment: .bottomLeading) { notes }
         .accessibilityIdentifier("related-row-\(index)")
         .swipeActions(edge: .trailing) {
             if let delete = actions?["delete"], delete.object != nil {
@@ -256,13 +288,19 @@ struct LineGridRow: View {
 
     @ViewBuilder
     private var notes: some View {
-        let messages = ((row["error"]?.string).map { [$0] } ?? [])
-            + ((row["childrenTruncated"]?["text"]?.string).map { [$0] } ?? [])
+        let messages = intents.notes(of: row)
         if !messages.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(messages, id: \.self) { Text($0).font(.caption).foregroundStyle(.red) }
+                ForEach(Array(messages.enumerated()), id: \.offset) {
+                    Text($0.element).font(.caption).foregroundStyle(.red)
+                }
             }
+            .accessibilityElement(children: .combine)
             .accessibilityIdentifier("related-row-error-\(index)")
+        }
+        if let skipped = row["notChecked"]?.string {
+            Text(skipped).font(.caption).foregroundStyle(.secondary)
+                .accessibilityIdentifier("related-row-unchecked-\(index)")
         }
     }
 }

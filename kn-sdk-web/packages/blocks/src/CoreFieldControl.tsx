@@ -21,9 +21,13 @@ import { documentOf, isEmptyDocument } from './richText.ts';
 // Lexical loads only where a rich-text field is edited.
 const RichTextEditor = lazy(async () => ({ default: (await import('./RichTextEditor.tsx')).RichTextEditor }));
 
-/** A record-form control's element id: the summary links to it and the `focus` effect finds it. */
-export function controlId(field: string): string {
-  return `record-field-${field}`;
+/**
+ * A record-form control's element id: the summary links to it and the `focus` effect finds it.
+ * `scope` keeps a draft line's control apart from the form's own field of the same name
+ * (`record-field-<field>:<row key>`, kn-dev spec p8/32).
+ */
+export function controlId(field: string, scope?: string): string {
+  return scope === undefined ? `record-field-${field}` : `record-field-${field}:${scope}`;
 }
 
 export interface CoreFieldControlProps {
@@ -33,6 +37,8 @@ export interface CoreFieldControlProps {
   readonly dispatch: (name: string, payload?: unknown) => void;
   /** The label for assistive technology only: a line grid cell, whose column names it (kn-dev spec p8/15 R24). */
   readonly labelHidden?: boolean;
+  /** Set where another control of the same field name may be on the page: see `controlId`. */
+  readonly idScope?: string | undefined;
 }
 
 /**
@@ -41,12 +47,17 @@ export interface CoreFieldControlProps {
  * `field-<name>-<part>`), with every value, option, error and label the core's. An edit is a
  * `change {field, value}` event, a reference's typing a `search {field, text}`.
  */
-export function CoreFieldControl({ control, dispatch, labelHidden = false }: CoreFieldControlProps): ReactNode {
+export function CoreFieldControl({
+  control,
+  dispatch,
+  labelHidden = false,
+  idScope,
+}: CoreFieldControlProps): ReactNode {
   const { field, renderer } = control;
   const change = useCallback((value: ControlValue) => dispatch('change', { field, value }), [dispatch, field]);
   return (
     <Field
-      id={controlId(field)}
+      id={controlId(field, idScope)}
       label={control.label}
       description={control.help}
       error={control.error}

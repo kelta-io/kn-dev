@@ -105,6 +105,30 @@ test.describe('P10.02 atomic operations', forSlice('p10/02'), () => {
     expect(await count(request, items)).toBe(0);
   });
 
+  test('a warning rule is reported per result', forSlice('p8/32'), async ({ request }) => {
+    const rule = await call(request, tenantA, 'POST', '/api/validation-rules', {
+      body: {
+        data: {
+          type: 'validation-rules',
+          attributes: { name: 'soft', errorConditionFormula: 'qty > 5', errorMessage: 'Unusually high', errorField: 'qty', severity: 'WARNING' },
+          relationships: { collectionId: { data: { type: 'collections', id: items.id } } },
+        },
+      },
+    });
+    expect(rule.status, rule.text).toBe(201);
+    const operations = [add(items.name, 'a', { code: 'w1', qty: 6 }), add(items.name, 'b', { code: 'w2', qty: 1 })];
+    let reply = await atomic(request, tenantA, operations);
+    // The rule reaches the pod by broadcast: retry the dry run until it judges, then write once.
+    await expect.poll(async () => {
+      reply = await atomic(request, tenantA, operations, '?dryRun=true');
+      return (results(reply)[0] as { meta?: unknown }).meta !== undefined;
+    }).toBe(true);
+    reply = await atomic(request, tenantA, operations);
+    const done = results(reply) as { meta?: { validationWarnings?: unknown[] } }[];
+    expect(done[0]?.meta?.validationWarnings).toMatchObject([{ rule: 'soft', message: 'Unusually high', field: 'qty' }]);
+    expect(done[1]?.meta).toBeUndefined();
+  });
+
   test("results are in order with the single route's resource objects", async ({ request }) => {
     const first = results(await atomic(request, tenantA, [add(items.name, 'a', { code: 'r1' }), add(items.name, 'b', { code: 'r2' })]));
     const [a, b] = [first[0]?.data, first[1]?.data];

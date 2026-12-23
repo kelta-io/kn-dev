@@ -185,8 +185,12 @@
           },
           "edit": {
             "type": "object",
-            "description": "The line grid's members (kn-dev spec p8/15), as stored.",
+            "description": "The line grid's members (kn-dev spec p8/15, p8/32 R4; typed by `related-lists.v1`), as stored.",
             "additionalProperties": true
+          },
+          "onCreate": {
+            "type": "boolean",
+            "description": "Kn-dev spec p8/32 R4: the default create page offers these rows too."
           }
         }
       }

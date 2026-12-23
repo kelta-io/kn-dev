@@ -128,6 +128,7 @@ fn open(server: Server, manifest: Value, body: Vec<Value>, read_only: bool) -> P
         core: UiCore::new(&catalog(), manifest, context),
         server,
         effects: Vec::new(),
+        inputs: Vec::new(),
     };
     page.send(
         json!({"kind": "open", "sizeClass": "regular", "readOnly": read_only,

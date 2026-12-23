@@ -253,3 +253,6 @@ What the build changed against this text (2026-12-15), each a decision of the im
   passing one session), `deadline_drops_the_transaction` and `deadlock_is_503_without_a_partial_write`
   (the route drops the transaction on the timeout and `db_error` maps the deadlock; both are plain
   dropping and mapping, with no test of their own).
+
+Later: [p8/32](../p8/32-nested-create.md) is the first UI consumer (a create form with its lines), and a result
+carries optional `meta.validationWarnings`; a stored compact replay drops it.

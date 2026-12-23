@@ -291,7 +291,7 @@ is platform only; `p n` is platform and tenant.
 
 | Key | Scope | Default | Range | Bounds |
 |---|---|---|---|---|
-| `atomic.max-operations` | t | 100 | 1-1000 | operations per request or `record.transaction` step (`400 maxItems`, `meta.limit`) |
+| `atomic.max-operations` | t | 100 | 1-1000 | operations per request or `record.transaction` step (`400 maxItems`, `meta.limit`); exposure `client`, so a create form's line grids stop adding at it (kn-dev spec p8/32 R18) |
 | `atomic.max-body-bytes` | p | 1048576 | 1024-16777216 | the request body (`413`, `meta.limit`) |
 | `atomic.max-written-rows` | t | 1000 | 1-10000 | records written, cascades and derived writes counted (`422 ATOMIC_TOO_LARGE`) |
 | `atomic.deadline-ms` | p | 20000 | 1000-28000 | the request, clamped to `service.shutdown.deadline-ms` less 2000 (`504 ATOMIC_TIMEOUT`, nothing stored) |
