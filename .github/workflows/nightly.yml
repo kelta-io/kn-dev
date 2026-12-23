@@ -2,7 +2,8 @@
 # #[ignore]d ones (the kn-outbox crash suite, kn-identity's equal-timing suite, …) in ci.yml's shards,
 # `pnpm -r test` and `test:browser`. It replaces kn-sdk-rust's and kn-identity's nightlies and
 # catches what the affected set missed (D7.4). It also archives the apple app unsigned
-# (apple-release.yml, spec p8/02 R58). Its `nightly / Quality Gate` is not a required check.
+# (apple-release.yml, spec p8/02 R58), and runs acceptance/ui-runtime in a browser on the commit's
+# images (scripts/ui-runtime.sh). Its `nightly / Quality Gate` is not a required check.
 # The SDK mirror export joins it with the export (D13).
 name: nightly
 
@@ -216,6 +217,94 @@ jobs:
           cat "$RUNNER_TEMP/bench.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
+  # acceptance/ui-runtime needs a stack and a browser, so no pull request runs it (acceptance.yml only
+  # types and counts it). It runs on the images ci.yml pushed for this commit. A dispatch on a branch
+  # has none: it takes the main commit the branch starts from.
+  ui-runtime-images:
+    name: UI runtime images
+    runs-on: kelta-small
+    timeout-minutes: 80
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      commit: ${{ steps.images.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          fetch-depth: ${{ github.ref == 'refs/heads/main' && 1 || 0 }}
+      - id: images
+        name: Wait for the commit's images
+        timeout-minutes: 72
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          commit="$GITHUB_SHA"
+          [ "$GITHUB_REF" = refs/heads/main ] || commit=$(git merge-base origin/main HEAD)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          # The commit's own main run may still be building or re-tagging them (ci.yml, `retag`).
+          deadline=$(( $(date +%s) + 70 * 60 ))
+          for image in kn kn-shell; do
+            until docker buildx imagetools inspect "ghcr.io/kelta-io/$image:$commit" > /dev/null 2>&1; do
+              if [ "$(date +%s)" -ge "$deadline" ]; then
+                echo "::error::ghcr.io/kelta-io/$image:$commit is missing: did main's ci build its images?"
+                exit 1
+              fi
+              echo "waiting for $image:$commit"
+              sleep 30
+            done
+          done
+          echo "UI runtime: the images of $commit" >> "$GITHUB_STEP_SUMMARY"
+
+  ui-runtime:
+    name: UI runtime (${{ matrix.part }})
+    needs: ui-runtime-images
+    runs-on: kelta-large
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [suite-1of2, suite-2of2, setup]
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - name: Pull the images
+        timeout-minutes: 10
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.ui-runtime-images.outputs.commit }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          docker pull -q "ghcr.io/kelta-io/kn:$COMMIT"
+          docker pull -q "ghcr.io/kelta-io/kn-shell:$COMMIT"
+      - name: Every case, on a stack of its own
+        timeout-minutes: 80
+        env:
+          PART: ${{ matrix.part }}
+          KN_IMAGE: ghcr.io/kelta-io/kn:${{ needs.ui-runtime-images.outputs.commit }}
+          KN_SHELL_IMAGE: ghcr.io/kelta-io/kn-shell:${{ needs.ui-runtime-images.outputs.commit }}
+        run: scripts/ui-runtime.sh "$PART"
+      - name: Upload the results
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-runtime-${{ matrix.part }}-${{ github.run_attempt }}
+          path: out/ui-runtime/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # p8/02 R58: the apple app's release archives, unsigned and with no secret, so a broken release
   # build shows the next morning. apple-release.yml's signed run is dispatched on main.
   apple-release:
@@ -226,7 +315,7 @@ jobs:
 
   quality-gate:
     name: Quality Gate
-    needs: [plan, rust, typescript, browser, ui-core-bench, apple-release]
+    needs: [plan, rust, typescript, browser, ui-core-bench, ui-runtime-images, ui-runtime, apple-release]
     if: always()
     runs-on: kelta-small
     timeout-minutes: 5

@@ -174,8 +174,20 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   ones too (`--run-ignored all`), in `ci.yml`'s shards, plus `pnpm -r test` and `test:browser`,
   and `UI core benches` (`cargo bench -p kn-ui-core --bench core`, spec p2/46 R57/R58, thresholds
   enforced, the timings in the step summary; it has no pass marker, since the runner's timing is
-  what it measures). It also calls `apple-release.yml` unsigned (`Apple release (unsigned)`). It skips a unit whose `ci-pass-nightly-<key>` marker exists. Its `nightly / Quality Gate` is not
+  what it measures), and the `UI runtime` jobs (below). It also calls `apple-release.yml` unsigned (`Apple release (unsigned)`). It skips a unit whose `ci-pass-nightly-<key>` marker exists. Its `nightly / Quality Gate` is not
   required. A slow or Docker-heavy suite is `#[ignore]`d so pull requests skip it.
+- **`UI runtime (<part>)`** (`nightly.yml`): every case of `acceptance/ui-runtime` in a browser, on
+  the images of the commit the nightly runs. `UI runtime images` waits for them first (up to 70
+  minutes: that commit's main run may still be pushing); a dispatch on a branch, which has none,
+  takes the main commit the branch starts from. Each part of the matrix runs
+  `scripts/ui-runtime.sh <part>` on an all-in-one stack of its own: `suite-<i>of<n>` are whole-file
+  shards, `setup` holds the cases that rewrite tenant-wide rows (P2.41, UI portability). The stack is
+  the gate's through Phase 2 plus MinIO (`compose/overlays/ui-runtime.yaml`), seeded by the gate's
+  `fixtures.sh` and `env.sh`. A case that fails, skips or does not run fails the job; the job summary
+  names it, and the artifact `ui-runtime-<part>-<attempt>` (14 days) holds the reports and container
+  logs the secret scan cleared. No pull request runs these cases, and there is no pass marker. When
+  the suite gains a case of a later phase's slice, raise `SUITE_PHASE` in the script, or it skips and
+  fails the job.
 - **Other workflows:** `identity-conformance.yml` (OpenID conformance, scheduled),
   `kn-core-generated-contracts.yml` and `kn-core-postgres-diagnostics.yml` (manual diagnostics),
   `sdk-web-release-check.yml` (on `sdk-web/v*` tags), `security-paths.yml` (the `security` label),
