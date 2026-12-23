@@ -496,6 +496,7 @@ impl Rules {
 
     /// R6 and P6, one writer at a time per collection and owner.
     async fn counts(
+        context: &HookContext<'_>,
         tx: &mut Tx<'_, '_>,
         before: Option<&Record>,
         after: &Record,
@@ -519,6 +520,7 @@ impl Rules {
                 .fetch_optional(conn.conn())
                 .await?;
             if let Some(existing) = existing {
+                let existing = context.pipeline.wire_id(LIST_VIEWS, existing);
                 return Err(WriteError::Conflict {
                     code: DEFAULT_VIEW_EXISTS,
                     detail: format!("The collection already has a default view: '{existing}'"),
@@ -577,7 +579,7 @@ impl ValidatorHook for Rules {
             errors.extend(problems(&collection, after, &Limits { page_max, in_max }));
             if errors.is_empty() {
                 let limit = view.u64_or(MAX_PERSONAL, DEFAULT_MAX_PERSONAL);
-                errors.extend(Self::counts(tx, before, after, parent, limit).await?);
+                errors.extend(Self::counts(&context, tx, before, after, parent, limit).await?);
             }
             Ok(errors)
         }

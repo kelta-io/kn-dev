@@ -251,3 +251,17 @@ The `launchable-flows` projection serves the same `flw_` id as the underlying fl
 by p8/19 R14 and R16. Its self links and page cursors use that identity. The read endpoint also
 accepts its earlier raw UUID and reserved `lfl_` forms. This lets an MCP `run_flow` call pass the
 catalog id straight to the ordinary strict flow-run relationship API.
+
+### Raw ids left in error `meta` and the config items API (2026-12-23)
+
+`recordId` of `config-items` and the ids in error `meta` are wire ids (R14, R33): `existing`
+(`DEFAULT_VIEW_EXISTS`), the generic `reference` refusal's `value` (and
+`detail`), a quota's `orgNode`, `owner` and `parentId`, `dependants[].key` of the org tree, node settings, domains, email domains
+and defined sets, `id` of a taken name, `child`, `offboarding`, `runId`, `activeRuns`, `pushId`, and
+the domain and config rows of an offboarding's blockers. The test harness turned wire ids back into
+UUIDs before a test read an answer, so no test saw a raw one; it now refuses a bare UUID in any
+error `meta` first (`kn_core::testing::assert_wire_errors`). Still raw: the config audit's
+`recordId` and its `links.history` (R18); the settings API's value resources and so its conflicts'
+`meta.id` (its paths take both forms); and the module version handlers' `tenantModule`, whose
+routes take UUIDs. Not an id: `meta.group` of `LEDGER_ALREADY_REVERSED` is the entries' `entryGroup`, a
+plain UUID value that names no record (p10/04).

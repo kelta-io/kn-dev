@@ -102,13 +102,16 @@ fn parse(bytes: &[u8]) -> Result<Option<String>, ApiError> {
     }
 }
 
-fn in_progress(push: Uuid) -> ApiError {
+fn in_progress(state: &ConfigGit, push: Uuid) -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
         IN_PROGRESS,
         "A save to git is already queued or running",
     )
-    .with_meta(meta(&[("pushId", json!(push.to_string()))]))
+    .with_meta(meta(&[(
+        "pushId",
+        json!(state.records.wire_id(CONFIG_GIT_PUSHES, push)),
+    )]))
 }
 
 fn database(error: sqlx::Error) -> ApiError {
@@ -147,7 +150,7 @@ pub(super) async fn create(
         ));
     };
     if let Some(live) = store::live(&mut tx).await.map_err(database)? {
-        return Err(in_progress(live));
+        return Err(in_progress(&state, live));
     }
     let id = Uuid::now_v7();
     let push = NewPush {
@@ -160,7 +163,10 @@ pub(super) async fn create(
     if !store::insert(&mut tx, &push).await.map_err(database)? {
         // Another request won the partial unique index after the check above.
         let live = store::live(&mut tx).await.map_err(database)?;
-        return Err(live.map_or_else(|| ApiError::busy(&"a concurrent save to git"), in_progress));
+        return Err(live.map_or_else(
+            || ApiError::busy(&"a concurrent save to git"),
+            |live| in_progress(&state, live),
+        ));
     }
     let queue = core_jobs::engine::queue();
     // Kn-dev spec p9/06 R6: a push is root-only work, the platform's own.

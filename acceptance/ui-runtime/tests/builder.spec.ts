@@ -169,7 +169,9 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await tool(page, 'Outline');
     await expect(page.getByTestId('builder-outline').getByRole('group')).toHaveCount(1);
     await page.keyboard.press('ControlOrMeta+Shift+z');
-    await page.getByRole('link', { name: 'Views' }).click();
+    // The builder folds the setup menu away: its button opens it.
+    await page.getByRole('button', { name: 'Setup', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Setup', exact: true }).getByRole('link', { name: 'Views', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toBeVisible();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Stay' }).click();
     await expect(page.getByTestId('builder-stage')).toBeVisible();
@@ -224,6 +226,9 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await signIn(page);
     await page.goto(shellPath(`/collections/${collectionId}`));
     await page.getByRole('link', { name: 'Record page' }).click();
+    // The start asks for a template first; the generated page is preselected (spec p8/33 R13).
+    await expect(page.getByTestId('template-builtin')).toBeChecked();
+    await page.getByRole('button', { name: 'Create record page' }).click();
     await tool(page, 'Outline');
     await expect(page.getByTestId('builder-outline')).toContainText('Subject');
     await page.getByTestId('builder-publish').click();

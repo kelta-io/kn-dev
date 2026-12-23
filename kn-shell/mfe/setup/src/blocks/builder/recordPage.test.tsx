@@ -197,6 +197,23 @@ describe('the builder on a record page', () => {
     expect(outline).toHaveAttribute('aria-expanded', 'false');
   });
 
+  // Spec p2/35 R30: the stage holds back clicks on the page it draws, never on the selection's tools.
+  it("duplicates and deletes the selected block from the stage's toolbar", async () => {
+    const { user } = renderBuilder({
+      'GET /api/orders': () => list([{ type: 'orders', id: 'o1', attributes: { subject: 'First' } }], '/api/orders'),
+    });
+    const outline = screen.findByTestId('builder-outline');
+    await user.click(await screen.findByTestId('view-node-record'));
+    await user.click(await screen.findByRole('button', { name: 'Duplicate Record detail' }));
+    await waitFor(async () => expect(within(await outline).getByTestId('builder-node-record2')).toBeInTheDocument());
+    await user.click(await screen.findByRole('button', { name: 'Delete Record detail' }));
+    await waitFor(async () => expect(within(await outline).queryByTestId('builder-node-record2')).toBeNull());
+    expect(within(await outline).getByTestId('builder-node-record')).toBeInTheDocument();
+    // Each tool is its own undo step however fast the two follow each other (R11).
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(async () => expect(within(await outline).getByTestId('builder-node-record2')).toBeInTheDocument());
+  });
+
   // Spec p2/35 R27: the record the author previews is kept for the tab, by workspace and view.
   it('keeps the previewed record for the tab', async () => {
     sessionStorage.clear();

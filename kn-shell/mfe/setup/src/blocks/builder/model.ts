@@ -290,15 +290,24 @@ export const startHistory = (present: ViewDefinition): EditHistory => ({
   at: Number.NEGATIVE_INFINITY,
 });
 
-/** Records an edit. Within the window it replaces the newest step, so a word typed is one undo. */
-export function commit(history: EditHistory, next: ViewDefinition, now: number): EditHistory {
+/**
+ * Records an edit. Within the window it replaces the newest step, so a word typed is one undo. A
+ * `whole` edit (a block added, moved, copied or removed) is always a step of its own: it joins no
+ * edit before it, and none after joins it.
+ */
+export function commit(history: EditHistory, next: ViewDefinition, now: number, whole = false): EditHistory {
   if (next === history.present) {
     return history;
   }
-  if (now - history.at < COALESCE_MS) {
+  if (!whole && now - history.at < COALESCE_MS) {
     return { ...history, present: next, future: [], at: now };
   }
-  return { present: next, past: [...history.past, history.present].slice(-UNDO_DEPTH), future: [], at: now };
+  return {
+    present: next,
+    past: [...history.past, history.present].slice(-UNDO_DEPTH),
+    future: [],
+    at: whole ? Number.NEGATIVE_INFINITY : now,
+  };
 }
 
 export function undo(history: EditHistory): EditHistory {

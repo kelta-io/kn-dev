@@ -257,6 +257,8 @@ export function Preview({ designing = false }: { readonly designing?: boolean } 
         className={cn('layout-record relative w-full', WIDTHS[width])}
         onClickCapture={(event) => {
           if (!designing || !(event.target instanceof Element)) return;
+          // The overlay is in the surface too: its toolbar and its text field take their own clicks.
+          if (event.target.closest('[data-testid="builder-stage-overlay"]') !== null) return;
           event.preventDefault();
           event.stopPropagation();
           const element = event.target.closest('[data-testid^="view-node-"]');

@@ -38,6 +38,7 @@ export const KN_VOCABULARY = [
   'x-kn-ref',
   'x-kn-principal-email',
   'x-kn-icon',
+  'x-kn-id-prefix',
   'x-kn-schema-from',
   'x-kn-immutable',
   'x-kn-unique',

@@ -210,7 +210,10 @@ async fn unfinished_run_blocks(pool: PgPoolOptions, connect: PgConnectOptions) {
         unreachable!()
     };
     assert_eq!(meta["dependants"][0]["type"], json!("flow-runs"), "{meta:?}");
-    assert_eq!(meta["dependants"][0]["key"], json!(waiting.to_string()));
+    assert_eq!(
+        meta["dependants"][0]["key"],
+        json!(kn_wire_id::encode(kn_wire_id::Prefix::parse("frn").unwrap(), waiting))
+    );
 
     // finished_run_does_not_block
     f.run_at(&t, south, at_south, "SUCCEEDED").await;

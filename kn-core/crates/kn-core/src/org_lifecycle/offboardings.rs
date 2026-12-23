@@ -101,7 +101,10 @@ fn refused(refusal: Refusal, pointer: &str) -> ApiError {
             "An offboarding already freezes this node, an ancestor or a descendant",
             pointer,
         )
-        .with_meta(meta("offboarding", json!(offboarding.to_string()))),
+        .with_meta(meta(
+            "offboarding",
+            json!(core_metadata::error::offboarding_wire_id(&offboarding.to_string())),
+        )),
         Refusal::NotSuspended { status } => ApiError::at(
             StatusCode::CONFLICT,
             lifecycle::ORG_NODE_NOT_SUSPENDED,
@@ -133,7 +136,10 @@ fn db(error: DbError) -> ApiError {
             lifecycle::ORG_NODE_OFFBOARDING,
             "The node is frozen by an offboarding",
         )
-        .with_meta(meta("offboarding", json!(offboarding))),
+        .with_meta(meta(
+            "offboarding",
+            json!(core_metadata::error::offboarding_wire_id(&offboarding)),
+        )),
         other => database(other),
     }
 }
@@ -677,6 +683,7 @@ async fn confirm(
         found
     };
     if !found.is_empty() {
+        let found = super::blockers::served(records.engine().pipeline().registry().prefixes(), found);
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             ORG_NODE_PURGE_BLOCKED,

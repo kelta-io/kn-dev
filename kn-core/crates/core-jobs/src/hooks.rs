@@ -390,8 +390,9 @@ impl DefaultsHook for RunNow {
             if text(&job, "overlap") != Some("allow")
                 && let Some(running) = run_in_progress(tx, job_id).await?
             {
+                let running = context.pipeline.wire_id(context.collection.name(), running);
                 let mut meta = Map::new();
-                meta.insert("runId".into(), Value::String(running.to_string()));
+                meta.insert("runId".into(), json!(running));
                 return Err(WriteError::Conflict {
                     code: "JOB_RUN_IN_PROGRESS",
                     detail: format!("run {running} of this job is still in progress"),

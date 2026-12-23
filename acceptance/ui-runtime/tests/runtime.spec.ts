@@ -1,5 +1,6 @@
 /** Draft browser jobs: actual shell/OIDC, no intercepted successful API replies. */
 import AxeBuilder from '@axe-core/playwright';
+import { withCollectionPrefix } from '../../support/wire';
 import { forSlice } from '../support/slices';
 import { api, createView, definition, dropView, expect, heading, name, path, resource, signIn, test, type Json } from '../support/runtime';
 const text = (id: string, value: unknown): Json => ({ kind: 'text', id, value });
@@ -148,7 +149,8 @@ test.describe('P2.29 custom pages in the app', forSlice('p2/29'), () => {
 
   test('member denied source has a local error without escalating data or blanking siblings', async ({ request, page }, info) => {
     const collectionName = name();
-    const made = await api(request, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name: collectionName, displayName: 'Owned denied source' } } });
+    const made = await withCollectionPrefix(collectionName, idPrefix => api(request, 'POST', '/api/collections',
+      { data: { type: 'collections', attributes: { name: collectionName, displayName: 'Owned denied source', idPrefix } } }));
     expect(made.status).toBe(201);
     const id = String(resource(made.body).id);
     let viewId: string | undefined;

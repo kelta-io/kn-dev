@@ -32,11 +32,11 @@ pub const NAME_CONFLICT: &str = "node-bound-name";
 impl DefaultsHook for NameConflict {
     fn fill<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a mut Record,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
-        async move { name_conflict(tx, self.0, record).await }.boxed()
+        async move { name_conflict(&context, tx, self.0, record).await }.boxed()
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
@@ -81,7 +81,12 @@ pub enum Table {
 
 /// On a create (the name is immutable): `409 CONFLICT` with `meta.id` when another row of the
 /// tenant has `after`'s name and either row is node-bound.
-pub async fn name_conflict(tx: &mut Tx<'_, '_>, table: Table, after: &Record) -> Result<(), WriteError> {
+async fn name_conflict(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    table: Table,
+    after: &Record,
+) -> Result<(), WriteError> {
     let Some(tenant) = tx.tenant() else {
         return Ok(());
     };
@@ -114,7 +119,10 @@ pub async fn name_conflict(tx: &mut Tx<'_, '_>, table: Table, after: &Record) ->
         Some((id, node)) if node.is_some() || node_of(after).is_some() => Err(WriteError::Conflict {
             code: "CONFLICT",
             detail: format!("The tenant already has a row named '{name}'"),
-            meta: Map::from_iter([("id".to_owned(), json!(id))]),
+            meta: Map::from_iter([(
+                "id".to_owned(),
+                json!(context.pipeline.wire_id(context.collection.name(), id)),
+            )]),
         }),
         _ => Ok(()),
     }

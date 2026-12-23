@@ -42,9 +42,12 @@ pub(crate) fn invalid(member: &str, code: &str, detail: &str) -> ApiError {
     ApiError::from(WriteError::Validation(vec![FieldError::new(member, code, detail)]))
 }
 
-fn conflict(code: &'static str, detail: &str, run: Uuid) -> ApiError {
+fn conflict(state: &Calculations, code: &'static str, detail: &str, run: Uuid) -> ApiError {
     let mut meta = Map::new();
-    meta.insert("runId".to_owned(), json!(run.to_string()));
+    meta.insert(
+        "runId".to_owned(),
+        json!(state.records.wire_id(super::CALCULATION_RUNS, run)),
+    );
     ApiError::new(StatusCode::CONFLICT, code, detail).with_meta(meta)
 }
 
@@ -157,6 +160,7 @@ pub(crate) async fn create(
         .map_err(internal)?;
     if let Some(live) = live {
         return Err(conflict(
+            state,
             "CALCULATION_RUN_ACTIVE",
             "a version of this key is queued, planning or calculating",
             live,

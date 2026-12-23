@@ -269,8 +269,9 @@ Changed from the text above:
 - **Paths** (C5–C7, C16, C17, Annex A): the tenant's pages are under `/setup/modules`, since
   `modules` is a reserved first segment (spec p4/06 C9). The text above carries the new paths.
 - **`recordId` on `config-items`** (C12, C15): `core.config.record` is `/config/:collection/:id`
-  with the row's record id, which the resource did not carry. `config-items` gain `recordId` (a
-  UUID, `null` for a deleted package item; kn-protocol `config-graph.v1`), and
+  with the row's record id, which the resource did not carry. `config-items` gain `recordId`
+  (the row's wire id since 2026-12-23, spec p10/09 R33; `null` for a deleted package item;
+  kn-protocol `config-graph.v1`), and
   `kn.module-resources` links a row with `{collection, id}` and shows no link without one.
 - **The dead-letter row link** (C7, C16): the list seeds `rowParams: {id: tenantModule, letter:
   id}`, and `kn.record-list`'s `rowParams` reads the field name `id` as the row's own id

@@ -190,7 +190,12 @@ pub(crate) async fn check(
         };
         let used = store::count_unexpired(tx, collection, &matching, expires, own).await?;
         if used >= limit {
-            return Err(exceeded(&rule.key, &rule.label, limit, used, per.as_str()));
+            // The parent as its resource names it (spec p10/09 R14).
+            let target = rule.per.as_deref().and_then(|name| collection.field(name)?.target());
+            let parent = per
+                .as_str()
+                .map(|id| target.map_or_else(|| id.to_owned(), |target| collection.prefixes.wire(target, id)));
+            return Err(exceeded(&rule.key, &rule.label, limit, used, parent.as_deref()));
         }
     }
     Ok(())

@@ -135,11 +135,13 @@ async fn a_ledger_posts_replays_reverses_and_never_edits(pool: PgPoolOptions, co
     let reverse = json!({"data": {"type": "ledger-reversals", "attributes": {"postingKey": "r1", "group": group}}});
     let (status, body) = h.call(Method::POST, "books/_reversals", Some(reverse.clone())).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
+    let reversing = body["data"]["id"].clone();
     assert_eq!(count(&h).await, 4);
     let again = json!({"data": {"type": "ledger-reversals", "attributes": {"postingKey": "r2", "group": group}}});
     let (status, body) = h.call(Method::POST, "books/_reversals", Some(again)).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(code(&body), "LEDGER_ALREADY_REVERSED");
+    assert_eq!(body["errors"][0]["meta"]["group"], reversing);
     h.stop().await;
 }
 

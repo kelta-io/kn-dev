@@ -394,7 +394,12 @@ fn ownership_value(ownership: Option<config::Ownership>) -> Value {
     }
 }
 
-fn item_resource(item: &Item, links: &LinkBuilder, meta: Option<Map<String, Value>>) -> Result<Value, ApiError> {
+fn item_resource(
+    item: &Item,
+    prefixes: &core_model::Prefixes,
+    links: &LinkBuilder,
+    meta: Option<Map<String, Value>>,
+) -> Result<Value, ApiError> {
     let node = &item.node;
     let mut resource = Resource::new(CONFIG_ITEMS, format!("{}/{}", node.kind, node.key))
         .attribute("configType", json!(node.kind))
@@ -405,8 +410,9 @@ fn item_resource(item: &Item, links: &LinkBuilder, meta: Option<Map<String, Valu
         .attribute("deleted", json!(false))
         .attribute("ownership", ownership_value(item.ownership))
         // The row's id in its collection (kn-dev spec p4/09 C12: a page links an item to its
-        // record screen, whose route takes the record id, not the natural key).
-        .attribute("recordId", json!(item.id))
+        // record screen, whose route takes the record id, not the natural key), as the record API
+        // serves it (spec p10/09 R14).
+        .attribute("recordId", json!(prefixes.wire(&node.kind, &item.id.to_string())))
         .attribute("personal", json!(item.personal))
         .attribute("inTree", json!(item.in_tree))
         .attribute("content", Value::Object(item.content.clone()))
@@ -703,7 +709,7 @@ pub(crate) async fn list_items(
         .skip(skip)
         .take(take)
         .map(|row| match row {
-            Listed::Live(item) => item_resource(item, &links, None),
+            Listed::Live(item) => item_resource(item, state.pipeline.registry().prefixes(), &links, None),
             Listed::Deleted(row) => deleted_resource(row, &hidden, &links),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -908,7 +914,12 @@ async fn impact(
                 .collect();
             meta.insert("edges".into(), Value::Array(edges));
         }
-        data.push(item_resource(item, &links, Some(meta))?);
+        data.push(item_resource(
+            item,
+            state.pipeline.registry().prefixes(),
+            &links,
+            Some(meta),
+        )?);
     }
     let leaf = match direction {
         Direction::Dependants => "dependants",
@@ -950,18 +961,22 @@ mod tests {
     #[test]
     fn ownership_of_package_rows() {
         let links = LinkBuilder::new("acme");
+        let prefixes = core_model::Prefixes::of([("permissions", "prm")]);
         for (provenance, ownership, expected) in [
             ("module:acme", Some(config::Ownership::Created), json!("created")),
             ("module:acme", Some(config::Ownership::Adopted), json!("adopted")),
             ("core", Some(config::Ownership::Created), json!("created")),
             (config::TENANT, None, Value::Null),
         ] {
-            let resource = item_resource(&item(provenance, ownership), &links, None).unwrap();
+            let item = item(provenance, ownership);
+            let resource = item_resource(&item, &prefixes, &links, None).unwrap();
             let attributes = resource["attributes"].as_object().unwrap();
             assert!(attributes.contains_key("ownership"), "{provenance}");
             assert_eq!(attributes["ownership"], expected, "{provenance}");
             assert_eq!(attributes["provenance"], json!(provenance));
-            assert!(uuid::Uuid::try_parse(attributes["recordId"].as_str().unwrap()).is_ok());
+            // Spec p10/09 R14: the id the record API serves the row by.
+            let record = attributes["recordId"].as_str().unwrap();
+            assert_eq!(prefixes.stored("permissions", record).unwrap(), item.id);
         }
         let deleted = core_metadata::reset::Deleted {
             node: NodeId::new("permissions", "ACME__VIEW"),

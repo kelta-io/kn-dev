@@ -840,6 +840,7 @@ impl Harness {
 
 async fn read(response: reqwest::Response) -> (StatusCode, Value) {
     let (status, mut body) = read_wire(response).await;
+    crate::testing::assert_wire_errors(&body);
     crate::testing::unwire_value(&mut body);
     (status, body)
 }

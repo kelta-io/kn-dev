@@ -1488,6 +1488,37 @@ pub(crate) fn unwire_value(value: &mut serde_json::Value) {
     }
 }
 
+/// Panics when an error of `body` holds a bare UUID in its `meta` (kn-dev spec p10/09 R14): the
+/// readers [`unwire_value`] a body, so a test that compares ids cannot see the difference.
+/// `requestId` is no resource id, and a module installation has no wire id yet (`tenantModule`). An
+/// error that names a `setting` is the settings API's, which still serves its values' ids raw, so
+/// its `id` is the one the value's resource has. A ledger's group is a plain value that names no
+/// record (`entryGroup`, spec p10/04), so `LEDGER_ALREADY_REVERSED` names it as the entries serve it.
+pub(crate) fn assert_wire_errors(body: &serde_json::Value) {
+    fn bare_in(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::String(text) => Uuid::try_parse(text).is_ok(),
+            serde_json::Value::Array(items) => items.iter().any(bare_in),
+            serde_json::Value::Object(map) => map
+                .iter()
+                .any(|(name, value)| !matches!(name.as_str(), "requestId" | "tenantModule") && bare_in(value)),
+            _ => false,
+        }
+    }
+    for error in body["errors"].as_array().into_iter().flatten() {
+        if !error["meta"]["setting"].is_null() {
+            continue;
+        }
+        let mut meta = error["meta"].clone();
+        if error["code"] == "LEDGER_ALREADY_REVERSED"
+            && let Some(meta) = meta.as_object_mut()
+        {
+            meta.remove("group");
+        }
+        assert!(!bare_in(&meta), "a bare UUID in an error's meta: {error}");
+    }
+}
+
 /// The prefix each id a response served carried: a test that writes an id back (a path, a query
 /// value, a linkage) as the bare UUID it read gets the wire id it needs (kn-dev spec p10/09 R44).
 static LEARNED: std::sync::Mutex<std::collections::BTreeMap<Uuid, String>> =

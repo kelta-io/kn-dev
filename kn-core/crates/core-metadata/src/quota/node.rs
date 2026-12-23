@@ -348,7 +348,7 @@ pub(crate) async fn check(
                 already: None,
             }],
             (Some(before), Some(parent)) => {
-                retype(tx, actor, tenant, before, after).await?;
+                retype(tx, actor, collection, tenant, before, after).await?;
                 match uuid_of(before, "parent") {
                     Some(old) if old != parent => move_adds(tx, tenant, before, old, parent).await?,
                     _ => Vec::new(),
@@ -362,7 +362,7 @@ pub(crate) async fn check(
     if adds.is_empty() {
         return Ok(());
     }
-    enforce(tx, actor, tenant, &adds).await
+    enforce(tx, actor, collection, tenant, &adds).await
 }
 
 /// R4, R5: an `org-assignments` create, or one that turns `ACTIVE` or moves, adds a seat at its
@@ -537,6 +537,7 @@ pub const NODE_QUOTA_RETYPE: &str = "NODE_QUOTA_RETYPE";
 async fn retype(
     tx: &mut Tx<'_, '_>,
     actor: &Actor,
+    collection: &Collection,
     tenant: Uuid,
     before: &Record,
     after: &Record,
@@ -584,7 +585,7 @@ async fn retype(
         let used = subtree(tx, tenant, id, &quota.counter()).await?;
         if used > limit {
             let in_reach = in_reach(tx, actor, tenant, id).await?;
-            return Err(exceeded(&quota, id, limit, used, in_reach));
+            return Err(exceeded(&quota, &wire_node(collection, id), limit, used, in_reach));
         }
     }
     Ok(())
@@ -640,7 +641,13 @@ struct Pair {
 }
 
 /// R5 steps 1–2 for every pair the adds reach.
-pub(crate) async fn enforce(tx: &mut Tx<'_, '_>, actor: &Actor, tenant: Uuid, adds: &[Add]) -> Result<(), WriteError> {
+pub(crate) async fn enforce(
+    tx: &mut Tx<'_, '_>,
+    actor: &Actor,
+    collection: &Collection,
+    tenant: Uuid,
+    adds: &[Add],
+) -> Result<(), WriteError> {
     let mut quotas: BTreeMap<String, Vec<NodeQuota>> = BTreeMap::new();
     let mut pairs: BTreeMap<(Uuid, Uuid), Pair> = BTreeMap::new();
     for add in adds {
@@ -702,7 +709,13 @@ pub(crate) async fn enforce(tx: &mut Tx<'_, '_>, actor: &Actor, tenant: Uuid, ad
         let used = subtree(tx, tenant, pair.node.id, &pair.quota.counter()).await?;
         if used + pair.k > pair.limit {
             let in_reach = in_reach(tx, actor, tenant, pair.node.id).await?;
-            return Err(exceeded(&pair.quota, pair.node.id, pair.limit, used, in_reach));
+            return Err(exceeded(
+                &pair.quota,
+                &wire_node(collection, pair.node.id),
+                pair.limit,
+                used,
+                in_reach,
+            ));
         }
     }
     Ok(())
@@ -726,9 +739,14 @@ async fn in_reach(tx: &mut Tx<'_, '_>, actor: &Actor, tenant: Uuid, node: Uuid) 
     is_under(tx, tenant, bound, node).await
 }
 
-/// R7: `409 QUOTA_EXCEEDED`, `meta.kind` `node`. Above the caller's node it names no node, limit
+/// The wire id of an org node (spec p10/09 R14).
+fn wire_node(collection: &Collection, node: Uuid) -> String {
+    collection.prefixes.wire("org-nodes", &node.to_string())
+}
+
+/// R7: `409 QUOTA_EXCEEDED`, `meta.kind` `node`, `node` the capped node's wire id. Above the caller's node it names no node, limit
 /// or usage: they count other customers' rows.
-pub fn exceeded(quota: &NodeQuota, node: Uuid, limit: i64, used: i64, in_reach: bool) -> WriteError {
+pub fn exceeded(quota: &NodeQuota, node: &str, limit: i64, used: i64, in_reach: bool) -> WriteError {
     let mut meta = Map::new();
     meta.insert("kind".into(), json!("node"));
     meta.insert("quota".into(), json!(quota.name));

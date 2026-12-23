@@ -120,13 +120,19 @@ impl Fixture {
     }
 }
 
+/// The stored id of the offboarding a refusal names: `meta` carries its wire id (spec p10/09 R14).
+fn served(wire: &str) -> String {
+    let prefix = kn_wire_id::Prefix::parse("ono").unwrap();
+    kn_wire_id::decode_as(prefix, wire).unwrap().to_string()
+}
+
 fn frozen_conflict(error: &WriteError) -> Option<String> {
     match error {
         WriteError::Conflict { code, meta, .. } if *code == lifecycle::ORG_NODE_OFFBOARDING => {
-            meta.get("offboarding").and_then(Value::as_str).map(str::to_owned)
+            meta.get("offboarding").and_then(Value::as_str).map(served)
         }
         WriteError::ConflictAt(at) if at.code == lifecycle::ORG_NODE_OFFBOARDING => {
-            at.meta.get("offboarding").and_then(Value::as_str).map(str::to_owned)
+            at.meta.get("offboarding").and_then(Value::as_str).map(served)
         }
         other => panic!("not a freeze: {other:?}"),
     }

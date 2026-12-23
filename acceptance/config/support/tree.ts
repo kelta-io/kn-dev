@@ -1,6 +1,9 @@
 /** The config tree as a client sees it: export, plan, apply, and edits of a file set. */
 import { expect, type APIRequestContext } from '@playwright/test';
+import { encodeKey } from '../../support/tree-key';
 import { admin, attributesOf, call, isRecord, show, type ApiResult, type Client } from './api';
+
+export { encodeKey };
 
 export interface TreeFile {
   readonly path: string;
@@ -106,23 +109,6 @@ export function fileOf(files: readonly TreeFile[], type: string, key: string): T
   const found = files.find((file) => file.path === path);
   if (found === undefined) throw new Error(`no file for ${type} ${key}`);
   return found;
-}
-
-/** p2/20's key spelling, for the short ASCII keys these cases make. */
-export function encodeKey(key: string): string {
-  let caseMask = 0n;
-  let letter = 0n;
-  const name = Array.from(Buffer.from(key, 'utf8'))
-    .map((byte) => {
-      const c = String.fromCharCode(byte);
-      if (/[A-Za-z]/.test(c)) {
-        if (/[A-Z]/.test(c)) caseMask |= 1n << letter;
-        letter += 1n;
-      }
-      return /[A-Za-z0-9_.-]/.test(c) ? c : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
-    })
-    .join('');
-  return caseMask === 0n ? name : `${name}~${caseMask.toString(16)}`;
 }
 
 /** `files` with one item's JSON changed by `edit`, in the tree's canonical pretty layout. */

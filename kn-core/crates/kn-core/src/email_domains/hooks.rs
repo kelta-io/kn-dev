@@ -151,10 +151,10 @@ async fn audit<D: Serialize>(
     audit::record(queue, tx, event).await
 }
 
-fn in_use(count: i64, ids: &[Uuid], collection: &str, path: &str, what: &str) -> WriteError {
+fn in_use(context: &HookContext<'_>, count: i64, ids: &[Uuid], path: &str, what: &str) -> WriteError {
     let dependants: Vec<Value> = ids
         .iter()
-        .map(|id| json!({"type": collection, "key": id.to_string(), "path": path}))
+        .map(|id| json!({"type": EMAIL_DOMAINS, "key": context.pipeline.wire_id(EMAIL_DOMAINS, id), "path": path}))
         .collect();
     WriteError::Conflict {
         code: "IN_USE",
@@ -253,7 +253,7 @@ impl NormalizeHook for Hooks {
 impl DefaultsHook for Hooks {
     fn fill<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a mut Record,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
@@ -273,7 +273,7 @@ impl DefaultsHook for Hooks {
                 return Err(WriteError::Conflict {
                     code: "CONFLICT",
                     detail: "The tenant already has this email domain".to_owned(),
-                    meta: Map::from_iter([("id".to_owned(), json!(id))]),
+                    meta: Map::from_iter([("id".to_owned(), json!(context.pipeline.wire_id(EMAIL_DOMAINS, id)))]),
                 });
             }
             // R8: the daily adds, in the write's transaction (rolled back with it).
@@ -454,7 +454,7 @@ struct NodeEmailDomains;
 impl DeleteGuard for NodeEmailDomains {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
@@ -469,7 +469,7 @@ impl DeleteGuard for NodeEmailDomains {
             if count == 0 {
                 return Ok(());
             }
-            Err(in_use(count, &ids, EMAIL_DOMAINS, "/orgNode", "node"))
+            Err(in_use(&context, count, &ids, "/orgNode", "node"))
         }
         .boxed()
     }
@@ -541,7 +541,7 @@ struct MethodEmailDomains;
 impl DeleteGuard for MethodEmailDomains {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
@@ -556,7 +556,7 @@ impl DeleteGuard for MethodEmailDomains {
             if count == 0 {
                 return Ok(());
             }
-            Err(in_use(count, &ids, EMAIL_DOMAINS, "/signInMethod", "sign-in method"))
+            Err(in_use(&context, count, &ids, "/signInMethod", "sign-in method"))
         }
         .boxed()
     }

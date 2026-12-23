@@ -1,6 +1,6 @@
 # P2.33 — Routes and navigation
 
-> **Status:** 🟡 Built in kn-protocol, kn-core, kn-sdk-web and kn-shell (§8), R32/R33 included: the routes screen is p2/19's `kn.config-editor` with provenance, the "modified" mark, history, diff and revert. `tests/routes.spec.ts` passed 19 of 19 on a local all-in-one stack (2026-11-07); its R32/R33 cases (§6) have not run on a stack yet, and none has run in a gate run (§8).
+> **Status:** 🟡 Built in kn-protocol, kn-core, kn-sdk-web and kn-shell (§8), R32/R33 included: the routes screen is p2/19's `kn.config-editor` with provenance, the "modified" mark, history, diff and revert. `tests/routes.spec.ts` passed 19 of 19 on a local all-in-one stack (2026-11-07); its R32/R33 cases (§6) first ran on 2026-12-23 and showed an empty Provenance column: the config items API served a raw UUID `recordId` (fixed the same day, §8). None has run in a gate run (§8).
 > **Repos:** kn-protocol, kn-core, kn-shell, kn-dev · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** p2/33 session of 2026-11-06; not the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `UI/` = `kelta-ui/app/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `c30839a`, kn-shell `94c8897`, kn-protocol `16ebb01`, kn-edge `3613015`.
@@ -210,7 +210,8 @@ fix below), kelta-io/kn-dev#356 and the stack-run PR.
   `kn.route-form` and its draft model are deleted; nothing else used them.
 - Provenance is every config type's, not the routes screen's: the config editor reads the config
   items API (`GET /api/admin/config/types/{type}/items`, `page[size]=1000`) and joins each item to
-  its row by `recordId`. The list gets a Provenance column ("This workspace", "Core", "Module
+  its row by `recordId`, the row's wire id (`uro_…`; a raw UUID until 2026-12-23, so no row joined
+  and the column was empty for every type). The list gets a Provenance column ("This workspace", "Core", "Module
   {name}", "Bundle {name}") and an item a provenance line above its form, each with the
   "Modified" badge on a package row the tenant changed. A refused read (`VIEW_SETUP` missing)
   leaves the column empty and never hides the list. `kn.record-list` cannot draw a column that is

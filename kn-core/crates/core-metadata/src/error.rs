@@ -191,13 +191,26 @@ pub enum WriteError {
 /// froze.
 pub const ORG_NODE_OFFBOARDING: &str = "ORG_NODE_OFFBOARDING";
 
+/// The `idPrefix` of `org-node-offboardings`. A database error names an offboarding by its stored
+/// id, where no registry is at hand; `offboarding_prefix_matches_the_package` keeps it equal.
+const OFFBOARDING_PREFIX: &str = "ono";
+
+/// The wire id of the offboarding whose stored id is `stored` (kn-dev spec p10/09 R14).
+#[must_use]
+pub fn offboarding_wire_id(stored: &str) -> String {
+    core_model::Prefixes::of([("org-node-offboardings", OFFBOARDING_PREFIX)]).wire("org-node-offboardings", stored)
+}
+
 impl WriteError {
-    /// `409 ORG_NODE_OFFBOARDING` with `meta.offboarding` the freezing offboarding's id, at
+    /// `409 ORG_NODE_OFFBOARDING` with `meta.offboarding` the freezing offboarding's wire id, at
     /// `pointer` when the pipeline can name the member (kn-dev spec p9/12 R25, R26).
     pub fn frozen(offboarding: &str, pointer: Option<&str>) -> Self {
         let mut meta = Map::new();
         if !offboarding.is_empty() {
-            meta.insert("offboarding".to_owned(), Value::String(offboarding.to_owned()));
+            meta.insert(
+                "offboarding".to_owned(),
+                Value::String(offboarding_wire_id(offboarding)),
+            );
         }
         let detail = "The org node is frozen by an offboarding: nothing at it may be written".to_owned();
         match pointer {
@@ -438,7 +451,17 @@ pub fn busy(error: &kn_db::DbError) -> bool {
 mod tests {
     use kn_db::DbError;
 
-    use super::WriteError;
+    use super::{OFFBOARDING_PREFIX, WriteError};
+
+    /// Spec p10/09 R14: the constant is the `idPrefix` the core package gives the collection.
+    #[test]
+    fn offboarding_prefix_matches_the_package() {
+        let collection: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../metadata/system/collections/org-node-offboardings.json"
+        ))
+        .expect("the collection is JSON");
+        assert_eq!(collection["idPrefix"], OFFBOARDING_PREFIX);
+    }
 
     /// Spec p1/08 C23: a pool timeout, a deadlock, a serialization failure and a lock timeout
     /// are busy; any other failure is not.
