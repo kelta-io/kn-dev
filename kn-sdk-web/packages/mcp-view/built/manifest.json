@@ -16,6 +16,6 @@
     "wasmBase64BrotliBytes": 1360586,
     "wasmBase64RawBytes": 1822260
   },
-  "sourceCommit": "e917ef62c80585da67c5f864f31f7731a3a36732",
+  "sourceCommit": "b6b4cf89629bb489854ad8a79be3fceaa009cdf3",
   "uiCoreWasm": "7cd05352b26fb9a4f09904f25b541044928fd4bcbfd6d57b19daf3b2218b0237"
 }

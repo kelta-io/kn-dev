@@ -46,7 +46,8 @@ export function setupMfeBuilt(): boolean {
 // blocks' chunk and `kn.record-list` 1.11.0's and `kn.stage-path` 1.1.0's contracts in `compiled.json`.
 // Kn-dev spec p8/14 PR 2 raised it to its measured 1,156,353 plus 4%: the value-format contracts in `compiled.json`,
 // the format members, unit list and display drawing in `@kn/blocks`, and the field-display editor's messages.
-export const END_USER_JS_BUDGET = 1_345_309;
+// Kn-dev spec p8/31 raised it to its measured 1,346,714 plus 4%: moving a record on the board and the calendar.
+export const END_USER_JS_BUDGET = 1_400_583;
 
 /** Where the setup bundle is served (spec p2/09a Serving). */
 export const SETUP_PREFIX = '/ui/setup/';
