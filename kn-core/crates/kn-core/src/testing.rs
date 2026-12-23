@@ -1492,7 +1492,8 @@ pub(crate) fn unwire_value(value: &mut serde_json::Value) {
 /// readers [`unwire_value`] a body, so a test that compares ids cannot see the difference.
 /// `requestId` is no resource id, and a module installation has no wire id yet (`tenantModule`). An
 /// error that names a `setting` is the settings API's, which still serves its values' ids raw, so
-/// its `id` is the one the value's resource has.
+/// its `id` is the one the value's resource has. A ledger's group is a plain value that names no
+/// record (`entryGroup`, spec p10/04), so `LEDGER_ALREADY_REVERSED` names it as the entries serve it.
 pub(crate) fn assert_wire_errors(body: &serde_json::Value) {
     fn bare_in(value: &serde_json::Value) -> bool {
         match value {
@@ -1508,7 +1509,13 @@ pub(crate) fn assert_wire_errors(body: &serde_json::Value) {
         if !error["meta"]["setting"].is_null() {
             continue;
         }
-        assert!(!bare_in(&error["meta"]), "a bare UUID in an error's meta: {error}");
+        let mut meta = error["meta"].clone();
+        if error["code"] == "LEDGER_ALREADY_REVERSED"
+            && let Some(meta) = meta.as_object_mut()
+        {
+            meta.remove("group");
+        }
+        assert!(!bare_in(&meta), "a bare UUID in an error's meta: {error}");
     }
 }
 

@@ -263,4 +263,5 @@ UUIDs before a test read an answer, so no test saw a raw one; it now refuses a b
 error `meta` first (`kn_core::testing::assert_wire_errors`). Still raw: the config audit's
 `recordId` and its `links.history` (R18); the settings API's value resources and so its conflicts'
 `meta.id` (its paths take both forms); and the module version handlers' `tenantModule`, whose
-routes take UUIDs.
+routes take UUIDs. Not an id: `meta.group` of `LEDGER_ALREADY_REVERSED` is the entries' `entryGroup`, a
+plain UUID value that names no record (p10/04).
