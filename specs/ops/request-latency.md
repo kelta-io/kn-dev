@@ -13,7 +13,7 @@
 Inventory rows: none (performance of existing rows `ui-manifest`, `collection-definitions`).
 
 Staging's slowest hot routes, from Grafana (Loki per-route latency, Tempo traces) and calls to
-the `pebl-eor-lab` tenant on 2026-11-25:
+one large tenant on 2026-11-25:
 
 | Route | Calls/h | Mean | p95 | Measured (core) |
 |---|---|---|---|---|
@@ -26,7 +26,7 @@ database speed (the largest table is 2 MB; one definitions call scans `collectio
 (3.1 ms against 2.9 ms for 150 rows, measured and dropped). The `busy_ns` span attribute is not
 CPU time: a transaction span can show 0.4 ms busy and 442 ms idle while the handler works.
 
-Part B's log on staging, 2026-12-02 (56 manifest reads of `pebl-eor-lab`: 210 routes, 7 menus,
+Part B's log on staging, 2026-12-02 (56 manifest reads of that tenant: 210 routes, 7 menus,
 200 components, 193 slots, 1 713 messages), in ms:
 
 | Phase | p50 | p90 | min |
