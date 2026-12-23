@@ -71,6 +71,10 @@ pub(crate) struct Walk<'a> {
     drawer_depth: u32,
     /// Each `kn.drawer` node id, with whether it names an `openState`.
     drawers: BTreeMap<String, bool>,
+    /// Kn-dev spec p8/30 R2: each `kn.record-pager`'s entry and its prop's pointer, and how many
+    /// `kn.record-list`s write each entry (`selectState`).
+    pagers: Vec<(String, String)>,
+    selecting_lists: BTreeMap<String, u64>,
 }
 
 impl Walk<'_> {
@@ -113,6 +117,8 @@ pub fn validate(input: &Input<'_>) -> Report {
         forms: Vec::new(),
         drawer_depth: 0,
         drawers: BTreeMap::new(),
+        pagers: Vec::new(),
+        selecting_lists: BTreeMap::new(),
     };
     for name in root.keys() {
         if !matches!(
@@ -155,6 +161,7 @@ pub fn validate(input: &Input<'_>) -> Report {
                 check_node(node, &format!("/nodes/{index}"), 1, &mut walk);
             }
             record::check(nodes, "/nodes", &mut walk);
+            pager_rules(&mut walk);
         }
         _ => walk.report.error(INVALID, "/nodes", "Nodes must be a list"),
     }
@@ -1083,6 +1090,7 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
         walk.forms.push(collection);
     }
     control_rules(descriptor, members, at, walk);
+    queue_facts(descriptor, members, at, walk);
     let drawer = descriptor.key == DRAWER;
     if drawer {
         drawer_rules(members, at, walk);
@@ -1096,6 +1104,42 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
         walk.forms.pop();
     }
     check_events(descriptor, members.get("events"), &child(at, "events"), walk);
+}
+
+/// What [`pager_rules`] needs of a node (kn-dev spec p8/30 R2): a pager's entry, a list's.
+fn queue_facts(descriptor: &Descriptor, members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    let prop = |name: &str| {
+        members
+            .get("props")
+            .and_then(|props| props.get(name))
+            .and_then(Value::as_str)
+            .filter(|entry| !entry.is_empty())
+    };
+    if descriptor.key == "kn.record-pager"
+        && let Some(entry) = prop("selectionState")
+    {
+        walk.pagers
+            .push((entry.to_owned(), child(&child(at, "props"), "selectionState")));
+    }
+    if descriptor.key == "kn.record-list"
+        && let Some(entry) = prop("selectState")
+    {
+        *walk.selecting_lists.entry(entry.to_owned()).or_default() += 1;
+    }
+}
+
+/// Kn-dev spec p8/30 R2: a pager steps over the one record list that writes its entry. A warning
+/// on a draft, an error on publish.
+fn pager_rules(walk: &mut Walk<'_>) {
+    for (entry, pointer) in std::mem::take(&mut walk.pagers) {
+        if walk.selecting_lists.get(&entry) != Some(&1) {
+            walk.reference(
+                "VIEW_PAGER_LIST",
+                &pointer,
+                "A record pager needs exactly one record list whose selectState is its entry",
+            );
+        }
+    }
 }
 
 /// The drawer block's catalog key (kn-dev spec p8/28 R1).

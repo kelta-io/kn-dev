@@ -173,6 +173,18 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `record_actions::tests::{create_related_opens_panel, assigned_form_stays_a_link, ...}`,
   `record_form::tests::saved_in_a_drawer_closes_it`, fixtures `render/dialogs/drawer-*.json`,
   `render/models/kn.record-form.saved-in-drawer.json`, `kn.record-list.views-select.json`.
+- **The record pager** (kn-dev spec p8/30, `models/record_pager.rs`). `kn.record-pager`
+  (`selectionState`) finds the one `kn.record-list` whose `selectState` it shares and reads that
+  list node's page: position `(number − 1) × size + row` of `meta.page.total`. `next`/`previous`
+  write the neighbour's id, or turn the list's page with the list's own `page` event and select once
+  the rows arrive (`turn` node local; a failed read puts the page back, `page_mark`/`page_restore`).
+  `at {id, position}` remembers the place for a record that left (Next takes the row now there).
+  `kanban`, `calendar` and hierarchy lists disable both buttons with `reason`. `sync` runs in
+  `Controller::sync_queue`, which also re-reads a paged list after a write (`record_written`, R16).
+  The unsaved guard covers selection changes too (`controller/drawer.rs`: `choose`, `back`,
+  `ask_step`), and `kn.split-view`'s model says `unsaved` and `lastChosen`. Tests
+  `models::record_pager::tests` (fixtures `render/keys/kn.record-pager.json` and
+  `render/models/kn.record-pager.json`, the latter's inputs written with `KN_WRITE_PAGER_FIXTURES=1`, recorded with `KN_WRITE_CORE_FIXTURES=1`).
 - **List selection, the bulk bar and Export** (kn-dev spec p8/26, `models/list_selection.rs`).
   `kn.record-list` with `selectable: true` draws a leading selection column in table mode (rows
   gain `selected` and `title`; model members `selection`, `bar`, `bulkConfirm`, `bulkJob`,

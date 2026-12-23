@@ -2365,6 +2365,7 @@ fn save_answered(
         controller.set_local(io, node, "dirty", Value::Array(Vec::new()));
         let run = controller.local(node, "run").and_then(Value::as_u64);
         resume_run(controller, io, node, StepOutcome::Done);
+        controller.record_written(io);
         saved(controller, io, env, node, props, &collection, &id, run);
         return;
     }

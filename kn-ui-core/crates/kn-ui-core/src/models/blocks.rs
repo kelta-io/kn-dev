@@ -10,8 +10,8 @@ use crate::io::{Io, Reply};
 use crate::models::{
     activity, defined_values, favorites, image, inbox, layout, map, menu_tree, module_route_button,
     org_node_usage, record_composer, record_detail, record_form, record_input, record_links,
-    record_list, record_page, related_record, row_actions, signature, split_view, stage_path,
-    timeline, tree_block, upload_button, value_input, wizard,
+    record_list, record_page, record_pager, related_record, row_actions, signature, split_view,
+    stage_path, timeline, tree_block, upload_button, value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -53,6 +53,8 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.timeline"
             // Kn-dev spec p8/25: the record page's composer.
             | record_composer::KEY
+            // Kn-dev spec p8/30: Previous and Next over a list.
+            | record_pager::KEY
             // Kn-dev spec p8/29: the referenced record's card or chip.
             | related_record::KEY
             // Kn-dev spec p9/13 R10: a node's usage and health.
@@ -102,6 +104,7 @@ pub(crate) fn block_model(
         "kn.timeline" => timeline::model(controller, node, props, env),
         record_composer::KEY => record_composer::model(controller, node, props, env),
         related_record::KEY => related_record::model(controller, node, props, env),
+        record_pager::KEY => record_pager::model(controller, node, props, env),
         org_node_usage::KEY => org_node_usage::model(controller, node, props, env),
         key if record_links::is_key(key) => record_links::model(controller, node, key, env),
         inbox::KEY => inbox::model(controller, node, props, env),
@@ -434,6 +437,7 @@ pub(crate) fn event(
             record_composer::event(controller, io, env, node, props, name, payload)
         }
         related_record::KEY => related_record::event(controller, io, env, node, props, name),
+        record_pager::KEY => record_pager::event(controller, io, env, node, props, name),
         org_node_usage::KEY => {
             org_node_usage::event(controller, io, env, node, props, name, payload)
         }

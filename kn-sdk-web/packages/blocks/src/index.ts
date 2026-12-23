@@ -177,6 +177,7 @@ export {
   useRecordForm,
   useRecordPage,
 } from './record-page.tsx';
+export { RecordPagerNode as RecordPager } from './record-pager/RecordPager.tsx';
 export { RelatedRecordNode as RelatedRecord } from './related-record/RelatedRecord.tsx';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';
 export { ScanInputNode as ScanInput } from './scan/ScanInput.tsx';

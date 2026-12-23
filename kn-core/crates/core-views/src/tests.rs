@@ -2329,3 +2329,39 @@ fn drawer_admission() {
     let definition = with(json!([drawer("side", json!({}), vec![])]), json!({}));
     assert!(check(&definition).contains(&"VIEW_PROP_REQUIRED"));
 }
+
+/// Kn-dev spec p8/30 R2: a pager needs exactly one record list whose `selectState` is its entry;
+/// a warning on a draft, an error on publish.
+#[test]
+fn pager_needs_one_list_with_its_state() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let cases = corpus["cases"].as_array().unwrap();
+    let definition_of = |name: &str| cases.iter().find(|case| case["name"] == name).unwrap()["definition"].clone();
+    let codes = |definition: &Value, published: bool| {
+        run(definition, &catalog, published, Area::App, Limits::default())
+            .diagnostics
+            .into_iter()
+            .map(|item| (item.code, item.severity))
+            .collect::<Vec<_>>()
+    };
+    let one = definition_of("a pager over the one list that writes its entry");
+    assert_eq!(codes(&one, true), vec![]);
+    for name in [
+        "a pager with no list for its entry",
+        "a pager with two lists for its entry",
+        "a pager in a view with no list",
+    ] {
+        let definition = definition_of(name);
+        assert_eq!(
+            codes(&definition, true),
+            [("VIEW_PAGER_LIST", Severity::Error)],
+            "{name}"
+        );
+        assert_eq!(
+            codes(&definition, false),
+            [("VIEW_PAGER_LIST", Severity::Warning)],
+            "{name}"
+        );
+    }
+}

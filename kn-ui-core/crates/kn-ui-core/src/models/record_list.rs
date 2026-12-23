@@ -340,6 +340,51 @@ pub(crate) fn reread(
     }
 }
 
+/// Whether the list's effective mode draws one line of records: table or gallery (kn-dev spec
+/// p8/30 R10).
+pub(crate) fn is_line(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) -> bool {
+    !views_on(env, props) || record_list_views::is_line(controller, env, node, props)
+}
+
+/// What a page turn puts back when its read fails: the page's number, or a views list's URL state.
+pub(crate) fn page_mark(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) -> Value {
+    if views_on(env, props) {
+        Value::Object(local_map(controller, node, "url"))
+    } else {
+        controller
+            .local(node, "page")
+            .cloned()
+            .unwrap_or(Value::from(1))
+    }
+}
+
+/// Puts back what [`page_mark`] read, without a read: the list keeps showing its error.
+pub(crate) fn page_restore(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    mark: &Value,
+) {
+    if views_on(env, props) {
+        let url = mark.as_object().cloned().unwrap_or_default();
+        record_list_views::restore_url(controller, io, node, url);
+    } else {
+        controller.set_local(io, node, "page", mark.clone());
+    }
+}
+
 /// The search of the list: the display field by `icontains` when it is text, `id` by `eq`
 /// without a display field, else none.
 pub(crate) fn search_of(
@@ -1579,7 +1624,7 @@ pub(crate) fn event(
                 props.get("selectState").and_then(Value::as_str),
             ) && let Some(id) = record.get("id").cloned()
             {
-                controller.write_state(io, state, id);
+                controller.choose(io, env, node, state, id);
             }
         }
         "open" => {

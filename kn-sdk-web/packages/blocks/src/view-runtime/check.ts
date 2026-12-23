@@ -1260,6 +1260,9 @@ export function catalogProblems(
   // The `kn.drawer` nodes seen so far, and those with an `openState` by id (kn-dev spec p8/28 R3, R5).
   const drawers: string[] = [];
   const stateDrawers = new Set<string>();
+  // Each `kn.record-pager`'s entry, and how many `kn.record-list`s write each (kn-dev spec p8/30 R2).
+  const pagers: { entry: string; pointer: string }[] = [];
+  const selecting = new Map<string, number>();
   for (const { node, pointer } of walkNodes(definition.nodes)) {
     if (!isRecord(node) || node.kind !== 'component' || typeof node.type !== 'string') {
       continue;
@@ -1272,6 +1275,7 @@ export function catalogProblems(
       const open = isRecord(node.props) ? node.props.openState : undefined;
       if (typeof open === 'string' && open !== '' && typeof node.id === 'string') stateDrawers.add(node.id);
     }
+    queueFacts(node, pointer, pagers, selecting);
     if (node.type === 'kn.record-form') forms.push(`${pointer}/slots/`);
     if (node.type === 'kn.record-detail') details.push(`${pointer}/slots/`);
     problems.push(...conditionScopeProblems(node, blocks, pointer));
@@ -1297,6 +1301,9 @@ export function catalogProblems(
       problems.push(...valueInputProblems(node, contract.key, inForm, pointer));
     }
   }
+  for (const { entry, pointer } of pagers) {
+    if (selecting.get(entry) !== 1) problems.push({ code: 'VIEW_PAGER_LIST', pointer });
+  }
   if (stateDrawers.size > 0 && isRecord(definition.actions)) {
     for (const [name, action] of Object.entries(definition.actions)) {
       if (
@@ -1310,6 +1317,25 @@ export function catalogProblems(
     }
   }
   return problems;
+}
+
+/** What the pager rule (kn-dev spec p8/30 R2) reads of a node: a pager's entry, a list's. */
+function queueFacts(
+  node: Readonly<Record<string, unknown>>,
+  pointer: string,
+  pagers: { entry: string; pointer: string }[],
+  selecting: Map<string, number>,
+): void {
+  const props = isRecord(node.props) ? node.props : {};
+  const named = (name: string) => (typeof props[name] === 'string' && props[name] !== '' ? props[name] : null);
+  if (node.type === 'kn.record-pager') {
+    const entry = named('selectionState');
+    if (entry !== null) pagers.push({ entry, pointer: `${pointer}/props/selectionState` });
+  }
+  if (node.type === 'kn.record-list') {
+    const entry = named('selectState');
+    if (entry !== null) selecting.set(entry, (selecting.get(entry) ?? 0) + 1);
+  }
 }
 
 /**

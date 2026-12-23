@@ -322,6 +322,12 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
 - `view-runtime/check.ts` holds the drawer's publish rules (`VIEW_DRAWER_NESTED`, `VIEW_DRAWER_STATE_AND_ACTION`) as kn-core's `core-views`, by the corpus.
 - After a change to the core, `kn-ui-core/scripts/write-built.sh` rebuilds the WASM, and `packages/mcp-view` (`node scripts/build.ts`) the view bundle.
 
+## Record pager (kn-dev spec p8/30)
+
+- `kn.record-pager` 1.0.0 (`@kn/blocks` `src/record-pager/RecordPager.tsx`, descriptor `descriptors/record-pager.ts`): one prop `selectionState`; publish needs exactly one `kn.record-list` writing that entry (`VIEW_PAGER_LIST`, mirrored in `view-runtime/check.ts`). Model `render-models/kn.record-pager.v1`; events `next`, `previous`.
+- It listens for the model's keys on the enclosing `kn.split-view` (else itself), never while typing or with a modifier; a button at an end is `aria-disabled` so it keeps focus; the step is said in a `status` region.
+- `SplitView.tsx` keeps its history entry while the detail is `unsaved` so the core can ask, drops it when the pane leaves the detail another way, and focuses the row last chosen (`data-record-key`) after Back.
+
 ## Related record and the peek (kn-dev spec p8/29)
 
 - `kn.related-record` 1.0.0 (`@kn/blocks` `RelatedRecord`, `src/related-record/RelatedRecord.tsx`, descriptor `descriptors/related-record.ts`): props `field`, `fields` (max 6), `title`, `variant` (`card|chip`); no slots or events. A record block: `view-runtime/check.ts` `RECORD_BLOCKS` gives it `VIEW_COMPONENT_PLACEMENT` outside a `kn.record-detail`; the `field` and `fields` checks need the collection's facts and are the server's (corpus `serverOnly`). The core reads the target as the caller and builds `render-models/kn.related-record.v1`; the block draws `peek` (`PeekCard`: title, display value with icon, rows, Open; skeleton for `loading`, the unavailable and empty displays as the core gives them) as a card, or as a chip (`peek.value` as a link) with the popover.

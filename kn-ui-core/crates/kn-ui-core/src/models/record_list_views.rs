@@ -775,6 +775,34 @@ pub(crate) fn is_table(
     effective(controller, env, node, props, &schema, &types).mode == "table"
 }
 
+/// Whether the list's effective mode draws one line of records (table or gallery).
+pub(crate) fn is_line(
+    controller: &Controller,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) -> bool {
+    let Some((_, schema, types)) = schema_and_types(controller, props) else {
+        return true;
+    };
+    matches!(
+        effective(controller, env, node, props, &schema, &types)
+            .mode
+            .as_str(),
+        "table" | "gallery"
+    )
+}
+
+/// Puts the URL state back (and the address) after a page turn failed, without a read.
+pub(crate) fn restore_url(
+    controller: &mut Controller,
+    io: &mut Io,
+    node: &str,
+    url: Map<String, Value>,
+) {
+    store_url(controller, io, node, url);
+}
+
 /// The reads of what the list shows: the page, the group or lane totals, or the month.
 pub(crate) fn read(
     controller: &mut Controller,

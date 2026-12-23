@@ -60,6 +60,7 @@ import { RecordSectionNode } from '../RecordSection.tsx';
 import { RelatedListNode } from '../RelatedList.tsx';
 import { RecordComposerNode } from '../record-composer/RecordComposer.tsx';
 import { FavoritesNode, RecentItemsNode } from '../record-links/RecordLinks.tsx';
+import { RecordPagerNode } from '../record-pager/RecordPager.tsx';
 import { RelatedRecordNode } from '../related-record/RelatedRecord.tsx';
 import { ScanInputNode } from '../scan/ScanInput.tsx';
 import { SliderInputNode } from '../slider/SliderInput.tsx';
@@ -272,6 +273,7 @@ const IMPLEMENTATIONS: Readonly<
   'kn.wizard': { Component: WizardNode as never },
   'kn.wizard-step': { Component: WizardStepNode as never },
   'kn.split-view': { Component: SplitViewNode as never },
+  'kn.record-pager': { Component: RecordPagerNode as never },
   'kn.dashboard': { Component: DashboardNode as never },
   'kn.dashboard-tile': { Component: DashboardTileNode as never },
   // Layout and display controls (kn-dev spec p2/44): the core decides, the block draws.

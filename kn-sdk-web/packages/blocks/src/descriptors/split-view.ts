@@ -9,10 +9,10 @@ export const splitViewDescriptor: ComponentDescriptor = {
     'A list or tree beside the chosen item. The panes talk only through one state entry: the primary writes it, the detail binds it. Narrow, one pane at a time with Back; wide, both, with a divider the user drags.',
   category: 'layout',
   icon: 'list',
-  version: '1.0.0',
+  version: '1.1.0',
   placements: ['view'],
   surface: 'runtime',
-  renderers: ['web'],
+  renderers: ['web', 'apple'],
   codeExport: { module: '@kn/blocks', name: 'SplitView' },
   propsSchema: {
     type: 'object',

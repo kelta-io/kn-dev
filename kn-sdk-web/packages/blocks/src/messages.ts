@@ -12,6 +12,13 @@ export const blocksMessages: Messages = {
   'blocks.pdf.view': 'View',
   'blocks.pdf.unavailable': 'PDF unavailable',
   'blocks.reference.unavailable': 'Record unavailable',
+  // Kn-dev spec p8/30: the record pager.
+  'blocks.recordPager.announce': 'Record {number} of {total}: {name}',
+  'blocks.recordPager.next': 'Next',
+  'blocks.recordPager.position': '{number} of {total}',
+  'blocks.recordPager.positionGone': '— of {total}',
+  'blocks.recordPager.previous': 'Previous',
+  'blocks.recordPager.unordered': 'This list has no single order to step through.',
   // Kn-dev spec p8/29: the related record's card and peek.
   'blocks.relatedRecord.none': 'None',
   'blocks.relatedRecord.open': 'Open',

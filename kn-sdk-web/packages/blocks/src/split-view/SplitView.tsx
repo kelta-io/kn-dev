@@ -3,7 +3,9 @@
  * what each size class shows, the primary's percent (the user's `ui.layout.split`) and whether the
  * detail is mounted at all; this file picks the layout by its own width (p2/44 R2), draws the WAI-ARIA
  * window splitter, and makes the browser's Back clear a compact selection through a history entry
- * of its own. It sends `back`, `divider {key}` and `resize {percent}`.
+ * of its own, restored while the detail holds unsaved work so the core can ask (kn-dev spec p8/30
+ * R14a); back in the list it focuses the row last chosen (R17). It sends `back`, `divider {key}` and
+ * `resize {percent}`.
  */
 import type { RenderModelSplitView } from '@kn/protocol';
 import { Button, EmptyState, Icon, useT } from '@kn/ui';
@@ -20,6 +22,7 @@ const EMPTY: RenderModelSplitView = {
   min: 20,
   max: 60,
   collapsed: false,
+  unsaved: false,
 };
 
 /** The history entry a compact selection pushed, so the browser's Back clears it. */
@@ -44,6 +47,9 @@ export function SplitViewNode({
   const [root, size] = useSizeClass<HTMLDivElement>();
   const [dragging, setDragging] = useState<number | null>(null);
   const pushed = useRef(false);
+  const unsaved = useRef(model.unsaved);
+  unsaved.current = model.unsaved;
+  const showed = useRef(false);
   const primaryLabel = typeof props.primaryLabel === 'string' ? props.primaryLabel : t('blocks.splitView.primary');
   const detailLabel = typeof props.detailLabel === 'string' ? props.detailLabel : t('blocks.splitView.detail');
   const emptyTitle = typeof props.emptyTitle === 'string' ? props.emptyTitle : t('blocks.splitView.empty');
@@ -63,13 +69,39 @@ export function SplitViewNode({
     if (typeof window === 'undefined') return undefined;
     const popped = (): void => {
       if (pushed.current && !marked(window.history.state, nodeId)) {
-        pushed.current = false;
+        // Unsaved work: keep the entry, the core asks before the pane leaves.
+        if (unsaved.current) window.history.pushState({ ...(window.history.state ?? {}), [MARK]: nodeId }, '');
+        else pushed.current = false;
         dispatch('back');
       }
     };
     window.addEventListener('popstate', popped);
     return () => window.removeEventListener('popstate', popped);
   }, [dispatch, nodeId]);
+
+  // The pane left the detail without Back (a discard): drop the entry it pushed.
+  useEffect(() => {
+    if (model.selected || typeof window === 'undefined') return;
+    if (pushed.current && marked(window.history.state, nodeId)) {
+      pushed.current = false;
+      window.history.back();
+    }
+  }, [model.selected, nodeId]);
+  // Back in the list: focus the row last chosen.
+  useEffect(() => {
+    if (showsDetail) {
+      showed.current = true;
+      return;
+    }
+    if (!showed.current || !compact || model.lastChosen === undefined) return;
+    const row = [...(root.current?.querySelectorAll<HTMLElement>('[data-record-key]') ?? [])].find(
+      (each) => each.dataset.recordKey === model.lastChosen,
+    );
+    if (row === undefined) return;
+    showed.current = false;
+    const target = row.querySelector<HTMLElement>('button,a') ?? row;
+    target.focus();
+  });
 
   function back(): void {
     if (pushed.current && marked(window.history.state, nodeId)) {

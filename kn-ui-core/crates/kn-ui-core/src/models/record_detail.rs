@@ -875,6 +875,7 @@ fn save_answered(
     if reply.ok_body().is_some() {
         controller.set_local(io, node, "editing", Value::Null);
         read(controller, io, env, node, props);
+        controller.record_written(io);
         // Kn-dev spec p8/25 R26: the user's own write shows on their timeline at once.
         if let (Some(collection), Some(id)) = (collection_of(props), id_of(props)) {
             crate::models::activity::refresh_record(controller, io, collection, id);

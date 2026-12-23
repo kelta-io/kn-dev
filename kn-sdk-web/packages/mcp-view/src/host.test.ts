@@ -582,6 +582,59 @@ describe('the View host', () => {
     expect(host.relayed.every((call) => call.method === 'GET')).toBe(true);
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
+  it('the record pager steps with GET only', async () => {
+    // Kn-dev spec p8/30 R19: the View is read-only and pages freely. The core's fixture answers.
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const fixture = JSON.parse(
+      readFileSync(
+        path.resolve(here, '../../../../kn-protocol/ui/conformance/render/models/kn.record-pager.json'),
+        'utf8',
+      ),
+    ) as {
+      steps: {
+        input: {
+          kind: string;
+          id?: string;
+          target?: { definition: Record<string, unknown> };
+          result?: { status: number; body: unknown };
+        };
+        expect: { effects: { kind: string; id: string; path?: string; query?: [string, string][] }[] };
+      }[];
+    };
+    const keyOf = (requestPath: string, query: readonly [string, string][] = []) =>
+      `${requestPath}?${[...query]
+        .map(([name, value]) => `${name}=${value}`)
+        .sort()
+        .join('&')}`;
+    const effects = new Map<string, string>();
+    const answers = new Map<string, unknown>();
+    for (const step of fixture.steps) {
+      const { input } = step;
+      const key = input.kind === 'answer' && input.id !== undefined ? effects.get(input.id) : undefined;
+      if (key !== undefined && input.result?.status === 200) answers.set(key, input.result.body);
+      for (const effect of step.expect.effects) {
+        if (effect.kind === 'http' && effect.path !== undefined)
+          effects.set(effect.id, keyOf(effect.path, effect.query));
+      }
+    }
+    const definition = fixture.steps[0]?.input.target?.definition ?? {};
+    const host = fakeHost(({ path: requestPath, query }) => {
+      const answer = answers.get(keyOf(requestPath, query));
+      return answer === undefined ? relayed(404) : relayed(200, answer);
+    });
+    await mountView(host);
+    host.emit('ui/notifications/tool-result', viewResult({ nodes: definition.nodes, state: definition.state }, {}));
+    await settle(60);
+    const user = userEvent.setup();
+    await user.click(await screen.findByText('Item r1'));
+    await settle(60);
+    for (const position of [/^2 of 5$/, /^3 of 5$/]) {
+      await user.click(screen.getByTestId('kn-record-pager-next'));
+      await settle(60);
+      expect(screen.getByTestId('kn-record-pager-position').textContent).toMatch(position);
+    }
+    expect(host.relayed.every((call) => call.method === 'GET')).toBe(true);
+  });
 });
 
 /** Kn-dev spec p8/21 R3–R5, R9: the View's one relay gate. */

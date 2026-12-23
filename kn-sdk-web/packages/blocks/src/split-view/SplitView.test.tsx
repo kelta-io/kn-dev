@@ -5,6 +5,8 @@
  * user's `ui.layout.split`; the renderer picks one pane at compact and turns the browser's Back
  * into `back`.
  */
+
+import type { Host } from '@kn/ui-core';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
@@ -48,9 +50,10 @@ const DEFINITION = {
   state: { chosen: { schema: { type: ['string', 'null'], maxLength: 100 }, default: null } },
 };
 
-async function open() {
+async function open(definition: Record<string, unknown> = DEFINITION, host?: Partial<Host>) {
   return renderCoreView({
-    definition: DEFINITION,
+    definition,
+    ...(host === undefined ? {} : { host }),
     server: {
       collections: [
         { schema: TASKS, records: TASK_RECORDS },
@@ -145,5 +148,39 @@ describe('kn.split-view', () => {
     await screen.findByTestId('kn-split-view-primary');
     expect(screen.queryByTestId('kn-split-view-detail')).not.toBeInTheDocument();
     expect(screen.queryByTestId('row-0')).not.toHaveAttribute('aria-selected', 'true');
+  });
+
+  // Kn-dev spec p8/30 R14a: the browser's Back over unsaved work keeps the history entry.
+  it('browser back with unsaved work keeps the entry', async () => {
+    const user = userEvent.setup();
+    width(390);
+    const form = component('form', 'kn.record-form', {
+      collection: 'tasks',
+      id: { $state: 'chosen' },
+      routes: ROUTES,
+    });
+    const split = DEFINITION.nodes[0] as { slots: Record<string, unknown[]> };
+    // Keep: the question is answered "no".
+    const confirm = vi.fn(() => Promise.resolve(false));
+    const view = await open(
+      { ...DEFINITION, nodes: [{ ...split, slots: { ...split.slots, detail: [form] } }] },
+      { confirm },
+    );
+    await screen.findByTestId('data-table');
+    await user.click(screen.getByText('Write the release notes'));
+    const title = await screen.findByDisplayValue('Write the release notes');
+    await user.type(title, '!');
+    await view.settle();
+    const length = window.history.length;
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await view.settle();
+    // The question is asked, the pane and the edit stay, and the entry is back.
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ testId: 'unsaved' }), expect.anything());
+    expect(screen.getByDisplayValue('Write the release notes!')).toBeInTheDocument();
+    expect(window.history.length).toBe(length);
+    expect((window.history.state as Record<string, unknown> | null)?.knSplitView).toBe('split');
   });
 });

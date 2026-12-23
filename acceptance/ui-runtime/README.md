@@ -102,6 +102,10 @@ GETs and write nothing about the target; the default record page peeks a referen
 without). Typechecked and listed, not yet run (no stack): the deleted-target case assumes the delete leaves the linkage on the
 child (spec E3), and the key-field cases assume a reference's link text is the target's `subject`.
 
+The `P8.30` cases ([`kn.record-pager`](../../specs/p8/30-record-queue-pager.md)) are in `tests/record-pager.spec.ts` (an action
+takes a record out of the queue and Next shows the one that moved up; Keep leaves an unsaved edit; compact steps in the detail
+pane and Back returns to the row). Typechecked and listed, not yet run (no stack).
+
 The `P8.25` cases ([record notes, tasks and the composer](../../specs/p8/25-record-notes-and-composer.md)) are in
 `tests/activity.spec.ts`, `tests/record-actions.spec.ts` and `tests/my-tasks.spec.ts` (fixtures in
 `support/entries.ts`). Its attachments case needs kn-files and its store (a Phase 6 stack). Typechecked, not yet run.
@@ -177,6 +181,7 @@ local run used its own (spec §9).
 | `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress` | @p2-44 |
 | `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27 |
 | `tests/related-record.spec.ts` | `shell.record-pages` | @p8-29 |
+| `tests/record-pager.spec.ts` | `shell.split-view`, `shell.record-pages` | @p8-30 |
 | `tests/new-menu.spec.ts` | `shell.end-user-shell` | @p8-27 |
 | `tests/notification-bell.spec.ts` | `notify.in-app-notifications` | @p8-27 |
 | `tests/profile.spec.ts` | `core.identity-data.self-profile` | @p8-27 |

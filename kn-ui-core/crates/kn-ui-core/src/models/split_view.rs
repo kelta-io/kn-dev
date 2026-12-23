@@ -8,6 +8,10 @@
 //! and 60, and each move is kept and written by read-modify-write (`own_setting`, the newest 500
 //! entries kept). Enter on the divider collapses and restores the primary (not stored).
 //!
+//! The model's `unsaved` is true when the detail holds input a change of selection would drop
+//! (kn-dev spec p8/30 R14a), and `lastChosen` names the row last chosen, so a renderer can focus
+//! it after Back (R17). `back` asks first then (p8/28's guard).
+//!
 //! Events: `back` (writes null), `divider {key}` (`ArrowLeft`, `ArrowRight`, `Home`, `End`,
 //! `Enter`) and `resize {percent}` (a drag's end).
 
@@ -110,7 +114,7 @@ pub(crate) fn model(
     let resizable = props.get("resizable") != Some(&Value::Bool(false));
     let percent = percent(controller, env, node, props);
     let chosen = selected(controller, props);
-    object([
+    let mut model = object([
         ("selected", Value::Bool(chosen)),
         (
             "compact",
@@ -140,7 +144,29 @@ pub(crate) fn model(
             "collapsed",
             Value::Bool(controller.local(node, "collapsed") == Some(&Value::Bool(true))),
         ),
-    ])
+        (
+            "unsaved",
+            Value::Bool(controller.detail_unsaved(node, props)),
+        ),
+    ]);
+    if let Some(last) = controller.local(node, "last").filter(|_| !chosen) {
+        model["lastChosen"] = last.clone();
+    }
+    model
+}
+
+/// Runs in every reconcile: the row last chosen is kept for the focus after Back.
+pub(crate) fn sync(controller: &mut Controller, io: &mut Io, node: &str) {
+    let chosen = controller
+        .block_props(node)
+        .and_then(|props| props.get("selectionState"))
+        .and_then(Value::as_str)
+        .and_then(|state| controller.state_value(state))
+        .filter(|value| value.as_str().is_some_and(|text| !text.is_empty()))
+        .cloned();
+    if let Some(chosen) = chosen {
+        controller.set_local(io, node, "last", chosen);
+    }
 }
 
 fn store(controller: &mut Controller, io: &mut Io, node: &str, percent: i64) {
@@ -170,7 +196,7 @@ pub(crate) fn event(
     match name {
         "back" => {
             if let Some(state) = props.get("selectionState").and_then(Value::as_str) {
-                controller.write_state(io, state, Value::Null);
+                controller.back(io, env, node, state);
             }
         }
         "divider" => {

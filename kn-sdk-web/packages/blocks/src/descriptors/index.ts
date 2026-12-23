@@ -50,6 +50,7 @@ import { recordInputDescriptor } from './record-input.ts';
 import { favoritesDescriptor, recentItemsDescriptor } from './record-links.ts';
 import { recordListDescriptor } from './record-list.ts';
 import { recordPageProviderDescriptor } from './record-page-provider.ts';
+import { recordPagerDescriptor } from './record-pager.ts';
 import { recordSectionDescriptor } from './record-section.ts';
 import { relatedListDescriptor } from './related-list.ts';
 import { relatedRecordDescriptor } from './related-record.ts';
@@ -122,6 +123,7 @@ export {
   recordInputDescriptor,
   recordListDescriptor,
   recordPageProviderDescriptor,
+  recordPagerDescriptor,
   recordSectionDescriptor,
   relatedListDescriptor,
   relatedRecordDescriptor,
@@ -205,6 +207,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   wizardDescriptor,
   wizardStepDescriptor,
   splitViewDescriptor,
+  recordPagerDescriptor,
   dashboardDescriptor,
   dashboardTileDescriptor,
   tabsDescriptor,

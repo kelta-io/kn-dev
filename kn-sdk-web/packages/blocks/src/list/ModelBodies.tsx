@@ -177,6 +177,7 @@ export function TableBody({
         className="cursor-pointer"
         onClick={open}
         data-row-key={choosing ? row.key : undefined}
+        data-record-key={row.selected === undefined ? undefined : row.key}
         {...(row.selected === undefined ? {} : { 'aria-selected': row.selected })}
       >
         {selection === undefined ? null : (
@@ -490,7 +491,11 @@ export function GalleryBody({
         {body.cards.map((card) => {
           const image = card.image != null && !failed.has(card.key) ? card.image : null;
           return (
-            <li key={card.key} data-testid={`gallery-card-${card.key}`}>
+            <li
+              key={card.key}
+              data-testid={`gallery-card-${card.key}`}
+              data-record-key={card.selected === undefined ? undefined : card.key}
+            >
               <Surface className="flex h-full flex-col overflow-hidden p-0">
                 {image === null ? (
                   <div
