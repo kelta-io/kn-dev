@@ -276,7 +276,11 @@ Boot reads the manifest's `home` (`src/boot/loads.ts`, a route name or null) int
 `shellPaths.home(slug)` = `/{slug}/auth/home` (`src/auth/returnPath.ts`); the route `#home` there
 (`HomePage` in `src/router/build.tsx`) replaces itself with the home route's path, or shows
 not-found when the manifest names none. Kn-core picks the home by user type (`core.app` for
-`INTERNAL`, `core.portal` for `PORTAL`), so a portal user never lands on an app route. On a row
+`INTERNAL`, `core.portal` for `PORTAL`), so a portal user never lands on an app route. Every other
+way home uses the same route (kn-dev spec p8/35 R2, R3): `homeRoute` in `src/router/table.ts` follows
+`home` through its redirects, else `core.app.home`, else null. `useHomeRoute` gives it to `Brand`,
+`NotFound` and `BundleUnavailable`; `RootPage` opens it at `/{slug}/`, before the `/` row's own
+redirect. A page never links to `core.app.home` as "home" by name. On a row
 of area `portal`, `AppChrome` shows the items whose `areas` holds `portal` (`appChromeArea` in
 `src/chrome/menus.ts`); `MenuArea` (`@kn/shell-api`) takes `portal`.
 

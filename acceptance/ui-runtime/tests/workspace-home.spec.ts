@@ -1,7 +1,8 @@
 /** Draft P8.27 the default home and recents (specs/p8/27-workspace-home-notifications.md, R1-R9). No mocked replies. */
 import { forSlice } from '../support/slices';
 import { api, expect, required, resource, signIn, test } from '../support/runtime';
-import { Owned, makeRecord, makeRoute, makeView, routeRow, shellPath } from '../support/routing';
+import { writeTenantSetting } from '../support/config';
+import { Owned, makeRecord, makeRoute, makeView, routeRow, segment, shellPath } from '../support/routing';
 
 const slug = () => required('UI_TENANT_SLUG');
 
@@ -58,5 +59,43 @@ test.describe('P8.27 workspace home', forSlice('p8/27'), () => {
     await page.goto(shellPath('/app/home'));
     const keys = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('kelta:recent-records')));
     expect(keys).toEqual([]);
+  });
+});
+
+/** P8.35 (specs/p8/35-view-composition-gaps.md, R2-R4). */
+test.describe('P8.35 the home and its links', forSlice('p8/35'), () => {
+  let owned: Owned;
+  test.beforeEach(({ request }) => { owned = new Owned(request); });
+  test.afterEach(async () => { await owned.drop(); });
+
+  // R4: a block that titles itself is not titled again, and the content keeps the page's margin.
+  test('the home titles each part once', async ({ page }) => {
+    await signIn(page);
+    await page.goto(shellPath('/app/home'));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    for (const title of ['Waiting on me', 'Notifications', 'Recently opened', 'Favorites']) {
+      await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(1);
+    }
+    const heading = await page.getByRole('heading', { level: 1 }).boundingBox();
+    const main = await page.locator('main').boundingBox();
+    expect(heading!.x - main!.x).toBeGreaterThanOrEqual(8);
+  });
+
+  // R2, R3: the caller's `ui.home.route`, not the seeded app home.
+  test('the root, the brand and not-found open the home route', async ({ page, request }) => {
+    const view = await makeView(request, owned);
+    const row = await makeRoute(request, owned, routeRow(`/app/${segment()}`, { kind: 'view', ref: view.name }));
+    const restore = await writeTenantSetting(request, 'ui.home.route', row.name);
+    try {
+      await signIn(page);
+      const home = shellPath(row.path);
+      await page.goto(shellPath('/'));
+      await expect(page).toHaveURL(new RegExp(`${home}$`));
+      await expect(page.locator('header').getByRole('link').first()).toHaveAttribute('href', home);
+      await page.goto(shellPath(`/app/${segment()}/missing`));
+      await expect(page.getByTestId('not-found-page').getByRole('link')).toHaveAttribute('href', home);
+    } finally {
+      await restore();
+    }
   });
 });

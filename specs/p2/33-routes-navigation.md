@@ -46,7 +46,7 @@ routing, spec p1/11 or the Phase 1 package checks.
 | # | Rule | Source |
 |---|---|---|
 | R1 | A signed-in user who opens a path no route matches, or a route they may not open, gets the shell's not-found page inside the chrome. No route name, target or permission is disclosed. | `UI/App.tsx`, `shell.routing`; `src/router/build.tsx` |
-| R2 | A tenant can choose the app home. The job is done by retargeting the seeded redirect rows `core.root` and `core.app`; the URL then becomes the target's own path. | `UI/pages/app/AppHomePage/AppHomePage.tsx:84`, `homePage.ts:18` |
+| R2 | A tenant can choose the app home. The job is done by the setting `ui.home.route` (p9/08 R12), which the workspace root follows too (p8/35 R2), or by retargeting the seeded redirect row `core.app`; the URL then becomes the target's own path. `core.root`'s own target is followed only by a caller with no home. | `UI/pages/app/AppHomePage/AppHomePage.tsx:84`, `homePage.ts:18` |
 | R3 | A custom page is reachable at a stable URL, and a menu links it by route. The seeded `/app/views/:view` from 29 stays; a route row adds a tenant-chosen path over the same view. | `W/service/PageRenderService.java:68`, `UI/shells/EndUserShell/navTabs.ts:15` |
 | R4 | An external link opens outside the app. Schemes are `http`, `https`, `mailto`, `tel`; anything else is refused. New tab means `noopener`. | `UI/pages/PageBuilderPage/runtime/urlSafety.ts:15`, `widgets/builtins/link.tsx:35` |
 | R5 | A denied page and a missing page look the same (`404`). | `W/service/PageRenderService.java:83` |

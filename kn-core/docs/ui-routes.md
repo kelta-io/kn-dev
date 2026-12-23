@@ -42,7 +42,7 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 
 | Route | Path | Target |
 |---|---|---|
-| `core.root`, `core.app` | `/`, `/app` | redirect → `core.app.home` |
+| `core.root`, `core.app` | `/`, `/app` | redirect → `core.app.home`. At `/` the shell opens the manifest's `home` (`ui.home.route`) first; `core.root`'s target is for a caller with none (kn-dev spec p8/35 R2) |
 | `core.app.home` | `/app/home` | `shell.app-home` |
 | `core.app.records`, `.record-new`, `.record`, `.record-edit` | `/app/o/:collection[/new \| /:id[/edit]]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` |
 | `core.app.search` | `/app/search` | `shell.search-results` (spec p2/32) |

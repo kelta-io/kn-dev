@@ -9107,29 +9107,25 @@
         "nodes": [
           {
             "kind": "component",
-            "id": "header",
-            "type": "kn.page-header",
-            "componentVersion": "1.2.0",
-            "props": {
-              "title": {
-                "$message": "core.home.title"
-              }
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
-            "id": "waiting",
-            "type": "kn.section",
-            "componentVersion": "1.2.0",
-            "props": {
-              "title": {
-                "$message": "core.home.waiting"
-              }
-            },
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
+            "props": {},
             "slots": {
               "children": [
+                {
+                  "kind": "component",
+                  "id": "header",
+                  "type": "kn.page-header",
+                  "componentVersion": "1.2.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.home.title"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
                 {
                   "kind": "component",
                   "id": "waiting-list",
@@ -9137,6 +9133,9 @@
                   "componentVersion": "1.13.0",
                   "props": {
                     "collection": "approval-assignments",
+                    "title": {
+                      "$message": "core.home.waiting"
+                    },
                     "fixedFilters": [
                       {
                         "field": "approver",
@@ -9171,23 +9170,7 @@
                   },
                   "slots": {},
                   "events": {}
-                }
-              ]
-            },
-            "events": {}
-          },
-          {
-            "kind": "component",
-            "id": "notifications",
-            "type": "kn.section",
-            "componentVersion": "1.2.0",
-            "props": {
-              "title": {
-                "$message": "core.home.notifications"
-              }
-            },
-            "slots": {
-              "children": [
+                },
                 {
                   "kind": "component",
                   "id": "inbox",
@@ -9199,23 +9182,7 @@
                   },
                   "slots": {},
                   "events": {}
-                }
-              ]
-            },
-            "events": {}
-          },
-          {
-            "kind": "component",
-            "id": "recent",
-            "type": "kn.section",
-            "componentVersion": "1.2.0",
-            "props": {
-              "title": {
-                "$message": "core.home.recent"
-              }
-            },
-            "slots": {
-              "children": [
+                },
                 {
                   "kind": "component",
                   "id": "recent-items",
@@ -9224,23 +9191,7 @@
                   "props": {},
                   "slots": {},
                   "events": {}
-                }
-              ]
-            },
-            "events": {}
-          },
-          {
-            "kind": "component",
-            "id": "favorites-section",
-            "type": "kn.section",
-            "componentVersion": "1.2.0",
-            "props": {
-              "title": {
-                "$message": "core.home.favorites"
-              }
-            },
-            "slots": {
-              "children": [
+                },
                 {
                   "kind": "component",
                   "id": "favorites",

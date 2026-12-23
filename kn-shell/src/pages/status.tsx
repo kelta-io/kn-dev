@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import type { BootErrorReason } from '../boot/machine.ts';
 import { shellPaths } from '../boot/tenant.ts';
 import { SafeModeLink } from '../chrome/safeMode.tsx';
-import { useShellNavigation } from '../router/navigation.ts';
+import { useHomeRoute } from '../router/navigation.ts';
 
 /** A page outside the router (boot states): the one `main` landmark. */
 export function BarePage({ children }: { readonly children: ReactNode }): ReactNode {
@@ -86,7 +86,7 @@ export type NotFoundWhat = 'page' | 'record' | 'collection';
 /** The not-found page in place (R3; §Errors `404`). */
 export function NotFound({ what = 'page' }: { readonly what?: NotFoundWhat }): ReactNode {
   const t = useT();
-  const navigation = useShellNavigation();
+  const home = useHomeRoute();
   return (
     <Page testId="not-found-page">
       <PageHeader
@@ -94,9 +94,9 @@ export function NotFound({ what = 'page' }: { readonly what?: NotFoundWhat }): R
         // A page: the address is wrong, or the caller's table has no such route (spec p2/09a C3).
         description={t(what === 'page' ? 'shell.notFound.pageDescription' : 'shell.notFound.description')}
       />
-      {navigation.has('core.app.home') ? (
+      {home !== null ? (
         <p>
-          <RouteLink route="core.app.home" className="text-primary underline-offset-4 hover:underline">
+          <RouteLink route={home} className="text-primary underline-offset-4 hover:underline">
             {t('shell.notFound.home')}
           </RouteLink>
         </p>
@@ -112,7 +112,7 @@ export function NotFound({ what = 'page' }: { readonly what?: NotFoundWhat }): R
  */
 export function BundleUnavailable({ onRetry }: { readonly onRetry: () => void }): ReactNode {
   const t = useT();
-  const navigation = useShellNavigation();
+  const home = useHomeRoute();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('h1')?.focus();
@@ -125,12 +125,8 @@ export function BundleUnavailable({ onRetry }: { readonly onRetry: () => void })
           <Button testId="bundle-retry" onClick={onRetry}>
             {t('shell.bundle.retry')}
           </Button>
-          {navigation.has('core.app.home') ? (
-            <RouteLink
-              route="core.app.home"
-              testId="bundle-home"
-              className="text-primary underline-offset-4 hover:underline"
-            >
+          {home !== null ? (
+            <RouteLink route={home} testId="bundle-home" className="text-primary underline-offset-4 hover:underline">
               {t('shell.bundle.home')}
             </RouteLink>
           ) : null}

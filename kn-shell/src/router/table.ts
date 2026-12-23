@@ -2,6 +2,7 @@
 // `sortOrder`, then `name`. Pages reach each other by route name; this module turns a name and
 // its parameters into a path, so no page spells one (Router → Links).
 import type { UiRouteRow } from '../boot/loads.ts';
+import { parseTarget } from './targets.ts';
 
 export type RouteParams = Readonly<Record<string, string | undefined>>;
 
@@ -46,6 +47,34 @@ export function createRouteTable(rows: readonly UiRouteRow[]): RouteTable {
       return row === undefined ? null : fillPath(row.path, params);
     },
   };
+}
+
+/** The app's own home, for a caller whose manifest names none (spec p1/11). */
+const FALLBACK_HOME = 'core.app.home';
+
+/** The route `name` ends at after its redirects, or null: absent, a loop, or a path with parameters. */
+function landing(table: RouteTable, name: string): string | null {
+  const seen = new Set<string>();
+  let row = table.get(name);
+  while (row !== undefined && !seen.has(row.name)) {
+    seen.add(row.name);
+    const target = parseTarget(row.target);
+    if (target.kind !== 'redirect') {
+      return table.path(row.name) === null ? null : row.name;
+    }
+    row = table.get(target.ref);
+  }
+  return null;
+}
+
+/**
+ * The one route every way home opens (kn-dev spec p8/35 R3): where the manifest's `home` lands
+ * after its redirects, so no link points at a redirect and the workspace root cannot redirect to
+ * itself; else `core.app.home`; else null.
+ */
+export function homeRoute(table: RouteTable, home: string | null): string | null {
+  const found = home === null ? null : landing(table, home);
+  return found ?? (table.get(FALLBACK_HOME) === undefined ? null : FALLBACK_HOME);
 }
 
 /** Any-of (spec p1/11 → Router → Permission): no list, or one permission of it held as `true`. */

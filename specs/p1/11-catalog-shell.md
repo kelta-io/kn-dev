@@ -510,7 +510,7 @@ Seeded routes (`core` package, Phase 1):
 
 | name | path | area / chrome | target | permissions (any of) | hub |
 |---|---|---|---|---|---|
-| `core.root` | `/` | app / none | redirect `core.app.home` | — | — |
+| `core.root` | `/` | app / none | redirect `core.app.home` (p8/35 R2: the shell opens the manifest's `home` first) | — | — |
 | `core.app` | `/app` | app / none | redirect `core.app.home` | — | — |
 | `core.app.home` | `/app/home` | app / app | `shell.app-home` | — | — |
 | `core.app.records` | `/app/o/:collection` | app / app | `kn.record-list` | — | — |
