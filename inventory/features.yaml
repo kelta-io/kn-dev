@@ -3442,7 +3442,7 @@
   why: "page builder generalizes to the view builder over the component catalog (descriptors drive palette, inspector, validation); 33-widget registry → `components` catalog"
   target: { repo: kn-core, phase: 2 }
   status: partial
-  notes: "View templates (kn-dev spec p8/33): New view and the Record page step start from `ui-view-templates` rows filled into an ordinary view."
+  notes: "View templates (kn-dev spec p8/33): New view and the Record page step start from `ui-view-templates` rows filled into an ordinary view (a template draws each title once inside a page, p8/35)."
   owns:
     - "system-collection:ui-pages"
     - "table:ui_page"
@@ -3508,12 +3508,14 @@
     - "kn-acc:api/tests/harness/page-render-authz.spec.ts"
     - "kn-acc:api/tests/harness/page-render-v2.spec.ts"
     - "kn-dev:acceptance/api/tests/view-check-gaps.spec.ts"
+    - "kn-dev:acceptance/api/tests/view-source-names.spec.ts"
     - "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts"
     - "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts"
   notes: |
     planned: slice p2/29
     Spec specs/p2/29-view-runtime.md; implemented in kn-core, kn-sdk-web and kn-shell (spec §8). Core's required cases pass and the 40 black-box cases pass on local all-in-one and split stacks; no gate run yet and the G01-G20 proof is partial, so the row stays partial.
     slice p8/11 (spec specs/p8/11-view-check-gaps.md): the validator refuses a `$source` path that misses the result's shape (`VIEW_SOURCE_PATH_INVALID`), a record block outside `kn.record-detail` and an unbounded `timeBucket`; kn-core `core-views` (`binding::result_shape`, `record::placement`, `definition::bounded_range`), the corpus cases, `check.ts`. Black-box `view-check-gaps.spec.ts` written, not yet run against a stack.
+    slice p8/35 (spec specs/p8/35-view-composition-gaps.md): a view source's `collection` is a collection name, hyphens included, no longer a field name.
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"
@@ -7437,6 +7439,7 @@
     changed 2026-12-03 (Craig): the default home draws nothing below the chrome. Quick Actions is removed; Favorites and Recent Items are the shell view blocks `kn.favorites` and `kn.recent-items`, which a tenant places in its own home view (spec p1/11 → Home, p2/22 → Favorites).
     deferred: tenant branding, per-tenant colors and logo (`ui-themes`) — Phase 2 (spec p1/11 Q3)
     built: slice p2/23 (kn-core `ui-themes` and the manifest's `theme`; kn-shell theme provider, roaming mode and density, the brand logo).
+    slice p8/35: the workspace root, the brand and the not-found link open the manifest's `home`; the seeded home draws each title once inside a `kn.page`.
 
 - id: shell.record-pages
   name: "End-user record pages (list, detail, form)"

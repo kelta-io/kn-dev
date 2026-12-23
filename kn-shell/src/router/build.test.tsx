@@ -1,6 +1,6 @@
 import { useBlocks } from '@kn/blocks';
 import { useT } from '@kn/ui';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { matchRoutes, Outlet, type RouteObject } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExposeKind } from '../boot/bundles.ts';
@@ -186,6 +186,76 @@ describe('router/build', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Opened' })).toBeVisible();
     expect(router.state.location.pathname).toBe('/acme-co/somewhere/home');
+  });
+
+  // Kn-dev spec p8/35 R2, R3: one home for the workspace root, the brand and the not-found page.
+  describe('the home links', () => {
+    const page = (name: string, path: string, extra: Partial<UiRouteRow> = {}) =>
+      row({ name, path, target: { kind: 'component', ref: 'test.page' }, ...extra });
+    const root = row({ name: 'core.root', path: '/', target: { kind: 'redirect', ref: 'core.app.home' } });
+    const rows = [root, page('core.app.home', '/app/home'), page('x.desk', '/desk')];
+
+    it('the workspace root opens the manifest home', async () => {
+      const { router } = renderShell('/', { rows, home: 'x.desk', registry: TEST_REGISTRY });
+      expect(await screen.findByRole('heading', { name: 'Opened' })).toBeVisible();
+      expect(router.state.location.pathname).toBe('/acme-co/desk');
+    });
+
+    it('the workspace root follows its row when home is null', async () => {
+      const { router } = renderShell('/', { rows, home: null, registry: TEST_REGISTRY });
+      expect(await screen.findByRole('heading', { name: 'Opened' })).toBeVisible();
+      expect(router.state.location.pathname).toBe('/acme-co/app/home');
+    });
+
+    it('a home that is the root row, or a redirect to it, does not loop', async () => {
+      const looped = [...rows, row({ name: 'x.back', path: '/back', target: { kind: 'redirect', ref: 'core.root' } })];
+      for (const home of ['core.root', 'x.back']) {
+        const { router, unmount } = renderShell('/', { rows: looped, home, registry: TEST_REGISTRY });
+        expect(await screen.findByRole('heading', { name: 'Opened' })).toBeVisible();
+        expect(router.state.location.pathname).toBe('/acme-co/app/home');
+        unmount();
+      }
+    });
+
+    it('a page a tenant put at the root is drawn there', async () => {
+      const own = [page('x.front', '/'), page('x.desk', '/desk')];
+      const { router } = renderShell('/', { rows: own, home: 'x.desk', registry: TEST_REGISTRY });
+      expect(await screen.findByRole('heading', { name: 'Opened' })).toBeVisible();
+      expect(router.state.location.pathname).toMatch(/^\/acme-co\/?$/);
+    });
+
+    it('a table without a root row opens the home there, and is not-found without one', async () => {
+      const portal = [page('core.portal.home', '/portal/home', { area: 'portal' })];
+      const first = renderShell('/', { rows: portal, home: 'core.portal.home', registry: TEST_REGISTRY });
+      expect(await screen.findByRole('heading', { name: 'Opened' })).toBeVisible();
+      expect(first.router.state.location.pathname).toBe('/acme-co/portal/home');
+      first.unmount();
+      renderShell('/', { rows: portal, home: null, registry: TEST_REGISTRY });
+      expect(await screen.findByTestId('not-found-page')).toBeVisible();
+    });
+
+    it('the brand and the not-found page link to it, else to the app home, else nowhere', async () => {
+      const cases: Array<[readonly UiRouteRow[], string | null, string | null]> = [
+        [rows, 'x.desk', '/acme-co/desk'],
+        [rows, null, '/acme-co/app/home'],
+        // A redirect is followed: `core.app`, the default home, is one.
+        [
+          [...rows, row({ name: 'core.app', path: '/app', target: { kind: 'redirect', ref: 'x.desk' } })],
+          'core.app',
+          '/acme-co/desk',
+        ],
+        [[page('x.desk', '/desk')], null, null],
+      ];
+      for (const [table, home, href] of cases) {
+        const { unmount } = renderShell('/no/such/page', { rows: table, home, registry: TEST_REGISTRY });
+        const notFound = await screen.findByTestId('not-found-page');
+        const link = within(notFound).queryByRole('link', { name: 'Go to the home page' });
+        const brand = screen.getByTestId('brand-mark').closest('a');
+        expect(link?.getAttribute('href') ?? null).toBe(href);
+        expect(brand?.getAttribute('href') ?? null).toBe(href);
+        unmount();
+      }
+    });
   });
 
   it('redirect_to_absent_route_is_not_found', async () => {

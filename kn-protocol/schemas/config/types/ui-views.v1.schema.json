@@ -194,7 +194,7 @@
               "$ref": "#/$defs/aggregateFields"
             },
             "collection": {
-              "$ref": "#/$defs/fieldName"
+              "$ref": "#/$defs/collectionName"
             },
             "filter": {
               "$ref": "#/$defs/filter"
@@ -251,6 +251,18 @@
               "$ref": "#/$defs/formulaBinding"
             }
           ]
+        },
+        "collectionName": {
+          "description": "A collection's `name` (kn-dev spec p8/35 R1): every name a packaged or a tenant's collection may have, hyphens and underscores included. `links` and `relationships` are JSON:API member names, which no collection takes.",
+          "maxLength": 100,
+          "not": {
+            "enum": [
+              "links",
+              "relationships"
+            ]
+          },
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
         },
         "componentNode": {
           "additionalProperties": false,
@@ -701,7 +713,7 @@
               "$ref": "#/$defs/activation"
             },
             "collection": {
-              "$ref": "#/$defs/fieldName"
+              "$ref": "#/$defs/collectionName"
             },
             "filter": {
               "$ref": "#/$defs/filter"
@@ -753,7 +765,7 @@
               "$ref": "#/$defs/activation"
             },
             "collection": {
-              "$ref": "#/$defs/fieldName"
+              "$ref": "#/$defs/collectionName"
             },
             "id": {
               "oneOf": [

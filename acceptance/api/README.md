@@ -117,6 +117,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/record-entries/agent.spec.ts` | `files.notes` |
 | `tests/record-entries/notify.spec.ts` | `files.notes` |
 | `tests/view-check-gaps.spec.ts` | `core.ui-meta.page-render` |
+| `tests/view-source-names.spec.ts` | `core.ui-meta.page-render` |
 | `tests/conditional-fields.spec.ts` | `core.metadata.conditional-fields` |
 | `tests/derived-values.spec.ts` | `core.metadata.derived-values` |
 | `tests/config/plan-checks.spec.ts` | `mcp.admin-ui-tools` |
@@ -769,6 +770,17 @@ misses the result's shape, record blocks outside `kn.record-detail`, and an `agg
 The describe takes `forSlice('p8/11')` (tag `@p8-11`). The `show_view` cases of R1–R3 are in
 [`../platform-modules/tests/mcp-view.spec.ts`](../platform-modules/README.md). Environment as for
 slice p2/03 above.
+
+## View source names (slice p8/35)
+
+Spec: [`specs/p8/35-view-composition-gaps.md`](../../specs/p8/35-view-composition-gaps.md) §6. A
+view's query, record and aggregate sources read a collection whose name has a hyphen.
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `tests/view-source-names.spec.ts` | Playwright `request` spec: `› P8.35 view source names` (its own one-collection fixture) | R1 |
+
+The describe takes `forSlice('p8/35')` (tag `@p8-35`). Environment as for slice p2/03 above.
 
 ## Conditional fields (slice p8/13)
 

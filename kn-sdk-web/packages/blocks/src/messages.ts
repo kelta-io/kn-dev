@@ -370,6 +370,7 @@ export const blocksMessages: Messages = {
   'blocks.detail.recordInfo': 'Record info',
   'blocks.template.new': 'New',
   'blocks.template.otherFields': 'Other fields',
+  'blocks.template.workQueue': 'Work queue',
   'blocks.detail.approvalPending': 'Pending approval',
   'blocks.detail.approvalLocked': '(locked while pending)',
   'blocks.history.tab': 'History',

@@ -857,6 +857,46 @@ fn seeded_and_packaged_views_pass() {
     }
 }
 
+/// Kn-dev spec p8/35 R4, R5: the seeded home and the shipped view templates draw each title once
+/// and keep their content off the screen's edge. A block that titles itself never sits in a titled
+/// `kn.section`, and only blocks with a frame of their own stand outside a `kn.page`.
+#[test]
+fn the_home_and_the_templates_title_once_inside_a_page() {
+    const SELF_TITLED: [&str; 4] = ["kn.inbox", "kn.recent-items", "kn.favorites", "kn.record-list"];
+    const SELF_FRAMED: [&str; 3] = ["kn.page", "kn.record-detail", "kn.drawer"];
+    fn walk(node: &Value, titled: bool, name: &str) {
+        let kind = node["type"].as_str().unwrap_or_default();
+        assert!(
+            !(titled && SELF_TITLED.contains(&kind)),
+            "{name}: {kind} is titled twice"
+        );
+        let titled = kind == "kn.section" && !node["props"]["title"].is_null();
+        for child in node["slots"].as_object().into_iter().flat_map(|slots| slots.values()) {
+            for child in child.as_array().into_iter().flatten() {
+                walk(child, titled, name);
+            }
+        }
+    }
+    let file = |text: &str| serde_json::from_str::<Value>(text).unwrap()["records"].clone();
+    let views = file(include_str!("../../../metadata/system/records/ui-views.json"));
+    let templates = file(include_str!("../../../metadata/system/records/ui-view-templates.json"));
+    let home = views
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|view| view["name"] == "core.home");
+    let rows: Vec<&Value> = home.chain(templates.as_array().unwrap()).collect();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        let name = row["name"].as_str().unwrap();
+        for node in row["definition"]["nodes"].as_array().unwrap() {
+            let kind = node["type"].as_str().unwrap();
+            assert!(SELF_FRAMED.contains(&kind), "{name}: {kind} touches the screen's edge");
+            walk(node, false, name);
+        }
+    }
+}
+
 /// Spec p2/35 R16: the record page the builder starts from (`@kn/blocks`' `defaultRecordView`), and
 /// the record form derived from it, publish as `app` views against the seeded catalog and are the
 /// views a `detail.page` and a `form.page` assignment take (spec p2/34 R3, R11), so Publish and

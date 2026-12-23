@@ -297,7 +297,11 @@ fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
             .and_then(Value::as_str)
             .is_some_and(|name| !name.is_empty() && !forbidden(name))
     };
-    if !field(members.get("collection")) {
+    if !members
+        .get("collection")
+        .and_then(Value::as_str)
+        .is_some_and(is_collection_name)
+    {
         walk.report
             .error(CODE, child(&at, "collection"), "A source names a collection");
     }
@@ -416,6 +420,17 @@ fn is_field_name(name: &str) -> bool {
         && !forbidden(name)
 }
 
+/// A collection's name as `view.v1` `$defs/collectionName` spells it (kn-dev spec p8/35 R1): what
+/// `core-model` takes for a packaged collection and `core-metadata` for a tenant's.
+fn is_collection_name(name: &str) -> bool {
+    name.starts_with(|first: char| first.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+        && name.len() <= 100
+        && !matches!(name, "links" | "relationships")
+}
+
 /// `timeBucket`'s values (kn-dev spec p2/43 R1, R6).
 const TIME_BUCKETS: [&str; 8] = ["minute", "hour", "day", "week", "month", "quarter", "year", "auto"];
 
@@ -450,7 +465,7 @@ fn check_aggregate(name: &str, members: &Map<String, Value>, at: &str, walk: &mu
     let collection = members
         .get("collection")
         .and_then(Value::as_str)
-        .filter(|name| !name.is_empty() && !forbidden(name));
+        .filter(|name| is_collection_name(name));
     if collection.is_none() {
         walk.report
             .error(CODE, child(at, "collection"), "A source names a collection");

@@ -60,6 +60,13 @@
       "maxLength": 100,
       "not": { "enum": ["links", "relationships"] }
     },
+    "collectionName": {
+      "type": "string",
+      "description": "A collection's `name` (kn-dev spec p8/35 R1): every name a packaged or a tenant's collection may have, hyphens and underscores included. `links` and `relationships` are JSON:API member names, which no collection takes.",
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "maxLength": 100,
+      "not": { "enum": ["links", "relationships"] }
+    },
     "nodeList": { "type": "array", "items": { "$ref": "#/$defs/node" } },
     "node": {
       "oneOf": [{ "$ref": "#/$defs/componentNode" }, { "$ref": "#/$defs/textNode" }]
@@ -324,7 +331,7 @@
       "additionalProperties": false,
       "properties": {
         "kind": { "const": "aggregate" },
-        "collection": { "$ref": "#/$defs/fieldName" },
+        "collection": { "$ref": "#/$defs/collectionName" },
         "groupBy": { "$ref": "#/$defs/aggregateFields", "maxItems": 5 },
         "timeBucket": {
           "oneOf": [
@@ -394,7 +401,7 @@
       "additionalProperties": false,
       "properties": {
         "kind": { "const": "query" },
-        "collection": { "$ref": "#/$defs/fieldName" },
+        "collection": { "$ref": "#/$defs/collectionName" },
         "select": { "$ref": "#/$defs/select" },
         "filter": { "$ref": "#/$defs/filter" },
         "sort": {
@@ -421,7 +428,7 @@
       "additionalProperties": false,
       "properties": {
         "kind": { "const": "record" },
-        "collection": { "$ref": "#/$defs/fieldName" },
+        "collection": { "$ref": "#/$defs/collectionName" },
         "id": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 100 }, { "$ref": "#/$defs/binding" }] },
         "select": { "$ref": "#/$defs/select" },
         "activation": { "$ref": "#/$defs/activation" }

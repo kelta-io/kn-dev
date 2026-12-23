@@ -5903,6 +5903,13 @@ export type ViewDefinitionKey = string;
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/fieldName`. */
 export type ViewDefinitionFieldName = string;
 
+/**
+ * A collection's `name` (kn-dev spec p8/35 R1): every name a packaged or a tenant's collection may have, hyphens and underscores included. `links` and `relationships` are JSON:API member names, which no collection takes.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/collectionName`.
+ */
+export type ViewDefinitionCollectionName = string;
+
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/nodeList`. */
 export type ViewDefinitionNodeList = ViewDefinitionNode[];
 
@@ -6093,7 +6100,7 @@ export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRe
  */
 export type ViewDefinitionAggregateSource = {
   kind: "aggregate";
-  collection: ViewDefinitionFieldName;
+  collection: ViewDefinitionCollectionName;
   groupBy?: ViewDefinitionAggregateFields;
   timeBucket?: ("minute" | "hour" | "day" | "week" | "month" | "quarter" | "year" | "auto" | ViewDefinitionBinding);
   sumOf?: ViewDefinitionAggregateFields;
@@ -6134,7 +6141,7 @@ export type ViewDefinitionAggregateFields = ViewDefinitionFieldName[];
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/querySource`. */
 export type ViewDefinitionQuerySource = {
   kind: "query";
-  collection: ViewDefinitionFieldName;
+  collection: ViewDefinitionCollectionName;
   select: ViewDefinitionSelect;
   filter?: ViewDefinitionFilter;
   sort?: string[];
@@ -6147,7 +6154,7 @@ export type ViewDefinitionQuerySource = {
 /** Source: `schemas/ui/view.v1.schema.json#/$defs/recordSource`. */
 export type ViewDefinitionRecordSource = {
   kind: "record";
-  collection: ViewDefinitionFieldName;
+  collection: ViewDefinitionCollectionName;
   id: (string | ViewDefinitionBinding);
   select: ViewDefinitionSelect;
   activation?: ViewDefinitionActivation;

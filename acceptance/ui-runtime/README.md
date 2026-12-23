@@ -184,7 +184,7 @@ local run used its own (spec §9).
 | `tests/charts.spec.ts` | `shell.chart`, `shell.stat`, `shell.date-range-input` | @p2-43 |
 | `tests/metric-source.spec.ts` | `core.query.metrics`, `shell.stat` | @p8-09 |
 | `tests/controls-layout.spec.ts` | `shell.tabs`, `shell.accordion`, `shell.card`, `shell.alert`, `shell.stage-path`, `shell.timeline`, `shell.progress` | @p2-44 |
-| `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27 |
+| `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27, @p8-35 |
 | `tests/related-record.spec.ts` | `shell.record-pages` | @p8-29 |
 | `tests/record-pager.spec.ts` | `shell.split-view`, `shell.record-pages` | @p8-30 |
 | `tests/drag-schedule.spec.ts` | `shell.list-view-modes`, `shell.record-pages` | @p8-31 |

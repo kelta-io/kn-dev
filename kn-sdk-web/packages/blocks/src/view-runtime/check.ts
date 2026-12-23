@@ -84,6 +84,10 @@ const isName = (value: unknown): value is string =>
   !RESERVED.has(value);
 const isField = (value: unknown): value is string =>
   typeof value === 'string' && FIELD.test(value) && value.length <= 100 && !RESERVED.has(value);
+/** A collection's name as `view.v1` `$defs/collectionName` spells it (kn-dev spec p8/35 R1). */
+const COLLECTION = /^[a-z][a-z0-9_-]*$/;
+const isCollection = (value: unknown): value is string =>
+  typeof value === 'string' && COLLECTION.test(value) && value.length <= 100 && !RESERVED.has(value);
 
 /** Every member but these makes an object a different shape. */
 function onlyMembers(value: Readonly<Record<string, unknown>>, allowed: readonly string[]): boolean {
@@ -431,7 +435,7 @@ function recordSourceProblems(source: Readonly<Record<string, unknown>>, pointer
   if (!onlyMembers(source, members)) {
     invalid(pointer);
   }
-  if (!isField(source.collection)) {
+  if (!isCollection(source.collection)) {
     invalid(`${pointer}/collection`);
   }
   if (!Array.isArray(source.select) || source.select.length > 100 || !source.select.every(isField)) {
@@ -526,7 +530,7 @@ function aggregateProblems(source: Readonly<Record<string, unknown>>, pointer: s
       invalid(`${pointer}/${member}`);
     }
   }
-  if (!isField(source.collection)) {
+  if (!isCollection(source.collection)) {
     invalid(`${pointer}/collection`);
   }
   const fields = (value: unknown, max: number): boolean =>

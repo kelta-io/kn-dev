@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import { useLocation, useMatches, useNavigate, useParams } from 'react-router';
 import type { UiRouteRow } from '../boot/loads.ts';
 import { useShell } from '../shell/context.tsx';
-import { mayOpen, type RouteParams, type RouteTable, workspaceHref } from './table.ts';
+import { homeRoute, mayOpen, type RouteParams, type RouteTable, workspaceHref } from './table.ts';
 import { parseTarget, type RouteTarget } from './targets.ts';
 
 /** What a route of the tree carries in its `handle`. */
@@ -169,6 +169,12 @@ export function useShellNavigation(): ShellNavigation {
       query: (name) => new URLSearchParams(currentQuery).get(name),
     };
   }, [navigate, routes, workspace.slug, permissions, area, page, pageNavigation, currentQuery]);
+}
+
+/** The route a link home opens (kn-dev spec p8/35 R3), or null when the caller has none. */
+export function useHomeRoute(): string | null {
+  const { home, routes } = useShell();
+  return homeRoute(routes, home);
 }
 
 /** One route by name: its href, a way to go there, and whether it exists. */

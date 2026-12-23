@@ -6,7 +6,7 @@ import { useT } from '@kn/ui';
 import { type ReactNode, useState } from 'react';
 import { Outlet } from 'react-router';
 import markUrl from '../assets/mark.svg';
-import { useShellNavigation } from '../router/navigation.ts';
+import { useHomeRoute } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
 import { useTheme } from '../theme/provider.tsx';
 
@@ -70,22 +70,22 @@ function BrandImage(): ReactNode {
   );
 }
 
-/** The brand and the brand name, linking to the app home when it exists. */
+/** The brand and the brand name, linking to the caller's home when there is one (kn-dev spec p8/35 R3). */
 export function Brand(): ReactNode {
   const name = useBrandName();
-  const navigation = useShellNavigation();
+  const home = useHomeRoute();
   const content = (
     <>
       <BrandImage />
       <span className="max-w-40 truncate font-semibold text-fg text-sm tracking-tight">{name}</span>
     </>
   );
-  return navigation.has('core.app.home') ? (
-    <RouteLink route="core.app.home" className="flex items-center gap-2 rounded-md">
+  return home === null ? (
+    <span className="flex items-center gap-2">{content}</span>
+  ) : (
+    <RouteLink route={home} className="flex items-center gap-2 rounded-md">
       {content}
     </RouteLink>
-  ) : (
-    <span className="flex items-center gap-2">{content}</span>
   );
 }
 

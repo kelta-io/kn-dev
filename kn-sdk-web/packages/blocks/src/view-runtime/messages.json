@@ -645,6 +645,7 @@
   "blocks.tabs.section": "Section",
   "blocks.template.new": "New",
   "blocks.template.otherFields": "Other fields",
+  "blocks.template.workQueue": "Work queue",
   "blocks.themeTokens.contrast": "Contrast",
   "blocks.themeTokens.fail": "Too low (minimum {min}:1)",
   "blocks.themeTokens.invalidColor": "Enter a color as #rrggbb",

@@ -21,7 +21,7 @@ import { type RouteHandle, useShellNavigation } from './navigation.ts';
 import type { PageProps } from './params.ts';
 import { isRebuilt } from './rebuild.ts';
 import { WithRecordActions } from './recordActions.tsx';
-import { mayOpen, type RouteTable } from './table.ts';
+import { homeRoute, mayOpen, type RouteTable } from './table.ts';
 import { parseTarget, type RouteTarget, resolveBindings, VIEW_PAGE, type ViewTargetProps } from './targets.ts';
 
 export type PageComponent = ComponentType<PageProps>;
@@ -262,6 +262,20 @@ export function HomePage(): ReactNode {
   return path === null ? <NotFound /> : <Navigate replace to={path} />;
 }
 
+/**
+ * The workspace root (kn-dev spec p8/35 R2): the caller's home in place of this history entry. The
+ * `/` row's own redirect is only for a caller with no home; with no row either, not-found.
+ */
+function RootPage({ row, to }: { readonly row?: UiRouteRow; readonly to?: string }): ReactNode {
+  const { home, routes } = useShell();
+  const route = home === null ? null : homeRoute(routes, home);
+  const path = route === null ? null : routes.path(route);
+  if (path !== null) {
+    return <Navigate replace to={path} />;
+  }
+  return row === undefined || to === undefined ? <UnmatchedPage /> : <RedirectPage row={row} to={to} />;
+}
+
 /** `external`: leaves the app in place of this history entry (spec p2/33 R14). */
 function ExternalPage({ row, url }: { readonly row: UiRouteRow; readonly url: string }): ReactNode {
   const { permissions } = useShell();
@@ -313,7 +327,8 @@ function rowRoute(row: UiRouteRow, registry: PageRegistry, bundles: BundleKeys):
   const where = row.path === '/' ? { index: true as const } : { path: row.path.slice(1) };
   const target = pageTarget(row, bundles);
   if (target.kind === 'redirect') {
-    return { id: row.name, handle, ...where, element: <RedirectPage row={row} to={target.ref} /> };
+    const Redirect = row.path === '/' ? RootPage : RedirectPage;
+    return { id: row.name, handle, ...where, element: <Redirect row={row} to={target.ref} /> };
   }
   if (target.kind === 'external') {
     return { id: row.name, handle, ...where, element: <ExternalPage row={row} url={target.url} /> };
@@ -382,6 +397,10 @@ export function buildRoutes(table: RouteTable, options: BuildOptions): RouteObje
     children.set(chrome, group);
   }
   const notFound: RouteHandle = { notFound: true };
+  // A caller whose table has no `/` row (a portal user's) still has a home there (spec p8/35 R2).
+  if (!table.rows.some((row) => row.path === '/')) {
+    children.get('app')?.push({ id: '#root', index: true, handle: notFound, element: <RootPage /> });
+  }
   children.get('app')?.push({ id: '#not-found', path: '*', handle: notFound, element: <UnmatchedPage /> });
   const layout = (chrome: string): ReactNode =>
     chrome === 'app' || chrome === 'none' ? (

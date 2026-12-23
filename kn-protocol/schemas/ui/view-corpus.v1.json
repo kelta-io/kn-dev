@@ -9940,6 +9940,324 @@
       "schemaValid": true,
       "onlyErrors": true,
       "serverOnly": true
+    },
+    {
+      "name": "source-collection-hyphenated",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "work-orders",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "work-orders",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "work-orders",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-underscored",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "work_orders2",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "work_orders2",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "work_orders2",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-prototype-word",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "constructor",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "constructor",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "constructor",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": true,
+      "errors": [],
+      "schemaValid": true,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-upper-case",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "Work-Orders",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "Work-Orders",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "Work-Orders",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/one/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/counts/collection"
+        }
+      ],
+      "schemaValid": false,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-leading-hyphen",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "-orders",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "-orders",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "-orders",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/one/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/counts/collection"
+        }
+      ],
+      "schemaValid": false,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-dotted",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "work.orders",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "work.orders",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "work.orders",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/one/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/counts/collection"
+        }
+      ],
+      "schemaValid": false,
+      "onlyErrors": true
+    },
+    {
+      "name": "source-collection-reserved",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "rows": {
+            "kind": "query",
+            "collection": "links",
+            "select": [
+              "title"
+            ],
+            "pageSize": 10
+          },
+          "one": {
+            "kind": "record",
+            "collection": "links",
+            "id": "1",
+            "select": [
+              "title"
+            ]
+          },
+          "counts": {
+            "kind": "aggregate",
+            "collection": "links",
+            "groupBy": [
+              "title"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": []
+      },
+      "valid": false,
+      "errors": [
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/rows/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/one/collection"
+        },
+        {
+          "code": "VIEW_SOURCE_INVALID",
+          "pointer": "/sources/counts/collection"
+        }
+      ],
+      "schemaValid": false,
+      "onlyErrors": true
     }
   ]
 }
