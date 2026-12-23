@@ -193,6 +193,7 @@ impl Controller {
         self.block_nodes().iter().any(|node| {
             includes(node)
                 && (self.local_len(node, "dirty") > 0
+                    || self.local_len(node, "dirtyLines") > 0
                     || self
                         .local(node, "editing")
                         .filter(|editing| editing.is_object())

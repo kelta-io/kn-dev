@@ -295,6 +295,7 @@
         }
       }
     },
+    "blocked": {"type": "string", "description": "Kn-dev spec p8/32 R5: why the form cannot save (required lines the caller may not create); the renderer shows it and disables Save."},
     "saving": {
       "type": "boolean"
     },

@@ -495,6 +495,18 @@ export const blocksMessages: Messages = {
   'blocks.form.summary': 'Fix these problems and save again:',
   'blocks.form.loading': 'Loading form',
   'blocks.form.saved': 'Saved',
+  'blocks.form.lines.limit': {
+    one: 'One save takes at most {count} line',
+    other: 'One save takes at most {count} lines',
+  },
+  'blocks.form.lines.minRows': {
+    one: '{title}: add at least {count} line',
+    other: '{title}: add at least {count} lines',
+  },
+  'blocks.form.lines.notAllowed': 'You may not add the required {title}',
+  'blocks.form.lines.notChecked': 'Not checked: a row above it was refused',
+  'blocks.form.lines.remove': 'Remove',
+  'blocks.form.lines.savedEarlier': 'An earlier save went through. Check the list before you save again.',
   'blocks.form.notApplicable': '{field} no longer applies and will be cleared',
   'blocks.check.required': '{field} is required',
   'blocks.check.minLength': {

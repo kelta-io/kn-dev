@@ -24,6 +24,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use core_metadata::group_check::{Change, Touched};
+use core_metadata::hooks::RuleWarning;
 use core_settings::api::RequestHead;
 use futures::future::BoxFuture;
 use kn_jsonapi::{ErrorObject, Policy, Source};
@@ -767,6 +768,8 @@ pub struct Stepped {
     pub resource: Option<Value>,
     /// Records written, cascades and derived writes included (R20): the events it enqueued.
     pub written: u64,
+    /// The true `WARNING` rules of the write (kn-dev spec p8/32 R13a).
+    pub warnings: Vec<RuleWarning>,
 }
 
 /// What runs a step against the record entry, in the request's transaction.
@@ -789,6 +792,8 @@ pub struct Failed {
 pub struct Finished {
     /// One entry per operation: the resource of an `add` and an `update`, `None` otherwise.
     pub resources: Vec<Option<Value>>,
+    /// Each operation's true `WARNING` rules (kn-dev spec p8/32 R13a).
+    pub warnings: Vec<Vec<RuleWarning>>,
     /// The id each operation wrote, in order (a skipped or failed one has none).
     pub ids: Vec<Option<String>>,
     /// The failures, in order (R12).
@@ -894,6 +899,7 @@ fn resolved(relationships: &Map<String, Value>, ids: &BTreeMap<String, String>) 
 pub async fn run<R: Runner>(operations: &[Operation], limits: Limits, runner: &mut R) -> Result<Finished, Aborted> {
     let mut finished = Finished {
         resources: vec![None; operations.len()],
+        warnings: vec![Vec::new(); operations.len()],
         ids: vec![None; operations.len()],
         failed: Vec::new(),
         skipped: Vec::new(),
@@ -936,6 +942,7 @@ pub async fn run<R: Runner>(operations: &[Operation], limits: Limits, runner: &m
                 }
                 finished.ids[operation.index] = id;
                 finished.resources[operation.index] = stepped.resource;
+                finished.warnings[operation.index] = stepped.warnings;
             }
             Err(error) if error.status().is_server_error() => {
                 return Err(Aborted::Fault {
@@ -1203,13 +1210,27 @@ fn served(resource: &Value) -> Value {
     resource
 }
 
-/// The answer's document (R6): `atomic:results` in order and `meta`.
-fn results(operations: usize, resources: &[Option<Value>], meta: Map<String, Value>) -> Value {
+/// The answer's document (R6): `atomic:results` in order and `meta`. A result whose write
+/// stored a record with true `WARNING` rules reports them in `meta.validationWarnings`, as a
+/// single write's document does (kn-dev spec p8/32 R13a).
+fn results(
+    operations: usize,
+    resources: &[Option<Value>],
+    warnings: &[Vec<RuleWarning>],
+    meta: Map<String, Value>,
+) -> Value {
     let results: Vec<Value> = resources
         .iter()
-        .map(|resource| match resource {
-            Some(resource) => json!({ "data": served(resource) }),
-            None => json!({}),
+        .enumerate()
+        .map(|(index, resource)| {
+            let mut result = match resource {
+                Some(resource) => json!({ "data": served(resource) }),
+                None => json!({}),
+            };
+            if let Some(warnings) = warnings.get(index).filter(|warnings| !warnings.is_empty()) {
+                result["meta"] = json!({ "validationWarnings": warnings });
+            }
+            result
         })
         .collect();
     let mut meta = meta;
@@ -1217,7 +1238,7 @@ fn results(operations: usize, resources: &[Option<Value>], meta: Map<String, Val
     json!({ "atomic:results": results, "meta": meta })
 }
 
-/// The compact form of a stored answer (R19): each result's type and id only.
+/// The compact form of a stored answer (R19): each result's type and id only, no warnings.
 fn compact(document: &Value) -> Value {
     let results: Vec<Value> = document
         .get("atomic:results")
@@ -1322,6 +1343,7 @@ impl<G: Gate> Runner for RouteRunner<'_, '_, '_, G> {
                 id,
                 resource: resource.filter(|_| step.kind != Kind::Remove),
                 written,
+                warnings: answer.warnings,
             })
         })
     }
@@ -1522,6 +1544,7 @@ async fn serve<G: Gate>(
     drop(runner);
     let Finished {
         resources,
+        warnings,
         failed,
         skipped,
         truncated,
@@ -1551,10 +1574,10 @@ async fn serve<G: Gate>(
         // R15: the writes ran as a real request's would; none of them stays.
         tx.rollback().await.map_err(db_error)?;
         meta.insert("dryRun".into(), json!(true));
-        let document = results(operations.len(), &resources, meta);
+        let document = results(operations.len(), &resources, &warnings, meta);
         return Ok(ctx.document(StatusCode::OK, &document));
     }
-    let document = results(operations.len(), &resources, meta);
+    let document = results(operations.len(), &resources, &warnings, meta);
     // R17, R19: the answer is stored in the transaction, before the commit.
     if let Some(id) = key_row {
         let limit = view.u64_or(MAX_STORED_BYTES, 262_144);

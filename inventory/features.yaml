@@ -967,9 +967,11 @@
     - "kn-core:records_it::atomic::atomic_request_events_share_a_correlation_id"
     - "kn-acc:api/tests/endpoints/config-operations.spec.ts › Endpoint index: atomic operations › POST /api/operations"
     - "kn-dev:acceptance/api/tests/atomic-operations.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/nested-create.spec.ts"
   notes: |
     Per-collection Cerbos check, stamps createdBy/updatedBy, no geo stamping; max 100 ops (TOO_MANY_OPERATIONS). Reached by `kelta records bulk` and MCP `bulk_apply`, neither of which has a test.
     spec: specs/p10/02-atomic-writes.md. `POST /api/operations` with `ext="https://jsonapi.org/ext/atomic"`, `lid`, per-operation savepoints, every error at once, `dryRun`, group checks; `kn-module`, `@kn/sdk` helpers and the `record.transaction` flow tool. Not compatible with the reference: each operation is the single write as the caller, and the limits are settings.
+    Kn-dev spec p8/32: the first UI consumer (the create form with lines); a result carries `meta.validationWarnings` as a single write's document does.
 
 - id: core.query.changes-feed
   name: "Change feed (`_changes` cursor + tombstones)"
@@ -7709,6 +7711,7 @@
   notes: |
     complete: slice p8/15 (spec specs/p8/15-line-grid.md R1–R32)
     `kn.related-list` 1.2.0 (`edit`, `create`, `delete`, `orderField`, `parentField`, `maxDepth`, `totals`, `totalsOf`), checked on save by kn-core `core-views`; a `query` source's `include` and `kn.data-table` 1.3.0's `format: "reference"`. kn-ui-core `models/line_grid.rs` (the draft row, one write per row with `If-Match`, positions and renumbering, levels by `parentField`, totals by `_aggregate`); web `@kn/blocks` `related-list/LineGrid.tsx` (ARIA grid and treegrid); kn-apple `LineGridViews.swift` (a row editor sheet, swipe delete, edit-mode moves); read-only in `@kn/mcp-view`. Black-box cases: `forSlice('p8/15')`, written, not yet run against a stack.
+    Kn-dev spec p8/32 (nested create): the same block in a create form is a draft grid (`relatedLists[].onCreate`, `minRows`), saved with its parent in one `POST /api/operations` (kn-ui-core `draft_grid`).
 
 - id: shell.ui-portability
   name: "UI portability contract (one UI on web, desktop and native from the same metadata)"

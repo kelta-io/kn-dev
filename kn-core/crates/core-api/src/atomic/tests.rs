@@ -43,6 +43,8 @@ struct Fake {
     fail: BTreeMap<String, StatusCode>,
     rows: u64,
     next: u32,
+    /// Collections whose writes report a warning.
+    warn: Vec<String>,
 }
 
 impl Runner for Fake {
@@ -70,6 +72,16 @@ impl Runner for Fake {
                 id: Some(id.clone()),
                 resource: Some(json!({"type": step.collection, "id": id})),
                 written: self.rows.max(1),
+                warnings: self
+                    .warn
+                    .iter()
+                    .filter(|collection| collection.as_str() == step.collection)
+                    .map(|_| RuleWarning {
+                        rule: "soft".into(),
+                        message: "Unusually high".into(),
+                        field: Some("amount".into()),
+                    })
+                    .collect(),
             })
         })
     }
@@ -347,4 +359,24 @@ fn the_tool_input_parses_as_the_document() {
     assert_eq!(operations[2].target, Some(Target::Lid("o1".into())));
     let error = parse_tool(&json!({"operations": [{"op": "merge", "collection": "orders"}]}), 100).unwrap_err();
     assert!(matches!(error.error_objects()[0].source(), Some(Source::Pointer(p)) if p == "/operations/0/op"));
+}
+
+/// Kn-dev spec p8/32 R13a: each result carries its write's warnings; a compact replay drops them.
+#[tokio::test]
+async fn results_carry_warnings() {
+    let operations = parsed(&json!({"atomic:operations": [add("orders", "o1"), add("notes", "n1")]}));
+    let mut fake = Fake {
+        warn: vec!["notes".into()],
+        ..Fake::default()
+    };
+    let finished = run(&operations, LIMITS, &mut fake).await.unwrap();
+    let document = results(2, &finished.resources, &finished.warnings, Map::new());
+    assert_eq!(document["atomic:results"][0].get("meta"), None);
+    assert_eq!(
+        document["atomic:results"][1]["meta"],
+        json!({"validationWarnings": [{"rule": "soft", "message": "Unusually high", "field": "amount"}]})
+    );
+    let compacted = compact(&document);
+    assert_eq!(compacted["atomic:results"][1].get("meta"), None);
+    assert_eq!(compacted["atomic:results"][1]["data"]["type"], "notes");
 }

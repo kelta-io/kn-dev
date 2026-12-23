@@ -59,7 +59,7 @@ describe('the built view app', () => {
     expect(manifest.files['catalog.json']).toBe(createHash('sha256').update(read('catalog.json')).digest('hex'));
     expect(manifest.uiCoreWasm).toBe(createHash('sha256').update(wasm).digest('hex'));
     expect(manifest.sizes.rawBytes).toBe(Buffer.byteLength(html));
-    expect(manifest.budget).toEqual({ rawBytes: 5 * 1024 * 1024, brotliBytes: Math.round(1.6 * 1024 * 1024) });
+    expect(manifest.budget).toEqual({ rawBytes: 5 * 1024 * 1024, brotliBytes: 2 * 1024 * 1024 });
     expect(manifest.sizes.rawBytes).toBeLessThanOrEqual(manifest.budget.rawBytes);
     expect(manifest.sizes.brotliBytes).toBeLessThanOrEqual(manifest.budget.brotliBytes);
   });

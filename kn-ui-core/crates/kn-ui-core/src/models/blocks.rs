@@ -8,10 +8,11 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    activity, defined_values, favorites, image, inbox, interval_tree, layout, map, menu_tree,
-    module_route_button, org_node_usage, record_composer, record_detail, record_form, record_input,
-    record_links, record_list, record_page, record_pager, related_record, row_actions, signature,
-    split_view, stage_path, timeline, tree_block, upload_button, value_input, wizard,
+    activity, defined_values, draft_grid, favorites, image, inbox, interval_tree, layout, map,
+    menu_tree, module_route_button, org_node_usage, record_composer, record_detail, record_form,
+    record_input, record_links, record_list, record_page, record_pager, related_record,
+    row_actions, signature, split_view, stage_path, timeline, tree_block, upload_button,
+    value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -86,7 +87,10 @@ pub(crate) fn block_model(
         "kn.record-field" => record_page::field_model(controller, node, props, env),
         "kn.record-header" => record_page::header_model(controller, node, props, env),
         "kn.record-section" => record_page::section_model(controller, node, props, env),
-        "kn.related-list" => record_page::related_list_model(controller, node, props, env),
+        "kn.related-list" => match draft_grid::form_of(controller, node) {
+            Some(form) => draft_grid::model(controller, env, node, props, &form),
+            None => record_page::related_list_model(controller, node, props, env),
+        },
         "kn.record-form" => record_form::model(controller, node, props, env),
         "kn.record-control" | record_form::FILE_INPUT_KEY => {
             record_form::control(controller, node, props, env)
@@ -176,6 +180,9 @@ pub(crate) fn start(
         "kn.record-list" => record_list::start(controller, io, env, node, props),
         "kn.tree" => tree_block::start(controller, io, env, node, props),
         "kn.record-detail" => record_detail::start(controller, io, env, node, props),
+        "kn.related-list" if draft_grid::form_of(controller, node).is_some() => {
+            draft_grid::start(controller, io, env, node, props);
+        }
         "kn.related-list" => record_page::related_start(controller, io, env, node, props),
         "kn.record-form" => record_form::start(controller, io, env, node, props),
         "kn.record-input" => record_input::start(controller, io, node, props),
@@ -213,6 +220,9 @@ pub(crate) fn answered(
         "kn.upload-button" => upload_button::answered(controller, io, env, node, step, reply),
         "kn.record-detail" => record_detail::answered(controller, io, env, node, step, reply),
         "kn.record-section" => record_page::section_answered(controller, io, node, step, reply),
+        "kn.related-list" if draft_grid::form_of(controller, node).is_some() => {
+            draft_grid::answered(controller, io, node, step, reply);
+        }
         "kn.related-list" => {
             record_page::related_list_answered(controller, io, env, node, step, reply);
         }
@@ -257,6 +267,9 @@ pub(crate) fn resume(
         "kn.record-detail" => {
             record_detail::resume(controller, io, env, node, &props);
             record_page::related_resume(controller, io, env, node);
+        }
+        "kn.related-list" if draft_grid::form_of(controller, node).is_some() => {
+            draft_grid::resume(controller, io, env, node);
         }
         "kn.related-list" => record_page::related_schema_resume(controller, io, env, node),
         "kn.record-form" => record_form::resume(controller, io, env, node, &props),
@@ -379,6 +392,9 @@ pub(crate) fn event(
         }
         "kn.record-section" => {
             record_page::section_event(controller, io, env, node, props, name, payload)
+        }
+        "kn.related-list" if draft_grid::form_of(controller, node).is_some() => {
+            draft_grid::event(controller, io, env, node, props, name, payload)
         }
         "kn.related-list" => {
             record_page::related_list_event(controller, io, env, node, props, name, payload)

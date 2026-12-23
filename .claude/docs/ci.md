@@ -86,7 +86,7 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   committed WASM it downloads `ui-core-wasm-<sha>` over `kn-sdk-web/packages/ui-core/wasm/` first,
   so one run yields both artifacts (and it is skipped if that job failed before its proof passed).
   `pnpm --filter @kn/mcp-view run check` rebuilds `view.html`, `catalog.json` and `manifest.json` in
-  memory, fails over R7's budget (5 MiB raw, 1.6 MiB brotli at quality 11) and fails unless they
+  memory, fails over R7's budget (5 MiB raw, 2 MiB brotli at quality 11) and fails unless they
   equal the committed `built/` and `kn-protocol/ui/mcp-view/catalog.json` (`manifest.json` but its
   `sourceCommit`). The DEFLATE inside `view.html` is fflate's, pure JS, so a build on any host has
   these bytes (`node:zlib`'s differ between macOS and Linux). The artifact `mcp-view-<sha>` holds

@@ -151,6 +151,66 @@ fn slot(name: &str, nodes: Vec<Value>) -> Map<String, Value> {
     Map::from_iter([(name.to_owned(), Value::Array(nodes))])
 }
 
+/// A related list entry's `edit` object as node props (kn-dev spec p8/32 R4a): `edit: true`
+/// and each member as the prop of the same name; `minRows` only on a create page.
+fn edit_props(entry: &Value, create: bool, props: &mut Map<String, Value>) {
+    let Some(edit) = entry.get("edit").and_then(Value::as_object) else {
+        return;
+    };
+    props.insert("edit".to_owned(), Value::Bool(true));
+    for (name, value) in edit {
+        if !value.is_null() && (create || name != "minRows") {
+            props.insert(name.clone(), value.clone());
+        }
+    }
+}
+
+/// The default create page of `schema` (kn-dev spec p8/32 R4b): the `kn.record-form` node
+/// `form` with one `kn.related-list` per `onCreate` entry of its `relatedLists` in its `lines`
+/// slot, in order. `None` with no such entry, and when the catalog lacks the list.
+pub(crate) fn create_page_node(
+    schema: &Value,
+    mut form: Value,
+    catalog: &BTreeMap<String, Value>,
+) -> Option<Value> {
+    let mut nodes = Nodes {
+        catalog,
+        missing: None,
+    };
+    let lists: Vec<Value> = schema["relatedLists"]
+        .as_array()?
+        .iter()
+        .filter(|entry| entry["onCreate"] == Value::Bool(true))
+        .enumerate()
+        .map(|(index, entry)| {
+            let mut props = Map::new();
+            for name in ["collection", "field", "columns"] {
+                if let Some(value) = entry.get(name).filter(|value| !value.is_null()) {
+                    props.insert(name.to_owned(), value.clone());
+                }
+            }
+            if let Some(title) = str_of(entry, "displayName") {
+                props.insert("title".to_owned(), Value::from(title));
+            }
+            edit_props(entry, true, &mut props);
+            let mut list = nodes.leaf(
+                &format!("related-list-{index}"),
+                "kn.related-list",
+                Value::Object(props),
+            );
+            if let Some(when) = str_of(entry, "visibleWhen") {
+                list["visibleWhen"] = Value::from(when);
+            }
+            list
+        })
+        .collect();
+    if lists.is_empty() || nodes.missing.is_some() {
+        return None;
+    }
+    form["slots"]["lines"] = Value::Array(lists);
+    Some(form)
+}
+
 /// The default record page of `schema` (a definition's attributes) as a `view.v1` definition,
 /// each node at the version `catalog` (the served compiled table, by key) has. `Err` names a key
 /// the catalog lacks.
@@ -270,11 +330,12 @@ pub(crate) fn default_record_view(
                 props.insert("title".to_owned(), Value::from(title));
             }
             // P8/23 R4: the entry's columns, sort, limit and line grid.
-            for name in ["columns", "sortField", "sortDirection", "limit", "edit"] {
+            for name in ["columns", "sortField", "sortDirection", "limit"] {
                 if let Some(value) = entry.get(name).filter(|value| !value.is_null()) {
                     props.insert(name.to_owned(), value.clone());
                 }
             }
+            edit_props(entry, false, &mut props);
             let list = nodes.leaf(
                 &format!("related-list-{index}"),
                 "kn.related-list",
@@ -356,6 +417,8 @@ pub(crate) fn default_record_view(
 
 #[cfg(test)]
 mod tests {
+    use super::{create_page_node, edit_props};
+    use serde_json::Map;
     use std::collections::BTreeMap;
 
     use serde_json::{Value, json};
@@ -751,5 +814,46 @@ mod tests {
         assert_eq!(Body::parse("fields"), Some(Body::Fields));
         assert_eq!(Body::parse("generated"), Some(Body::Generated));
         assert_eq!(Body::parse("other"), None);
+    }
+
+    #[test]
+    fn edit_members_become_props() {
+        let entry = json!({"collection": "lines", "field": "order", "edit":
+            {"create": true, "orderField": "position", "minRows": 2}});
+        let mut page = Map::new();
+        edit_props(&entry, false, &mut page);
+        assert_eq!(
+            Value::Object(page),
+            json!({"edit": true, "create": true, "orderField": "position"})
+        );
+        let mut create = Map::new();
+        edit_props(&entry, true, &mut create);
+        assert_eq!(create["minRows"], 2);
+        let mut none = Map::new();
+        edit_props(&json!({"collection": "lines"}), true, &mut none);
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn create_page_builds_marked_grids() {
+        let catalog: BTreeMap<String, Value> =
+            [("kn.related-list".to_owned(), json!({"version": "1.3.0"}))].into();
+        let form = json!({"id": "page", "type": "kn.record-form", "slots": {}});
+        let schema = json!({"relatedLists": [
+            {"collection": "notes", "field": "order"},
+            {"collection": "lines", "field": "order", "displayName": "Lines", "onCreate": true,
+                "columns": ["product"], "limit": 3, "visibleWhen": "qty > 0",
+                "edit": {"create": true, "minRows": 1}}
+        ]});
+        let node = create_page_node(&schema, form.clone(), &catalog).expect("marked");
+        let lists = node["slots"]["lines"].as_array().expect("lines");
+        assert_eq!(lists.len(), 1);
+        assert_eq!(
+            lists[0]["props"],
+            json!({"collection": "lines", "field": "order", "title": "Lines",
+                "columns": ["product"], "edit": true, "create": true, "minRows": 1})
+        );
+        assert_eq!(lists[0]["visibleWhen"], "qty > 0");
+        assert!(create_page_node(&json!({"relatedLists": []}), form, &catalog).is_none());
     }
 }

@@ -53,10 +53,10 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
 // Kn-dev spec p8/34 raised it to its measured 1,293,566 plus 4%: the `kn.record-list` route page draws the
 // shared core's list, so the view runtime's chunk (`CoreView` and its blocks, about 125 kB), which a
 // view page already loaded, is now part of the end-user walk. The React list views it replaces left.
-// Kn-dev spec p8/31 raised it to its measured 1,346,714 plus 4%: moving a record on the board and the calendar
+// Kn-dev spec p8/31 raised it to its measured 1,349,686 plus 4% (p8/32 included): moving a record on the board and the calendar
 // (`@kn/blocks` `move/`: the pointer drag, the refusal, the Undo bar and the "Move…" dialog) in the list page's
 // chunk, and `kn.interval-tree` 1.3.0's contract and the `blocks.move.*` messages.
-export const END_USER_JS_BUDGET = 1_400_583;
+export const END_USER_JS_BUDGET = 1_403_673;
 
 /**
  * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a

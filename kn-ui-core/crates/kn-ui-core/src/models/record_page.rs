@@ -142,7 +142,13 @@ fn field_shown(served: Option<&Served>, env: &Env<'_>, name: &str) -> bool {
 }
 
 /// `off`: the fields of the enclosing form that do not apply (kn-dev spec p8/13 R18).
-fn shows(child: &Child, served: Option<&Served>, off: &[String], env: &Env<'_>) -> bool {
+fn shows(
+    child: &Child,
+    served: Option<&Served>,
+    form: Option<(&Controller, &str)>,
+    off: &[String],
+    env: &Env<'_>,
+) -> bool {
     match child {
         Child::Field(name) => field_shown(served, env, name),
         // The form's own controls come with kn.record-form; outside one a control shows. A
@@ -150,12 +156,19 @@ fn shows(child: &Child, served: Option<&Served>, off: &[String], env: &Env<'_>) 
         Child::Control(field) => field
             .as_ref()
             .is_none_or(|field| !off.iter().any(|each| each == field)),
+        // Kn-dev spec p8/32: in a form, a draft grid shows where the caller may add lines.
+        Child::Related(collection, field) if served.is_none() && form.is_some() => form
+            .is_some_and(|(controller, form)| {
+                crate::models::draft_grid::shows(controller, env, form, (collection, field))
+            }),
         Child::Related(collection, field) => {
             served.is_some()
                 && object_permission(env, collection).read
                 && field_visibility(env, collection, field) != "HIDDEN"
         }
-        Child::Section(children) => children.iter().any(|child| shows(child, served, off, env)),
+        Child::Section(children) => children
+            .iter()
+            .any(|child| shows(child, served, form, off, env)),
         Child::Block => true,
     }
 }
@@ -175,12 +188,14 @@ pub(crate) fn any_shows(controller: &Controller, env: &Env<'_>, nodes: &[Value])
     let served = detail
         .as_deref()
         .and_then(|detail| served_of(controller, env, detail));
-    let off = first
-        .and_then(|id| controller.ancestor(id, &[record_form::KEY]))
-        .map_or_else(Vec::new, |form| record_form::off_fields(controller, &form));
-    children_of(controller, env, nodes)
-        .iter()
-        .any(|child| shows(child, served.as_ref(), &off, env))
+    let form = first.and_then(|id| controller.ancestor(id, &[record_form::KEY]));
+    let off = form
+        .as_deref()
+        .map_or_else(Vec::new, |form| record_form::off_fields(controller, form));
+    children_of(controller, env, nodes).iter().any(|child| {
+        let form = form.as_deref().map(|form| (controller, form));
+        shows(child, served.as_ref(), form, &off, env)
+    })
 }
 
 // ---- kn.record-field ----
@@ -743,7 +758,7 @@ pub(crate) struct Related {
     pub(crate) when: Option<String>,
 }
 
-fn related_of(props: &Map<String, Value>) -> Option<Related> {
+pub(crate) fn related_of(props: &Map<String, Value>) -> Option<Related> {
     Some(Related {
         collection: text_prop(props, "collection")?.to_owned(),
         field: text_prop(props, "field")?.to_owned(),
@@ -802,7 +817,7 @@ fn readable(env: &Env<'_>, related: &Related) -> bool {
         && field_visibility(env, &related.collection, &related.field) != "HIDDEN"
 }
 
-fn shown_columns(schema: &Value, env: &Env<'_>, related: &Related) -> Vec<Value> {
+pub(crate) fn shown_columns(schema: &Value, env: &Env<'_>, related: &Related) -> Vec<Value> {
     let shown = list_columns(schema, env, related.columns.as_deref())
         .into_iter()
         .filter(|column| related.columns.is_some() || name_of(column) != related.field)

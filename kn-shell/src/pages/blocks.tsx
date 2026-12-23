@@ -3,6 +3,7 @@
 // detail follows its approval events (kn-dev spec p3/12 C4). Recents are the core's (spec p8/27 R7).
 import { RecordDetail, RecordForm, RecordPageProvider } from '@kn/blocks';
 import { CoreView } from '@kn/blocks/view-runtime';
+import { useCollectionDefinition } from '@kn/sdk/react';
 import { useT } from '@kn/ui';
 import { lazy, type ReactNode, Suspense, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router';
@@ -19,7 +20,7 @@ import { useHierarchySelection } from './hierarchySelection.ts';
 
 const HierarchyPage = lazy(() => import('./HierarchyPage.tsx').then((m) => ({ default: m.HierarchyPage })));
 
-import { Misconfigured } from './status.tsx';
+import { Loading, Misconfigured } from './status.tsx';
 
 function useRouteName(): string {
   return useCurrentRow()?.name ?? '';
@@ -163,10 +164,20 @@ export function RecordFormPage(props: PageProps): ReactNode {
   const routes = routeNames(props.routes);
   const slots = useRouteSlots(props.slots, collection);
   const [query] = useSearchParams();
+  const id = text(props.id);
+  const view = slots.page('form.page');
+  // Kn-dev spec p8/32 R4c: a create of a collection with `onCreate` related lists is the core's
+  // page, which draws their rows as drafts; the definition says which. A failed read falls to the
+  // standard form, which shows it.
+  const creates = collection !== null && routes !== null && id === null && view === null;
+  const definition = useCollectionDefinition(collection ?? '', { enabled: creates });
   if (collection === null || routes === null) {
     return <Misconfigured route={route} />;
   }
-  const id = text(props.id);
+  if (creates && definition.isPending) {
+    return <Loading />;
+  }
+  const lines = creates && (definition.data?.relatedLists ?? []).some((entry) => entry.onCreate === true);
   // Kn-dev spec p8/23 R12: what a `create-related` link names, for a create.
   const startValues = id === null ? urlValues(query.get('values')) : undefined;
   const returnTo = id === null ? returnRecord(query.get('returnTo')) : undefined;
@@ -180,10 +191,44 @@ export function RecordFormPage(props: PageProps): ReactNode {
       fieldControls={fieldControls(props.fieldControls)}
     />
   );
-  const view = slots.page('form.page');
   return (
     <RecordPageProvider routes={routes} sections={slots.sections}>
-      {view === null ? standard : <AssignedView name={view.name} area={view.area} notFound={standard} addressed />}
+      {lines ? (
+        <CreateWithLines />
+      ) : view === null ? (
+        standard
+      ) : (
+        <AssignedView name={view.name} area={view.area} notFound={standard} addressed />
+      )}
     </RecordPageProvider>
+  );
+}
+
+/**
+ * The create page with draft lines (kn-dev spec p8/32 R4c): the core's `kn.record-form` component
+ * target with the row's `params` as props, the path's parameters and the address's query
+ * (`values`, `returnTo`), as the apple renderer opens it.
+ */
+function CreateWithLines(): ReactNode {
+  const route = useRouteName();
+  const row = useCurrentRow();
+  const pathParams = useParams();
+  const [search] = useSearchParams();
+  const writeAddress = useAddressWriter();
+  const registry = useMemo(() => withShellBlocks(), []);
+  const target = row === undefined ? undefined : parseTarget(row.target);
+  const componentProps = target?.kind === 'component' ? target.params : {};
+  const params = Object.fromEntries(
+    Object.entries(pathParams).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
+  const values = Object.fromEntries([...search.keys()].map((name) => [name, search.get(name) ?? '']));
+  return (
+    <CoreView
+      key={JSON.stringify([route, params, componentProps, values])}
+      target={{ component: { key: 'kn.record-form', props: componentProps }, params, query: values }}
+      options={{ area: row?.area === 'setup' ? 'setup' : 'app' }}
+      registry={registry}
+      onQuery={writeAddress}
+    />
   );
 }

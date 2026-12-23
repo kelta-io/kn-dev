@@ -15337,6 +15337,14 @@
           ],
           "slots": [
             {
+              "accepts": [
+                "kn.related-list"
+              ],
+              "description": "Draft grids under the fields: related lists whose rows are saved with the new record in one request. A form that edits draws none.",
+              "multiple": true,
+              "name": "lines"
+            },
+            {
               "description": "Replaces the flat fields: record sections holding record controls.",
               "multiple": true,
               "name": "sections"
@@ -15368,7 +15376,7 @@
             ],
             "root": "record-form"
           },
-          "version": "1.5.0"
+          "version": "1.6.0"
         },
         {
           "a11y": {
@@ -16657,6 +16665,15 @@
                 "type": "integer",
                 "x-kn-order": 12
               },
+              "minRows": {
+                "default": 0,
+                "description": "In a create form: how many rows the record needs before it can be saved.",
+                "maximum": 20,
+                "minimum": 0,
+                "title": "Required rows",
+                "type": "integer",
+                "x-kn-order": 15
+              },
               "orderField": {
                 "description": "A stored numeric field that holds each row's position among its siblings; rows sort by it and can be moved.",
                 "title": "Order field",
@@ -16794,7 +16811,7 @@
             ],
             "root": "related-list"
           },
-          "version": "1.2.0"
+          "version": "1.3.0"
         },
         {
           "a11y": {
@@ -94546,8 +94563,8 @@
           ],
           "category": "atomic",
           "default": 100,
-          "description": "The most operations one POST /api/operations request or record.transaction step may hold; more is 400 at /atomic:operations (kn-dev spec p10/02 R2). A tenant may only lower it.",
-          "exposure": "admin",
+          "description": "The most operations one POST /api/operations request or record.transaction step may hold; more is 400 at /atomic:operations (kn-dev spec p10/02 R2). A tenant may only lower it. Served to clients, so a create form stops adding lines at it (kn-dev spec p8/32 R18).",
+          "exposure": "client",
           "key": "atomic.max-operations",
           "label": "Atomic operations",
           "schema": {

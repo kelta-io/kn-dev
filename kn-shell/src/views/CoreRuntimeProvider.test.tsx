@@ -65,4 +65,16 @@ describe('views/CoreRuntimeProvider', () => {
     expect(fallback.tag).toBe('en-US');
     expect(fallback.locale.format(NUMBER)).toBe('1,234.5');
   });
+
+  it('passes a random seed', async () => {
+    const seeds: string[] = [];
+    for (let mount = 0; mount < 2; mount += 1) {
+      loads.calls.length = 0;
+      renderWithShell(<div />);
+      await vi.waitFor(() => expect(loads.calls).toHaveLength(1));
+      seeds.push(((loads.calls[0] ?? [])[2] as { seed: string }).seed);
+    }
+    expect(seeds[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(seeds[1]).not.toBe(seeds[0]);
+  });
 });
