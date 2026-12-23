@@ -102,13 +102,7 @@ describe('kn.interval-tree (view)', () => {
 });
 
 const FIXTURE = JSON.parse(
-  readFileSync(
-    path.resolve(
-      path.dirname(fileURLToPath(import.meta.url)),
-      '../../../../../kn-protocol/ui/conformance/render/models/kn.interval-tree.move.json',
-    ),
-    'utf8',
-  ),
+  readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'move-fixture.json'), 'utf8'),
 ) as {
   context: Record<string, unknown>;
   manifest: Record<string, unknown>;
