@@ -287,7 +287,7 @@ collection closed (C17).
   grants decide each action alone; every other caller, a delegated side included, stays scoped
   (`loader::MODULE_CREATED`). C24's target check treats such a target as unscoped for its
   custodian: a required reference to a row it may only read is not refused
-  (`TargetDecision::custodian`, `Compiled::custodian_of`).
+  (`TargetDecision::custodian`, `Compiled::custodian_of`). An administrator with `MODIFY_ALL_DATA` may also grant explicit `ownerCustodian` on an `ALL`-scoped user collection to a regular profile with read access. That profile receives only its configured CRUD actions, within its organization reach. Portal and guest callers remain owner-scoped.
   The user type comes from the principal row; a value outside the closed set refuses the principal.
 - **Reads** carry the condition in `ReadScope`, so counts, includes, aggregates and realtime images
   see only the scoped rows. A row with no owner is outside every scope.

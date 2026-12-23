@@ -1382,7 +1382,7 @@ export type ProfileSystemPermission = {
 /**
  * Profile object permission v1
  *
- * The attributes of a `profile-object-permissions` record (spec p2/04 → Grants): the record actions one profile may take on one collection, system collections included. The four flags are independent; an unset flag is false. Natural key (`profileId`, `collectionId`), rendered `<profile>:<collection>` (`Standard User:accounts`); both are immutable. Deleting the profile or the collection deletes the grant. Built-in profiles take object grants like custom ones. The record API adds the four audit attributes.
+ * The attributes of a `profile-object-permissions` record (spec p2/04 → Grants): the record actions one profile may take on one collection, system collections included. The four action flags are independent; an unset flag is false. Natural key (`profileId`, `collectionId`), rendered `<profile>:<collection>` (`Standard User:accounts`); both are immutable. Deleting the profile or the collection deletes the grant. Built-in profiles take object grants like custom ones. The record API adds the four audit attributes.
  *
  * Source: `schemas/authz/profile-object-permission.v1.schema.json`.
  */
@@ -1395,6 +1395,8 @@ export type ProfileObjectPermission = {
   canRead?: boolean;
   canEdit?: boolean;
   canDelete?: boolean;
+  /** The profile's granted actions on an `ALL` owner-scoped data collection skip the owner predicate (spec p2/25 → Collection-level custody). It adds no action, needs `canRead`, and only a caller holding `MODIFY_ALL_DATA` changes it. Organization scope, field rules and record guards still apply. */
+  ownerCustodian?: boolean;
 };
 
 /**

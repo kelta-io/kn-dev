@@ -44,7 +44,7 @@
  * org-node-types: a4868477624f20568e6b8ff088e50f0e52868dd903e00d918be94c0fc2a455ce
  * permissions: 80173867c66cc679835fdcd7c0d9f742bf4cbd3c61b17a1c847d3c7d53aaa32f
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
- * profile-object-permissions: 8bf476a63e0246ab3826a67ffd8cbd22510888c8d17e7d833969f376383ea0c5
+ * profile-object-permissions: 25cc00650c5890c707925c20338d5931fc6e32fc5daa369f74e7f39f415064ee
  * profile-system-permissions: a7b80c11c8a4702ddf232b911119bb3eeb86ee477f05c4a87b907e9a207db4d5
  * profiles: 493d43ca895d638f055f0142b6504e096a6ccea3962caf03ad525b10385b3182
  * reach-relations: fc17361073d73e9d32f59a8a757c532e6e1c2b4aba60913886b95a99033749b6
@@ -8648,6 +8648,11 @@ export interface ProfileObjectPermissionsAttributes {
    * @default false
    */
   readonly canDelete: boolean | null;
+  /**
+   * ownerCustodian
+   * For an ALL owner-scoped data collection, applies the profile’s granted CRUD actions without the owner predicate; organization scope and record guards still apply.
+   */
+  readonly ownerCustodian: boolean | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -8697,6 +8702,11 @@ export interface ProfileObjectPermissionsCreate {
    * @default false
    */
     readonly canDelete?: boolean | null;
+  /**
+   * ownerCustodian
+   * For an ALL owner-scoped data collection, applies the profile’s granted CRUD actions without the owner predicate; organization scope and record guards still apply.
+   */
+    readonly ownerCustodian?: boolean | null;
   };
   readonly relationships: {
   /**
@@ -8740,6 +8750,11 @@ export interface ProfileObjectPermissionsUpdate {
    * @default false
    */
     readonly canDelete?: boolean | null;
+  /**
+   * ownerCustodian
+   * For an ALL owner-scoped data collection, applies the profile’s granted CRUD actions without the owner predicate; organization scope and record guards still apply.
+   */
+    readonly ownerCustodian?: boolean | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }

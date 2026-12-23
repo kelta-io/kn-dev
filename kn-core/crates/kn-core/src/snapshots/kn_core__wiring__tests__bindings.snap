@@ -350,6 +350,7 @@ profile-field-permissions ownership service-profiles
 profile-object-permissions validator service-profiles
 profile-object-permissions validator unique-natural-key
 profile-object-permissions validator guest-rules
+profile-object-permissions validator owner-custodian
 profile-object-permissions validator reference-guard
 profile-object-permissions delete-guard reference-guard
 profile-object-permissions delete-guard service-profiles

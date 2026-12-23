@@ -53,6 +53,7 @@ test.describe('P9.01 tree quotas', forSlice('p9/01'), () => {
       protected: true,
       owner: 'core',
       quota: { counter: 'count', collection: 'org-nodes' },
+      schema: { type: 'integer', minimum: 0, maximum: 30000 },
     });
     const usage = nodes.meta.usage as { counter?: string; used?: number } | undefined;
     expect(usage?.counter).toBe('count');

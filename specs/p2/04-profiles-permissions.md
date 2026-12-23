@@ -654,3 +654,5 @@ found by the generic record form's field label.
   (`createdAt`, `createdBy`, …) as inputs: a kn-shell form issue for every `kn.record-form` page,
   not this slice's.
 
+
+A regular profile’s object grant may include the optional `ownerCustodian` flag for an `ALL` owner-scoped user collection. It does not add CRUD actions or override organization scope. Its admission and authorization are defined in [p2/25](25-owner-scope-caller-guest.md#collection-level-custody).

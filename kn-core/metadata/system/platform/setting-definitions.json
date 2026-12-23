@@ -3518,12 +3518,12 @@
     {
       "key": "quota.max-org-nodes",
       "label": "Org nodes",
-      "description": "Nodes of the tenant's org tree, the root included (kn-dev spec p9/01 R15). At most 10,000: the size the closure-table design was measured at (spec p9/00); a raise past it is a release that measures it. Lowering it removes nothing.",
+      "description": "Nodes of the tenant's org tree, the root included (kn-dev spec p9/01 R15). A platform administrator may set a tenant quota up to 30,000. Lowering it removes nothing.",
       "category": "quota",
       "schema": {
         "type": "integer",
         "minimum": 0,
-        "maximum": 10000
+        "maximum": 30000
       },
       "default": 1000,
       "allowedScopes": [

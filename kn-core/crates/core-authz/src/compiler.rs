@@ -1317,17 +1317,17 @@ impl Compiled {
         }
     }
 
-    /// Whether `subject` is a custodian of `collection` (kn-dev spec p6/02 C7b): an install
-    /// principal of the module whose package created it, whom its owner scope does not narrow.
+    /// Whether `subject` has custody of this collection through a module or an explicit object grant.
     pub fn custodian_of(&self, subject: Subject<'_>, collection: Uuid) -> bool {
         let Subject::User(principal) = subject else {
             return false;
         };
-        principal.profile_id.is_some_and(|id| {
-            self.owners
-                .get(&collection)
-                .is_some_and(|rule| rule.custodians.contains(&id))
-        })
+        principal.user_type != PORTAL
+            && principal.profile_id.is_some_and(|id| {
+                self.owners
+                    .get(&collection)
+                    .is_some_and(|rule| rule.custodians.contains(&id))
+            })
     }
 
     /// The system permission names `profile` holds (kn-dev spec p2/47 C3); none for a profile the
@@ -1916,8 +1916,13 @@ mod tests {
         input.profiles.insert(other, profile(id, true, &[]));
         let compiled = Compiled::compile(&input).unwrap();
         let member = Some(Uuid::now_v7());
-        for (profile, scoped) in [(custodian, false), (other, true)] {
-            let caller = typed(principal(input.tenant, Some(profile)), "SERVICE");
+        for (profile, user_type, scoped) in [
+            (custodian, "SERVICE", false),
+            (custodian, "INTERNAL", false),
+            (custodian, PORTAL, true),
+            (other, "SERVICE", true),
+        ] {
+            let caller = typed(principal(input.tenant, Some(profile)), user_type);
             for action in [Action::Read, Action::Edit, Action::Delete] {
                 assert_eq!(
                     compiled
@@ -1927,6 +1932,7 @@ mod tests {
                     "{action:?} of a member's row, scoped {scoped}"
                 );
             }
+            assert_eq!(compiled.custodian_of(Subject::User(&caller), id), !scoped);
             let create = if scoped { CreateScope::Owned } else { CreateScope::Free };
             assert_eq!(
                 compiled.decide(Subject::User(&caller), id, Action::Create).unwrap(),

@@ -134,6 +134,7 @@ pub fn bind(builder: HooksBuilder) -> HooksBuilder {
         .validator(SYSTEM_GRANTS, UNIQUE_NATURAL_KEY, unique.clone())
         .validator(OBJECT_GRANTS, UNIQUE_NATURAL_KEY, unique.clone())
         .validator(OBJECT_GRANTS, GUEST_RULES, Arc::new(GuestRules))
+        .validator(OBJECT_GRANTS, "owner-custodian", Arc::new(OwnerCustodian))
         .validator(USERS, GUEST_RULES, Arc::new(GuestRules))
         .validator(FIELD_GRANTS, UNIQUE_NATURAL_KEY, unique)
         .validator(FIELD_GRANTS, FIELD_GRANTS_OPEN, Arc::new(FieldGrantsOpen))
@@ -447,7 +448,7 @@ impl ValidatorHook for GuestRules {
                     errors.push(FieldError::new("collectionId", VALIDATION_FAILED, message));
                 }
             }
-            for field in ["canEdit", "canDelete"] {
+            for field in ["canEdit", "canDelete", "ownerCustodian"] {
                 if after.get(field).and_then(Value::as_bool) == Some(true) {
                     let message = format!("Guest cannot hold {field}");
                     errors.push(FieldError::new(field, VALIDATION_FAILED, message));
@@ -468,6 +469,50 @@ impl ValidatorHook for GuestRules {
             ));
         }
         reads
+    }
+}
+
+/// Custody is a security-administration change, limited to ALL-scoped user collections.
+#[derive(Debug)]
+struct OwnerCustodian;
+
+impl ValidatorHook for OwnerCustodian {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let enabled = after.get("ownerCustodian").and_then(Value::as_bool) == Some(true);
+            let previous = before.and_then(|row| row.get("ownerCustodian")).and_then(Value::as_bool) == Some(true);
+            if enabled != previous
+                && context.actor.is_api_caller()
+                && crate::author::held(&context, tx).await?.is_some_and(|held| !held.contains("MODIFY_ALL_DATA"))
+            {
+                return Ok(vec![FieldError::new("ownerCustodian", VALIDATION_FAILED,
+                    "Modify All Data is required to change collection custody".to_owned())]);
+            }
+            if !enabled { return Ok(Vec::new()); }
+            let (Some(profile), Some(collection)) = (id_of(after, "profileId"), id_of(after, "collectionId")) else {
+                return Ok(Vec::new());
+            };
+            let tenant = tenant_of(tx)?;
+            let query = sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM collection c JOIN profile p ON p.tenant_id = c.tenant_id WHERE c.tenant_id = $1 AND c.id = $2 AND p.id = $3 AND NOT coalesce(c.system_collection, false) AND c.owner_scope = 'ALL' AND c.owner_field IS NOT NULL AND p.name <> 'Guest' AND NOT coalesce(p.delegation, false) AND NOT coalesce(p.service_principal, false))")
+                .bind(tenant).bind(collection).bind(profile);
+            let eligible = on_conn!(tx, |conn| query.fetch_one(conn).await).map_err(WriteError::Database)?;
+            if !eligible || after.get("canRead").and_then(Value::as_bool) != Some(true) {
+                return Ok(vec![FieldError::new("ownerCustodian", VALIDATION_FAILED,
+                    "Custody requires read access to an ALL owner-scoped data collection and a regular profile".to_owned())]);
+            }
+            Ok(Vec::new())
+        }.boxed()
+    }
+
+    fn reads(&self, _: &Collection) -> Vec<StoredRead> {
+        // This invariant check reports no profile or collection data to the caller.
+        Vec::new()
     }
 }
 

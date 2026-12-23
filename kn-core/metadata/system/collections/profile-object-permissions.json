@@ -77,6 +77,11 @@
       "required": true,
       "default": false,
       "description": "Delete records."
+    },
+    {
+      "name": "ownerCustodian",
+      "type": "BOOLEAN",
+      "description": "For an ALL owner-scoped data collection, applies the profile’s granted CRUD actions without the owner predicate; organization scope and record guards still apply."
     }
   ]
 }

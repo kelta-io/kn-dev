@@ -169,16 +169,30 @@ mod tests {
         // Kn-dev spec p10/10 R14: migration 0302 rewrites the node tables' reach policies (and
         // adds the update and delete ones); the root checks stay as 0133 made them.
         let reach = include_str!("../migrations/0302_relationship_reach.sql");
+        // Kn-dev spec p9/03 R7: migration 0431 swaps 0302's own-subtree probe for a point probe in
+        // the read and update policies' USING; the write checks and the delete policy stay.
+        let point = include_str!("../migrations/0431_org_tree_point_reach.sql");
+        let probe = |name: &str| {
+            let (_, rest) = point.split_once(&format!("{name} constant text := $q$")).unwrap();
+            rest.split_once("$q$;").unwrap().0
+        };
+        let (old_down, point_down) = (probe("old_down"), probe("point_down"));
         for policy in tree_policies(TreeScope::Node { up: false }) {
             if policy.to == kn_db::policy::PolicyRole::Root {
                 let text = policy.create("public.org_node_invitation");
                 assert!(migration.contains(&text), "0133 lacks {text}");
                 continue;
             }
-            for expression in policy.using.iter().chain(policy.check.iter()) {
+            let swapped = matches!(policy.name, "org_node_reach" | "org_node_reach_update");
+            if let Some(using) = &policy.using {
+                assert_eq!(using.contains(point_down), swapped, "{} USING {using}", policy.name);
+                let before = using.replace(point_down, old_down);
+                assert!(reach.contains(&before), "0302 lacks the {} USING {before}", policy.name);
+            }
+            if let Some(check) = &policy.check {
                 assert!(
-                    reach.contains(expression.as_str()),
-                    "0302 lacks the {} expression {expression}",
+                    reach.contains(check.as_str()),
+                    "0302 lacks the {} CHECK {check}",
                     policy.name
                 );
             }

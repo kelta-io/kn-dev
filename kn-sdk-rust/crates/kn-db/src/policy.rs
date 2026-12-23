@@ -57,7 +57,13 @@ pub fn tenant_setting() -> String {
 /// `<node>`: the bound node, read once per statement. Empty matches no row; text that is not a
 /// UUID fails the statement (kn-dev spec p9/03 R1).
 pub fn node_setting() -> String {
-    format!("(SELECT NULLIF(current_setting('{ORG_NODE_SETTING}', true), '')::uuid)")
+    format!("(SELECT {})", node_value())
+}
+
+/// Keep the stable node setting visible to the planner when choosing between a
+/// point probe and a hashed reach. The executor still reads the current binding.
+fn node_value() -> String {
+    format!("NULLIF(current_setting('{ORG_NODE_SETTING}', true), '')::uuid")
 }
 
 /// A collection's tree settings (kn-dev spec p9/03 R13, R14), as the database sees them.
@@ -300,6 +306,10 @@ pub fn tree_policies(scope: TreeScope) -> Vec<PolicyDef> {
     let (tenant, node, assignment) = (tenant_setting(), node_setting(), assignment_setting());
     let e1 = point_probe(ORG_NODE_COLUMN, &tenant, &node, false);
     let e2 = reach_expression(ORG_NODE_COLUMN, &tenant, &node, false);
+    // The node value is stable within a statement. Exposing it to PostgreSQL's planner
+    // lets by-id reads and updates use a closure index probe rather than hashing the
+    // entire subtree. Larger reads can still use a hashed subplan.
+    let own = point_probe(ORG_NODE_COLUMN, &tenant, &node_value(), false);
     // Kn-dev spec p10/10 R14: the bound assignment's extra nodes widen the reach, read for a
     // `read` or `write` row, written for a `write` row only.
     let read_extras = extras_expression(ORG_NODE_COLUMN, &tenant, &assignment, false);
@@ -317,7 +327,7 @@ pub fn tree_policies(scope: TreeScope) -> Vec<PolicyDef> {
                 name: "org_node_reach_update",
                 command: PolicyCommand::Update,
                 to: PolicyRole::App,
-                using: Some(format!("({e2} OR {write_extras})")),
+                using: Some(format!("({own} OR {write_extras})")),
                 check: None,
             },
             PolicyDef {
@@ -332,8 +342,8 @@ pub fn tree_policies(scope: TreeScope) -> Vec<PolicyDef> {
         set
     };
     match scope {
-        TreeScope::Node { up: false } => node_set(e2.clone()),
-        TreeScope::Node { up: true } => node_set(reach_expression(ORG_NODE_COLUMN, &tenant, &node, true)),
+        TreeScope::Node { up: false } => node_set(own.clone()),
+        TreeScope::Node { up: true } => node_set(point_probe(ORG_NODE_COLUMN, &tenant, &node_value(), true)),
         TreeScope::Tenant => vec![
             PolicyDef {
                 name: "org_node_tenant_insert",
@@ -704,9 +714,9 @@ mod tests {
         assert!(
             sql.starts_with(
                 "CREATE POLICY org_node_reach ON \"s\".\"t\" AS RESTRICTIVE FOR ALL TO SESSION_USER \
-                 USING ((org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE \
+                 USING ((EXISTS (SELECT 1 FROM public.org_node_closure c WHERE \
                  c.tenant_id = (SELECT COALESCE(kn_pinned_tenant(), NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)) \
-                 AND c.ancestor_id = (SELECT NULLIF(current_setting('app.current_org_node', true), '')::uuid)) OR "
+                 AND c.ancestor_id = NULLIF(current_setting('app.current_org_node', true), '')::uuid AND c.descendant_id = org_node_id) OR "
             ),
             "{sql}"
         );
@@ -788,8 +798,12 @@ mod tests {
     #[test]
     fn predicate_and_policy_share_text() {
         let policy = &tree_policies(TreeScope::Node { up: true })[0];
-        let own = reach_expression(ORG_NODE_COLUMN, &tenant_setting(), &node_setting(), true);
+        let own = point_probe(ORG_NODE_COLUMN, &tenant_setting(), &node_value(), true);
         assert!(policy.using.as_deref().unwrap().starts_with(&format!("({own} OR ")));
+        let update = &tree_policies(TreeScope::Node { up: true })[1];
+        let down = point_probe(ORG_NODE_COLUMN, &tenant_setting(), &node_value(), false);
+        assert!(update.using.as_deref().unwrap().starts_with(&format!("({down} OR ")));
+        assert!(update.check.is_none(), "the update predicate also checks the new row");
         let predicate = reach_expression("\"t\".\"org_node_id\"", "$1", "$2", false);
         assert_eq!(
             predicate,

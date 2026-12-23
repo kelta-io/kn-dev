@@ -2929,8 +2929,12 @@ mod tests {
         let e2 = format!(
             "org_node_id IN (SELECT c.descendant_id FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.ancestor_id = {node})"
         );
+        let node_value = "NULLIF(current_setting('app.current_org_node', true), '')::uuid";
+        let own = format!(
+            "EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.ancestor_id = {node_value} AND c.descendant_id = org_node_id)"
+        );
         let up = format!(
-            "({e2} OR org_node_id IN (SELECT c.ancestor_id FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.descendant_id = {node}))"
+            "({own} OR EXISTS (SELECT 1 FROM public.org_node_closure c WHERE c.tenant_id = {tenant} AND c.ancestor_id = org_node_id AND c.descendant_id = {node_value}))"
         );
         let assignment = "(SELECT NULLIF(current_setting('app.current_org_assignment', true), '')::uuid)";
         let read_extras = crate::policy::extras_expression("org_node_id", tenant, assignment, false);
@@ -2964,7 +2968,7 @@ mod tests {
                     "org_node_reach_update",
                     "UPDATE",
                     "SESSION_USER",
-                    format!("USING (({e2} OR {write_extras}))"),
+                    format!("USING (({own} OR {write_extras}))"),
                 ),
                 policy(
                     "org_node_reach_delete",
@@ -2974,7 +2978,7 @@ mod tests {
                 ),
             ]
         };
-        let mut down = writes(&e2);
+        let mut down = writes(&own);
         down.extend(root_writes.clone());
         let mut down_and_up = writes(&up);
         down_and_up.extend(root_writes);

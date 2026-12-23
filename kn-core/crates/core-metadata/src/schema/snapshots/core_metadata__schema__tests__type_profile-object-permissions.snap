@@ -1,5 +1,5 @@
 ---
-source: crates/core-metadata/src/schema/tests.rs
+source: kn-core/crates/core-metadata/src/schema/tests.rs
 expression: to_canonical_pretty(schema)
 ---
 {
@@ -53,6 +53,13 @@ expression: to_canonical_pretty(schema)
         "scope": "tenant",
         "type": "collections"
       }
+    },
+    "ownerCustodian": {
+      "description": "For an ALL owner-scoped data collection, applies the profile’s granted CRUD actions without the owner predicate; organization scope and record guards still apply.",
+      "title": "ownerCustodian",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 6
     },
     "profileId": {
       "description": "The profile.",
