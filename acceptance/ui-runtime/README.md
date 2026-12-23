@@ -106,6 +106,11 @@ The `P8.30` cases ([`kn.record-pager`](../../specs/p8/30-record-queue-pager.md))
 takes a record out of the queue and Next shows the one that moved up; Keep leaves an unsaved edit; compact steps in the detail
 pane and Back returns to the row). Typechecked and listed, not yet run (no stack).
 
+The `P8.31` cases ([drag to schedule](../../specs/p8/31-drag-to-schedule.md)) are in `tests/drag-schedule.spec.ts` (a
+lifecycle board offers no move; an overlapping drop snaps back with the range key's message; Undo; a calendar drop moves
+start and end; a long press drags while a swipe scrolls; compact offers Move… only). Typechecked and listed, not yet run
+(no stack); the touch case drives the gesture through Chromium's `Input.dispatchTouchEvent`.
+
 The `P8.25` cases ([record notes, tasks and the composer](../../specs/p8/25-record-notes-and-composer.md)) are in
 `tests/activity.spec.ts`, `tests/record-actions.spec.ts` and `tests/my-tasks.spec.ts` (fixtures in
 `support/entries.ts`). Its attachments case needs kn-files and its store (a Phase 6 stack). Typechecked, not yet run.
@@ -182,6 +187,7 @@ local run used its own (spec §9).
 | `tests/workspace-home.spec.ts` | `shell.end-user-shell` | @p8-27 |
 | `tests/related-record.spec.ts` | `shell.record-pages` | @p8-29 |
 | `tests/record-pager.spec.ts` | `shell.split-view`, `shell.record-pages` | @p8-30 |
+| `tests/drag-schedule.spec.ts` | `shell.list-view-modes`, `shell.record-pages` | @p8-31 |
 | `tests/new-menu.spec.ts` | `shell.end-user-shell` | @p8-27 |
 | `tests/notification-bell.spec.ts` | `notify.in-app-notifications` | @p8-27 |
 | `tests/profile.spec.ts` | `core.identity-data.self-profile` | @p8-27 |

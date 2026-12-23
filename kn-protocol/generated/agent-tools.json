@@ -19749,7 +19749,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json",
       "title": "List view modes v1 (the modeConfig of a list-views row)",
-      "description": "Per-mode settings of a list view (kn-dev spec p2/28): only the section for the row's `mode` is read; the others are kept so a switch back keeps them. Every field name references a field of the view's collection. kn-core checks the types at write: `laneField` a `PICKLIST`, `dateField` a `DATE` or `DATETIME`, `imageField` a `URL`. An absent field defaults in the client: the first readable field of the needed type.",
+      "description": "Per-mode settings of a list view (kn-dev spec p2/28): only the section for the row's `mode` is read; the others are kept so a switch back keeps them. Every field name references a field of the view's collection. kn-core checks the types at write: `laneField` a `PICKLIST`, `dateField` a `DATE` or `DATETIME`, `endDateField` (kn-dev spec p8/31 R12) of the same type as `dateField` and another field, `imageField` a `URL`. An absent field defaults in the client: the first readable field of the needed type.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -19799,6 +19799,22 @@
           "additionalProperties": false,
           "properties": {
             "dateField": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+              "x-kn-ref": {
+                "type": "fields",
+                "by": "key",
+                "scope": "tenant",
+                "onDelete": "restrict",
+                "within": {
+                  "attribute": "collectionId"
+                }
+              }
+            },
+            "endDateField": {
+              "description": "Kn-dev spec p8/31 R12: the field a calendar move of `dateField` shifts by the same difference.",
               "type": "string",
               "minLength": 1,
               "maxLength": 100,

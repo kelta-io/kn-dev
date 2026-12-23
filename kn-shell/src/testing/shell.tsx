@@ -7,7 +7,7 @@ import { createApiClient, type PrincipalPermissions, type UiMenuItems } from '@k
 import { ApiProvider } from '@kn/sdk/react';
 import { I18nProvider, Toaster } from '@kn/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { configure, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -47,6 +47,10 @@ import type { UiTheme } from '../theme/apply.ts';
 import { ThemeProvider } from '../theme/provider.tsx';
 import { CoreRuntimeProvider } from '../views/CoreRuntimeProvider.tsx';
 import { CONFIG, MemoryStorage, ORIGIN, recordingNavigation, SLUG } from './fakes.ts';
+
+// A page waits for lazy chunks and the shared core's reads: on a loaded runner the default 1 s runs
+// out while the view still loads, so give the queries room (as the setup bundle's harness does).
+configure({ asyncUtilTimeout: 3_000 });
 
 const notNull = <T,>(value: T | null): value is T => value !== null;
 

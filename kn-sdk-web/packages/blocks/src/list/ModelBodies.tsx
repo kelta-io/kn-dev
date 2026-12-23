@@ -3,7 +3,7 @@
  * groups and their totals), the board, the gallery and the month, in the markup and test ids of
  * `RecordTable`, `KanbanBoard`, `GalleryGrid` and `CalendarMonth`. The core decided every row,
  * card, lane, day and label; the collapsed groups, the drag in progress and a broken image are
- * the only state here, and they are rendering.
+ * the only state here, and they are rendering. A drag only maps the pointer to `to`.
  */
 import type {
   RenderModelRecordList,
@@ -18,7 +18,6 @@ import {
   Checkbox,
   cn,
   Icon,
-  Menu,
   Skeleton,
   Surface,
   Table,
@@ -29,9 +28,11 @@ import {
   TableBody as TableRows,
   useT,
 } from '@kn/ui';
-import { type DragEvent, type MouseEvent, type ReactNode, useState } from 'react';
+import { type MouseEvent, type ReactNode, useState } from 'react';
 import { BlockError } from '../BlockError.tsx';
 import { RouteLink } from '../context.tsx';
+import { MoveMenu } from '../move/Move.tsx';
+import { type Drop, useDrag } from '../move/useDrag.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
 import { DisplayValue } from './DisplayValue.tsx';
 import { Pagination } from './Pagination.tsx';
@@ -374,59 +375,62 @@ function CardFields({ card }: { readonly card: RenderModelRecordListCard }): Rea
   ));
 }
 
-/** The board (`KanbanBoard`'s markup): a lane per value, `moveCard {key, lane}` by drop or menu. */
+/** The drop target of a pointer, when it is one of `root`'s. */
+function dropTarget(drop: Drop, attribute: string): string | null {
+  const target = drop.target?.closest(`[${attribute}]`);
+  // Another block of the page is not a target.
+  if (target == null || !drop.source.closest('[data-drop-root]')?.contains(target)) return null;
+  return target.getAttribute(attribute);
+}
+
+/** The board (`KanbanBoard`'s markup): a lane per value, `move {key, to: {lane}}` by drag or menu. */
 export function KanbanBody({
   body,
-  moveError,
+  moveLabel,
+  drag,
   pager,
   dispatch,
 }: {
   readonly body: Extract<Body, { kind: 'kanban' }>;
-  readonly moveError: string | undefined;
+  readonly moveLabel: string | undefined;
+  /** False at compact (kn-dev spec p8/31 R21). */
+  readonly drag: boolean;
   readonly pager: Pager | undefined;
   readonly dispatch: Dispatch;
 }): ReactNode {
   const t = useT();
-  const [dragging, setDragging] = useState<string | null>(null);
-  const move = (key: string, lane: string | null): void => dispatch('moveCard', { key, lane });
-  function onDrop(event: DragEvent<HTMLElement>, lane: string | null): void {
-    event.preventDefault();
-    const key = event.dataTransfer.getData('text/plain') || dragging;
-    setDragging(null);
-    if (key !== null && key !== '') move(key, lane);
-  }
+  const move = (key: string, lane: string | null): void => dispatch('move', { key, to: { lane } });
+  const draggable = useDrag((drop) => {
+    const index = dropTarget(drop, 'data-drop-lane');
+    const lane = index === null ? undefined : body.lanes[Number(index)];
+    if (lane === undefined || lane.cards.some((card) => card.key === drop.key)) return;
+    move(drop.key, lane.key);
+  });
   return (
     <div aria-busy={body.fetching ? 'true' : undefined} className="flex flex-col gap-2">
-      <div className="flex flex-col gap-2">
-        {moveError === undefined ? null : (
-          <div role="alert" data-testid="kanban-error" className="rounded-md border border-danger p-2 text-sm">
-            {moveError}
-          </div>
-        )}
-        <div data-testid="kanban-board" className="flex gap-3 overflow-x-auto pb-2">
-          {body.lanes.map((lane) => (
-            <section
-              key={lane.key ?? ''}
-              data-testid={laneTestId(lane.key)}
-              aria-label={lane.label}
-              className="flex w-72 shrink-0 flex-col gap-2 rounded-md border border-border bg-muted/40 p-2"
-              onDragOver={body.canMove ? (event) => event.preventDefault() : undefined}
-              onDrop={body.canMove ? (event) => onDrop(event, lane.key) : undefined}
-            >
-              <h2 className="m-0 flex items-center justify-between gap-2 font-medium text-sm">
-                <span>{lane.label}</span>
-                {lane.count === null ? null : <Badge>{String(lane.count)}</Badge>}
-              </h2>
-              <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                {lane.cards.map((card) => (
+      <div data-testid="kanban-board" data-drop-root="" className="flex gap-3 overflow-x-auto pb-2">
+        {body.lanes.map((lane, index) => (
+          <section
+            key={lane.key ?? ''}
+            data-testid={laneTestId(lane.key)}
+            data-drop-lane={index}
+            aria-label={lane.label}
+            className="flex w-72 shrink-0 flex-col gap-2 rounded-md border border-border bg-muted/40 p-2"
+          >
+            <h2 className="m-0 flex items-center justify-between gap-2 font-medium text-sm">
+              <span>{lane.label}</span>
+              {lane.count === null ? null : <Badge>{String(lane.count)}</Badge>}
+            </h2>
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              {lane.cards.map((card) => {
+                const movable = body.canMove && card.movable;
+                return (
                   <li
                     key={card.key}
                     data-testid={`kanban-card-${card.key}`}
-                    draggable={body.canMove}
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData('text/plain', card.key);
-                      setDragging(card.key);
-                    }}
+                    aria-busy={card.busy === true ? 'true' : undefined}
+                    className={card.busy === true ? 'opacity-60' : undefined}
+                    {...(movable && drag && card.busy !== true ? draggable(card.key) : {})}
                   >
                     <Surface className="flex flex-col gap-1 p-2">
                       <div className="flex items-start justify-between gap-2">
@@ -436,36 +440,40 @@ export function KanbanBody({
                         >
                           {card.title}
                         </Destination>
-                        {body.canMove ? (
-                          <Menu
-                            items={body.lanes
-                              .filter((target) => target.key !== lane.key)
-                              .map((target) => ({
-                                key: target.key ?? '',
-                                label: target.label,
-                                onSelect: () => move(card.key, target.key),
-                              }))}
-                            trigger={
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                testId={`kanban-move-${card.key}`}
-                                aria-label={t('blocks.kanban.move', { name: card.title })}
-                              >
-                                <Icon name="ellipsis" />
-                              </Button>
-                            }
+                        {movable ? (
+                          <MoveMenu
+                            itemKey={card.key}
+                            testId={`kanban-move-${card.key}`}
+                            label={t('blocks.kanban.move', { name: card.title })}
+                            items={[
+                              ...body.lanes
+                                .filter((target) => target.key !== lane.key)
+                                .map((target) => ({
+                                  key: `lane:${target.key ?? ''}`,
+                                  label: target.label,
+                                  onSelect: () => move(card.key, target.key),
+                                })),
+                              ...(moveLabel === undefined
+                                ? []
+                                : [
+                                    {
+                                      key: 'dialog',
+                                      label: moveLabel,
+                                      onSelect: () => dispatch('moveOpen', { key: card.key }),
+                                    },
+                                  ]),
+                            ]}
                           />
                         ) : null}
                       </div>
                       <CardFields card={card} />
                     </Surface>
                   </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
       </div>
       <Pages pager={pager} />
     </div>
@@ -540,15 +548,27 @@ export function GalleryBody({
   );
 }
 
-/** The month (`CalendarMonth`'s markup): `calendarStep {by}`, `calendarToday`, `calendarDay {day}`. */
+/**
+ * The month (`CalendarMonth`'s markup): `calendarStep {by}`, `calendarToday`, `calendarDay {day}`,
+ * and `move {key, to: {day}}` by drag.
+ */
 export function CalendarBody({
   body,
+  moveLabel,
+  drag,
   dispatch,
 }: {
   readonly body: Extract<Body, { kind: 'calendar' }>;
+  readonly moveLabel: string | undefined;
+  readonly drag: boolean;
   readonly dispatch: Dispatch;
 }): ReactNode {
   const t = useT();
+  const draggable = useDrag((drop) => {
+    const day = dropTarget(drop, 'data-drop-day');
+    if (day === null || day === drop.source.closest('[data-drop-day]')?.getAttribute('data-drop-day')) return;
+    dispatch('move', { key: drop.key, to: { day } });
+  });
   const title = body.title ?? '';
   return (
     <div className="flex flex-col gap-2">
@@ -589,7 +609,12 @@ export function CalendarBody({
               {body.truncated}
             </p>
           )}
-          <table data-testid="calendar-grid" aria-label={title} className="w-full table-fixed border-collapse text-sm">
+          <table
+            data-testid="calendar-grid"
+            data-drop-root=""
+            aria-label={title}
+            className="w-full table-fixed border-collapse text-sm"
+          >
             <thead>
               <tr>
                 {body.weekdays.map((weekday) => (
@@ -606,6 +631,7 @@ export function CalendarBody({
                     <td
                       key={day.day}
                       data-testid={`calendar-day-${day.day}`}
+                      data-drop-day={day.day}
                       aria-label={day.label}
                       aria-current={day.today ? 'date' : undefined}
                       className={`h-24 border border-border p-1 align-top ${day.inMonth ? '' : 'bg-muted/40 text-muted-fg'}`}
@@ -613,13 +639,36 @@ export function CalendarBody({
                       <span className="text-xs tabular-nums">{String(day.number)}</span>
                       <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
                         {day.entries.map((entry) => (
-                          <li key={entry.key} className="truncate">
+                          <li
+                            key={entry.key}
+                            data-testid={`calendar-entry-${entry.key}`}
+                            aria-busy={entry.busy === true ? 'true' : undefined}
+                            className={cn('flex flex-wrap items-center', entry.busy === true && 'opacity-60')}
+                            {...(entry.movable && drag && entry.busy !== true ? draggable(entry.key) : {})}
+                          >
                             <Destination
                               link={entry.link}
-                              className="block truncate rounded-sm bg-primary/10 px-1 text-primary text-xs"
+                              className={cn(
+                                'block min-w-0 flex-1 truncate rounded-sm bg-primary/10 px-1 text-primary text-xs',
+                                entry.movable && 'min-h-11 min-w-11 content-center',
+                              )}
                             >
                               {entry.title}
                             </Destination>
+                            {entry.movable && moveLabel !== undefined ? (
+                              <MoveMenu
+                                itemKey={entry.key}
+                                testId={`calendar-move-${entry.key}`}
+                                label={t('blocks.move.title', { name: entry.title })}
+                                items={[
+                                  {
+                                    key: 'dialog',
+                                    label: moveLabel,
+                                    onSelect: () => dispatch('moveOpen', { key: entry.key }),
+                                  },
+                                ]}
+                              />
+                            ) : null}
                           </li>
                         ))}
                       </ul>

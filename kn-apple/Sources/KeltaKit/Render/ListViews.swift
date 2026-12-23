@@ -2,7 +2,7 @@
 // `kn.record-list` in its table, kanban, gallery and calendar modes with its views, filters and
 // columns, and `kn.data-table` (`kn.stat` is `StatView.swift`). The core reads the pages, keeps the list's state, sorts,
 // groups and writes every text; these views draw `render-models/kn.record-list.v1` and the others
-// and send their events (`search`, `filter`, `sort`, `page`, `open`, `selectView`, `moveCard`, …).
+// and send their events (`search`, `filter`, `sort`, `page`, `open`, `selectView`, `move`, …).
 // Not on the watch: it draws only the wrist keys (kn-dev spec p8/02 W2, W4).
 #if !os(watchOS)
 import SwiftUI
@@ -631,6 +631,11 @@ struct ViewsBody: View {
     let node: String
 
     var body: some View {
+        mode.modifier(MoveChrome(model: model, errorKey: "moveError", session: session, node: node))
+    }
+
+    @ViewBuilder
+    private var mode: some View {
         let shown = model["body"] ?? .null
         switch shown["kind"]?.string {
         case "unavailable":
@@ -658,13 +663,15 @@ struct ViewsBody: View {
             )
             ListPager(pagination: shown["pagination"], session: session, node: node)
         case "kanban":
-            KanbanBoard(data: shown, moveError: model["moveError"], session: session, node: node)
+            KanbanBoard(data: shown, moveLabel: model["moveLabel"]?.string, session: session, node: node)
             ListPager(pagination: shown["pagination"], session: session, node: node)
         case "gallery":
             GalleryGrid(data: shown, session: session)
             ListPager(pagination: shown["pagination"], session: session, node: node)
         case "calendar":
-            CalendarMonth(data: shown, title: model["title"]?.string ?? "", session: session, node: node)
+            CalendarMonth(
+                data: shown, title: model["title"]?.string ?? "", moveLabel: model["moveLabel"]?.string, session: session, node: node
+            )
         default:
             ModelLoading(text: shown["text"]?.string ?? model["loadingText"]?.string, session: session)
         }
@@ -738,19 +745,17 @@ struct ListCard: View {
     }
 }
 
-/// The board: a lane per value, its cards, and a card's Move to (`moveCard {key, lane}`).
+/// The board: a lane per value and its cards. A movable card is dragged to a lane (`move {key, to:
+/// {lane}}`), or moved by its menu: "Move…", which opens the core's dialog, and a lane to move to.
 struct KanbanBoard: View {
     let data: JSONValue
-    let moveError: JSONValue?
+    let moveLabel: String?
     let session: RenderSession
     let node: String
 
     var body: some View {
         let lanes = data["lanes"]?.array ?? []
         let canMove = data["canMove"]?.bool == true
-        if let error = moveError?.string ?? moveError?["title"]?.string {
-            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).accessibilityIdentifier("kanban-error")
-        }
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(lanes.indices, id: \.self) { index in
@@ -764,18 +769,26 @@ struct KanbanBoard: View {
                         ForEach(cards.indices, id: \.self) { at in
                             let card = cards[at]
                             let key = card["key"]?.string ?? ""
+                            let busy = card["busy"]?.bool == true
+                            let movable = canMove && card["movable"]?.bool == true && !busy
                             ListCard(card: card, session: session)
+                                .modifier(DraggableRecord(key: key, movable: movable))
                                 .contextMenu {
-                                    if canMove { moveItems(key: key, from: lane, lanes: lanes) }
+                                    if movable { moveItems(key: key, from: lane, lanes: lanes) }
                                 }
+                                .opacity(busy ? 0.6 : 1)
                                 .overlay(alignment: .topTrailing) {
-                                    if canMove {
-                                        Menu { moveItems(key: key, from: lane, lanes: lanes) } label: { Image(systemName: "arrow.left.arrow.right") }
-                                            .menuStyle(.borderlessButton)
-                                            .fixedSize()
-                                            .padding(6)
-                                            .accessibilityLabel(session.copy.text("blocks.kanban.move"))
-                                            .accessibilityIdentifier("kanban-move-\(key)")
+                                    if movable {
+                                        Menu { moveItems(key: key, from: lane, lanes: lanes) } label: {
+                                            Image(systemName: "arrow.left.arrow.right").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .fixedSize()
+                                        .modifier(MoveFocus(key: key))
+                                        .accessibilityLabel(session.copy.text("blocks.kanban.move"))
+                                        .accessibilityIdentifier("kanban-move-\(key)")
+                                    } else if busy {
+                                        ProgressView().controlSize(.small).padding(8).accessibilityHidden(true)
                                     }
                                 }
                                 .accessibilityElement(children: .contain)
@@ -783,6 +796,8 @@ struct KanbanBoard: View {
                         }
                     }
                     .frame(width: 260, alignment: .topLeading)
+                    .frame(minHeight: 120, alignment: .top)
+                    .modifier(RecordDrop { DragMove.lane($0, lane["key"] ?? .null, session: session, node: node) })
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("kanban-lane-\(lane["key"]?.string ?? "none")")
                 }
@@ -793,11 +808,14 @@ struct KanbanBoard: View {
 
     @ViewBuilder
     private func moveItems(key: String, from lane: JSONValue, lanes: [JSONValue]) -> some View {
+        if let moveLabel {
+            Button(moveLabel) { DragMove.open(key, session: session, node: node) }
+        }
         ForEach(lanes.indices, id: \.self) { index in
             let target = lanes[index]
             if target["key"] != lane["key"] {
                 Button(target["label"]?.string ?? "") {
-                    session.dispatch(node, "moveCard", ["key": .string(key), "lane": target["key"] ?? .null])
+                    DragMove.lane(key, target["key"] ?? .null, session: session, node: node)
                 }
             }
         }
@@ -829,6 +847,7 @@ struct GalleryGrid: View {
 struct CalendarMonth: View {
     let data: JSONValue
     let title: String
+    var moveLabel: String?
     let session: RenderSession
     let node: String
 
@@ -857,7 +876,7 @@ struct CalendarMonth: View {
                 ForEach(weeks.indices, id: \.self) { index in
                     let days = weeks[index].array ?? []
                     GridRow {
-                        ForEach(days.indices, id: \.self) { at in CalendarDay(day: days[at], session: session, node: node) }
+                        ForEach(days.indices, id: \.self) { at in CalendarDay(day: days[at], moveLabel: moveLabel, session: session, node: node) }
                     }
                 }
             }
@@ -870,6 +889,7 @@ struct CalendarMonth: View {
 
 struct CalendarDay: View {
     let day: JSONValue
+    var moveLabel: String?
     let session: RenderSession
     let node: String
 
@@ -886,11 +906,7 @@ struct CalendarDay: View {
             .buttonStyle(.borderless)
             .accessibilityLabel(day["label"]?.string ?? date)
             ForEach(entries.indices, id: \.self) { index in
-                let entry = entries[index]
-                Button(entry["title"]?.string ?? "") { if let link = entry["link"] { session.follow(link) } }
-                    .buttonStyle(.borderless)
-                    .font(.caption2)
-                    .lineLimit(1)
+                chip(entries[index])
             }
             if let more = day["more"]?.string { Text(more).font(.caption2).foregroundStyle(.secondary) }
         }
@@ -898,8 +914,31 @@ struct CalendarDay: View {
         .padding(4)
         .opacity(day["inMonth"]?.bool == false ? 0.5 : 1)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 4))
+        .modifier(RecordDrop { DragMove.day($0, date, session: session, node: node) })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("calendar-day-\(date)")
+    }
+
+    /// A record's chip: a press opens it; a movable one is dragged to a day, or moved by "Move…".
+    @ViewBuilder
+    private func chip(_ entry: JSONValue) -> some View {
+        let key = entry["key"]?.string ?? ""
+        let busy = entry["busy"]?.bool == true
+        let movable = entry["movable"]?.bool == true && !busy
+        let button = Button(entry["title"]?.string ?? "") { if let link = entry["link"] { session.follow(link) } }
+            .buttonStyle(.borderless)
+            .font(.caption2)
+            .lineLimit(1)
+            .opacity(busy ? 0.6 : 1)
+            .modifier(DraggableRecord(key: key, movable: movable))
+            .modifier(MoveFocus(key: key))
+        if movable, let moveLabel {
+            button
+                .contextMenu { Button(moveLabel) { DragMove.open(key, session: session, node: node) } }
+                .accessibilityAction(named: moveLabel) { DragMove.open(key, session: session, node: node) }
+        } else {
+            button
+        }
     }
 }
 

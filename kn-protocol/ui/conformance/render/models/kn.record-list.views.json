@@ -9685,6 +9685,7 @@
                           },
                           "route": "items.detail"
                         },
+                        "movable": true,
                         "title": "Alpha"
                       },
                       {
@@ -9705,6 +9706,7 @@
                           },
                           "route": "items.detail"
                         },
+                        "movable": true,
                         "title": "Beta"
                       }
                     ],
@@ -9735,6 +9737,12 @@
                 "op": "replace",
                 "path": "/model/mode/value",
                 "value": "kanban"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/moveLabel",
+                "value": "blocks.move.menu"
               }
             ],
             "session": "s1"
@@ -9787,6 +9795,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             },
                             {
@@ -9807,6 +9816,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -10134,6 +10144,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -10279,6 +10290,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             },
                             {
@@ -10299,6 +10311,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -10626,6 +10639,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -10814,6 +10828,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             },
                             {
@@ -10834,6 +10849,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -11161,6 +11177,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -11339,6 +11356,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             },
                             {
@@ -11359,6 +11377,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -11686,6 +11705,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -11824,6 +11844,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             },
                             {
@@ -11844,6 +11865,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -12171,6 +12193,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -12323,6 +12346,7 @@
                       },
                       "route": "items.detail"
                     },
+                    "movable": true,
                     "title": "Alpha"
                   }
                 ]
@@ -12332,6 +12356,7 @@
                 "op": "add",
                 "path": "/model/body/lanes/1/cards/-",
                 "value": {
+                  "busy": true,
                   "fields": [
                     {
                       "label": "amount",
@@ -12349,6 +12374,7 @@
                     },
                     "route": "items.detail"
                   },
+                  "movable": true,
                   "title": "Beta"
                 }
               }
@@ -12403,6 +12429,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             }
                           ],
@@ -12413,6 +12440,7 @@
                         {
                           "cards": [
                             {
+                              "busy": true,
                               "fields": [
                                 {
                                   "label": "amount",
@@ -12430,6 +12458,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -12751,6 +12780,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -12823,11 +12853,13 @@
       "input": {
         "generation": "2",
         "kind": "event",
-        "name": "moveCard",
+        "name": "move",
         "node": "list",
         "payload": {
           "key": "r2",
-          "lane": "closed"
+          "to": {
+            "lane": "closed"
+          }
         },
         "session": "s1"
       },
@@ -12904,6 +12936,11 @@
                 "op": "replace",
                 "path": "/model/body/fetching",
                 "value": true
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/lanes/1/cards/0/busy"
               }
             ],
             "session": "s1"
@@ -12956,6 +12993,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             }
                           ],
@@ -12983,6 +13021,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -13304,6 +13343,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -13462,6 +13502,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             }
                           ],
@@ -13489,6 +13530,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -13810,6 +13852,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -13998,6 +14041,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             }
                           ],
@@ -14025,6 +14069,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -14346,6 +14391,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -14531,6 +14577,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             }
                           ],
@@ -14558,6 +14605,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -14894,6 +14942,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -15042,6 +15091,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             }
                           ],
@@ -15069,6 +15119,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -15405,6 +15456,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -15622,6 +15674,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             }
                           ],
@@ -15649,6 +15702,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -15985,6 +16039,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -16199,6 +16254,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             }
                           ],
@@ -16226,6 +16282,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -16547,6 +16604,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -16732,6 +16790,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             }
                           ],
@@ -16759,6 +16818,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -17080,6 +17140,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -17325,6 +17386,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
                             }
                           ],
@@ -17352,6 +17414,7 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
@@ -17673,6 +17736,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -17821,37 +17885,6 @@
                 "op": "replace",
                 "path": "/model/body/fetching",
                 "value": false
-              },
-              {
-                "id": "list",
-                "op": "add",
-                "path": "/model/body/lanes/0/cards/-",
-                "value": {
-                  "fields": [
-                    {
-                      "label": "amount",
-                      "value": {
-                        "numeric": true,
-                        "text": "⟦number:7|digits=3⟧"
-                      }
-                    }
-                  ],
-                  "key": "r2",
-                  "link": {
-                    "params": {
-                      "collection": "items",
-                      "id": "r2"
-                    },
-                    "route": "items.detail"
-                  },
-                  "title": "Beta"
-                }
-              },
-              {
-                "id": "list",
-                "op": "replace",
-                "path": "/model/body/lanes/1/cards",
-                "value": []
               }
             ],
             "session": "s1"
@@ -17904,8 +17937,16 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
-                            },
+                            }
+                          ],
+                          "count": 1,
+                          "key": "open",
+                          "label": "Open"
+                        },
+                        {
+                          "cards": [
                             {
                               "fields": [
                                 {
@@ -17924,15 +17965,10 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
-                          "count": 1,
-                          "key": "open",
-                          "label": "Open"
-                        },
-                        {
-                          "cards": [],
                           "count": 1,
                           "key": "closed",
                           "label": "Closed"
@@ -18251,6 +18287,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -18445,8 +18482,16 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Alpha"
-                            },
+                            }
+                          ],
+                          "count": 2,
+                          "key": "open",
+                          "label": "Open"
+                        },
+                        {
+                          "cards": [
                             {
                               "fields": [
                                 {
@@ -18465,15 +18510,10 @@
                                 },
                                 "route": "items.detail"
                               },
+                              "movable": true,
                               "title": "Beta"
                             }
                           ],
-                          "count": 2,
-                          "key": "open",
-                          "label": "Open"
-                        },
-                        {
-                          "cards": [],
                           "count": 0,
                           "key": "closed",
                           "label": "Closed"
@@ -18792,6 +18832,7 @@
                       ],
                       "value": "kanban"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -19443,6 +19484,11 @@
                 "op": "replace",
                 "path": "/model/mode/value",
                 "value": "calendar"
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/moveLabel"
               }
             ],
             "session": "s1"
@@ -20290,6 +20336,7 @@
                     },
                     "route": "items.detail"
                   },
+                  "movable": true,
                   "title": "Alpha"
                 }
               },
@@ -20306,8 +20353,15 @@
                     },
                     "route": "items.detail"
                   },
+                  "movable": true,
                   "title": "Beta"
                 }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/moveLabel",
+                "value": "blocks.move.menu"
               }
             ],
             "session": "s1"
@@ -20447,6 +20501,7 @@
                                   },
                                   "route": "items.detail"
                                 },
+                                "movable": true,
                                 "title": "Alpha"
                               }
                             ],
@@ -20607,6 +20662,7 @@
                                   },
                                   "route": "items.detail"
                                 },
+                                "movable": true,
                                 "title": "Beta"
                               }
                             ],
@@ -21066,6 +21122,7 @@
                       ],
                       "value": "calendar"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -21355,6 +21412,7 @@
                                   },
                                   "route": "items.detail"
                                 },
+                                "movable": true,
                                 "title": "Alpha"
                               }
                             ],
@@ -21515,6 +21573,7 @@
                                   },
                                   "route": "items.detail"
                                 },
+                                "movable": true,
                                 "title": "Beta"
                               }
                             ],
@@ -21974,6 +22033,7 @@
                       ],
                       "value": "calendar"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",
@@ -23183,6 +23243,7 @@
                       ],
                       "value": "calendar"
                     },
+                    "moveLabel": "blocks.move.menu",
                     "search": {
                       "label": "blocks.list.search",
                       "placeholder": "blocks.list.searchPlaceholder",

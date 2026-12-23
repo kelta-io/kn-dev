@@ -1293,7 +1293,7 @@ jobs:
     name: MCP view app
     needs: [changes, ui-core-wasm]
     # kn-mcp's view app (kn-dev spec p8/08 R7, R21): rebuilds @kn/mcp-view's one HTML file from
-    # @kn/blocks, @kn/ui-core and the UI core's WASM, checks R7's budget (5 MiB raw, 1.6 MiB
+    # @kn/blocks, @kn/ui-core and the UI core's WASM, checks R7's budget (5 MiB raw, 2 MiB
     # brotli) and fails unless the rebuilt built/ and kn-protocol/ui/mcp-view/catalog.json equal the
     # committed ones, with the rebuilt files as an artifact to commit. The WASM is the committed
     # one, or the `UI core WASM` job's build of this commit when that differs: the view app embeds

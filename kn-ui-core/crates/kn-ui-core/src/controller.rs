@@ -196,6 +196,8 @@ struct Read {
     users: u32,
     slot: bool,
     http: Option<u64>,
+    /// Read again with the value kept (a timeline's move, kn-dev spec p8/31 R5).
+    refreshing: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -927,6 +929,41 @@ impl Controller {
         self.record_written(io);
     }
 
+    /// Reads a source again with what it holds drawn meanwhile; a source not yet read is left to
+    /// its own read.
+    pub(crate) fn refresh_source(&mut self, io: &mut Io, name: &str) {
+        let Some(key) = self.entries.get(name).and_then(|entry| entry.key.clone()) else {
+            return;
+        };
+        let Some(read) = self.reads.iter_mut().find(|read| read.key == key) else {
+            return;
+        };
+        if read.status != ReadStatus::Ready {
+            return;
+        }
+        let Some(request) = list_request(&read.spec, self.limits.source_timeout_ms) else {
+            return;
+        };
+        let cont = HttpCont::Source {
+            controller: self.id,
+            serial: read.serial,
+        };
+        if let Some(http) = read.http.take() {
+            io.cancel(http);
+        }
+        if !read.slot {
+            read.slot = true;
+            self.active += 1;
+        }
+        read.refreshing = true;
+        read.http = io.http(self.session, request, cont);
+        if read.http.is_none() {
+            read.refreshing = false;
+            read.slot = false;
+            self.active = self.active.saturating_sub(1);
+        }
+    }
+
     /// A record write of this view succeeded: the next reconcile reads a pager's list again (p8/30
     /// R16).
     pub(crate) fn record_written(&mut self, io: &mut Io) {
@@ -981,6 +1018,56 @@ impl Controller {
         needed
     }
 
+    /// Kn-dev spec p8/31 R15: a mounted timeline's fields join its source's `select` and
+    /// `include`. `false` while a definition they need is read.
+    fn add_move_fields(&self, source: &Value, spec: &mut Value, env: &Env<'_>) -> bool {
+        let Some(name) = self
+            .sources()
+            .iter()
+            .find(|(_, each)| *each == source)
+            .map(|(name, _)| name.as_str())
+        else {
+            return true;
+        };
+        let timelines = self
+            .blocks
+            .keys()
+            .filter(|node| self.type_of(node) == Some(crate::models::interval_tree::KEY))
+            .filter_map(|node| self.block_props.get(node));
+        let collection = str_of(source, "collection").unwrap_or_default();
+        let Ok((select, include)) = crate::models::interval_tree::source_needs(
+            name,
+            timelines,
+            |key| self.catalog_status(key),
+            collection,
+        ) else {
+            return false;
+        };
+        // No `select` reads every field already.
+        if let Some(fields) = spec["select"]
+            .as_array_mut()
+            .filter(|list| !list.is_empty())
+        {
+            for field in select {
+                if !fields.iter().any(|each| *each == field.as_str()) {
+                    fields.push(Value::from(field));
+                }
+            }
+        }
+        if !include.is_empty() {
+            let mut wanted = source.clone();
+            let mut names = wanted["include"].as_array().cloned().unwrap_or_default();
+            for field in include {
+                if !names.iter().any(|each| *each == field.as_str()) {
+                    names.push(Value::from(field));
+                }
+            }
+            wanted["include"] = Value::Array(names);
+            spec["include"] = include_spec(&wanted, env);
+        }
+        true
+    }
+
     fn input_of(&self, source: &Value, env: &Env<'_>) -> Input {
         let kind = str_of(source, "kind").unwrap_or_default();
         let mut resolved: BTreeMap<String, Value> = BTreeMap::new();
@@ -1019,7 +1106,7 @@ impl Controller {
             };
             resolved.insert(pointer, usable);
         }
-        let spec = match kind {
+        let mut spec = match kind {
             "record" => object([
                 ("kind", Value::from("record")),
                 (
@@ -1054,6 +1141,9 @@ impl Controller {
                 ("include", include_spec(source, env)),
             ]),
         };
+        if kind == "query" && !self.add_move_fields(source, &mut spec, env) {
+            return Input::Blocked(Blocked::Pending);
+        }
         Input::Ready {
             key: canonical(&spec),
             spec,
@@ -1127,6 +1217,7 @@ impl Controller {
             users: 1,
             slot: false,
             http: None,
+            refreshing: false,
         });
         self.queue.push(self.next_serial);
     }
@@ -1165,7 +1256,7 @@ impl Controller {
         let Some(read) = self.reads.iter_mut().find(|read| read.serial == serial) else {
             return;
         };
-        if matches!(read.status, ReadStatus::Queued | ReadStatus::Running)
+        if (read.refreshing || matches!(read.status, ReadStatus::Queued | ReadStatus::Running))
             && let Some(http) = read.http.take()
         {
             io.cancel(http);
@@ -1379,6 +1470,11 @@ impl Controller {
         read.slot = false;
         read.http = None;
         self.active = self.active.saturating_sub(1);
+        // A refresh that failed keeps what was read.
+        if std::mem::take(&mut read.refreshing) && matches!(outcome, ReadOutcome::Failed { .. }) {
+            self.changed(io);
+            return;
+        }
         match outcome {
             ReadOutcome::Ready { value, next } => {
                 read.status = ReadStatus::Ready;

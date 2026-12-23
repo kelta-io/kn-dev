@@ -582,6 +582,70 @@ describe('the View host', () => {
     expect(host.relayed.every((call) => call.method === 'GET')).toBe(true);
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
+  it('a read-only session has nothing to move', async () => {
+    // Kn-dev spec p8/31 R20: the core's move fixture answers the reads; the View draws the bars with
+    // no menu, drag or Undo, and nothing writes.
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const fixture = JSON.parse(
+      readFileSync(
+        path.resolve(here, '../../../../kn-protocol/ui/conformance/render/models/kn.interval-tree.move.json'),
+        'utf8',
+      ),
+    ) as {
+      steps: {
+        input: { kind: string; id?: string; result?: { status: number; body: unknown } };
+        expect: { effects: { kind: string; id: string; path?: string; query?: [string, string][] }[] };
+      }[];
+    };
+    const keyOf = (requestPath: string, query: readonly [string, string][] = []) =>
+      `${requestPath}?${[...query]
+        .map(([name, value]) => `${name}=${value}`)
+        .sort()
+        .join('&')}`;
+    const effects = new Map<string, string>();
+    const answers = new Map<string, unknown>();
+    let definition: Record<string, unknown> = {};
+    for (const step of fixture.steps) {
+      const { input } = step;
+      if (input.kind === 'answer' && input.id !== undefined && input.result?.status === 200) {
+        const key = effects.get(input.id);
+        if (key?.startsWith('/api/ui-views/') === true) {
+          const body = input.result.body as { data: { attributes: { definition: Record<string, unknown> } } };
+          definition = body.data.attributes.definition;
+        } else if (key !== undefined && !answers.has(key)) {
+          answers.set(key, input.result.body);
+        }
+      }
+      for (const effect of step.expect.effects) {
+        if (effect.kind === 'http' && effect.path !== undefined)
+          effects.set(effect.id, keyOf(effect.path, effect.query));
+      }
+    }
+    const host = fakeHost(({ path: requestPath, query }) => {
+      const answer = answers.get(keyOf(requestPath, query));
+      return answer === undefined ? relayed(404) : relayed(200, answer);
+    });
+    await mountView(host);
+    // A principal who may edit: it is the session that is read-only.
+    const permissions = {
+      data: {
+        type: 'principal-permissions',
+        id: 'u1',
+        attributes: {
+          systemPermissions: {},
+          objectPermissions: { visits: { canRead: true, canEdit: true } },
+          fieldPermissions: {},
+        },
+      },
+    };
+    host.emit('ui/notifications/tool-result', viewResult(definition, { permissions }));
+    await settle(60);
+    expect((await screen.findAllByTestId('view-node-board-tree-row')).length).toBeGreaterThan(0);
+    expect(document.querySelector('[data-move-trigger], [data-draggable]')).toBeNull();
+    expect(screen.queryByTestId('view-node-board-tree-undo')).toBeNull();
+    expect(host.relayed.every((call) => call.method === 'GET')).toBe(true);
+  });
+
   it('the record pager steps with GET only', async () => {
     // Kn-dev spec p8/30 R19: the View is read-only and pages freely. The core's fixture answers.
     const here = path.dirname(fileURLToPath(import.meta.url));

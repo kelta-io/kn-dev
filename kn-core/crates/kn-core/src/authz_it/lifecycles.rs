@@ -515,3 +515,61 @@ async fn a_failed_outcome_keeps_the_request_pending(pool: PgPoolOptions, connect
     let (_, body) = read(&h, h.b.admin, &format!("quotes/{id}")).await;
     assert_eq!(body["data"]["attributes"]["stage"], "draft", "{body}");
 }
+
+/// Kn-dev spec p8/31 R3a: a member's definition marks the field a lifecycle binds, and the marker
+/// stays when field security takes another field out of their view.
+#[sqlx::test(migrations = false)]
+async fn a_member_definition_marks_the_bound_field(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    quotes(&h).await;
+    let reader = user_of(
+        &h,
+        READER,
+        READER_EMAIL,
+        &[],
+        Some(json!({"canRead": true, "canCreate": false, "canEdit": false, "canDelete": false})),
+    )
+    .await;
+    let fields = |body: &Value| -> Vec<(String, Value)> {
+        body["data"]["attributes"]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| (f["name"].as_str().unwrap().to_owned(), f["lifecycle"].clone()))
+            .collect()
+    };
+    let named = |fields: &[(String, Value)], name: &str| fields.iter().find(|f| f.0 == name).map(|f| f.1.clone());
+
+    let (status, body) = read(&h, reader, "collection-definitions/quotes").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(named(&fields(&body), "stage"), Some(Value::Null), "unbound: {body}");
+
+    let (status, body) = lifecycle(&h, graph()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = read(
+        &h,
+        h.b.admin,
+        &format!("profiles?filter[name][eq]={}", "Quote%20Reader"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let hidden = json!({"profileId": body["data"][0]["id"], "fieldId": field_id(&h, "amount").await,
+        "visibility": "HIDDEN"});
+    let (status, body) = h.post(&h.b, h.b.admin, "profile-field-permissions", hidden).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let mut last = Value::Null;
+    for _ in 0..200 {
+        let (status, body) = read(&h, reader, "collection-definitions/quotes").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let fields = fields(&body);
+        if named(&fields, "amount").is_none() {
+            assert_eq!(named(&fields, "stage"), Some(json!("quote-flow")), "{body}");
+            assert_eq!(named(&fields, "title"), Some(Value::Null), "{body}");
+            return;
+        }
+        last = body;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the field never left the reader's view: {last}");
+}

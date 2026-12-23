@@ -1805,6 +1805,7 @@ fn end_fields(
                 || attributes.derive.as_ref().is_some_and(|derive| !derive.editable);
             CollectionField {
                 name: field.name.clone(),
+                type_key: field.type_key.clone(),
                 must_supply: field.required && !derived && attributes.default.is_none() && !formula,
                 references: field.reference_target.clone(),
                 numeric: !formula
@@ -1878,6 +1879,7 @@ fn collection_fields(schema: &Value) -> Vec<CollectionField> {
             let formula = flag("computed");
             Some(CollectionField {
                 name: name.to_owned(),
+                type_key: field["type"].as_str().unwrap_or_default().to_owned(),
                 must_supply: flag("required")
                     && !flag("systemMaintained")
                     && !flag("readOnly")

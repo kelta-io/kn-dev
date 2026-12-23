@@ -341,7 +341,7 @@ export type ListViewSort = ({
 /**
  * List view modes v1 (the modeConfig of a list-views row)
  *
- * Per-mode settings of a list view (kn-dev spec p2/28): only the section for the row's `mode` is read; the others are kept so a switch back keeps them. Every field name references a field of the view's collection. kn-core checks the types at write: `laneField` a `PICKLIST`, `dateField` a `DATE` or `DATETIME`, `imageField` a `URL`. An absent field defaults in the client: the first readable field of the needed type.
+ * Per-mode settings of a list view (kn-dev spec p2/28): only the section for the row's `mode` is read; the others are kept so a switch back keeps them. Every field name references a field of the view's collection. kn-core checks the types at write: `laneField` a `PICKLIST`, `dateField` a `DATE` or `DATETIME`, `endDateField` (kn-dev spec p8/31 R12) of the same type as `dateField` and another field, `imageField` a `URL`. An absent field defaults in the client: the first readable field of the needed type.
  *
  * Source: `schemas/ui/list-view-modes.v1.schema.json`.
  */
@@ -352,6 +352,8 @@ export type ListViewModes = {
   };
   calendar?: {
     dateField?: string;
+    /** Kn-dev spec p8/31 R12: the field a calendar move of `dateField` shifts by the same difference. */
+    endDateField?: string;
   };
   gallery?: {
     imageField?: string;
@@ -2182,14 +2184,14 @@ export type RenderModelInbox = {
 /**
  * kn.interval-tree render model v1
  *
- * The `model` of a `kn.interval-tree` node (kn-dev spec p4/16 G6, p2/46 R25): `data` is the source's status (`pending`, `error`: the renderer shows `blocks.intervalTree.failed` with a retry, `ready`). When ready, `rows` are in tree order (each root by start, then its children, depth first), each with its `key` (the row id), `label`, `depth`, `duration` in milliseconds and its `durationText`, the bar's `left` and `width` as percentages of the axis, and `selected` (its key is the `select` entry's value). `span` is the axis length in milliseconds and `ticks` five points from zero to it, none when `empty` (`blocks.intervalTree.empty`). `selectable` when a `select` entry is named: the renderer sends `selectRow {key}`.
+ * The `model` of a `kn.interval-tree` node (kn-dev spec p4/16 G6, p2/46 R25): `data` is the source's status (`pending`, `error`: the renderer shows `blocks.intervalTree.failed` with a retry, `ready`). When ready, `rows` are in tree order (each root by start, then its children, depth first), each with its `key` (the row id), `label`, `depth`, `duration` in milliseconds and its `durationText`, the bar's `left` and `width` as percentages of the axis, and `selected` (its key is the `select` entry's value). `span` is the axis length in milliseconds and `ticks` five points from zero to it, none when `empty` (`blocks.intervalTree.empty`). `selectable` when a `select` entry is named: the renderer sends `selectRow {key}`. With the node's `move` prop (kn-dev spec p8/31) the axis runs from `from` to `to` (`span` and each tick's `at` are milliseconds from `from`; `left` and `width` are percentages of it), rows are in lane order then by start, each in its `lane` and `track` (overlapping bars of a lane get different tracks), `movable` or not, `busy` while its write runs, `marker` (width 0) when it has no end, `clipped` when it starts before `from` (its drawn edge is not its start, so a drag changes only the lane); `lanes` are the drawn lanes in order (`key` null: unassigned, or the only lane). The renderer offers no drag or Move on a row that is not `movable`, and drag only at medium and expanded sizes. It sends `move {key, to: {lane?, at?}}` (`at` is the new start as a fraction 0-1 of the axis, left out when the horizontal place did not change; `lane` left out when unchanged), `undoMove`, `dismissUndo`, `dismissMoveError`, `moveOpen {key}`, `moveChange {field, value}`, `moveSearch {field, text}` (a reference control), `moveConfirm` and `moveCancel`.
  *
  * Source: `schemas/ui/render-models/kn.interval-tree.v1.schema.json`.
  */
 export type RenderModelIntervalTree = {
   data: "pending" | "error" | "ready";
   empty?: boolean;
-  rows?: {
+  rows?: ({
     key: string;
     label: string;
     depth: number;
@@ -2203,13 +2205,37 @@ export type RenderModelIntervalTree = {
     startText?: string;
     endText?: string;
     selected: boolean;
-  }[];
+    lane?: string | null;
+    track?: number;
+    movable?: boolean;
+    busy?: true;
+    marker?: true;
+    clipped?: true;
+  })[];
   span?: number;
   ticks?: {
     at: number;
     text: string;
   }[];
   selectable?: boolean;
+  lanes?: ({
+    key: string | null;
+    label: string;
+    tracks: number;
+  })[];
+  from?: string;
+  to?: string;
+  /** Minutes; 1440 for a DATE field. */
+  snap?: number;
+  lanesTruncated?: string;
+  /** The text of the "Move…" menu item; absent when nothing is movable. */
+  moveLabel?: string;
+  /** A lifecycle-bound field: it changes only through a transition. */
+  note?: string;
+  undo?: RenderModelIntervalTreeUndo;
+  /** A refused move, announced assertively; `dismissMoveError` removes it. */
+  error?: string;
+  moving?: RenderModelIntervalTreeMoving;
 };
 
 /**
@@ -2758,7 +2784,7 @@ export type RenderModelRecordInput = {
 /**
  * kn.record-list render model v1
  *
- * The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterRemoveApplied {key}` (a chip), `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`, `filterRelative {key, value}` (kn-dev spec p8/18 Q1: a field's `relative` kind takes a `relative-value.v1` token, today moved by days or Me; `null` returns the row to its text): the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label.
+ * The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterRemoveApplied {key}` (a chip), `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`, `filterRelative {key, value}` (kn-dev spec p8/18 Q1: a field's `relative` kind takes a `relative-value.v1` token, today moved by days or Me; `null` returns the row to its text): the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label. The board and the calendar move records (kn-dev spec p8/31): each card and chip says `movable`, and `busy` while its write runs. The renderer offers no drag or Move on one that is not movable, and sends `move {key, to}` (`to` is `{lane}` on a board, `{day}` on a calendar; `lane` null is the empty lane), `undoMove`, `dismissUndo`, `dismissMoveError`, `moveOpen {key}`, `moveChange {field, value}`, `moveConfirm` and `moveCancel`.
  *
  * Source: `schemas/ui/render-models/kn.record-list.v1.schema.json`.
  */
@@ -2905,6 +2931,10 @@ export type RenderModelRecordList = {
   }[];
   notice?: string;
   moveError?: string;
+  undo?: RenderModelIntervalTreeUndo;
+  moving?: RenderModelIntervalTreeMoving;
+  moveLabel?: string;
+  note?: string;
   dialog?: {
     kind: "save" | "publish" | "rename";
     title: string;
@@ -3153,6 +3183,8 @@ export type RenderModelRecordList = {
       inMonth: boolean;
       today: boolean;
       entries: ({
+        movable: boolean;
+        busy?: true;
         key: string;
         title: string;
         link: (RenderModelRecordListLink | null);
@@ -7964,6 +7996,8 @@ export type CollectionSchemaField = {
   /** The field is deprecated (kn-dev spec p10/15 R27, R28): the tenant's OpenAPI document marks its property `deprecated`; the API is unchanged. Absent means false. */
   deprecated?: boolean;
   isRelationship: boolean;
+  /** Kn-dev spec p8/31 R3a: the active lifecycle that binds the field (p10/01 R11): the value changes only through a transition, so a client offers no direct edit by a move. Absent on an unbound field. */
+  lifecycle?: string;
   description: string | null;
   systemMaintained: boolean;
   /** The stored value is ciphertext (spec p2/21): no filter, sort, group or unique on it. */
@@ -9117,6 +9151,30 @@ export type RenderModelInboxAction = {
   failed: boolean;
 };
 
+/**
+ * The Undo bar of the last move: `label` is the Undo button (`undoMove`), `dismissLabel` names the dismiss button (`dismissUndo`).
+ *
+ * Source: `schemas/ui/render-models/kn.interval-tree.v1.schema.json#/$defs/undo`.
+ */
+export type RenderModelIntervalTreeUndo = {
+  text: string;
+  label: string;
+  dismissLabel: string;
+};
+
+/**
+ * The open "Move…" dialog: the record form's controls for the fields a move writes.
+ *
+ * Source: `schemas/ui/render-models/kn.interval-tree.v1.schema.json#/$defs/moving`.
+ */
+export type RenderModelIntervalTreeMoving = {
+  key: string;
+  title: string;
+  controls: RenderModelRecordFormControl[];
+  confirmLabel: string;
+  cancelLabel: string;
+};
+
 /** Source: `schemas/ui/render-models/kn.map.v1.schema.json#/$defs/position`. */
 export type RenderModelMapPosition = {
   left: number;
@@ -9601,6 +9659,8 @@ export type RenderModelRecordListCard = {
   link: (RenderModelRecordListLink | null);
   /** Kn-dev spec p8/28 R4a: with `selectState` a gallery card is chosen, not followed (no `link`); `selected` says its id is the entry's value. */
   selected?: boolean;
+  movable?: boolean;
+  busy?: true;
   image?: string | null;
   fields: {
     label: string;
