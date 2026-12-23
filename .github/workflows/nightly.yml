@@ -276,18 +276,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
-      - name: Pull the images
-        timeout-minutes: 10
+      # For the whole job: the stack's own images (kn-postgres-clock) are private too.
+      - name: Registry login
+        timeout-minutes: 2
         env:
           ACTOR: ${{ github.actor }}
           TOKEN: ${{ github.token }}
-          COMMIT: ${{ needs.ui-runtime-images.outputs.commit }}
-        run: |
-          set -euo pipefail
-          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
-          docker pull -q "ghcr.io/kelta-io/kn:$COMMIT"
-          docker pull -q "ghcr.io/kelta-io/kn-shell:$COMMIT"
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
       - name: Every case, on a stack of its own
         timeout-minutes: 80
         env:
@@ -304,6 +299,10 @@ jobs:
           path: out/ui-runtime/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Registry logout
+        if: always()
+        timeout-minutes: 2
+        run: docker logout ghcr.io > /dev/null 2>&1 || true
 
   # p8/02 R58: the apple app's release archives, unsigned and with no secret, so a broken release
   # build shows the next morning. apple-release.yml's signed run is dispatched on main.

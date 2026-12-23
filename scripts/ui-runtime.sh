@@ -114,7 +114,7 @@ failed=0
 say "fixtures"
 if ! in_runner 1200 -e KN_PHASE=6 -e KN_GATE_TOPOLOGY=all-in-one -e "KN_GATE_COMPOSE=$in_runner_compose" \
     -e KN_GATE_STACK_ORIGIN=/kn-dev/scripts/stack-origin.sh -e KN_GATE_PG_PASSWORD=postgres \
-    -e KN_GATE_MODULE_READY= -e KN_GATE_STAND_IN_READY= \
+    -e HTTP_TIMEOUT=90 -e KN_GATE_MODULE_READY= -e KN_GATE_STAND_IN_READY= \
     -- bash -c 'exec acceptance/gate/fixtures.sh >/out/fixtures.out 2>/out/fixtures.log'; then
   say "the fixtures failed (fixtures.log): no case runs"
   failed=1
