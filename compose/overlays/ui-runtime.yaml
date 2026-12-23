@@ -1,0 +1,17 @@
+# The nightly UI runtime stack (scripts/ui-runtime.sh, .claude/docs/ci.md), layered last on
+# compose.yaml, compose/overlays/test.yaml, compose/overlays/p2.yaml, compose/minio.yaml,
+# compose/overlays/gate.yaml and compose/overlays/p2.gate.yaml: the all-in-one gate stack through
+# Phase 2 plus kn-files' store, whose signature and attachment cases need it. TEST ONLY.
+#
+# No host port, as every gate stack: the runner container joins the stack's network, where MinIO
+# answers as `store.localhost` too.
+services:
+  kn:
+    # One replica: the gate runs these cases against two (.claude/docs/gate.md).
+    deploy:
+      replicas: 1
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+  minio:
+    ports: !reset []

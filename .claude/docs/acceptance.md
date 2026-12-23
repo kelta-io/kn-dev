@@ -70,4 +70,6 @@ a failure there skips the rest of its file: select by tag.
   `ci.yml` calls it as its `acceptance` job on each change under `acceptance/`, and its result is
   one of `Quality Gate`'s needs, so a drifted count cannot merge. There is no separate required
   check. The suites themselves run against a stack: locally on the test
-  stack ([`stacks.md`](stacks.md)), or in the gate.
+  stack ([`stacks.md`](stacks.md)), or in the gate. `ui-runtime` also runs every night on main's
+  images ([`ci.md`](ci.md) → `UI runtime`); run a part of it the same way with
+  `KN_IMAGE=… KN_SHELL_IMAGE=… scripts/ui-runtime.sh <part>`.

@@ -11,8 +11,8 @@ trust the code and fix this file in the same PR.
   (`test.yaml`, `gate.yaml`, `split.test.yaml`, `split.gate.yaml`), the phase overlays (`p<n>.yaml`,
   `split.p<n>.yaml`, `p<n>.test.yaml`, `split.p<n>.test.yaml`, `p<n>.gate.yaml`,
   `split.p<n>.gate.yaml`; each declares `x-kn-phase: <n>`), `domains.yaml` (the custom domains
-  stand-ins, `x-kn-phase: 9`, below) and `split.authz-faults.yaml`
-  (`acceptance/authz/runtime-faults.sh`). `scripts/distribution.py stack-files <topology> --phase <n>`
+  stand-ins, `x-kn-phase: 9`, below), `ui-runtime.yaml` (the nightly UI runtime stack,
+  `scripts/ui-runtime.sh`) and `split.authz-faults.yaml` (`acceptance/authz/runtime-faults.sh`). `scripts/distribution.py stack-files <topology> --phase <n>`
   prints a gate stack's files in order (`OVERLAYS` there names the directory).
 - **`compose/*.yaml`** are the fragments an overlay `include`s (infrastructure, the stand-ins), with
   their files in `compose/<name>/`.
