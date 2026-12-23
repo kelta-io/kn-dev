@@ -47,6 +47,7 @@ public struct CoreScreen: View {
                 ) { node, name, payload in
                     try? view.dispatch(node: node, name: name, payload: payload)
                 })
+                .environment(\.columnSizeClass, size)
             } else if failed {
                 ErrorNotice(testId: "view-error", title: copy.text("blocks.view.error"), retry: { open() }, copy: copy)
             } else {

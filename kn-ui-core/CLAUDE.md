@@ -119,6 +119,18 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `action {key}` of a record action its model lists: the host runs its own dialog with the
   record as read; it has no answer (a write reaches the page through realtime). In a preview it
   is `inert` instead.
+- **Moving records** (kn-dev spec p8/31, `models/record_move.rs`). The board, the calendar
+  (`record_list_views`) and a `kn.interval-tree` with `move` (`interval_tree::move_model`) share
+  one write: `move {key, to}` over keys and lanes the core drew, one `PATCH` of the changed fields
+  with `If-Match`, one move per block (node locals `moveRun`, `moves`, `undo`, `moveError`,
+  `moveDialog`). A moved record is drawn over the read (`overlaid`) while its write runs and while
+  the read still has an `updatedAt` from before the move. Movable needs edit permission, a
+  writable collection, every written field editable and not lifecycle-bound, and a served
+  `updatedAt`. The timeline with `move` is a block (it reads definitions and writes); its fields
+  join its source's `select` and `include` (`controller::add_move_fields`), and it reads the source
+  again with the rows kept (`Controller::refresh_source`). Without `move` it is unchanged. Tests
+  `models::record_list_views::tests`, `models::interval_tree::tests` (harness
+  `record_move::harness`), fixtures `render/models/kn.{record-list,interval-tree}.move.json`.
 - **Data-defined record actions** (kn-dev spec p8/23 R11–R21, `models/record_actions.rs`). The
   manifest's `recordActions` rows (`ui-record-actions`: kinds route, update, flow, module,
   create-related, and `log-activity` of p8/25 R27; `{"$record": field}` tokens; `visibleWhen` fail-closed in the collection's

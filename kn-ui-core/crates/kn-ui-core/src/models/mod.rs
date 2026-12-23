@@ -40,6 +40,7 @@ pub(crate) mod record_input;
 pub(crate) mod record_links;
 pub(crate) mod record_list;
 pub(crate) mod record_list_views;
+pub(crate) mod record_move;
 pub(crate) mod record_page;
 pub(crate) mod record_pager;
 pub(crate) mod record_when;
@@ -945,5 +946,31 @@ pub(crate) mod tests {
             effects.iter().any(|effect| effect["kind"] == "navigate"),
             "{effects:?}"
         );
+    }
+
+    /// Kn-dev spec p8/31 R20.
+    #[test]
+    fn read_only_has_nothing_movable() {
+        use crate::models::record_move::harness::{LIST, TREE, fixture, replay};
+        for (name, node) in [(LIST, "list"), (TREE, "board")] {
+            let mut file = fixture(name);
+            file["steps"][0]["input"]["readOnly"] = serde_json::Value::Bool(true);
+            // A read-only session reads no list view (p8/17 R17): there is no board to draw.
+            if name == LIST {
+                let mut drawn = replay(&file, None);
+                assert!(drawn.model(node).get("moveLabel").is_none());
+                let to = serde_json::json!({"key": "r2", "to": {"lane": "closed"}});
+                assert!(drawn.patches(node, to).is_empty());
+                continue;
+            }
+            let mut drawn = replay(&file, None);
+            let model = drawn.model(node);
+            let rows = model["rows"].as_array().expect("rows");
+            assert!(!rows.is_empty(), "{model}");
+            assert!(rows.iter().all(|row| row["movable"] == false), "{model}");
+            assert!(model.get("moveLabel").is_none() && model.get("undo").is_none());
+            let to = serde_json::json!({"key": "v1", "to": {"at": 0.5}});
+            assert!(drawn.patches(node, to).is_empty());
+        }
     }
 }

@@ -407,7 +407,8 @@ struct MenuTreeRow: View {
 // MARK: kn.interval-tree
 
 /// A span waterfall (p5/09): each span's label at its depth and its bar at the core's left and
-/// width percentages under the time axis; a selectable span sends `selectRow {key}`.
+/// width percentages under the time axis; a selectable span sends `selectRow {key}`. With the
+/// node's `move` (p8/31) the model has lanes, and `TimelineLanes` draws them.
 struct IntervalTreeNode: View {
     let node: NodeRecord
     let session: RenderSession
@@ -418,11 +419,13 @@ struct IntervalTreeNode: View {
         Group {
             switch model["data"]?.string {
             case "ready":
-                if model["empty"]?.bool == true {
+                if model["empty"]?.bool == true, model["lanes"] == nil {
                     Text(session.copy.text("blocks.intervalTree.empty")).foregroundStyle(.secondary)
                         .accessibilityIdentifier("\(testId)-empty")
-                } else {
+                } else if model["lanes"] == nil {
                     ready(model, testId: testId)
+                } else {
+                    TimelineLanes(model: model, title: node.props["title"]?.string ?? "", testId: testId, session: session, node: node.id)
                 }
             case "error":
                 ErrorNotice(testId: "\(testId)-error", title: session.copy.text("blocks.intervalTree.failed"), retry: { session.dispatch(node.id, "$retry") }, copy: session.copy)
@@ -431,6 +434,7 @@ struct IntervalTreeNode: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(MoveChrome(model: model, errorKey: "error", session: session, node: node.id))
     }
 
     private func ready(_ model: JSONValue, testId: String) -> some View {

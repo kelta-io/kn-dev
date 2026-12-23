@@ -1301,6 +1301,9 @@ export function catalogProblems(
       );
       const inForm = forms.some((form) => pointer.startsWith(form));
       problems.push(...valueInputProblems(node, contract.key, inForm, pointer));
+      problems.push(
+        ...moveProblems(node, contract.key, isRecord(definition.sources) ? definition.sources : {}, pointer),
+      );
     }
   }
   for (const { entry, pointer } of pagers) {
@@ -1374,6 +1377,40 @@ export function tableColumnProblems(
       ? [{ code: 'VIEW_SOURCE_PATH_INVALID', pointer: `${at}/1` }]
       : [];
   });
+}
+
+/** The props that place a bar, which `move` derives from its fields. */
+const PLACED_BY_MOVE = ['start', 'end', 'duration', 'group', 'parent'];
+
+/**
+ * Kn-dev spec p8/31 R13, R14, as Core's `interval_tree` reports them: a `kn.interval-tree` with
+ * `move` reads a query source between `from` and `to`, takes no prop that places a bar, and names
+ * its lanes' query source only beside a lane field. The fields' types are the server's.
+ */
+function moveProblems(
+  node: Readonly<Record<string, unknown>>,
+  key: string,
+  sources: Readonly<Record<string, unknown>>,
+  pointer: string,
+): ViewProblem[] {
+  const props = isRecord(node.props) ? node.props : {};
+  const { move } = props;
+  if (key !== 'kn.interval-tree' || !isRecord(move)) return [];
+  const bad = (name: string): ViewProblem => ({ code: 'VIEW_PROP_INVALID', pointer: `${pointer}/props/${name}` });
+  const query = (name: string): boolean => {
+    const source = Object.hasOwn(sources, name) ? sources[name] : undefined;
+    return isRecord(source) && source.kind === 'query';
+  };
+  const problems = PLACED_BY_MOVE.filter((name) => Object.hasOwn(props, name)).map(bad);
+  problems.push(...['from', 'to'].filter((name) => !Object.hasOwn(props, name)).map(bad));
+  if (typeof props.source === 'string' && Object.hasOwn(sources, props.source) && !query(props.source)) {
+    problems.push(bad('source'));
+  }
+  if (isRecord(move.lanes)) {
+    if (!Object.hasOwn(move, 'laneField')) problems.push(bad('move/lanes'));
+    if (typeof move.lanes.source === 'string' && !query(move.lanes.source)) problems.push(bad('move/lanes/source'));
+  }
+  return problems;
 }
 
 interface RecordBlock {

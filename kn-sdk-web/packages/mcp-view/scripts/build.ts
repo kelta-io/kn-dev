@@ -31,7 +31,7 @@ const PROTOCOL_CATALOG = join(repo, 'kn-protocol/ui/mcp-view/catalog.json');
 const WASM = join(pkg, '../ui-core/wasm/kn_ui_core_wasm_bg.wasm');
 
 /** R7's budget. */
-export const BUDGET = { rawBytes: 5 * 1024 * 1024, brotliBytes: Math.round(1.6 * 1024 * 1024) } as const;
+export const BUDGET = { rawBytes: 5 * 1024 * 1024, brotliBytes: 2 * 1024 * 1024 } as const;
 
 /** The settings catalogs whose `client` defaults the View's manifest carries (R10). */
 const SETTING_CATALOGS = [

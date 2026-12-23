@@ -81,9 +81,14 @@ const SHAPES: [(&str, &str); 5] = [
 /// needs one at all (gallery falls back to placeholders).
 const MODE_FIELDS: [(&str, &str, &[&str], bool); 3] = [
     ("kanban", "laneField", &["PICKLIST"], true),
-    ("calendar", "dateField", &["DATE", "DATETIME"], true),
+    ("calendar", "dateField", &DATE_TYPES, true),
     ("gallery", "imageField", &["URL"], false),
 ];
+
+/// A code of [`end_date_field_problem`] (kn-dev spec p8/31 R12).
+const INVALID: &str = "invalid";
+/// The types a calendar places a record by.
+const DATE_TYPES: [&str; 2] = ["DATE", "DATETIME"];
 
 /// What the rules read from settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -351,7 +356,26 @@ pub fn problems(collection: &Collection, row: &Record, limits: &Limits) -> Vec<F
             None => {}
         }
     }
+    errors.extend(end_date_field_problem(collection, config));
     errors
+}
+
+/// Kn-dev spec p8/31 R12: `calendar.endDateField` is a `DATE` or `DATETIME` field, of `dateField`'s
+/// type and not `dateField` itself. An unknown name is the reference guard's.
+fn end_date_field_problem(collection: &Collection, config: Option<&Value>) -> Option<FieldError> {
+    let calendar = config?.get("calendar")?;
+    let end = calendar.get("endDateField")?.as_str()?;
+    let found = type_of(collection, end)?;
+    let start = calendar.get("dateField").and_then(Value::as_str);
+    let message = if !DATE_TYPES.contains(&found) {
+        format!("Field '{end}' is {found}; endDateField needs DATE or DATETIME")
+    } else if start == Some(end) {
+        format!("Field '{end}' is the dateField; endDateField is another field")
+    } else {
+        let start = type_of(collection, start?).filter(|start| *start != found)?;
+        format!("Field '{end}' is {found}; endDateField takes dateField's type, {start}")
+    };
+    Some(FieldError::new("modeConfig/calendar/endDateField", INVALID, message))
 }
 
 /// Kn-dev spec p8/14 R24, R16, R18, R21, R22: each `columnDisplay` key is one of the columns

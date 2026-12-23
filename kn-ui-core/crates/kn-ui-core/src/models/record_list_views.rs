@@ -6,8 +6,8 @@
 //! with `navigate {replace, query}` once R36's routes land).
 //!
 //! Kept per node besides `record_list`'s: `url`, `views`, `choices`, `modeFields`, `queuedMode`,
-//! `builder`, `groups`, `lanes`, `calendar`, `calendarList`, `moves`, `moveError`, `dialog`,
-//! `viewDelete`, `viewWrite`.
+//! `builder`, `groups`, `lanes`, `calendar`, `calendarList`, `dialog`, `viewDelete`, `viewWrite`,
+//! and `record_move`'s for the board's and the calendar's moves (kn-dev spec p8/31).
 
 use std::collections::BTreeMap;
 
@@ -20,7 +20,7 @@ use crate::controller::{Controller, Env, encode_component};
 use crate::display::{field_display, message};
 use crate::egress::Request;
 use crate::fields::{
-    chip_title, collection_label, field_label, is_editable, is_queryable, is_sortable,
+    chip_title, collection_label, field_label, field_named, is_queryable, is_sortable,
     list_columns, name_of, object_permission, readable_fields, renderer_of,
 };
 use crate::io::{Io, REQUEST_TIMEOUT_MS, Reply};
@@ -30,6 +30,7 @@ use crate::models::record_list::{
     Allowed, Shown, allowed, collection_of, deleting_model, error_of, link, link_params, local_map,
     merge, pagination_model, read_reference_targets, references, route_name, row_models, search_of,
 };
+use crate::models::record_move;
 use crate::query::{
     Criteria, FILTER_OPERATORS, QueryField, aggregate_pairs, condition_criteria, conditions_of,
     criteria_of, effective_state, filter_pairs, next_sort, parse_sort, parse_url, state_key,
@@ -1389,8 +1390,12 @@ pub(crate) fn answered(
         views_answered(controller, io, env, node, props, rest, reply);
         return true;
     }
-    if let Some(id) = step.strip_prefix("move:") {
-        move_answered(controller, io, env, node, props, id, reply);
+    if step.starts_with(record_move::STEP) {
+        record_move::answered(controller, io, env, node, reply);
+        read_again(controller, io, env, node, props);
+        return true;
+    }
+    if record_move::search_answered(controller, io, node, step, reply) {
         return true;
     }
     if let Some(stage) = step.strip_prefix("viewWrite:") {
@@ -1412,7 +1417,6 @@ pub(crate) fn answered(
             let pages = document["meta"]["page"]["totalPages"].as_u64().unwrap_or(0);
             controller.set_local(io, node, "list", document.clone());
             controller.set_local(io, node, "listStatus", Value::from("ready"));
-            prune_moves(controller, io, env, node, props, &document);
             let Some((_, schema, types)) = schema_and_types(controller, props) else {
                 return true;
             };
@@ -1591,194 +1595,373 @@ fn switch_mode(
     }
 }
 
-// ---- kanban ----
+// ---- moves (kn-dev spec p8/31) ----
 
-fn lane_of(
+/// What the board or the calendar writes when a record is moved.
+struct Surface {
+    collection: String,
+    schema: Value,
+    types: crate::fields::FieldTypes,
+    /// The fields a move may write: the board's lane, or the calendar's date and end date.
+    fields: Vec<Value>,
+    calendar: bool,
+    /// Whether the caller may write every one of them.
+    writable: bool,
+}
+
+/// The calendar's end field (R12): the view's `endDateField`, while the drawn date field is the
+/// view's `dateField`. `Some(None)` when there is none; `None` when the configured one cannot be
+/// read, so nothing may move.
+fn end_field<'a>(eff: &Effective, schema: &'a Value, date: &Value) -> Option<Option<&'a Value>> {
+    let calendar = &eff.state["modeConfig"]["calendar"];
+    let Some(end) = calendar["endDateField"].as_str() else {
+        return Some(None);
+    };
+    if calendar["dateField"].as_str() != Some(name_of(date)) {
+        return Some(None);
+    }
+    field_named(schema, end).map(Some)
+}
+
+fn surface_of(
+    env: &Env<'_>,
+    collection: &str,
+    schema: &Value,
+    eff: &Effective,
+) -> (Vec<Value>, bool) {
+    let Some(field) = &eff.mode_field else {
+        return (Vec::new(), false);
+    };
+    let mut fields = vec![field.clone()];
+    let mut whole = true;
+    if eff.mode == "calendar" {
+        match end_field(eff, schema, field) {
+            Some(Some(end)) => fields.push(end.clone()),
+            Some(None) => {}
+            None => whole = false,
+        }
+    }
+    let writable =
+        whole && record_move::writable(env, schema, collection, &fields.iter().collect::<Vec<_>>());
+    (fields, writable)
+}
+
+fn surface(
     controller: &Controller,
+    env: &Env<'_>,
     node: &str,
+    props: &Map<String, Value>,
+) -> Option<Surface> {
+    let (collection, schema, types) = schema_and_types(controller, props)?;
+    let eff = effective(controller, env, node, props, &schema, &types);
+    if eff.mode != "kanban" && eff.mode != "calendar" {
+        return None;
+    }
+    let (fields, writable) = surface_of(env, &collection, &schema, &eff);
+    Some(Surface {
+        calendar: eff.mode == "calendar",
+        collection,
+        schema,
+        types,
+        fields,
+        writable,
+    })
+}
+
+/// The records the mode draws, as read.
+fn drawn_records(controller: &Controller, node: &str, calendar: bool) -> Vec<Value> {
+    if !calendar {
+        return crate::models::record_list::records_of(controller, node);
+    }
+    controller
+        .local(node, "calendarList")
+        .and_then(|document| document["data"].as_array())
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The list reads again after a move, the month drawn meanwhile.
+fn read_again(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    let month = controller.local(node, "calendarStatus") == Some(&Value::from("ready"));
+    read(controller, io, env, node, props);
+    if month && controller.block_busy(node, "calendar") {
+        controller.set_local(io, node, "calendarStatus", Value::from("ready"));
+    }
+}
+
+/// A calendar move to `day` (R11, R12): the date keeps its time of day in the viewer's zone, and
+/// the end moves by the same difference.
+fn day_values(
+    env: &Env<'_>,
+    types: &crate::fields::FieldTypes,
+    fields: &[Value],
     record: &Value,
-    lane_field: &str,
-) -> Option<String> {
-    let moves = local_map(controller, node, "moves");
-    let id = str_of(record, "id").unwrap_or_default();
-    match moves.get(id) {
-        Some(lane) => lane.as_str().map(str::to_owned),
-        None => group_key(crate::fields::field_value(record, lane_field)),
+    day: &str,
+) -> Option<Map<String, Value>> {
+    let day: Date = day.parse().ok()?;
+    let date = fields.first()?;
+    let name = name_of(date);
+    let stored = crate::fields::field_value(record, name)?.as_str()?;
+    let end = fields.get(1).map(name_of).and_then(|end| {
+        let value = crate::fields::field_value(record, end)?.as_str()?;
+        Some((end, value))
+    });
+    let mut values = Map::new();
+    if calendar_renderer(date, types) == "datetime" {
+        let zone = crate::daterange::time_zone(env.time_zone)?;
+        let old = crate::format::instant_of(&Value::from(stored))?;
+        let time = old.to_zoned(zone.clone()).time();
+        // `to_zoned` takes the next valid time for a gap and the earlier of two (compatible).
+        let new = day.to_datetime(time).to_zoned(zone).ok()?.timestamp();
+        values.insert(name.to_owned(), Value::from(new.to_string()));
+        if let Some((end, value)) = end {
+            let value = crate::format::instant_of(&Value::from(value))?;
+            let moved = value.checked_add(new.duration_since(old)).ok()?;
+            values.insert(end.to_owned(), Value::from(moved.to_string()));
+        }
+    } else {
+        let old: Date = stored.get(..10)?.parse().ok()?;
+        values.insert(name.to_owned(), Value::from(day.to_string()));
+        if let Some((end, value)) = end {
+            let value: Date = value.get(..10)?.parse().ok()?;
+            let moved = value.checked_add(day.duration_since(old)).ok()?;
+            values.insert(end.to_owned(), Value::from(moved.to_string()));
+        }
     }
+    Some(values)
 }
 
-/// A move stays shown until the page read after it shows the record in its new lane.
-fn prune_moves(
+/// Writes a move of `key` to `lane` (the board) or `day` (the calendar).
+#[allow(clippy::too_many_arguments)]
+fn move_to(
     controller: &mut Controller,
     io: &mut Io,
     env: &Env<'_>,
     node: &str,
-    props: &Map<String, Value>,
-    document: &Value,
+    surface: &Surface,
+    key: &str,
+    lane: Option<&Value>,
+    day: Option<&str>,
 ) {
-    let moves = local_map(controller, node, "moves");
-    if moves.is_empty() {
+    if !surface.writable {
         return;
     }
-    let Some((_, schema, types)) = schema_and_types(controller, props) else {
-        return;
-    };
-    let eff = effective(controller, env, node, props, &schema, &types);
-    let Some(field) = eff.mode_field.as_ref().map(name_of) else {
-        return;
-    };
-    let records = document["data"].as_array().map_or(&[][..], Vec::as_slice);
-    let kept: Map<String, Value> = moves
-        .into_iter()
-        .filter(|(id, lane)| {
-            records
-                .iter()
-                .find(|record| str_of(record, "id") == Some(id.as_str()))
-                .is_some_and(|record| {
-                    group_key(crate::fields::field_value(record, field))
-                        != lane.as_str().map(str::to_owned)
-                })
-        })
-        .collect();
-    controller.set_local(io, node, "moves", Value::Object(kept));
-}
-
-fn move_card(
-    controller: &mut Controller,
-    io: &mut Io,
-    env: &Env<'_>,
-    node: &str,
-    props: &Map<String, Value>,
-    payload: &Value,
-) {
-    let Some((collection, schema, types)) = schema_and_types(controller, props) else {
-        return;
-    };
-    let eff = effective(controller, env, node, props, &schema, &types);
-    let (Some(field), Some(key)) = (
-        eff.mode_field.as_ref(),
-        payload.get("key").and_then(Value::as_str),
-    ) else {
-        return;
-    };
-    if eff.mode != "kanban" || !can_move(env, props, &schema, &collection, field) {
-        return;
-    }
-    let lane = payload
-        .get("lane")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let Some(record) = crate::models::record_list::records_of(controller, node)
+    let Some(record) = drawn_records(controller, node, surface.calendar)
         .into_iter()
         .find(|record| str_of(record, "id") == Some(key))
     else {
         return;
     };
-    if lane_of(controller, node, &record, name_of(field)) == lane {
+    let Some(first) = surface.fields.first() else {
         return;
-    }
-    controller.set_local(io, node, "moveError", Value::Null);
-    let mut moves = local_map(controller, node, "moves");
-    moves.insert(
-        key.to_owned(),
-        lane.clone().map_or(Value::Null, Value::from),
-    );
-    controller.set_local(io, node, "moves", Value::Object(moves));
-    let mut attributes = Map::new();
-    attributes.insert(
-        name_of(field).to_owned(),
-        lane.map_or(Value::Null, Value::from),
-    );
-    let body = object([(
-        "data",
-        object([
-            ("type", Value::from(collection.as_str())),
-            ("id", Value::from(key)),
-            ("attributes", Value::Object(attributes)),
-        ]),
-    )]);
-    let mut request = Request::post(
-        format!(
-            "/api/{}/{}",
-            encode_component(&collection),
-            encode_component(key)
-        ),
-        body,
-        REQUEST_TIMEOUT_MS,
-    );
-    request.method = "PATCH";
-    if let Some(updated) = record["attributes"]["updatedAt"].as_str() {
-        request
-            .headers
-            .insert("If-Match".into(), Value::from(etag_of(updated)));
-    }
-    if !controller.block_http(io, node, &format!("move:{key}"), request) {
-        move_failed(controller, io, env, node, props, key, None);
-    }
-}
-
-fn can_move(
-    env: &Env<'_>,
-    props: &Map<String, Value>,
-    schema: &Value,
-    collection: &str,
-    field: &Value,
-) -> bool {
-    let _ = props;
-    schema.get("readOnly") != Some(&Value::Bool(true))
-        && object_permission(env, collection).edit
-        && is_editable(field, schema, env, true)
-}
-
-fn move_answered(
-    controller: &mut Controller,
-    io: &mut Io,
-    env: &Env<'_>,
-    node: &str,
-    props: &Map<String, Value>,
-    id: &str,
-    reply: &Reply,
-) {
-    if reply.ok_body().is_some() {
-        read(controller, io, env, node, props);
-        return;
-    }
-    let code = str_of(&error_of(reply), "code").map(str::to_owned);
-    move_failed(controller, io, env, node, props, id, code.as_deref());
-}
-
-fn move_failed(
-    controller: &mut Controller,
-    io: &mut Io,
-    env: &Env<'_>,
-    node: &str,
-    props: &Map<String, Value>,
-    id: &str,
-    code: Option<&str>,
-) {
-    let mut moves = local_map(controller, node, "moves");
-    moves.remove(id);
-    controller.set_local(io, node, "moves", Value::Object(moves));
-    let schema = collection_of(props)
-        .and_then(|name| controller.schema_of(name))
-        .cloned();
-    let record = crate::models::record_list::records_of(controller, node)
-        .into_iter()
-        .find(|record| str_of(record, "id") == Some(id))
-        .unwrap_or(Value::Null);
-    let name = chip_title(&record, schema.as_ref());
-    let key = if code == Some("STALE_WRITE") {
-        "blocks.kanban.stale"
-    } else {
-        "blocks.kanban.failed"
     };
-    controller.set_local(
+    let shown = record_move::overlaid(controller, node, &surface.fields, &record);
+    let values = if surface.calendar {
+        day.and_then(|day| day_values(env, &surface.types, &surface.fields, &shown, day))
+    } else {
+        lane.map(|lane| Map::from_iter([(name_of(first).to_owned(), lane.clone())]))
+    };
+    let Some(values) = values else {
+        return;
+    };
+    record_move::start(
+        controller,
         io,
         node,
-        "moveError",
-        Value::from(message(env, key, &[("name", Value::from(name))])),
+        record_move::Move {
+            collection: &surface.collection,
+            fields: &surface.fields,
+            record: &record,
+            title: chip_title(&shown, Some(&surface.schema)),
+            values,
+            labels: Map::new(),
+        },
     );
-    read(controller, io, env, node, props);
+}
+
+/// The board's lane keys the core projects: the active options, those the page holds and the
+/// empty one.
+fn lane_projected(controller: &Controller, node: &str, surface: &Surface, lane: &Value) -> bool {
+    let Some(field) = surface.fields.first() else {
+        return false;
+    };
+    let Some(lane) = lane.as_str() else {
+        // The empty lane is drawn when a card or a total has no value.
+        return lane.is_null()
+            && (drawn_records(controller, node, false).iter().any(|record| {
+                let shown = record_move::overlaid(controller, node, &surface.fields, record);
+                group_key(crate::fields::field_value(&shown, name_of(field))).is_none()
+            }) || controller
+                .local(node, "lanes")
+                .and_then(|totals| totals["groups"].as_array())
+                .into_iter()
+                .flatten()
+                .any(|group| group_key(group["key"].get(name_of(field))).is_none()));
+    };
+    field["picklist"]["values"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|option| option["value"] == lane && option["active"] != Value::Bool(false))
+        || drawn_records(controller, node, false).iter().any(|record| {
+            group_key(crate::fields::field_value(record, name_of(field))).as_deref() == Some(lane)
+        })
+}
+
+/// The calendar's dialog holds a day, whatever the date field's type.
+fn dialog_fields(surface: &Surface) -> Vec<Value> {
+    let Some(first) = surface.fields.first() else {
+        return Vec::new();
+    };
+    let mut first = first.clone();
+    if surface.calendar {
+        first["type"] = Value::from("DATE");
+    }
+    vec![first]
+}
+
+/// The move dialog's searches that waited for a definition.
+pub(crate) fn resume_moves(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+) {
+    if record_move::dialog(controller, node).is_some()
+        && let Some(surface) = surface(controller, env, node, props)
+    {
+        record_move::resume_searches(controller, io, node, &dialog_fields(&surface));
+    }
+}
+
+fn move_event(
+    controller: &mut Controller,
+    io: &mut Io,
+    env: &Env<'_>,
+    node: &str,
+    props: &Map<String, Value>,
+    name: &str,
+    payload: &Value,
+) {
+    let Some(surface) = surface(controller, env, node, props) else {
+        // A dismissal is taken in any mode.
+        record_move::common_event(controller, io, node, name, payload, &[]);
+        return;
+    };
+    let fields = dialog_fields(&surface);
+    if record_move::common_event(controller, io, node, name, payload, &fields) {
+        return;
+    }
+    let key = str_of(payload, "key");
+    match name {
+        "move" => {
+            let (Some(key), to) = (key, &payload["to"]) else {
+                return;
+            };
+            if surface.calendar {
+                let (year, month) = month_of(controller, env, node);
+                let Some(day) = str_of(to, "day").filter(|day| {
+                    month_grid(year, month, env.week_start)
+                        .iter()
+                        .any(|each| each.to_string() == *day)
+                }) else {
+                    return;
+                };
+                move_to(controller, io, env, node, &surface, key, None, Some(day));
+            } else if let Some(lane) = to
+                .get("lane")
+                .filter(|lane| lane_projected(controller, node, &surface, lane))
+            {
+                move_to(controller, io, env, node, &surface, key, Some(lane), None);
+            }
+        }
+        "undoMove" => {
+            let records = drawn_records(controller, node, surface.calendar);
+            record_move::undo(
+                controller,
+                io,
+                node,
+                &surface.collection,
+                &surface.fields,
+                &records,
+            );
+        }
+        "moveOpen" => {
+            let record = key.filter(|_| surface.writable).and_then(|key| {
+                drawn_records(controller, node, surface.calendar)
+                    .into_iter()
+                    .find(|record| str_of(record, "id") == Some(key))
+            });
+            let Some((key, record)) = key.zip(record) else {
+                return;
+            };
+            if record_move::updated_at(&record).is_none() {
+                return;
+            }
+            let mut shown = record_move::overlaid(controller, node, &surface.fields, &record);
+            // The day the calendar draws the record on, not the value's own.
+            if surface.calendar
+                && let Some(first) = surface.fields.first()
+                && let Some(day) = day_of(
+                    crate::fields::field_value(&shown, name_of(first)),
+                    calendar_renderer(first, &surface.types) == "datetime",
+                    env,
+                )
+            {
+                shown["attributes"][name_of(first)] = Value::from(day);
+            }
+            record_move::open(
+                controller,
+                io,
+                env,
+                node,
+                key,
+                chip_title(&shown, Some(&surface.schema)),
+                &fields,
+                &surface.types,
+                &shown,
+            );
+        }
+        "moveConfirm" => {
+            if record_move::in_flight(controller, node).is_some() {
+                return;
+            }
+            let Some(mut dialog) = record_move::dialog(controller, node) else {
+                return;
+            };
+            let (Some(key), Some(field)) = (
+                str_of(&dialog, "key").map(str::to_owned),
+                fields.first().cloned(),
+            ) else {
+                return;
+            };
+            let control = dialog["values"][name_of(&field)].clone();
+            if control == dialog["initial"][name_of(&field)] {
+                record_move::set_dialog(controller, io, node, Value::Null);
+                return;
+            }
+            match record_move::converted(env, &field, &surface.types, &control) {
+                Err(text) => {
+                    dialog["errors"][name_of(&field)] = Value::from(text);
+                    record_move::set_dialog(controller, io, node, dialog);
+                }
+                Ok(value) => {
+                    record_move::set_dialog(controller, io, node, Value::Null);
+                    let day = surface.calendar.then(|| value.as_str()).flatten();
+                    let lane = (!surface.calendar).then_some(&value);
+                    move_to(controller, io, env, node, &surface, &key, lane, day);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 // ---- saved views ----
@@ -1840,7 +2023,14 @@ fn attributes_now(
             Some(serde_json::json!({"kanban": {"laneField": name_of(field)}}))
         }
         (Some(field), "calendar") => {
-            Some(serde_json::json!({"calendar": {"dateField": name_of(field)}}))
+            let mut calendar = serde_json::json!({"dateField": name_of(field)});
+            let kept = &eff.state["modeConfig"]["calendar"];
+            if kept["dateField"].as_str() == Some(name_of(field))
+                && let Some(end) = kept["endDateField"].as_str()
+            {
+                calendar["endDateField"] = Value::from(end);
+            }
+            Some(serde_json::json!({"calendar": calendar}))
         }
         (Some(field), "gallery") => {
             Some(serde_json::json!({"gallery": {"imageField": name_of(field)}}))
@@ -2492,8 +2682,10 @@ pub(crate) fn event(
         | "filterRelative" => {
             builder_event(controller, io, node, props, env, name, payload);
         }
-        "moveCard" => move_card(controller, io, env, node, props, payload),
-        "dismissMoveError" => controller.set_local(io, node, "moveError", Value::Null),
+        "move" | "undoMove" | "dismissUndo" | "dismissMoveError" | "moveOpen" | "moveChange"
+        | "moveSearch" | "moveConfirm" | "moveCancel" => {
+            move_event(controller, io, env, node, props, name, payload);
+        }
         "calendarStep" | "calendarToday" => {
             let (year, month) = month_of(controller, env, node);
             let (year, month) = if name == "calendarToday" {
@@ -2549,6 +2741,66 @@ pub(crate) fn event(
 }
 
 // ---- the model ----
+
+/// The model's move members (kn-dev spec p8/31): `undo`, `moveError`, `moving`, `moveLabel` and,
+/// for a board over a lifecycle-bound field, `note`.
+#[allow(clippy::too_many_arguments)]
+fn move_members(
+    controller: &Controller,
+    node: &str,
+    env: &Env<'_>,
+    schema: &Value,
+    types: &crate::fields::FieldTypes,
+    eff: &Effective,
+    collection: &str,
+    model: &mut Value,
+) {
+    let drawn = eff.mode == "kanban" || eff.mode == "calendar";
+    let surface = drawn.then(|| {
+        let (fields, writable) = surface_of(env, collection, schema, eff);
+        Surface {
+            calendar: eff.mode == "calendar",
+            collection: collection.to_owned(),
+            schema: Value::Null,
+            types: types.clone(),
+            fields,
+            writable,
+        }
+    });
+    let movable = surface.as_ref().is_some_and(|surface| {
+        surface.writable
+            && drawn_records(controller, node, surface.calendar)
+                .iter()
+                .any(|record| record_move::updated_at(record).is_some())
+    });
+    let lifecycle = eff.mode == "kanban" && eff.mode_field.as_ref().is_some_and(record_move::bound);
+    let fields = surface.as_ref().map(dialog_fields).unwrap_or_default();
+    record_move::members(
+        controller,
+        env,
+        node,
+        &fields,
+        types,
+        "moveError",
+        movable,
+        lifecycle,
+        model,
+    );
+}
+
+/// A card's or a chip's `movable`, and `busy` while its move runs.
+fn move_marks(
+    controller: &Controller,
+    node: &str,
+    record: &Value,
+    writable: bool,
+    out: &mut Value,
+) {
+    out["movable"] = Value::Bool(writable && record_move::updated_at(record).is_some());
+    if record_move::in_flight(controller, node) == str_of(record, "id") {
+        out["busy"] = Value::Bool(true);
+    }
+}
 
 fn option(value: &str, label: String) -> Value {
     object([("value", Value::from(value)), ("label", Value::from(label))])
@@ -2869,12 +3121,9 @@ pub(crate) fn model(
         let mode = eff.state["mode"].as_str().unwrap_or_default();
         model["notice"] = Value::from(message(env, &format!("blocks.mode.{mode}.fallback"), &[]));
     }
-    if let Some(error) = controller
-        .local(node, "moveError")
-        .filter(|error| error.is_string())
-    {
-        model["moveError"] = error.clone();
-    }
+    move_members(
+        controller, node, env, schema, &types, &eff, collection, &mut model,
+    );
     if let Some(dialog) = controller
         .local(node, "dialog")
         .filter(|dialog| dialog.is_object())
@@ -3195,6 +3444,12 @@ fn body_model(
     let mut body = match (eff.mode.as_str(), &eff.mode_field) {
         ("kanban", Some(lane_field)) => {
             let lane_name = name_of(lane_field);
+            let (moved, movable_field) = surface_of(env, collection, schema, eff);
+            let drawn: Vec<Value> = records
+                .iter()
+                .map(|record| record_move::overlaid(controller, node, &moved, record))
+                .collect();
+            let lane_of = |record: &Value| group_key(crate::fields::field_value(record, lane_name));
             let fields = card_fields(
                 eff.state["modeConfig"]["kanban"].get("cardFields"),
                 3,
@@ -3221,8 +3476,8 @@ fn body_model(
                 .unwrap_or(Value::Null);
             let mut empty = false;
             let mut extra: Vec<String> = Vec::new();
-            for record in &records {
-                match lane_of(controller, node, record, lane_name) {
+            for record in &drawn {
+                match lane_of(record) {
                     None => empty = true,
                     Some(key)
                         if !lanes.iter().any(|(each, _)| each.as_deref() == Some(&key))
@@ -3257,10 +3512,10 @@ fn body_model(
             if empty {
                 lanes.push((None, message(env, "blocks.list.noValue", &[])));
             }
-            let movable = can_move(env, props, schema, collection, lane_field);
+            let can_move = movable_field;
             object([
                 ("kind", Value::from("kanban")),
-                ("canMove", Value::Bool(movable)),
+                ("canMove", Value::Bool(can_move)),
                 (
                     "lanes",
                     Value::Array(
@@ -3287,13 +3542,18 @@ fn body_model(
                                     (
                                         "cards",
                                         Value::Array(
-                                            records
+                                            drawn
                                                 .iter()
-                                                .filter(|record| {
-                                                    lane_of(controller, node, record, lane_name)
-                                                        == *key
+                                                .zip(&records)
+                                                .filter(|(shown, _)| lane_of(shown) == *key)
+                                                .map(|(shown, record)| {
+                                                    let mut out = card(shown, &fields);
+                                                    move_marks(
+                                                        controller, node, record, can_move,
+                                                        &mut out,
+                                                    );
+                                                    out
                                                 })
-                                                .map(|record| card(record, &fields))
                                                 .collect(),
                                         ),
                                     ),
@@ -3586,20 +3846,25 @@ fn calendar_model(
         .cloned()
         .unwrap_or(Value::Null);
     let records = document["data"].as_array().cloned().unwrap_or_default();
+    let collection = collection_of(props).unwrap_or_default();
+    let (moved, writable) = surface_of(env, collection, schema, eff);
+    let shown_records: Vec<Value> = records
+        .iter()
+        .map(|record| record_move::overlaid(controller, node, &moved, record))
+        .collect();
     let total = document["meta"]["page"]["total"]
         .as_u64()
         .unwrap_or(records.len() as u64);
-    let mut by_day: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
-    for record in &records {
+    let mut by_day: BTreeMap<String, Vec<(&Value, &Value)>> = BTreeMap::new();
+    for (record, read) in shown_records.iter().zip(&records) {
         if let Some(day) = day_of(
             crate::fields::field_value(record, name_of(field)),
             zoned,
             env,
         ) {
-            by_day.entry(day).or_default().push(record);
+            by_day.entry(day).or_default().push((record, read));
         }
     }
-    let collection = collection_of(props).unwrap_or_default();
     let detail = route_name(props, "detail");
     let open = controller
         .local(node, "calendar")
@@ -3640,8 +3905,8 @@ fn calendar_model(
                                     entries
                                         .iter()
                                         .take(shown)
-                                        .map(|record| {
-                                            object([
+                                        .map(|(record, read)| {
+                                            let mut chip = object([
                                                 ("key", record["id"].clone()),
                                                 (
                                                     "title",
@@ -3659,7 +3924,9 @@ fn calendar_model(
                                                         ),
                                                     ),
                                                 ),
-                                            ])
+                                            ]);
+                                            move_marks(controller, node, read, writable, &mut chip);
+                                            chip
                                         })
                                         .collect(),
                                 ),
@@ -3798,5 +4065,113 @@ mod tests {
             &serde_json::json!({"view": "a", "mode": "gallery"}),
         );
         assert_eq!(next, serde_json::json!({"c": "table", "a": "gallery"}));
+    }
+
+    // ---- moves (kn-dev spec p8/31) ----
+
+    use crate::models::record_move::harness::{LIST, fixture, replay};
+
+    fn closed() -> Value {
+        serde_json::json!({"key": "r2", "to": {"lane": "closed"}})
+    }
+
+    #[test]
+    fn move_writes_one_patch_with_if_match() {
+        let mut board = replay(&fixture(LIST), None);
+        let patches = board.patches("list", closed());
+        assert_eq!(patches.len(), 1, "{patches:?}");
+        assert_eq!(patches[0]["path"], "/api/items/r2");
+        assert_eq!(
+            patches[0]["headers"]["If-Match"],
+            "\"MjAyNi0wMy0wMlQwOTowMDowMFo\""
+        );
+        assert_eq!(
+            patches[0]["body"]["data"],
+            serde_json::json!({"type": "items", "id": "r2", "attributes": {"state": "closed"}})
+        );
+        let busy: Vec<_> = board
+            .cards()
+            .into_iter()
+            .filter(|card| card["busy"] == true)
+            .collect();
+        assert_eq!(busy.len(), 1);
+        assert_eq!(busy[0]["key"], "r2");
+    }
+
+    #[test]
+    fn unknown_key_or_lane_ignored() {
+        let mut board = replay(&fixture(LIST), None);
+        for payload in [
+            serde_json::json!({"key": "r9", "to": {"lane": "closed"}}),
+            serde_json::json!({"key": "r2", "to": {"lane": "nope"}}),
+            serde_json::json!({"key": "r2", "to": {"lane": "open"}}),
+            serde_json::json!({"key": "r2"}),
+        ] {
+            assert!(
+                board.patches("list", payload.clone()).is_empty(),
+                "{payload}"
+            );
+        }
+    }
+
+    #[test]
+    fn not_movable_without_edit_or_updated_at() {
+        let mut denied = fixture(LIST);
+        denied["manifest"]["principal"]["permissions"]["objectPermissions"]["items"]["canEdit"] =
+            Value::Bool(false);
+        let mut unstamped = fixture(LIST);
+        for step in unstamped["steps"].as_array_mut().into_iter().flatten() {
+            let data = step.pointer_mut("/input/result/body/data");
+            let rows = data.and_then(Value::as_array_mut);
+            for row in rows.into_iter().flatten() {
+                if row["type"] != "items" {
+                    continue;
+                }
+                if let Some(attributes) = row["attributes"].as_object_mut() {
+                    attributes.remove("updatedAt");
+                }
+            }
+        }
+        for file in [denied, unstamped] {
+            let mut board = replay(&file, None);
+            assert!(!board.cards().is_empty());
+            assert!(board.cards().iter().all(|card| card["movable"] == false));
+            assert!(board.model("list").get("moveLabel").is_none());
+            assert!(board.patches("list", closed()).is_empty());
+        }
+    }
+
+    #[test]
+    fn bound_lane_field_is_not_movable() {
+        let mut file = fixture(LIST);
+        for step in file["steps"].as_array_mut().into_iter().flatten() {
+            let fields = step.pointer_mut("/input/result/body/data/attributes/fields");
+            for field in fields.and_then(Value::as_array_mut).into_iter().flatten() {
+                if field["name"] == "state" {
+                    field["lifecycle"] = Value::from("flow");
+                }
+            }
+        }
+        let mut board = replay(&file, None);
+        assert!(board.cards().iter().all(|card| card["movable"] == false));
+        assert_eq!(
+            board.model("list")["note"],
+            "This value changes only through a transition."
+        );
+        assert!(board.patches("list", closed()).is_empty());
+    }
+
+    /// R11: 09:00 in Berlin stays 09:00 over the change to summer time, and the end follows.
+    #[test]
+    fn datetime_keeps_wall_time_across_dst() {
+        let mut month = replay(&fixture(LIST), Some("Beta to the 30th"));
+        let patches = month.patches(
+            "list",
+            serde_json::json!({"key": "r2", "to": {"day": "2026-03-30"}}),
+        );
+        assert_eq!(
+            patches[0]["body"]["data"]["attributes"],
+            serde_json::json!({"startsAt": "2026-03-30T07:00:00Z", "endsAt": "2026-03-30T15:30:00Z"})
+        );
     }
 }

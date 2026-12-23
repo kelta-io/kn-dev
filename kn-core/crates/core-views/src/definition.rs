@@ -1315,6 +1315,7 @@ const DATE_RANGE_ENTRIES: [&str; 5] = [
 /// - a `date-range` initializer's entries are written by no other initializer of the view
 ///   (`VIEW_STATE_ASSIGNMENT`, R31), and its `defaultPreset` is one of its `presets` (R29);
 /// - `kn.chart`'s `seriesBy` splits exactly one measure (`VIEW_PROP_INVALID`, R13);
+/// - `kn.interval-tree`'s `move` (kn-dev spec p8/31 R13, R14: [`crate::interval_tree`]);
 /// - `kn.record-form`'s `fieldControls` give no `value` to a derived field the user cannot edit
 ///   (`VIEW_PROP_INVALID`, kn-dev spec p8/16 R26; server-only: the client lacks the fields).
 fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &mut Walk<'_>) {
@@ -1367,6 +1368,9 @@ fn component_rules(descriptor: &Descriptor, props: Option<&Value>, at: &str, wal
         );
     }
     media_rules(&descriptor.key, props, at, walk);
+    if descriptor.key == crate::interval_tree::INTERVAL_TREE {
+        crate::interval_tree::check(props, at, walk);
+    }
     if descriptor.key == crate::record::RECORD_FORM {
         derived_values(props, at, walk);
     }

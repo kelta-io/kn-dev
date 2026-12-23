@@ -502,6 +502,10 @@ impl ViewCatalog {
                         stored: !formula && !flag("readOnly"),
                         formula,
                         references,
+                        type_key: property["x-kn-field-type"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
                         value_type: Some(condition_type(property)),
                         protected: flag("x-kn-encrypted"),
                         // A field with an `applicableWhen` is in no `required` list.

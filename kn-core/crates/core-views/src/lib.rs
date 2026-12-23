@@ -14,6 +14,7 @@ mod chrome;
 mod definition;
 mod graph;
 pub mod icons;
+mod interval_tree;
 mod metadata;
 mod params;
 pub mod portability;

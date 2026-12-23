@@ -87,13 +87,18 @@ fn fixture(corpus: &Value) -> Fixture {
         stored: true,
         ..CollectionField::default()
     };
+    // The types `kn.interval-tree`'s `move` reads (kn-dev spec p8/31 R14).
+    let typed = |type_key: &str, field: CollectionField| CollectionField {
+        type_key: type_key.to_owned(),
+        ..field
+    };
     let tickets = vec![
-        ordered("status"),
-        numeric("amount"),
-        ordered("openedAt"),
-        ordered("dueOn"),
-        ordered("team"),
-        reference("assignee", "users"),
+        typed("STRING", ordered("status")),
+        typed("INTEGER", numeric("amount")),
+        typed("DATETIME", ordered("openedAt")),
+        typed("DATE", ordered("dueOn")),
+        typed("PICKLIST", ordered("team")),
+        typed("LOOKUP", reference("assignee", "users")),
     ];
     // The corpus's `tasks`, a ticket's lines (kn-dev spec p8/15 R1, R2): `ticket` and `title` a
     // create must supply, `position` and `hours` stored numbers, `parent` its self lookup,
@@ -2364,4 +2369,181 @@ fn pager_needs_one_list_with_its_state() {
             "{name}"
         );
     }
+}
+
+/// Kn-dev spec p8/31 R13, R14: each refusal of `kn.interval-tree`'s `move`, at its pointer. The
+/// structural ones are the corpus's too; those that need the fields are here and in its
+/// `serverOnly` cases.
+#[test]
+fn interval_tree_move_is_checked() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut catalog = fixture(&corpus);
+    let field = |name: &str, type_key: &str| CollectionField {
+        name: name.to_owned(),
+        type_key: type_key.to_owned(),
+        stored: true,
+        ..CollectionField::default()
+    };
+    let lookup = |name: &str, target: &str| CollectionField {
+        references: Some(target.to_owned()),
+        ..field(name, "LOOKUP")
+    };
+    catalog.collections.insert(
+        "shifts".to_owned(),
+        vec![
+            field("startsAt", "DATETIME"),
+            field("endsAt", "DATETIME"),
+            field("day", "DATE"),
+            CollectionField {
+                stored: false,
+                ..field("createdAt", "DATETIME")
+            },
+            field("title", "STRING"),
+            field("state", "PICKLIST"),
+            lookup("assignee", "people"),
+            CollectionField {
+                type_key: "MASTER_DETAIL".to_owned(),
+                ..lookup("team", "teams")
+            },
+        ],
+    );
+    catalog
+        .collections
+        .insert("people".to_owned(), vec![field("name", "STRING")]);
+    let query = |collection: &str, include: Value| {
+        let mut source = json!({"kind": "query", "collection": collection, "select": [], "pageSize": 50});
+        if !include.is_null() {
+            source["include"] = include;
+        }
+        source
+    };
+    let run_with = |props: Value, include: Value, published: bool| {
+        let definition = json!({"schemaVersion": 1, "state": {}, "actions": {},
+            "sources": {"shifts": query("shifts", include), "people": query("people", Value::Null),
+                "one": {"kind": "record", "collection": "shifts", "id": "x", "select": []}},
+            "nodes": [{"kind": "component", "id": "t", "type": "kn.interval-tree", "componentVersion": "1.0.0",
+                "props": props, "slots": {}, "events": {}}]});
+        run(&definition, &catalog, published, Area::App, Limits::default())
+            .diagnostics
+            .into_iter()
+            .map(|item| (item.code, item.pointer.replace("/nodes/0/props/", ""), item.severity))
+            .collect::<Vec<_>>()
+    };
+    let errors = |props: Value| {
+        run_with(props, Value::Null, true)
+            .into_iter()
+            .map(|(code, pointer, _)| (code, pointer))
+            .collect::<Vec<_>>()
+    };
+    let props = |moving: Value| json!({"source": "shifts", "from": "2026-12-21T00:00:00Z", "to": "2026-12-28T00:00:00Z", "move": moving});
+    let full = json!({"startField": "startsAt", "endField": "endsAt", "laneField": "assignee", "snapMinutes": 30,
+        "lanes": {"source": "people", "label": "name"}});
+    assert_eq!(errors(props(full.clone())), vec![]);
+    for moving in [
+        json!({"startField": "day"}),
+        json!({"startField": "startsAt", "laneField": "state"}),
+        json!({"startField": "startsAt", "laneField": "team"}),
+    ] {
+        assert_eq!(errors(props(moving.clone())), vec![], "{moving}");
+    }
+    let invalid = |pointer: &str| vec![("VIEW_PROP_INVALID", pointer.to_owned())];
+    let unknown = |pointer: &str| vec![("VIEW_FIELD_UNKNOWN", pointer.to_owned())];
+    for (moving, expected) in [
+        (json!({"startField": "nope"}), unknown("move/startField")),
+        (json!({"startField": "title"}), invalid("move/startField")),
+        (json!({"startField": "createdAt"}), invalid("move/startField")),
+        (
+            json!({"startField": "startsAt", "endField": "nope"}),
+            unknown("move/endField"),
+        ),
+        (
+            json!({"startField": "startsAt", "endField": "day"}),
+            invalid("move/endField"),
+        ),
+        (
+            json!({"startField": "startsAt", "endField": "startsAt"}),
+            invalid("move/endField"),
+        ),
+        (
+            json!({"startField": "startsAt", "endField": "createdAt"}),
+            invalid("move/endField"),
+        ),
+        (
+            json!({"startField": "startsAt", "laneField": "nope"}),
+            unknown("move/laneField"),
+        ),
+        (
+            json!({"startField": "startsAt", "laneField": "title"}),
+            invalid("move/laneField"),
+        ),
+        (
+            json!({"startField": "startsAt", "lanes": {"source": "people"}}),
+            invalid("move/lanes"),
+        ),
+        (
+            json!({"startField": "startsAt", "laneField": "state", "lanes": {"source": "people"}}),
+            invalid("move/lanes"),
+        ),
+        (
+            json!({"startField": "startsAt", "laneField": "assignee", "lanes": {"source": "nope"}}),
+            invalid("move/lanes/source"),
+        ),
+        (
+            json!({"startField": "startsAt", "laneField": "assignee", "lanes": {"source": "one"}}),
+            invalid("move/lanes/source"),
+        ),
+        (
+            json!({"startField": "startsAt", "laneField": "assignee", "lanes": {"source": "shifts"}}),
+            invalid("move/lanes/source"),
+        ),
+        (
+            json!({"startField": "startsAt", "laneField": "assignee", "lanes": {"source": "people", "label": "nope"}}),
+            unknown("move/lanes/label"),
+        ),
+        // The shape is the descriptor's schema.
+        (
+            json!({"startField": "startsAt", "snapMinutes": 0}),
+            invalid("move/snapMinutes"),
+        ),
+        (
+            json!({"startField": "startsAt", "snapMinutes": 1441}),
+            invalid("move/snapMinutes"),
+        ),
+    ] {
+        assert_eq!(errors(props(moving.clone())), expected, "{moving}");
+    }
+    // The axis and the source.
+    let start = json!({"startField": "startsAt"});
+    assert_eq!(
+        errors(json!({"source": "shifts", "move": start})),
+        [invalid("from"), invalid("to")].concat()
+    );
+    let mut record = props(start.clone());
+    record["source"] = json!("one");
+    assert_eq!(errors(record), invalid("source"));
+    for name in ["start", "end", "duration", "group", "parent"] {
+        let mut derived = props(start.clone());
+        derived[name] = json!(["x"]);
+        assert_eq!(errors(derived), invalid(name), "{name}");
+    }
+    // A full `include` has no room for the lane field, unless it already holds it.
+    let five = json!(["a", "b", "c", "d", "e"]);
+    let lanes = props(json!({"startField": "startsAt", "laneField": "assignee"}));
+    let found = run_with(lanes.clone(), five, true);
+    assert!(
+        found
+            .iter()
+            .any(|(code, pointer, _)| *code == "VIEW_PROP_INVALID" && pointer == "move/laneField"),
+        "{found:?}"
+    );
+    let found = run_with(lanes, json!(["a", "b", "c", "d", "assignee"]), true);
+    assert!(
+        !found.iter().any(|(_, pointer, _)| pointer == "move/laneField"),
+        "{found:?}"
+    );
+    // An unknown field is a warning on a draft.
+    let found = run_with(props(json!({"startField": "nope"})), Value::Null, false);
+    assert_eq!(found[0].2, Severity::Warning);
+    // Without `move` nothing here applies.
+    assert_eq!(errors(json!({"source": "shifts", "start": ["startsAt"]})), vec![]);
 }

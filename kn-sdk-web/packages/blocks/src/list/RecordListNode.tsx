@@ -32,6 +32,7 @@ import { type ReactNode, useId } from 'react';
 import { BlockError } from '../BlockError.tsx';
 import { RouteLink, useBlocks } from '../context.tsx';
 import { FavoriteToggle } from '../FavoriteToggle.tsx';
+import { MoveFrame } from '../move/Move.tsx';
 import { useRecordPage } from '../record-page.tsx';
 import { SearchBox } from '../SearchBox.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
@@ -338,6 +339,28 @@ function ViewDeleteDialog({ model, dispatch }: { readonly model: Model; readonly
 }
 
 function ViewsBody({ model, dispatch }: { readonly model: Model; readonly dispatch: Dispatch }): ReactNode {
+  return (
+    <MoveFrame
+      testId="record-list"
+      errorTestId="kanban-error"
+      model={model}
+      error={model.moveError}
+      dispatch={dispatch}
+    >
+      {(drag) => <ViewBody model={model} drag={drag} dispatch={dispatch} />}
+    </MoveFrame>
+  );
+}
+
+function ViewBody({
+  model,
+  drag,
+  dispatch,
+}: {
+  readonly model: Model;
+  readonly drag: boolean;
+  readonly dispatch: Dispatch;
+}): ReactNode {
   const body = model.body;
   if (body === undefined || body.kind === 'busy') {
     return <Busy text={body?.text ?? model.loadingText ?? ''} />;
@@ -352,12 +375,13 @@ function ViewsBody({ model, dispatch }: { readonly model: Model; readonly dispat
     case 'error':
       return <BlockError error={apiErrorOf(body.error)} onRetry={() => dispatch('retryList')} what="collection" />;
     case 'calendar':
-      return <CalendarBody body={body} dispatch={dispatch} />;
+      return <CalendarBody body={body} moveLabel={model.moveLabel} drag={drag} dispatch={dispatch} />;
     case 'kanban':
       return (
         <KanbanBody
           body={body}
-          moveError={model.moveError}
+          moveLabel={model.moveLabel}
+          drag={drag}
           pager={pager(model, dispatch, body.pagination)}
           dispatch={dispatch}
         />

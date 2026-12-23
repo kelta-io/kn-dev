@@ -415,6 +415,14 @@ fn component_node(node: &Value, context: &mut Context<'_, '_>) -> Value {
                 held.push(name);
             }
         }
+        // Kn-dev spec p8/31 R14: a timeline's lanes source is named inside `move`.
+        if let Some(name) = node["props"]["move"]["lanes"]["source"]
+            .as_str()
+            .filter(|name| sources.contains_key(*name))
+            && !held.iter().any(|each| each == name)
+        {
+            held.push(name.to_owned());
+        }
         if !held.is_empty() {
             context.holds.insert(id.clone(), held);
         }
@@ -657,13 +665,25 @@ fn draw_model(
             .get("select")
             .and_then(Value::as_str)
             .and_then(|state| controller.state_value(state));
-        let tree = interval_tree_model(
-            props,
-            source_data(controller, props.get("source")),
-            selected,
-            context.env.time_zone,
-            context.env.locale,
-        );
+        let data = source_data(controller, props.get("source"));
+        let tree = if crate::models::interval_tree::move_of(props).is_some() {
+            crate::models::interval_tree::move_model(
+                controller,
+                context.env,
+                &id,
+                props,
+                data,
+                selected,
+            )
+        } else {
+            interval_tree_model(
+                props,
+                data,
+                selected,
+                context.env.time_zone,
+                context.env.locale,
+            )
+        };
         if let Value::Object(tree) = tree {
             model.extend(tree);
         }

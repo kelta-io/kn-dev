@@ -391,7 +391,7 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
     try {
       await page.getByTestId(`kanban-move-${id}`).click();
       await page.getByRole('menuitem', { name: 'open' }).click();
-      await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.getByTestId('kanban-error')).toBeVisible();
       await expect(page.getByTestId('kanban-lane-won').getByTestId(`kanban-card-${id}`), 'a refused move snaps back').toBeVisible();
     } finally { await api(request, 'DELETE', `/api/validation-rules/${rule}`, undefined, { timeout: 30_000 }); }
     await api(request, 'PATCH', `/api/${collection.name}/${id}`, jsonapi(collection.name, { stage: 'open' }, undefined, id));
