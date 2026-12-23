@@ -24,6 +24,9 @@ mkdirSync(BASE, { recursive: true });
 const scratch = mkdtempSync(join(BASE, 'kn-pack-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
+/** For a test that starts a Node process: that alone can take over 5 s on a busy CI runner. */
+const SPAWNS = { timeout: 30_000 };
+
 let count = 0;
 const fresh = (): string => {
   count += 1;
@@ -72,7 +75,7 @@ describe('packModule', () => {
   });
 
   // kn-dev spec p4/16 C2 (f): a module's UI is catalog views, so a source with UI code is refused.
-  it('refuses a ui directory', () => {
+  it('refuses a ui directory', SPAWNS, () => {
     const words =
       "A module's UI is catalog views: ship ui-views, ui-routes, ui-slot-assignments and ui-messages in its package, with no UI code.";
     const dir = sourceOf(vectors[0] ?? '', true);
@@ -116,7 +119,7 @@ describe('packModule', () => {
     expect(() => jcs({ n: Number.NaN })).toThrow();
   });
 
-  it('kn-module-pack writes the directory, and exits 2 on usage', () => {
+  it('kn-module-pack writes the directory, and exits 2 on usage', SPAWNS, () => {
     const bin = resolve(import.meta.dirname, '../node/pack-cli.js');
     const out = fresh();
     execFileSync(process.execPath, [bin, sourceOf(vectors[0] ?? '', true), out]);
