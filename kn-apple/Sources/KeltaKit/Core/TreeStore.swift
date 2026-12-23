@@ -29,6 +29,9 @@ public struct NodeRecord: Sendable, Equatable {
     public var failure: [String: JSONValue]? { members["failure"]?.object }
     public var dialog: [String: JSONValue]? { members["dialog"]?.object }
 
+    /// A page frame the core drew round nodes that have none (spec p8/35 R7).
+    public var isImplicitFrame: Bool { id.hasPrefix("$page.") }
+
     public func children(_ slot: String = "children") -> [String] { slots[slot] ?? [] }
 }
 

@@ -1527,6 +1527,7 @@
     "description": "A page's frame: width, padding and spacing.",
     "displayName": "Page",
     "events": [],
+    "framesPage": true,
     "icon": "layout-grid",
     "key": "kn.page",
     "placements": [

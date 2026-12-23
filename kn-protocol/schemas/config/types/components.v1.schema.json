@@ -601,6 +601,13 @@
           },
           "type": "array"
         },
+        "framesPage": {
+          "description": "(kn-dev spec p8/35 R7) Whether the component draws the page's own frame, its margins included. A view opened as a page puts each run of top-level nodes without it inside one implicit `kn.page`, so no page touches the screen's edge; a component with it stands beside the frame, never inside a second one. Absent, null or false: it does not. A change to it alone keeps `version`: a placed node's contract is the same.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "icon": {
           "description": "An icon name of `@kn/ui`'s set; an unknown name shows the default icon.",
           "maxLength": 50,
@@ -1410,7 +1417,7 @@
       "description": "a11y",
       "title": "a11y",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 17
+      "x-kn-order": 18
     },
     "authorPermission": {
       "description": "The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring.",
@@ -1419,7 +1426,7 @@
       "title": "authorPermission",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 15
+      "x-kn-order": 16
     },
     "bundle": {
       "description": "`setup` when the component's code is the setup bundle's, the web loading hint: such an entry is `surface: authoring` (kn-dev spec ops/ui-portability R3). Absent: the shell's own.",
@@ -1470,6 +1477,13 @@
       "title": "events",
       "x-kn-field-type": "JSON",
       "x-kn-order": 9
+    },
+    "framesPage": {
+      "description": "Whether the component draws the page's own frame, its margins included (kn-dev spec p8/35 R7). A view opened as a page puts each run of top-level nodes without it inside one implicit `kn.page`, so no page touches the screen's edge; a component with it stands beside the frame, never inside a second one. Absent: it does not.",
+      "title": "framesPage",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 15
     },
     "icon": {
       "description": "An icon name of `@kn/ui`'s set; an unknown name shows the default icon.",
@@ -1544,7 +1558,7 @@
       "description": "testIds",
       "title": "testIds",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 16
+      "x-kn-order": 17
     },
     "version": {
       "description": "The component's contract version (semver).",

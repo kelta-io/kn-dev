@@ -26,6 +26,7 @@
           "surface": { "enum": ["runtime", "authoring", null] },
           "renderers": { "type": ["array", "null"], "items": { "type": "string" } },
           "stateInit": { "type": "string" },
+          "framesPage": { "type": "boolean" },
           "props": { "type": "object" },
           "slots": { "type": "array" },
           "events": { "type": "array", "items": { "type": "string" } },

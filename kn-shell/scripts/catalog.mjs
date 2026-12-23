@@ -48,6 +48,7 @@ const DESCRIPTOR_KEYS = new Set([
   'description',
   'displayName',
   'events',
+  'framesPage',
   'icon',
   'key',
   'placements',
@@ -117,6 +118,8 @@ function placedContract(entry) {
     renderers: entry.renderers ?? null,
     // The shared core builds each node's accessibility from it (kn-dev spec p2/46 R28).
     a11y: { pattern: entry.a11y?.pattern ?? 'none' },
+    // Only a block that is a page by itself (kn-dev spec p8/35 R7), so other entries stay as they were.
+    ...(entry.framesPage === true ? { framesPage: true } : {}),
   };
 }
 

@@ -287,6 +287,8 @@ pub(crate) struct Controller {
     next_batch: u64,
     /// The session's area (`app`, `setup`): a record's route prefers one of it.
     pub(crate) area: &'static str,
+    /// The view is a page (`open`'s `page`, kn-dev spec p8/35 R7).
+    pub(crate) framed: bool,
     /// The session's query (`open`'s `target.query`): a views-mode list's URL state.
     pub(crate) query: Map<String, Value>,
     /// Client settings written since the core last took them.
@@ -475,6 +477,7 @@ impl Controller {
             view: String::new(),
             collection_ids: BTreeMap::new(),
             area: "app",
+            framed: false,
             dialog_targets,
             drawers: drawer::Drawers::default(),
             written: false,

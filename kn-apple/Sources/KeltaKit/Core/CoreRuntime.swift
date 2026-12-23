@@ -103,11 +103,13 @@ public final class CoreRuntime {
         started = false
     }
 
-    /// Opens a view (`target` is a `ui-route-target.v1`); its first patch is on its way.
-    public func open(target: JSONValue, sizeClass: String, area: String? = nil) throws -> OpenView {
+    /// Opens a view (`target` is a `ui-route-target.v1`); its first patch is on its way. `page`: the
+    /// view is the screen, not a part of one, so the core frames its content (spec p8/35 R7).
+    public func open(target: JSONValue, sizeClass: String, area: String? = nil, page: Bool = false) throws -> OpenView {
         guard started else { throw CoreRuntimeError.notStarted }
         var input: [String: JSONValue] = ["target": target, "sizeClass": .string(sizeClass)]
         if let area { input["area"] = .string(area) }
+        if page { input["page"] = .bool(true) }
         let session = try core.open(open: JSONValue.object(input).text)
         return OpenView(session: session, store: store(session.id()))
     }

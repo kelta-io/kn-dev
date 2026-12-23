@@ -125,6 +125,8 @@ export function compiledViewJson(catalogs: readonly CatalogPackage[] = CATALOGS)
       renderers: descriptor.renderers ?? null,
       // Only a component with one (kn-dev spec p2/43 R31), so other entries stay as they were.
       ...(descriptor.stateInit == null ? {} : { stateInit: descriptor.stateInit }),
+      // Only a component that is a page by itself (kn-dev spec p8/35 R7).
+      ...(descriptor.framesPage === true ? { framesPage: true } : {}),
       props: compiledSchema(descriptor.propsSchema),
       slots: descriptor.slots.map((slot) => ({
         name: slot.name,

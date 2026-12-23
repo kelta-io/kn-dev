@@ -4545,15 +4545,27 @@
         "nodes": [
           {
             "kind": "component",
-            "id": "header",
-            "type": "kn.page-header",
-            "componentVersion": "1.0.0",
-            "props": {
-              "title": {
-                "$message": "core.portal.home.heading"
-              }
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "header",
+                  "type": "kn.page-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.portal.home.heading"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
             },
-            "slots": {},
             "events": {}
           }
         ]
@@ -4633,99 +4645,111 @@
         "nodes": [
           {
             "kind": "component",
-            "id": "header",
-            "type": "kn.page-header",
-            "componentVersion": "1.0.0",
-            "props": {
-              "title": {
-                "$message": "core.approvals.inbox.title"
-              }
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
-            "id": "waiting",
-            "type": "kn.record-list",
-            "componentVersion": "1.0.0",
-            "props": {
-              "collection": "approval-assignments",
-              "title": {
-                "$message": "core.approvals.inbox.waiting"
-              },
-              "fixedFilters": [
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
+            "props": {},
+            "slots": {
+              "children": [
                 {
-                  "field": "approver",
-                  "op": "eq",
-                  "value": {
-                    "$user": "id"
-                  }
+                  "kind": "component",
+                  "id": "header",
+                  "type": "kn.page-header",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.approvals.inbox.title"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
                 },
                 {
-                  "field": "status",
-                  "op": "eq",
-                  "value": "PENDING"
-                }
-              ],
-              "columns": [
-                "collection",
-                "step",
-                "submittedBy",
-                "createdAt"
-              ],
-              "defaultSort": "createdAt",
-              "rowActions": [],
-              "routes": {
-                "list": "core.app.approvals",
-                "detail": "core.app.record"
-              },
-              "rowParams": {
-                "collection": "collection",
-                "id": "record"
-              }
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
-            "id": "submitted",
-            "type": "kn.record-list",
-            "componentVersion": "1.0.0",
-            "props": {
-              "collection": "approval-requests",
-              "title": {
-                "$message": "core.approvals.inbox.submitted"
-              },
-              "fixedFilters": [
+                  "kind": "component",
+                  "id": "waiting",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "approval-assignments",
+                    "title": {
+                      "$message": "core.approvals.inbox.waiting"
+                    },
+                    "fixedFilters": [
+                      {
+                        "field": "approver",
+                        "op": "eq",
+                        "value": {
+                          "$user": "id"
+                        }
+                      },
+                      {
+                        "field": "status",
+                        "op": "eq",
+                        "value": "PENDING"
+                      }
+                    ],
+                    "columns": [
+                      "collection",
+                      "step",
+                      "submittedBy",
+                      "createdAt"
+                    ],
+                    "defaultSort": "createdAt",
+                    "rowActions": [],
+                    "routes": {
+                      "list": "core.app.approvals",
+                      "detail": "core.app.record"
+                    },
+                    "rowParams": {
+                      "collection": "collection",
+                      "id": "record"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
                 {
-                  "field": "submittedBy",
-                  "op": "eq",
-                  "value": {
-                    "$user": "id"
-                  }
+                  "kind": "component",
+                  "id": "submitted",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "approval-requests",
+                    "title": {
+                      "$message": "core.approvals.inbox.submitted"
+                    },
+                    "fixedFilters": [
+                      {
+                        "field": "submittedBy",
+                        "op": "eq",
+                        "value": {
+                          "$user": "id"
+                        }
+                      }
+                    ],
+                    "columns": [
+                      "collection",
+                      "status",
+                      "currentStep",
+                      "submittedAt",
+                      "completedAt"
+                    ],
+                    "defaultSort": "-submittedAt",
+                    "rowActions": [],
+                    "routes": {
+                      "list": "core.app.approvals",
+                      "detail": "core.app.record"
+                    },
+                    "rowParams": {
+                      "collection": "collection",
+                      "id": "record"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
                 }
-              ],
-              "columns": [
-                "collection",
-                "status",
-                "currentStep",
-                "submittedAt",
-                "completedAt"
-              ],
-              "defaultSort": "-submittedAt",
-              "rowActions": [],
-              "routes": {
-                "list": "core.app.approvals",
-                "detail": "core.app.record"
-              },
-              "rowParams": {
-                "collection": "collection",
-                "id": "record"
-              }
+              ]
             },
-            "slots": {},
             "events": {}
           }
         ]
@@ -4747,24 +4771,14 @@
         "nodes": [
           {
             "kind": "component",
-            "id": "header",
-            "type": "kn.page-header",
-            "componentVersion": "1.1.0",
-            "props": {
-              "title": {
-                "$message": "core.bulkJobs.list.title"
-              }
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
             "id": "jobs",
             "type": "kn.record-list",
             "componentVersion": "1.7.0",
             "props": {
               "collection": "bulk-jobs",
+              "title": {
+                "$message": "core.bulkJobs.list.title"
+              },
               "routes": {
                 "list": "core.bulk-jobs",
                 "detail": "core.bulk-jobs.detail",
@@ -4964,19 +4978,6 @@
         "sources": {},
         "actions": {},
         "nodes": [
-          {
-            "kind": "component",
-            "id": "header",
-            "type": "kn.page-header",
-            "componentVersion": "1.1.0",
-            "props": {
-              "title": {
-                "$message": "core.bulkJobs.new.title"
-              }
-            },
-            "slots": {},
-            "events": {}
-          },
           {
             "kind": "component",
             "id": "form",
@@ -9224,24 +9225,36 @@
         "nodes": [
           {
             "kind": "component",
-            "id": "header",
-            "type": "kn.page-header",
-            "componentVersion": "1.2.0",
-            "props": {
-              "title": {
-                "$message": "core.inbox.title"
-              }
-            },
-            "slots": {},
-            "events": {}
-          },
-          {
-            "kind": "component",
-            "id": "inbox",
-            "type": "kn.inbox",
-            "componentVersion": "1.0.0",
+            "id": "page",
+            "type": "kn.page",
+            "componentVersion": "1.1.0",
             "props": {},
-            "slots": {},
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "header",
+                  "type": "kn.page-header",
+                  "componentVersion": "1.2.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.inbox.title"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "inbox",
+                  "type": "kn.inbox",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
             "events": {}
           }
         ]

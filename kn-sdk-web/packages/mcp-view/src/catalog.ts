@@ -17,6 +17,7 @@ export interface CompiledEntry {
   readonly surface: string | null;
   readonly renderers: readonly string[] | null;
   readonly stateInit?: string;
+  readonly framesPage?: boolean;
   readonly props: unknown;
   readonly slots: readonly Readonly<Record<string, unknown>>[];
   readonly events: readonly string[];

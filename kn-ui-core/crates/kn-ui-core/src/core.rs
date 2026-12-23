@@ -96,6 +96,8 @@ struct Session {
     /// The render's area is `portal` (kn-dev spec p5/10 C16): a `PORTAL` caller's view.
     portal: bool,
     preview: bool,
+    /// The view is the page (kn-dev spec p8/35 R7), not a part of one: its content gets a frame.
+    page: bool,
     /// A read-only session (kn-dev spec p8/10 R14, `read_only.rs`): it never writes.
     read_only: bool,
     generation: u64,
@@ -597,6 +599,7 @@ impl UiCore {
             setup: area == Some("setup"),
             portal: false,
             preview: input.get("preview") == Some(&Value::Bool(true)),
+            page: input.get("page") == Some(&Value::Bool(true)),
             read_only: input.get("readOnly") == Some(&Value::Bool(true)),
             generation: 1,
             phase: if view.is_some() || local {
@@ -1315,6 +1318,7 @@ impl UiCore {
             controller.prime_collection(&resource);
         }
         controller.set_read_only(session.read_only);
+        controller.framed = session.page;
         controller.area = if session.setup {
             "setup"
         } else if session.portal {

@@ -72,7 +72,14 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   and drawn like an app view (watch, ack, then the read); its controller's `area` is `portal`, so
   record links prefer `portal` routes. Test: `core::manifest_tests::a_portal_render_is_admitted_and_drawn`.
 - **Open options**: `area` (`app` or `setup`; a target's own `area` wins), `preview` (a
-  `navigate`, `submitForm` or `invoke` becomes an `inert` effect), `readOnly` and `sizeClass`.
+  `navigate`, `submitForm` or `invoke` becomes an `inert` effect), `page` (below), `readOnly` and
+  `sizeClass`.
+- **The default page frame** (kn-dev spec p8/35 R7, `project::framed_list`). A session opened with
+  `page: true`, but not of area `setup`, draws each run of top-level nodes whose descriptor has no
+  `framesPage` inside one implicit `kn.page` (`$page.<first node id>`). Runs come from the
+  definition, dialog targets stand beside them, and a self-framing node that is not ready gets a
+  frame of its own. A host that reads `$root`'s children looks through `$page.` nodes. Fixtures:
+  `render/open/page-frame-*.json`; test: `tests/page_frame.rs`.
 - **The read-only session** (`readOnly: true`, kn-dev spec p8/10 R14; `read_only.rs`, a security
   path): set by the host alone (the MCP view app opens every session so). `Env.read_only` makes
   `fields::object_permission` report no `create`, `edit` or `delete` and `fields::is_editable`

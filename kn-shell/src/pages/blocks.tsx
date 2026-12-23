@@ -87,7 +87,7 @@ function StandardListPage({ scope, ...props }: PageProps & { readonly scope?: ob
       <CoreView
         key={JSON.stringify([route, params, componentProps])}
         target={{ component: { key: 'kn.record-list', props: componentProps }, params, query }}
-        options={{ area: row?.area === 'setup' ? 'setup' : 'app' }}
+        options={{ area: row?.area === 'setup' ? 'setup' : 'app', page: true }}
         registry={registry}
         onQuery={writeAddress}
       />
@@ -226,7 +226,7 @@ function CreateWithLines(): ReactNode {
     <CoreView
       key={JSON.stringify([route, params, componentProps, values])}
       target={{ component: { key: 'kn.record-form', props: componentProps }, params, query: values }}
-      options={{ area: row?.area === 'setup' ? 'setup' : 'app' }}
+      options={{ area: row?.area === 'setup' ? 'setup' : 'app', page: true }}
       registry={registry}
       onQuery={writeAddress}
     />

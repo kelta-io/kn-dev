@@ -13,6 +13,7 @@ export const recordListDescriptor: ComponentDescriptor = {
   placements: ['route', 'view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
+  framesPage: true,
   codeExport: {
     module: '@kn/blocks',
     name: 'RecordList',

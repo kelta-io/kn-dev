@@ -9,7 +9,7 @@ seeded metadata. A tenant changes it like any other copy, view, route or menu.
 
 | Row | Where | What |
 |---|---|---|
-| view `core.approvals.inbox` | `ui-views`, area `app` | `kn.page-header` and two `kn.record-list`s: `waiting` (`approval-assignments`, `approver eq $user`, `status eq PENDING`) and `submitted` (`approval-requests`, `submittedBy eq $user`). A row opens `core.app.record` with `rowParams` `{"collection": "collection", "id": "record"}`. |
+| view `core.approvals.inbox` | `ui-views`, area `app` | one `kn.page` with a `kn.page-header` and two `kn.record-list`s: `waiting` (`approval-assignments`, `approver eq $user`, `status eq PENDING`) and `submitted` (`approval-requests`, `submittedBy eq $user`). A row opens `core.app.record` with `rowParams` `{"collection": "collection", "id": "record"}`. |
 | route `core.app.approvals` | `ui-routes` | `/app/approvals`, chrome `app`, no `permissions`: anyone may be an approver, and the read scope shows each caller only their own rows. |
 | link `approvals` | `ui-menus` `default` | icon `inbox`, `count` over `approval-assignments` (`approver eq {"$user":"id"}`, `status eq PENDING`). A tenant that runs no approvals removes the link. |
 | `core.app.record` `actions` | `ui-routes` | the five record actions `core.approvals.submit`, `.approve`, `.reject`, `.recall`, `.cancel` (catalog placement `record-action`, no bundle: the shell's own code). |

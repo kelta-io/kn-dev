@@ -857,19 +857,35 @@ fn seeded_and_packaged_views_pass() {
     }
 }
 
-/// Kn-dev spec p8/35 R4, R5: the seeded home and the shipped view templates draw each title once
-/// and keep their content off the screen's edge. A block that titles itself never sits in a titled
-/// `kn.section`, and only blocks with a frame of their own stand outside a `kn.page`.
+/// Kn-dev spec p8/35 R4, R5, R6: the seeded app and portal pages and the shipped view templates
+/// draw each title once and keep their content off the screen's edge. A block that titles itself
+/// never sits in a titled `kn.section`, only blocks with a frame of their own stand outside a
+/// `kn.page`, and a page's header never repeats the title a list or a form below it draws.
 #[test]
 fn the_home_and_the_templates_title_once_inside_a_page() {
     const SELF_TITLED: [&str; 4] = ["kn.inbox", "kn.recent-items", "kn.favorites", "kn.record-list"];
-    const SELF_FRAMED: [&str; 3] = ["kn.page", "kn.record-detail", "kn.drawer"];
     fn walk(node: &Value, titled: bool, name: &str) {
         let kind = node["type"].as_str().unwrap_or_default();
         assert!(
             !(titled && SELF_TITLED.contains(&kind)),
             "{name}: {kind} is titled twice"
         );
+        if kind == "kn.page" {
+            let children = node["slots"]["children"].as_array().unwrap();
+            let header = children.iter().find(|child| child["type"] == "kn.page-header");
+            for child in children.iter().filter(|_| header.is_some()) {
+                let title = &child["props"]["title"];
+                match child["type"].as_str().unwrap() {
+                    // Without a title it draws its collection's name, which the header may repeat.
+                    "kn.record-list" => assert!(
+                        !title.is_null() && *title != header.unwrap()["props"]["title"],
+                        "{name}: the list repeats the page's title"
+                    ),
+                    "kn.record-form" => panic!("{name}: the form titles the page itself"),
+                    _ => {}
+                }
+            }
+        }
         let titled = kind == "kn.section" && !node["props"]["title"].is_null();
         for child in node["slots"].as_object().into_iter().flat_map(|slots| slots.values()) {
             for child in child.as_array().into_iter().flatten() {
@@ -880,18 +896,40 @@ fn the_home_and_the_templates_title_once_inside_a_page() {
     let file = |text: &str| serde_json::from_str::<Value>(text).unwrap()["records"].clone();
     let views = file(include_str!("../../../metadata/system/records/ui-views.json"));
     let templates = file(include_str!("../../../metadata/system/records/ui-view-templates.json"));
-    let home = views
+    let pages = views
         .as_array()
         .unwrap()
         .iter()
-        .filter(|view| view["name"] == "core.home");
-    let rows: Vec<&Value> = home.chain(templates.as_array().unwrap()).collect();
-    assert_eq!(rows.len(), 3);
+        .filter(|view| view["area"] == "app" || view["area"] == "portal");
+    // What frames itself is the descriptor's to say (R7); a drawer opens over the page.
+    let catalog = file(include_str!("../../../metadata/system/records/components.json"));
+    let framed: Vec<&str> = catalog
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["framesPage"] == true)
+        .filter_map(|entry| entry["key"].as_str())
+        .chain(["kn.drawer"])
+        .collect();
+    assert!(framed.contains(&"kn.page"));
+    let rows: Vec<&Value> = pages.chain(templates.as_array().unwrap()).collect();
+    for name in [
+        "core.home",
+        "core.portal.home",
+        "core.approvals.inbox",
+        "core.bulk-jobs.list",
+        "core.bulk-jobs.new",
+        "core.inbox",
+        "core.templates.work-queue",
+        "core.templates.record-summary",
+    ] {
+        assert!(rows.iter().any(|row| row["name"] == name), "{name}");
+    }
     for row in rows {
         let name = row["name"].as_str().unwrap();
         for node in row["definition"]["nodes"].as_array().unwrap() {
             let kind = node["type"].as_str().unwrap();
-            assert!(SELF_FRAMED.contains(&kind), "{name}: {kind} touches the screen's edge");
+            assert!(framed.contains(&kind), "{name}: {kind} touches the screen's edge");
             walk(node, false, name);
         }
     }

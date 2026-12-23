@@ -69,7 +69,9 @@ import Testing
                         // A container with nothing to read (an empty slot) has no element of its
                         // own, and a node the core hides (`shown: false`, or a section with
                         // `shows: false`: none of its fields is drawn, spec p8/13 R18) draws nothing.
-                        let empty = (node.slots.values.allSatisfy(\.isEmpty) && node.props["title"] == nil && node.model == nil)
+                        // The core's own page frame is layout only (spec p8/35 R7).
+                        let empty = node.isImplicitFrame
+                            || (node.slots.values.allSatisfy(\.isEmpty) && node.props["title"] == nil && node.model == nil)
                             || node.model?["shown"]?.bool == false
                             // A related record the caller may not read, or with no record, draws nothing.
                             || (node.key == "kn.related-record" && ["hidden", "noRecord"].contains(node.model?["status"]?.string))

@@ -2248,6 +2248,7 @@
     },
     "bundle": null,
     "events": [],
+    "framesPage": true,
     "key": "kn.page",
     "props": {
       "additionalProperties": false,
@@ -2659,6 +2660,7 @@
     },
     "bundle": null,
     "events": [],
+    "framesPage": true,
     "key": "kn.record-detail",
     "props": {
       "additionalProperties": false,
@@ -2973,6 +2975,7 @@
     "events": [
       "saved"
     ],
+    "framesPage": true,
     "key": "kn.record-form",
     "props": {
       "additionalProperties": false,
@@ -3197,6 +3200,7 @@
     },
     "bundle": null,
     "events": [],
+    "framesPage": true,
     "key": "kn.record-list",
     "props": {
       "additionalProperties": false,

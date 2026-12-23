@@ -11,6 +11,7 @@ export const pageDescriptor: ComponentDescriptor = {
   placements: ['view'],
   surface: 'runtime',
   renderers: ['web', 'apple'],
+  framesPage: true,
   codeExport: {
     module: '@kn/ui',
     name: 'Page',

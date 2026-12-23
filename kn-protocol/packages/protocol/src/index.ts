@@ -920,6 +920,8 @@ export type ComponentDescriptor = {
   renderers?: ("web" | "apple" | "android" | "desktop" | "watch")[] | null;
   /** (kn-dev spec p2/43 R31) The state initializer of a placed node: a closed enum of pure functions every renderer implements from shared vectors. At admission, before any source starts, the view runtime runs it over the node's literal props and the clock and writes the state entries the props name, validated against their schemas, in one commit. `date-range` resolves `defaultPreset` (`kn-protocol/ui/date-range-presets.json`) with `now`, the view's zone and `calendar.week-start`, and writes `fromState`, `toState` and, when named, `previousFromState`, `previousToState` and `presetState`. Two nodes that initialize the same entry are `VIEW_STATE_ASSIGNMENT` at save. Absent or null: none. A change is a minor version. */
   stateInit?: "date-range" | null;
+  /** (kn-dev spec p8/35 R7) Whether the component draws the page's own frame, its margins included. A view opened as a page puts each run of top-level nodes without it inside one implicit `kn.page`, so no page touches the screen's edge; a component with it stands beside the frame, never inside a second one. Absent, null or false: it does not. A change to it alone keeps `version`: a placed node's contract is the same. */
+  framesPage?: boolean | null;
   /** The system permission an author must hold now to place the component or record action (kn-dev spec p2/41 R16, author limits): on a create, `PATCH`, revert or apply of `ui-views`, `ui-routes` or `ui-slot-assignments` that adds or changes a view node, a view `actions` entry, a route `target` or a slot `target` naming this key, core refuses a caller without it (`403 VIEW_AUTHOR_NOT_PERMITTED`, pointer at the node or target). It grants the viewer nothing. Absent or null: no extra permission. A prop marked `x-kn-writes` adds the named collection's or config type's `writePermission` to the check. */
   authorPermission?: string | null;
   /** How code imports the component, or null for a page or action that only the shell or a bundle loads by key. */
@@ -4850,7 +4852,7 @@ export type RenderTreeSessionId = string;
 export type RenderTreeGeneration = string;
 
 /**
- * A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), `$root`, or a composed node of kn-dev spec p8/28 R15 (`$drawer`, `$drawer-form`). `.` and `$` are outside the view grammar, so no id collides.
+ * A view node id (`view.v1` `$defs.nodeId`), a slot assignment's `<slot node id>.<assignment key>` (R23), `$root`, or a composed node of kn-dev spec p8/28 R15 (`$drawer`, `$drawer-form`), or an implicit page frame of spec p8/35 R7 (`$page.<the run's first node id>`). `.` and `$` are outside the view grammar, so no id collides.
  *
  * Source: `schemas/ui/render-tree.v1.schema.json#/$defs/nodeId`.
  */
@@ -4945,7 +4947,7 @@ export type RenderTreeComponent = {
     size?: "sm" | "md" | "lg";
   };
   a11y: RenderTreeA11y;
-  /** `view-node-<id>`; a renderer's inner ids follow the descriptor's `testIds`. */
+  /** `view-node-<id>` for a node of the view, `view-frame-<first node id>` for an implicit page frame (kn-dev spec p8/35 R7); a renderer's inner ids follow the descriptor's `testIds`. */
   testId: string;
 };
 
@@ -5121,6 +5123,8 @@ export type CoreInputOpen = {
   preview?: boolean;
   /** Kn-dev spec p8/10 R14: a read-only session. Set by the host alone, never by a definition. */
   readOnly?: boolean;
+  /** Kn-dev spec p8/35 R7: the view is the page, not a part of one. Each run of its top-level nodes that do not frame themselves (`component.v1` `framesPage`) is drawn inside one implicit `kn.page`. A host leaves it out for a slot assignment's view, a dialog and an embedding; the core ignores it for a session of area `setup`, whose chrome is the frame. */
+  page?: boolean;
 };
 
 /**

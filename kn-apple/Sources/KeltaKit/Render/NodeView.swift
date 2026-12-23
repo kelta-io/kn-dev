@@ -44,7 +44,13 @@ struct NodeBody: View {
             Text(node.text ?? "").accessibilityIdentifier(node.testId)
         } else if let key = node.key, let view = ComponentRegistry.views[key] {
             VStack(alignment: .leading, spacing: 8) {
-                view.draw(node, session).nodeAccessibility(node, container: view.container)
+                if node.isImplicitFrame {
+                    // The core's frame, not a node of the view: a container of one element would take
+                    // that element's place in the accessibility tree (spec p8/35 R7).
+                    view.draw(node, session)
+                } else {
+                    view.draw(node, session).nodeAccessibility(node, container: view.container)
+                }
                 FailureNotice(node: node, session: session)
             }
         } else {

@@ -79,7 +79,11 @@ fn project_with(
         blocks: BTreeMap::new(),
     };
     let nodes = controller.top_nodes();
-    let mut children = node_list(nodes, &mut context);
+    let mut children = if controller.framed && !setup {
+        framed_list(nodes, &mut context)
+    } else {
+        node_list(nodes, &mut context)
+    };
     // Kn-dev spec p8/28 R15: the composed create panel, while it is open.
     if let Some(panel) = controller.panel_node()
         && let Some(shaped) = node_of(&panel, &mut context)
@@ -98,6 +102,115 @@ fn node_list(nodes: &[Value], context: &mut Context<'_, '_>) -> Vec<Value> {
         .iter()
         .filter_map(|node| node_of(node, context))
         .collect()
+}
+
+/// The key an implicit page frame draws with.
+const PAGE: &str = "kn.page";
+
+/// Where a top-level node of a page stands (kn-dev spec p8/35 R7).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// In the implicit frame of its run.
+    Framed,
+    /// It frames itself, which its descriptor's `framesPage` says.
+    Own,
+    /// A dialog target: drawn over the page, so it stands beside the frame.
+    Beside,
+}
+
+fn place_of(node: &Value, context: &Context<'_, '_>) -> Place {
+    if context
+        .controller
+        .is_dialog_target(str_of(node, "id").unwrap_or_default())
+    {
+        return Place::Beside;
+    }
+    let own = str_of(node, "type")
+        .and_then(|key| context.env.catalog.get(key))
+        .and_then(|entry| entry.get("framesPage"))
+        == Some(&Value::Bool(true));
+    if own { Place::Own } else { Place::Framed }
+}
+
+/// Whether a shaped node puts anything on the page: not a failed guard, nor a hidden block.
+fn shows(shaped: &Value) -> bool {
+    shaped["error"]["code"] != "VIEW_VISIBILITY_FAILED" && shaped["model"]["status"] != "hidden"
+}
+
+/// Kn-dev spec p8/35 R7: a page's top-level nodes, each run of consecutive nodes that do not frame
+/// themselves inside one implicit `kn.page`. The runs come from the definition, so a frame and its
+/// id stay while a node of it shows or hides. A self-framing block that is not ready draws only a
+/// placeholder, so it gets a frame of its own until it is.
+fn framed_list(nodes: &[Value], context: &mut Context<'_, '_>) -> Vec<Value> {
+    let Some(version) = context
+        .env
+        .catalog
+        .get(PAGE)
+        .and_then(|entry| str_of(entry, "version"))
+        .map(str::to_owned)
+    else {
+        return node_list(nodes, context);
+    };
+    let page = object([
+        ("kind", Value::from("component")),
+        ("type", Value::from(PAGE)),
+        ("componentVersion", Value::from(version)),
+    ]);
+    if usable_entry(&page, context).is_none() {
+        return node_list(nodes, context);
+    }
+    let mut out = Vec::new();
+    let mut run: Vec<Value> = Vec::new();
+    let mut run_id = String::new();
+    for node in nodes {
+        let place = place_of(node, context);
+        let shaped = node_of(node, context);
+        match place {
+            Place::Framed => {
+                if run_id.is_empty() {
+                    str_of(node, "id")
+                        .unwrap_or_default()
+                        .clone_into(&mut run_id);
+                }
+                run.extend(shaped);
+                continue;
+            }
+            // A dialog ends no run: it is drawn over the page.
+            Place::Beside => {
+                out.extend(shaped);
+                continue;
+            }
+            Place::Own => {}
+        }
+        close_run(&mut out, &mut run, &mut run_id, &page);
+        if let Some(shaped) = shaped {
+            if shaped["status"] == "ready" {
+                out.push(shaped);
+            } else {
+                let mut own = str_of(node, "id").unwrap_or_default().to_owned();
+                close_run(&mut out, &mut vec![shaped], &mut own, &page);
+            }
+        }
+    }
+    close_run(&mut out, &mut run, &mut run_id, &page);
+    out
+}
+
+/// Ends a run: its nodes in one frame, or as they are when none of them shows.
+fn close_run(out: &mut Vec<Value>, run: &mut Vec<Value>, id: &mut String, page: &Value) {
+    let children = std::mem::take(run);
+    let id = std::mem::take(id);
+    if !children.iter().any(shows) {
+        out.extend(children);
+        return;
+    }
+    let mut node = page.clone();
+    node["id"] = Value::from(format!("$page.{id}"));
+    let mut shaped = bare(&node, "ready", None, "none");
+    // Not `view-node-…`: a host (the builder's stage) takes each of those for a node of the view.
+    shaped["testId"] = Value::from(format!("view-frame-{id}"));
+    shaped["slots"] = object([("children", Value::Array(children))]);
+    out.push(shaped);
 }
 
 /// Kn-dev spec p8/27 R3: a `kn.section` whose children all draw nothing (a block's model

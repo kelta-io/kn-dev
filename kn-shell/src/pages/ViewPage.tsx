@@ -31,7 +31,11 @@ function useTopNodes(store: TreeStore | null): readonly unknown[] {
     if (store === null) return;
     let last = '';
     const read = () => {
-      const top = (store.node('$root')?.slots.children ?? []).map((id) => {
+      // A page's own nodes are in the frames the core gave them (kn-dev spec p8/35 R7).
+      const ids = (store.node('$root')?.slots.children ?? []).flatMap((id) =>
+        id.startsWith('$page.') ? (store.node(id)?.slots.children ?? []) : [id],
+      );
+      const top = ids.map((id) => {
         const node = store.node(id);
         return { type: node?.key, props: node?.props ?? {} };
       });
@@ -73,6 +77,8 @@ interface ViewHostProps {
   readonly blocks: ViewBlockLoader | undefined;
   /** The page's own session: it has the address (kn-dev spec p8/28 R14a). */
   readonly addressed?: boolean | undefined;
+  /** The view is the whole page, so the core frames it (kn-dev spec p8/35 R7); default `addressed`. */
+  readonly page?: boolean | undefined;
 }
 
 /** The address's query as one string per parameter, as `URLSearchParams.get` reads it. */
@@ -81,7 +87,7 @@ function useAddressQuery(): Readonly<Record<string, string>> {
   return Object.fromEntries([...search.keys()].map((name) => [name, search.get(name) ?? '']));
 }
 
-function ViewHost({ name, routeParams, setupRoute, notFound, blocks, addressed }: ViewHostProps): ReactNode {
+function ViewHost({ name, routeParams, setupRoute, notFound, blocks, addressed, page }: ViewHostProps): ReactNode {
   const query = useAddressQuery();
   const writeAddress = useAddressWriter();
   const { addMessages } = useShell();
@@ -102,7 +108,7 @@ function ViewHost({ name, routeParams, setupRoute, notFound, blocks, addressed }
   const view = (
     <CoreView
       target={addressed === true ? { view: name, params, query } : { view: name, params }}
-      options={{ area: setupRoute ? 'setup' : 'app' }}
+      options={{ area: setupRoute ? 'setup' : 'app', page: page ?? addressed === true }}
       registry={registry}
       notFound={notFound}
       refused={<SafeModeLink />}
@@ -110,7 +116,7 @@ function ViewHost({ name, routeParams, setupRoute, notFound, blocks, addressed }
       onQuery={addressed === true ? writeAddress : undefined}
     />
   );
-  const page = setup ? (
+  const content = setup ? (
     <SetupLoader.Provider value={blocks ?? null}>
       <ViewDraftContext.Provider value={drafts}>
         <WithRecordActions actions={actions}>{view}</WithRecordActions>
@@ -120,7 +126,7 @@ function ViewHost({ name, routeParams, setupRoute, notFound, blocks, addressed }
     view
   );
   // A route that asks for slots gives them to the view's record block (spec p2/34 R19).
-  return routeParams.slots === true ? <ViewRouteSlots nodes={nodes}>{page}</ViewRouteSlots> : page;
+  return routeParams.slots === true ? <ViewRouteSlots nodes={nodes}>{content}</ViewRouteSlots> : content;
 }
 
 function definedParams(params: Readonly<Record<string, string | undefined>>): Readonly<Record<string, string>> {
@@ -136,7 +142,8 @@ function MountedView({
   notFound,
   blocks,
   addressed,
-}: Pick<ViewHostProps, 'name' | 'setupRoute' | 'notFound' | 'addressed'> & {
+  page,
+}: Pick<ViewHostProps, 'name' | 'setupRoute' | 'notFound' | 'addressed' | 'page'> & {
   readonly params?: ViewTargetProps['params'] | undefined;
   readonly blocks?: ViewBlockLoader | undefined;
 }): ReactNode {
@@ -154,6 +161,7 @@ function MountedView({
       notFound={notFound}
       blocks={blocks}
       addressed={addressed}
+      page={page}
     />
   );
 }
@@ -182,15 +190,24 @@ export function SlotView({
   notFound,
   params,
   addressed,
+  page,
 }: {
   readonly addressed?: boolean;
+  readonly page?: boolean;
   readonly name: string;
   readonly params?: Readonly<Record<string, string>>;
   readonly area: string;
   readonly notFound?: ReactNode;
 }): ReactNode {
   return (
-    <MountedView name={name} params={params} setupRoute={area === 'setup'} notFound={notFound} addressed={addressed} />
+    <MountedView
+      name={name}
+      params={params}
+      setupRoute={area === 'setup'}
+      notFound={notFound}
+      addressed={addressed}
+      page={page}
+    />
   );
 }
 
@@ -219,7 +236,7 @@ export function DefaultRecordView({
       key={JSON.stringify([collection, id])}
       target={{ recordPage: { collection }, area: 'app', params: { collection, id }, query }}
       onQuery={writeAddress}
-      options={{ area: 'app' }}
+      options={{ area: 'app', page: true }}
       registry={registry}
       notFound={fallback}
       refused={<SafeModeLink />}
