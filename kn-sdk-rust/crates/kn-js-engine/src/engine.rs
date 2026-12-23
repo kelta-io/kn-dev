@@ -102,12 +102,14 @@ fn build() -> Context {
     context
 }
 
-/// A runtime with no limit of its own but QuickJS's default stack: the sandbox ends a bundle.
+/// A runtime with no limit of its own: the sandbox ends a bundle. QuickJS's stack check is off, so
+/// an overflow is the sandbox's trap, which a bundle cannot catch (kn-dev spec p4/11 N22).
 fn runtime() -> rquickjs::Result<Context> {
     let runtime = Runtime::new()?;
     runtime.set_gc_threshold(usize::MAX);
     runtime.set_memory_limit(usize::MAX);
-    runtime.set_max_stack_size(256 * 1024);
+    // Zero turns the check off.
+    runtime.set_max_stack_size(0);
     runtime.set_loader(NoImports, NoImports);
     Context::custom::<Intrinsics>(&runtime)
 }

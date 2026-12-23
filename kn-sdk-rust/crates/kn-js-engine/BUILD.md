@@ -96,7 +96,7 @@ looks like to the host (the test `a_runaway_bundle_ends_as_the_sandbox_ends_it`)
 | A bundle that | Ends as |
 |---|---|
 | loops | wasmtime's `OutOfFuel` trap |
-| recurses without end (a function, a getter, a proxy, `toString`), or makes the engine do so (source or JSON nested too deep, at `compile` too) | wasmtime's `StackOverflow` trap. **QuickJS has no stack check on WASI** (`quickjs.c` compiles it out under `__wasi__`), so there is no `InternalError: stack overflow` and a bundle cannot catch its overflow. With the sandbox's 1 MiB wasm stack, the wasm stack ends before the module's own 1 MiB shadow stack does. |
+| recurses without end (a function, a getter, a proxy, `toString`), or makes the engine do so (source or JSON nested too deep, at `compile` too) | wasmtime's `StackOverflow` trap. **The engine turns QuickJS's own stack check off** (`set_max_stack_size(0)`), so there is no `InternalError: stack overflow` and a bundle cannot catch its overflow. With the sandbox's 1 MiB wasm stack, the wasm stack ends before the module's own 1 MiB shadow stack does. |
 | allocates without end | The memory cap refuses a `memory.grow`, QuickJS's allocation fails, and it throws `InternalError: out of memory`. Uncaught, the call returns `exception("InternalError: out of memory")`. A bundle **can** catch that error and return a verdict, and when the refused allocation is the engine's own Rust the call traps (`unreachable`) instead. So the host must not go by the answer: **a call whose limiter refused a growth ran out of memory**, whatever it returned. |
 | throws | `exception("<name>: <message>")`; a thrown value that is no `Error` is `String(value)`. At most 1000 characters. |
 

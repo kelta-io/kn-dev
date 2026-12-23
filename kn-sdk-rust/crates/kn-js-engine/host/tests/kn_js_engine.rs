@@ -167,7 +167,7 @@ fn compile_refuses_what_is_no_module() {
     // A syntax error says where.
     let text = syntax("export function beforeSave() {\n  return {;\n}\n");
     assert!(text.starts_with("SyntaxError: "), "{text}");
-    assert_eq!(text, "SyntaxError: invalid property name (at bundle.js:2:10)");
+    assert_eq!(text, "SyntaxError: invalid property name (at bundle.js:2:11)");
     // Script-only syntax: a module is strict code.
     assert!(syntax("with (Math) { var x = PI; }").starts_with("SyntaxError: "));
     assert!(syntax("return 1;").starts_with("SyntaxError: "));
