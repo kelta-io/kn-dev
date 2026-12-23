@@ -187,3 +187,55 @@ test.describe('P8.24 related list conditions', forSlice('p8/24'), () => {
     expect(unknown.status, show(unknown)).toBe(400);
   });
 });
+
+/**
+ * P8.32 a list the create page offers (specs/p8/32-nested-create.md, R4): `onCreate` needs
+ * `edit.create`, and `edit` takes its own members only.
+ */
+test.describe('P8.32 related lists on create', forSlice('p8/32'), () => {
+  const made: UserCollection[] = [];
+  test.afterEach(async ({ request }) => {
+    for (const collection of made.splice(0).reverse()) await deleteCollection(request, tenantA, collection);
+  });
+
+  async function family(request: Request): Promise<Pair> {
+    const parent = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }]);
+    made.push(parent);
+    const child = await createUserCollection(request, tenantA, [
+      { name: 'owner', type: 'LOOKUP', relationships: targetOf(parent.id), relationshipName: 'Owner' },
+    ]);
+    made.push(child);
+    return { parent, child };
+  }
+
+  const save = (request: Request, { parent, child }: Pair, members: Record<string, unknown>) =>
+    patch(request, tenantA, 'collections', parent.id, {
+      relatedLists: [{ collection: child.name, field: 'owner', ...members }],
+    });
+
+  test('onCreate needs edit.create', async ({ request }) => {
+    const pair = await family(request);
+    for (const members of [{ onCreate: true }, { onCreate: true, edit: { delete: true } }, { onCreate: true, edit: { create: false } }]) {
+      const refused = await save(request, pair, members);
+      expect(refused.status, show(refused)).toBe(400);
+      errorAtPointer(refused, '/data/attributes/relatedLists/0/onCreate', 'relatedListOnCreateInvalid');
+    }
+    const saved = await save(request, pair, { onCreate: true, edit: { create: true, delete: true, minRows: 1 } });
+    expect(saved.status, show(saved)).toBe(200);
+    // What the default create page is built from.
+    const reply = await call(request, tenantA, 'GET', `/api/collection-definitions/${pair.parent.name}`);
+    expect(definitionOf(reply).relatedLists).toEqual([
+      expect.objectContaining({ field: 'owner', onCreate: true, edit: { create: true, delete: true, minRows: 1 } }),
+    ]);
+  });
+
+  test('an unknown edit member is refused', async ({ request }) => {
+    const pair = await family(request);
+    const unknown = await save(request, pair, { edit: { create: true, sortable: true } });
+    expect(unknown.status, show(unknown)).toBe(400);
+    errorAtPointer(unknown, '/data/attributes/relatedLists/0/edit/sortable', 'additionalProperties');
+    const many = await save(request, pair, { edit: { create: true, minRows: 21 } });
+    expect(many.status, show(many)).toBe(400);
+    errorAtPointer(many, '/data/attributes/relatedLists/0/edit/minRows', 'maximum');
+  });
+});

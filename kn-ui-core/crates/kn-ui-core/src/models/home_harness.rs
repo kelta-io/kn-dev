@@ -67,6 +67,7 @@ fn open_in(block: Value, server: Server, manifest: Value, sectioned: bool) -> Pa
         core: UiCore::new(&catalog(), manifest, context),
         server,
         effects: Vec::new(),
+        inputs: Vec::new(),
     };
     let node = |id: &str, kind: &str, props: Value, slots: Value| {
         json!({"id": id, "kind": "component", "type": kind, "componentVersion": "1.0.0",

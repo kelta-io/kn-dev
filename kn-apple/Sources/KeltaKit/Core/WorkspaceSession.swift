@@ -57,6 +57,8 @@ public final class WorkspaceSession: CoreEffects {
     @ObservationIgnored private var locale: AppleLocale?
     /// The locale the core formats in, for tests.
     var hostLocale: AppleLocale? { locale }
+    /// The context the running core was made with, for tests.
+    @ObservationIgnored private(set) var hostContext: JSONValue?
     @ObservationIgnored private let catalog: () throws -> String
     @ObservationIgnored private let transport: any RealtimeTransport
     @ObservationIgnored private let toasts: ToastCenter
@@ -111,10 +113,12 @@ public final class WorkspaceSession: CoreEffects {
         self.manifest = manifest
         density = manifest.settings["ui.density"]?.string.flatMap(Density.init(rawValue:)) ?? .normal
         readAt = clock.now()
+        let context = context(manifest)
+        hostContext = context
         let runtime = try CoreRuntime(
             catalog: try catalog(),
             manifest: manifest.document.text,
-            context: context(manifest).text,
+            context: context.text,
             locale: locale,
             http: http,
             workspace: workspace,
@@ -263,7 +267,18 @@ public final class WorkspaceSession: CoreEffects {
             "capabilities": [],
             "slug": .string(workspace.slug),
             "safeMode": false,
+            "seed": .string(Self.seed()),
         ]
+    }
+
+    /// 32 random hex digits, new for each core instance (kn-dev spec p8/32 R17): the core builds
+    /// its UUIDs, so its idempotency keys, from them, and no two instances send the same key.
+    private static func seed() -> String {
+        var random = SystemRandomNumberGenerator()
+        return (0 ..< 2).map { _ in
+            let hex = String(random.next() as UInt64, radix: 16)
+            return String(repeating: "0", count: 16 - hex.count) + hex
+        }.joined()
     }
 
     private func readManifest() async throws -> WorkspaceManifest {

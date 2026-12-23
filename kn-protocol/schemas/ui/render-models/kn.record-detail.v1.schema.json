@@ -336,6 +336,8 @@
                       }
                     }
                   },
+                  "problems": {"type": "object", "required": ["cells", "row"], "additionalProperties": false, "description": "Kn-dev spec p8/32 R14: a draft row's errors, open or not: by cell, and the ones no cell explains.", "properties": {"cells": {"type": "object", "additionalProperties": {"type": "string"}}, "row": {"type": "array", "items": {"type": "string"}}}},
+                  "notChecked": {"type": "string", "description": "Kn-dev spec p8/32 R15: the server did not check this row: one above it was refused."},
                   "childrenTruncated": {
                     "type": "object",
                     "required": [
@@ -363,6 +365,9 @@
                 }
               }
             },
+            "draft": {"const": true, "description": "Kn-dev spec p8/32: a draft grid inside a `kn.record-form`: the rows are unsaved drafts the form sends with the parent."},
+            "problem": {"type": "string", "description": "Kn-dev spec p8/32 R10: why the grid as a whole is refused (`minRows`)."},
+            "addUnavailable": {"type": "string", "description": "Kn-dev spec p8/32 R18: why no row can be added (the operations one save takes)."},
             "emptyText": {
               "type": "string"
             },

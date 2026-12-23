@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type ApiSession, createApiClient } from './client.ts';
+import { type ApiSession, createApiClient, JSON_API_ATOMIC } from './client.ts';
 import { ApiError } from './errors.ts';
 import { tokenSession } from './session.ts';
 
@@ -638,4 +638,26 @@ describe('download (kn-dev spec p6/12 C30)', () => {
       expect(calls).toHaveLength(0);
     },
   );
+});
+
+describe('atomic writes', () => {
+  it('atomic media type and idempotency key', async () => {
+    const results = { 'atomic:results': [{ data: { type: 'orders', id: 'o1' } }] };
+    const { fetch, calls } = fakeFetch(
+      () => json(200, results, { 'Content-Type': JSON_API_ATOMIC }),
+      () => json(201, { data: { type: 'orders', id: 'o2' } }),
+      () => json(200, results),
+    );
+    const api = client(fetch);
+    const sent = await api.post('/api/operations', { 'atomic:operations': [] }, { atomic: true, idempotencyKey: 'k1' });
+    expect(sent.data).toEqual(results);
+    expect(calls[0]?.headers.get('Content-Type')).toBe(JSON_API_ATOMIC);
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe('k1');
+    // A plain write sends neither, and takes no `atomic:results` document.
+    await api.post('/api/orders', { data: { type: 'orders' } });
+    expect(calls[1]?.headers.get('Content-Type')).toBe('application/vnd.api+json');
+    expect(calls[1]?.headers.has('Idempotency-Key')).toBe(false);
+    await expect(api.post('/api/orders', {})).rejects.toMatchObject({ errors: [{ code: 'INVALID_RESPONSE' }] });
+    expect(calls).toHaveLength(3);
+  });
 });

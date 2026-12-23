@@ -129,4 +129,71 @@ struct RelatedListTests {
         #expect(grid.hasChildren("a"))
         #expect(grid.visible(collapsed: ["a"]).compactMap { $0["key"]?.string } == ["a", "b", "c"])
     }
+
+    /// Kn-dev spec p8/32 R21: a create form's draft grid, on the real core with the definitions
+    /// of `kn.record-form.lines.json`. The sheet's Save keeps the row in the draft and writes
+    /// nothing: the grid reads definitions only.
+    @Test("a draft row is kept, not sent") func aDraftRowIsKeptNotSent() async throws {
+        let fixture = try CoreRuntimeTests.fixture("models/kn.record-form.lines.json")
+        let steps = try #require(fixture["steps"]?.array)
+        func answer(_ id: String) throws -> HttpResponse {
+            let input = try #require(steps.first { $0["input"]?["id"]?.string == id }?["input"])
+            return HttpResponse(
+                status: 200, headers: ["Content-Type": "application/vnd.api+json"],
+                body: (input["result"]?["body"] ?? .null).data
+            )
+        }
+        let http = TableHttp([
+            "/acme/api/collection-definitions/orders": try answer("e1"),
+            "/acme/api/field-types": try answer("e3"),
+            "/acme/api/collection-definitions/lines": try answer("e5"),
+        ])
+        let effects = RecordingEffects()
+        let runtime = try CoreRuntime(
+            catalog: (fixture["catalog"] ?? [:]).text,
+            manifest: (fixture["manifest"] ?? [:]).text,
+            context: (fixture["context"] ?? [:]).text,
+            locale: nil,
+            http: http,
+            workspace: try WorkspaceURL.parse("https://kn.example.test/acme"),
+            effects: effects
+        )
+        try runtime.start()
+        defer { runtime.stop() }
+        let open = try #require(steps.first?["input"])
+        let view = try runtime.open(target: open["target"] ?? .null, sizeClass: "regular")
+        let node = "related-list-0"
+        func model() -> JSONValue { view.store.node(node)?.model ?? .null }
+        func grid() -> LineGridIntents {
+            LineGridIntents(model: model()) { name, payload in
+                try? view.dispatch(node: node, name: name, payload: payload)
+            }
+        }
+        try #require(await CoreRuntimeTests.until { model()["status"]?.string == "ready" })
+        #expect(LineGridIntents.isGrid(model()))
+        #expect(view.store.node("page")?.slots["lines"] == [node])
+
+        grid().add()
+        try #require(await CoreRuntimeTests.until { grid().editingRow != nil })
+        grid().cell(key: "n1", "change", ["field": "product", "value": "Bolt"])
+        grid().save("n1")
+        try #require(await CoreRuntimeTests.until { grid().editingRow == nil && !grid().rows.isEmpty })
+
+        #expect(grid().rows.compactMap { $0["key"]?.string } == ["n1"])
+        #expect(grid().rows.first?["cells"]?[0]?["text"]?.string == "Bolt")
+        #expect(http.asked.withLock { $0.map(\.method) } == ["GET", "GET", "GET"])
+    }
+
+    /// Kn-dev spec p8/32 R10, R14: a refused draft row's own words and its cells', under their
+    /// columns' labels.
+    @Test func aRefusedDraftRowShowsItsProblems() throws {
+        let model = try grid(#"""
+        [{"key":"n1","link":null,"cells":[{"text":"A"},{"text":"1"},{"text":"1"}],
+          "problems":{"cells":{"quantity":"Must be at least 1","name":"Taken"},"row":["Refused"]}},
+         {"key":"n2","link":null,"cells":[{"text":"B"},{"text":"1"},{"text":"1"}],"notChecked":"Not checked"}]
+        """#)
+        let grid = intents(model, Sent())
+        #expect(grid.notes(of: grid.rows[0]) == ["Refused", "Name: Taken", "Quantity: Must be at least 1"])
+        #expect(grid.notes(of: grid.rows[1]).isEmpty)
+    }
 }

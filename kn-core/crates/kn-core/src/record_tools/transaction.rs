@@ -153,6 +153,7 @@ impl Runner for FlowRunner<'_, '_, '_> {
                 id,
                 resource: resource.filter(|_| step.kind != Kind::Remove),
                 written,
+                warnings: answer.warnings,
             })
         })
     }

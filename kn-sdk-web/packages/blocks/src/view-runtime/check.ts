@@ -1279,7 +1279,9 @@ export function catalogProblems(
     if (node.type === 'kn.record-form') forms.push(`${pointer}/slots/`);
     if (node.type === 'kn.record-detail') details.push(`${pointer}/slots/`);
     problems.push(...conditionScopeProblems(node, blocks, pointer));
-    if (RECORD_BLOCKS.has(node.type) && !details.some((detail) => pointer.startsWith(detail))) {
+    // A related list is also a draft grid inside a create form (kn-dev spec p8/32 R1).
+    const around = node.type === 'kn.related-list' ? [...details, ...forms] : details;
+    if (RECORD_BLOCKS.has(node.type) && !around.some((block) => pointer.startsWith(block))) {
       problems.push({ code: 'VIEW_COMPONENT_PLACEMENT', pointer });
     }
     const contract = contractOf(node.type);
@@ -1401,7 +1403,8 @@ function conditionScopeProblems(
 }
 
 /**
- * The blocks that show the record of their nearest `kn.record-detail` (kn-dev spec p8/11 R2).
+ * The blocks that show the record of their nearest `kn.record-detail` (kn-dev spec p8/11 R2);
+ * `kn.related-list` may also sit in a `kn.record-form`, as its draft lines (kn-dev spec p8/32 R1).
  * `kn.record-section` is a container, and `kn.record-control` keeps its own rule. `kn.related-record`
  * (kn-dev spec p8/29 R2) is one too; its `field` checks against the collection's facts are the server's.
  */

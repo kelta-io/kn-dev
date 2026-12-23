@@ -9,6 +9,7 @@ export {
   DEFAULT_TIMEOUT_MS,
   type DownloadOptions,
   JSON_API,
+  JSON_API_ATOMIC,
   type RequestOptions,
   type WriteOptions,
 } from './client.ts';

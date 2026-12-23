@@ -423,6 +423,17 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   row_checks_run_before_write, add_follows_permissions, positions,
   renumbering_keeps_order_at_every_step, reorder_unavailable_past_one_page}` and the fixtures
   `render/models/kn.related-list.{edit,nested,totals,reorder}.json`.
+- **The draft grid** (kn-dev spec p8/32, `models/draft_grid.rs`). A `kn.related-list` whose nearest
+  record ancestor is a `kn.record-form` that creates: rows are drafts, only definitions (and reference
+  searches) are read, nothing is written until the form saves. The drafts are the **form's** node locals
+  (`lines`, `lineOpen`, `lineProblems`, `dirtyLines`, per row `line:<key>:…` for p8/16 derivations), so a
+  wizard step that stops showing keeps them. With a non-blank line `record_form::submit` sends one atomic
+  `POST /api/operations` (parent `lid` `p`, lines depth first) with an `Idempotency-Key` held until a `200`
+  or a `4xx` but `429`; errors map back by operation pointer. A component target for `kn.record-form`
+  without `id` reads the definition first and fills the form's `lines` slot from the `onCreate` related
+  lists (`record_view::create_page_node`, `core.rs`). `context.seed` makes the core's UUIDs unique per
+  instance (`io::Io::uuid`). Tests `record_form::tests` (harness `models/lines_harness.rs`), fixtures
+  `render/models/kn.record-form.lines*.json` (inputs: `KN_WRITE_LINES_FIXTURES=1 … write_fixtures`).
 - **A related list's "show all"** (kn-dev spec p2/34 R9, `record_page::children_link`): the list
   route with `{collection}` and a link `query` `{filter}` of `<field> eq <record id>`
   (`query::reference_query`, the URL state a views-mode list reads); the line grid's truncated

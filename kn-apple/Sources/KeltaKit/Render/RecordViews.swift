@@ -585,7 +585,8 @@ struct RelatedListView: View {
                 .padding(12)
                 .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("related-list-\(model["list"]?.number.map { String(Int($0)) } ?? "")")
+                // A form's draft grid has no `list` number: its node id names it.
+                .accessibilityIdentifier(model["list"]?.number.map { "related-list-\(Int($0))" } ?? node ?? "")
         case "ready":
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -1012,8 +1013,16 @@ struct RecordFormNode: View {
             } else {
                 Slot(node: node, name: "sections")
             }
+            // Draft grids under the fields (kn-dev spec p8/32 R1a).
+            Slot(node: node, name: "lines")
         }
         .disabled(model["saving"]?.bool == true)
+        // R5: required lines the caller may not create.
+        let blocked = model["blocked"]?.string
+        if let blocked {
+            Label(blocked, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                .accessibilityIdentifier("form-blocked")
+        }
         HStack {
             if let save = model["saveLabel"]?.string {
                 Button { session.dispatch(node.id, "submit") } label: {
@@ -1024,7 +1033,7 @@ struct RecordFormNode: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(model["saving"]?.bool == true)
+                .disabled(model["saving"]?.bool == true || blocked != nil)
                 .accessibilityIdentifier("save-button")
             }
             if let cancel = model["cancel"], let link = cancel["link"], link.object != nil {

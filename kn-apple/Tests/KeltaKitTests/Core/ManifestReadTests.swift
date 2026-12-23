@@ -93,6 +93,27 @@ final class ManualClock: ClockPort {
         #expect(session.runtime != nil)
     }
 
+    /// Kn-dev spec p8/32 R17: each core instance gets its own 32 hex digits, so its idempotency
+    /// keys differ from another instance's.
+    @Test("WorkspaceSession passes a seed") func passesASeed() async throws {
+        func seed(_ session: WorkspaceSession) throws -> String {
+            let seed = try #require(session.hostContext?["seed"]?.string)
+            #expect(seed.count == 32 && seed.allSatisfy(\.isHexDigit))
+            return seed
+        }
+        let (session, _, _) = Self.make()
+        try await session.start()
+        defer { session.stop() }
+        let first = try seed(session)
+        // A new core (a switch of assignment restarts it) is a new seed, and so is another session.
+        try await session.restart()
+        #expect(try seed(session) != first)
+        let (other, _, _) = Self.make()
+        try await other.start()
+        defer { other.stop() }
+        #expect(try seed(other) != first)
+    }
+
     /// Kn-dev spec p8/27 R14, R15: the `bar` region's links are toolbar buttons, at most five, with
     /// no badge; they are not the app's or the user's menus.
     @Test func theBarRegionIsItsOwnMenu() async throws {

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/related-lists.v1.schema.json",
   "title": "Related lists v1",
-  "description": "A collection's `relatedLists` (kn-dev spec p8/23 R1): the lists of child records its default record page draws, one tab each, in this order. Each item names a reference field (`LOOKUP` or `MASTER_DETAIL`, active) of another collection, or of this one, that targets this collection. Nothing is drawn that the parent does not list: a reverse reference is not a related list until it is opted in. `collection` and `field` (and each `columns` and `sortField` name, a field of the child) are references of the config graph (`onDelete: restrict`): the child field or collection cannot be deleted, `409 IN_USE`, while a list names it. A save is refused with the member's pointer when the field is unknown (`relatedListFieldUnknown`), does not reference this collection (`relatedListTargetMismatch`), is listed twice (`relatedListDuplicate`) or a column is unknown (`relatedListColumnUnknown`). At most 20 items; a system collection takes none from an API caller.",
+  "description": "A collection's `relatedLists` (kn-dev spec p8/23 R1): the lists of child records its default record page draws, one tab each, in this order. Each item names a reference field (`LOOKUP` or `MASTER_DETAIL`, active) of another collection, or of this one, that targets this collection. Nothing is drawn that the parent does not list: a reverse reference is not a related list until it is opted in. `collection` and `field` (and each `columns` and `sortField` name, a field of the child) are references of the config graph (`onDelete: restrict`): the child field or collection cannot be deleted, `409 IN_USE`, while a list names it. A save is refused with the member's pointer when the field is unknown (`relatedListFieldUnknown`), does not reference this collection (`relatedListTargetMismatch`), is listed twice (`relatedListDuplicate`), a column is unknown (`relatedListColumnUnknown`) or `onCreate` is set without `edit.create` (`relatedListOnCreateInvalid`). At most 20 items; a system collection takes none from an API caller.",
   "type": "array",
   "maxItems": 20,
   "items": {
@@ -104,8 +104,82 @@
       },
       "edit": {
         "type": "object",
-        "description": "The line grid's members (kn-dev spec p8/15): the list adds, edits and deletes rows in place with the parent prefilled. Served as written.",
-        "additionalProperties": true
+        "additionalProperties": false,
+        "description": "The line grid's members (kn-dev spec p8/15, p8/32 R4): the list adds, edits and deletes rows in place with the parent prefilled. An `edit` object turns editing in place on; each member is the `kn.related-list` prop of the same name. Served as written.",
+        "properties": {
+          "create": {
+            "type": "boolean",
+            "description": "An Add row action."
+          },
+          "delete": {
+            "type": "boolean",
+            "description": "A Delete row action."
+          },
+          "orderField": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "A stored numeric field of the child that holds each row's position."
+          },
+          "parentField": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The child collection's lookup to itself: rows nest."
+          },
+          "maxDepth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "With a parent field: the levels below the roots."
+          },
+          "totals": {
+            "type": "array",
+            "maxItems": 8,
+            "description": "The totals row's measures.",
+            "items": {
+              "type": "object",
+              "required": [
+                "measure"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "measure": {
+                  "enum": [
+                    "sum",
+                    "avg",
+                    "min",
+                    "max",
+                    "count"
+                  ]
+                },
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              }
+            }
+          },
+          "totalsOf": {
+            "enum": [
+              "all",
+              "roots"
+            ],
+            "description": "With a parent field: the rows the totals cover."
+          },
+          "minRows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20,
+            "description": "In a create form (kn-dev spec p8/32 R2): the fewest lines a save needs."
+          }
+        }
+      },
+      "onCreate": {
+        "type": "boolean",
+        "default": false,
+        "description": "Kn-dev spec p8/32 R4: the collection's default create page offers these rows too, saved with the parent in one request. Needs `edit.create: true` (`relatedListOnCreateInvalid`)."
       }
     }
   },
