@@ -55,6 +55,14 @@ waits on (spec p2/46 R14). Keep a page to one read per resource.
   `GET`, so read-only and preview sessions open it too. Fixtures: `render/open/record-page.json`,
   `record-page-not-found.json`, `record-page-unavailable.json`; tests `record_view::tests` (the
   port of `record-view.test.ts`).
+- **View templates** (kn-dev spec p8/33, `view_template.rs`). `UiCore::fill_view_template(template,
+  kind, collection definition)` (WASM `fillViewTemplate`, no FFI twin) replaces `{"$fill": …}`,
+  `{"$nodes": …}`, `when`, `unless` and `optional` and answers `{definition, omitted}` or
+  `{unavailable, omitted}`, with no case for any template name. The field, stage and related-tab
+  builders are `record_view.rs`'s. A new selector goes there, in `view-template.v1` and in the
+  builder's omission words. Tests: `view_template::tests`, `ui/conformance/template/`
+  (`KN_WRITE_TEMPLATE_FIXTURES=1` records them; the tests read kn-core's seeded rows).
+
 - **The list route page** (kn-dev spec p8/34). The web's `kn.record-list` route page is a
   `component` session with the address's `query`: a views list writes a user's state change as `routeQuery {session, query}`
   (`controller.write_route_query`, `egress`), takes an address change as the `routeQuery` input

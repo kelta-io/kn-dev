@@ -3439,6 +3439,7 @@
   why: "page builder generalizes to the view builder over the component catalog (descriptors drive palette, inspector, validation); 33-widget registry → `components` catalog"
   target: { repo: kn-core, phase: 2 }
   status: partial
+  notes: "View templates (kn-dev spec p8/33): New view and the Record page step start from `ui-view-templates` rows filled into an ordinary view."
   owns:
     - "system-collection:ui-pages"
     - "table:ui_page"

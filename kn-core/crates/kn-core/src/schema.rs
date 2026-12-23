@@ -822,6 +822,7 @@ mod tests {
             "ui_slot_assignment",
             "ui_theme",
             "ui_view",
+            "ui_view_template",
             "user_entitlement",
             "validation_rule",
         ]
@@ -1204,6 +1205,7 @@ mod tests {
             "ui_slot_assignment",
             "ui_theme",
             "ui_view",
+            "ui_view_template",
             "user_entitlement",
             "validation_rule",
         ];

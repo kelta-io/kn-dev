@@ -581,6 +581,11 @@
       "treeScope": "root"
     },
     {
+      "name": "ui-view-templates",
+      "treeReads": null,
+      "treeScope": "root"
+    },
+    {
       "name": "ui-views",
       "treeReads": null,
       "treeScope": "root"

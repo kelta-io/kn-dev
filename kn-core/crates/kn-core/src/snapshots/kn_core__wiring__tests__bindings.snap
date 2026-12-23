@@ -452,6 +452,9 @@ ui-slot-assignments delete-guard reference-guard
 ui-themes validator ui-theme-rules
 ui-themes validator reference-guard
 ui-themes delete-guard reference-guard
+ui-view-templates validator ui-view-template-rules
+ui-view-templates validator reference-guard
+ui-view-templates delete-guard reference-guard
 ui-views validator flow-launch-author
 ui-views validator view-name
 ui-views validator view-definition

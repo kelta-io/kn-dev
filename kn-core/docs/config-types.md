@@ -358,6 +358,13 @@ reference a config item: `ui.theme.active`'s definition schema carries an `x-kn-
 definition (`x-kn-schema-from`), so the walker finds the reference in a tenant or profile value.
 G1 refuses a value that names no theme, and G2 keeps the theme a value names.
 
+## View templates (kn-dev spec p8/33)
+
+`ui-view-templates` is a config type keyed by `name`: `kind` (`view`, `detail.page`) and
+`definition` (`view-template.v1`, a `view.v1` with fill markers), quota `quota.ui-view-templates`.
+Its hook checks the definition's shape and, on create, that a caller's name starts `tenant.`. The
+fill is `kn-ui-core`'s; the server never fills. It is not a manifest input.
+
 ## Trees (kn-dev spec p2/42)
 
 `ui-hierarchies` (table `ui_hierarchy`, migration `0115`) is a config type keyed by `name`, read by

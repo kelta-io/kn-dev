@@ -47,6 +47,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-record-actions`](#ui-record-actions) | `ui_record_action` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
+| [`ui-view-templates`](#ui-view-templates) | `ui_view_template` | core package | `config` |
 | [`currencies`](#currencies) | `currency` | core package | `config` |
 | [`fx-rates`](#fx-rates) | `fx_rate` | core package | `data` |
 | [`decision-tables`](#decision-tables) | `decision_table` | core package | `config` |
@@ -1088,6 +1089,28 @@ Immutable: `name`.
 | `title` | `STRING` | `title` | ≤ 100 chars | The tab's label; `detail.tab` needs one. |
 | `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The order within a slot, then name. |
 | `active` | `BOOLEAN` | `active` | required, default `true` | False keeps the row without applying it. |
+
+## `ui-view-templates`
+
+A composed screen to start a view or a record page from, as data (kn-dev spec p8/33): a view definition that names no collection and no field, filled against one collection into an ordinary view. A filled view keeps no link to its template.
+
+View templates · table `ui_view_template` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` | system-maintained | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` | system-maintained | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` | system-maintained | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` | system-maintained | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key. A tenant's own rows start `tenant.`. Immutable. |
+| `label` | `STRING` | `label` | required, ≤ 100 chars | What the chooser calls it: a text, or a `setup` message key. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What it makes: a text, or a `setup` message key. |
+| `kind` | `STRING` | `kind` | required, one of view, detail.page | `view` is offered by New view, `detail.page` by a collection's Record page step. |
+| `definition` | `JSON` | `definition` | required | The template (kn-protocol ui/view-template.v1): a view definition with `$fill`, `$nodes`, `when`, `unless` and `optional`. |
+| `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The order in the chooser, then name. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | False keeps the row without offering it. |
 
 ## `currencies`
 

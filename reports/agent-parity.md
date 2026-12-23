@@ -10,7 +10,7 @@ where kn-mcp generates the operation's tool (spec [p8/05](../specs/p8/05-mcp-ope
 C7); a `tool`, `records` or `config` operation with none is not generated, unless a hand-written
 tool serves it.
 
-396 operations, 120 system collections.
+396 operations, 121 system collections.
 
 | Agent path | Operations |
 |---|---|
@@ -910,6 +910,7 @@ User collections are not listed: an agent reads and writes them directly, as the
 | ui-setup-categories | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | ui-slot-assignments | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | ui-themes | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
+| ui-view-templates | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | ui-views | config | yes | direct |  | Through the config tools, as the delegated setup grant allows (spec p5/15). |
 | user-entitlements | data | yes | never | module-principal | writableBy: modules; only a module install's principal writes it. |
 | users | data | yes | plan |  | Identity administration (security area): an agent drafts plans a person approves. |

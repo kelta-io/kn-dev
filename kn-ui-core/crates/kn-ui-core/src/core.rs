@@ -762,6 +762,18 @@ impl UiCore {
         crate::record_view::default_record_view(definition, body, &self.catalog)
     }
 
+    /// Fills a view template (`view-template.v1`, kn-dev spec p8/33 R7) against a collection
+    /// definition, at the served catalog's versions: `{definition, omitted}` or
+    /// `{unavailable, omitted}`. Pure: it touches no session.
+    pub fn fill_view_template(
+        &self,
+        template: &Value,
+        kind: crate::view_template::Kind,
+        collection: &Value,
+    ) -> Value {
+        crate::view_template::fill(template, kind, collection, &self.catalog)
+    }
+
     /// A fresh watch; an app view reads its render after the ack, a setup one at once.
     fn admit(&mut self, index: usize) {
         if self.sessions[index].safe {

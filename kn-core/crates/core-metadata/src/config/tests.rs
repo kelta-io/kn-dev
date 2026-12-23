@@ -81,6 +81,7 @@ fn phase1_types() {
             "ui-setup-categories",
             "ui-slot-assignments",
             "ui-themes",
+            "ui-view-templates",
             "ui-views",
             "validation-rules",
         ]

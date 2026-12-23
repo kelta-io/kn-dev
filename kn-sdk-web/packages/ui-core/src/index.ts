@@ -33,6 +33,8 @@ export {
   type CoreRuntimeOptions,
   type OpenOptions,
   type OpenTarget,
+  type TemplateOmission,
+  type ViewTemplateFill,
 } from './runtime.ts';
 export { type NodeRecord, TreeStore } from './store.ts';
 export type {
@@ -65,6 +67,8 @@ export async function loadUiCore(
     importHtml(html: string): string;
     /** The default record page of a definition's attributes (JSON), as JSON (ops/ui-ledger R23). */
     defaultRecordView(definition: string, body: 'fields' | 'generated'): string;
+    /** A view template filled against a definition's attributes, as JSON (kn-dev spec p8/33 R7). */
+    fillViewTemplate(template: string, kind: 'view' | 'detail.page', definition: string): string;
   }
 > {
   const module = await import('../wasm/kn_ui_core_wasm.js');

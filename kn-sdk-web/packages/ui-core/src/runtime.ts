@@ -52,6 +52,23 @@ export interface CoreExports {
   tree?(session: string): string | undefined;
   /** The default record page of a definition's attributes, as JSON; `body` is `fields` or `generated`. */
   defaultRecordView?(definition: string, body: string): string;
+  /** A view template filled against a definition's attributes, as JSON (kn-dev spec p8/33 R7). */
+  fillViewTemplate?(template: string, kind: string, definition: string): string;
+}
+
+/** What a fill left out: a node whose selector or optional block gave nothing. */
+export interface TemplateOmission {
+  readonly id?: string;
+  readonly reason: 'selector' | 'component';
+  readonly selector?: string;
+  readonly component?: string;
+}
+
+/** A filled view template (kn-dev spec p8/33 R7): exactly one of `definition` and `unavailable`. */
+export interface ViewTemplateFill {
+  readonly definition?: Record<string, unknown>;
+  readonly unavailable?: { readonly reason: 'component' | 'root'; readonly component?: string };
+  readonly omitted: readonly TemplateOmission[];
 }
 
 export interface OpenOptions {
@@ -98,6 +115,19 @@ export class CoreRuntime {
   defaultRecordView(definition: unknown, body: 'fields' | 'generated' = 'fields'): Record<string, unknown> {
     if (this.core.defaultRecordView === undefined) throw new Error('ui core: no defaultRecordView');
     return JSON.parse(this.core.defaultRecordView(JSON.stringify(definition), body)) as Record<string, unknown>;
+  }
+
+  /**
+   * A view template's `definition` (`view-template.v1`) filled against a collection definition
+   * (the `attributes` of `/api/collection-definitions/{name}`) at the served catalog's versions
+   * (kn-dev spec p8/33 R7): the filled definition, or why the template is unavailable, and what
+   * was left out. One copy, the core's.
+   */
+  fillViewTemplate(template: unknown, kind: 'view' | 'detail.page', definition: unknown): ViewTemplateFill {
+    if (this.core.fillViewTemplate === undefined) throw new Error('ui core: no fillViewTemplate');
+    return JSON.parse(
+      this.core.fillViewTemplate(JSON.stringify(template), kind, JSON.stringify(definition)),
+    ) as ViewTemplateFill;
   }
 
   /** Opens a session and answers its id and store; the store already holds the first tree. */

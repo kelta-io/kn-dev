@@ -98,9 +98,10 @@
             "kind": "component",
             "id": "new",
             "type": "kn.view-new",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {
-              "editRoute": "core.views.edit"
+              "editRoute": "core.views.edit",
+              "collectionRoute": "core.collections.detail"
             },
             "slots": {},
             "events": {}
@@ -1784,6 +1785,57 @@
       "systemView": true
     },
     {
+      "name": "core.view-templates",
+      "displayName": "View templates",
+      "description": "The composed screens New view and a collection's Record page step start from.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.7.0",
+            "props": {
+              "collection": "ui-view-templates",
+              "columnLayout": [
+                {
+                  "field": "name"
+                },
+                {
+                  "field": "label"
+                },
+                {
+                  "field": "kind"
+                },
+                {
+                  "field": "sortOrder"
+                },
+                {
+                  "field": "active"
+                }
+              ],
+              "routes": {
+                "list": "core.view-templates",
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      },
+      "systemView": true
+    },
+    {
       "name": "core.security-audit",
       "displayName": "Security audit log",
       "description": "Who did what, when and from where",
@@ -3060,12 +3112,13 @@
             "kind": "component",
             "id": "start",
             "type": "kn.record-page-start",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {
               "collection": {
                 "$route": "id"
               },
-              "editRoute": "core.views.edit"
+              "editRoute": "core.views.edit",
+              "collectionRoute": "core.collections.detail"
             },
             "slots": {},
             "events": {}
@@ -3091,12 +3144,13 @@
             "kind": "component",
             "id": "start",
             "type": "kn.record-page-start",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.1.0",
             "props": {
               "collection": {
                 "$route": "id"
               },
               "editRoute": "core.views.edit",
+              "collectionRoute": "core.collections.detail",
               "slot": "form.page"
             },
             "slots": {},

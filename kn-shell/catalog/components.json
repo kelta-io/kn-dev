@@ -14514,7 +14514,7 @@
       "bundle": "setup",
       "category": "builder",
       "codeExport": null,
-      "description": "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page, a form from the detail page.",
+      "description": "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page or a page template, a form from the detail page.",
       "displayName": "Record page start",
       "events": [],
       "icon": "layout-grid",
@@ -14531,6 +14531,18 @@
             "type": "string",
             "x-kn-bindable": true,
             "x-kn-order": 0
+          },
+          "collectionRoute": {
+            "description": "A collection's page (`{id}`), where an omitted part is set.",
+            "title": "Collection route",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
           },
           "editRoute": {
             "description": "The builder's route, opened with the view's name.",
@@ -14571,7 +14583,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -20234,7 +20246,7 @@
       "bundle": "setup",
       "category": "builder",
       "codeExport": null,
-      "description": "Asks a display name and a name, creates an unpublished view and opens the builder.",
+      "description": "Asks what to start from (blank or a view template), a display name and a name, creates an unpublished view and opens the builder.",
       "displayName": "New view",
       "events": [],
       "icon": "layout-grid",
@@ -20245,6 +20257,18 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
+          "collectionRoute": {
+            "description": "A collection's page (`{id}`), where an omitted part is set.",
+            "title": "Collection route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
           "editRoute": {
             "description": "The builder's route.",
             "title": "Edit route",
@@ -20272,7 +20296,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

@@ -58,6 +58,7 @@ fn built_from_embedded_package_without_db() {
             "ui-messages",
             "ui-record-actions",
             "ui-slot-assignments",
+            "ui-view-templates",
             "currencies",
             "fx-rates",
             "decision-tables",

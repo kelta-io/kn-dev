@@ -673,6 +673,8 @@ mod tests {
         // Spec p2/34 R24.
         ("quota.ui-routes", r#"500"#, "P T N", "admin", true),
         ("quota.ui-slot-assignments", r#"1000"#, "P T N", "admin", true),
+        // Kn-dev spec p8/33 R1.
+        ("quota.ui-view-templates", r#"100"#, "P T N", "admin", true),
         // Kn-dev spec p8/23 R11.
         ("quota.ui-record-actions", r#"200"#, "P T N", "admin", true),
         // Kn-dev spec p8/25 R4, R7: record entries.

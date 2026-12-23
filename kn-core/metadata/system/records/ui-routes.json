@@ -953,6 +953,28 @@
       "sortOrder": 41
     },
     {
+      "name": "core.view-templates",
+      "path": "/view-templates",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.view-templates",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "View templates",
+      "description": "The composed screens New view and a collection's Record page step start from.",
+      "icon": "layout-template",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "userInterface",
+      "enabled": true,
+      "sortOrder": 42
+    },
+    {
       "name": "core.security-audit",
       "path": "/security-audit",
       "area": "setup",

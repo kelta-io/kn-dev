@@ -312,7 +312,10 @@ collection's general `detail.page` assignment, else on the collection's own
 missing); the builder offers Assign after publish. Forms work the same: the "Record form" button
 goes to `core.collections.record-form` (`/collections/:id/record-form`), whose
 `kn.record-page-start` has `slot: form.page`; a new `tenant.record-form.<collection>` starts from
-the detail page (its assigned view, else the generated one), and Assign writes `form.page`. A
+the detail page (its assigned view, else the generated one), and Assign writes `form.page`. With an
+active `detail.page` view template (kn-dev spec p8/33 R13), the step asks first, Generated page
+preselected; `core.views.new` likewise offers Blank or a `view` template. `core.view-templates`
+(`/view-templates`, `CUSTOMIZE_APPLICATION`) lists the templates in the generic editor. A
 seeded view is an ordinary
 `ui-views` row: the builder edits it as it edits any other. `core-views`
 `seeded_views_are_valid` checks each one against the seeded catalog and routes.

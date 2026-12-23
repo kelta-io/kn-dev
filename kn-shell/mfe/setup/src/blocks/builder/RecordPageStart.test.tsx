@@ -53,12 +53,43 @@ const view = (name: string, collection: string) => ({
   },
 });
 
+const template = (name: string, kind: 'view' | 'detail.page') => ({
+  type: 'ui-view-templates',
+  id: name,
+  attributes: {
+    name,
+    label: 'One block',
+    description: null,
+    kind,
+    sortOrder: 1,
+    active: true,
+    definition: {
+      schemaVersion: 1,
+      state: {},
+      sources: {},
+      actions: {},
+      nodes: [
+        {
+          kind: 'component',
+          id: 'record',
+          type: 'kn.record-detail',
+          componentVersion: '1.3.0',
+          props: { collection: { $fill: 'collection' }, id: { $route: 'id' } },
+          slots: {},
+          events: {},
+        },
+      ],
+    },
+  },
+});
+
 function api(overrides: Record<string, ApiHandler> = {}): Record<string, ApiHandler> {
   return {
     [`GET /api/collections/${ID}`]: () =>
       jsonApi(200, { data: { type: 'collections', id: ID, attributes: { name: 'orders', displayName: 'Orders' } } }),
     'GET /api/ui-slot-assignments': () => list([], '/api/ui-slot-assignments'),
     'GET /api/ui-views': () => list([], '/api/ui-views'),
+    'GET /api/ui-view-templates': () => list([], '/api/ui-view-templates'),
     'GET /api/collection-definitions/orders': () =>
       jsonApi(200, { data: { type: 'collection-definitions', id: 'orders', attributes: SCHEMA } }),
     'POST /api/ui-views': (request) =>
@@ -126,6 +157,40 @@ describe('kn.record-page-start', () => {
     expect(definition).toContain('"type":"kn.record-detail"');
     expect(definition).toContain('"collection":"orders"');
     expect(definition).toContain('"field":"subject"');
+  });
+
+  // kn-dev spec p8/33 R13, R14.
+  it('asks when there is a record page template, with Generated preselected', async () => {
+    const { router, requests, user } = renderBlock(RecordPageStart, PROPS, {
+      api: api({
+        'GET /api/ui-view-templates': () => list([template('tenant.one', 'detail.page')], '/api/ui-view-templates'),
+      }),
+    });
+    expect(await screen.findByTestId('template-builtin')).toBeChecked();
+    expect(requests.some((request) => request.method === 'POST')).toBe(false);
+    const read = requests.find((request) => request.path === '/api/ui-view-templates');
+    expect(read?.query.get('filter[kind][eq]')).toBe('detail.page');
+    expect(read?.query.get('filter[active][eq]')).toBe('true');
+    await user.click(screen.getByTestId('template-tenant.one'));
+    await user.click(screen.getByRole('button', { name: 'Create record page' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/views/tenant.record-page.orders/edit'));
+    const attributes = attributesOf(requests.find((request) => request.method === 'POST')) as Record<string, unknown>;
+    expect(JSON.stringify(attributes.definition)).toContain('"id":"record"');
+    expect(JSON.stringify(attributes.definition)).not.toContain('$fill');
+  });
+
+  it('shows the server diagnostic when the create fails, and creates nothing else', async () => {
+    const { user, router } = renderBlock(RecordPageStart, PROPS, {
+      api: api({
+        'GET /api/ui-view-templates': () => list([template('tenant.one', 'detail.page')], '/api/ui-view-templates'),
+        'POST /api/ui-views': () => apiError(422, 'VIEW_INVALID', 'No renderer draws this block'),
+      }),
+    });
+    await user.click(await screen.findByTestId('template-tenant.one'));
+    const before = router.state.location.pathname;
+    await user.click(screen.getByRole('button', { name: 'Create record page' }));
+    expect(await screen.findByText('No renderer draws this block')).toBeVisible();
+    expect(router.state.location.pathname).toBe(before);
   });
 
   it('opens its own unassigned record page instead of making a second', async () => {

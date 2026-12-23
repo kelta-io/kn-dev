@@ -1,0 +1,89 @@
+{
+  "name": "ui-view-templates",
+  "displayName": "View templates",
+  "description": "A composed screen to start a view or a record page from, as data (kn-dev spec p8/33): a view definition that names no collection and no field, filled against one collection into an ordinary view. A filled view keeps no link to its template.",
+  "table": "ui_view_template",
+  "idPrefix": "uvt",
+  "fieldGrants": false,
+  "moduleWrite": "user",
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "name",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "agent": {
+    "read": true,
+    "write": "direct",
+    "detail": "Through the config tools, as the delegated setup grant allows (spec p5/15)."
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      },
+      "description": "The natural key. A tenant's own rows start `tenant.`. Immutable."
+    },
+    {
+      "name": "label",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "What the chooser calls it: a text, or a `setup` message key."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "What it makes: a text, or a `setup` message key."
+    },
+    {
+      "name": "kind",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "view",
+        "detail.page"
+      ],
+      "description": "`view` is offered by New view, `detail.page` by a collection's Record page step."
+    },
+    {
+      "name": "definition",
+      "type": "JSON",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/view-template.v1.schema.json",
+      "description": "The template (kn-protocol ui/view-template.v1): a view definition with `$fill`, `$nodes`, `when`, `unless` and `optional`."
+    },
+    {
+      "name": "sortOrder",
+      "type": "INTEGER",
+      "required": true,
+      "default": 0,
+      "description": "The order in the chooser, then name."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "False keeps the row without offering it."
+    }
+  ]
+}
