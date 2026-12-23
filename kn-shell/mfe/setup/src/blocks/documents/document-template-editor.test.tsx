@@ -226,8 +226,9 @@ describe('kn.document-template-editor', () => {
     await pickSample();
     // A burst of edits right after the pick: one preview, at least 600 ms after the last edit.
     await userEvent.click(screen.getByTestId('document-editor-add-divider'));
-    await userEvent.click(screen.getByTestId('document-editor-add-spacer'));
+    // Before the click: the delay starts inside it, and a busy machine returns from it late.
     const lastEdit = Date.now();
+    await userEvent.click(screen.getByTestId('document-editor-add-spacer'));
     expect(posts(requests)).toHaveLength(0);
     expect(await screen.findByTestId('document-editor-preview-page', {}, { timeout: 3000 })).toHaveAttribute(
       'src',
