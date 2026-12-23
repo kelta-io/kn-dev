@@ -260,8 +260,31 @@ catalog id straight to the ordinary strict flow-run relationship API.
 and defined sets, `id` of a taken name, `child`, `offboarding`, `runId`, `activeRuns`, `pushId`, and
 the domain and config rows of an offboarding's blockers. The test harness turned wire ids back into
 UUIDs before a test read an answer, so no test saw a raw one; it now refuses a bare UUID in any
-error `meta` first (`kn_core::testing::assert_wire_errors`). Still raw: the config audit's
-`recordId` and its `links.history` (R18); the settings API's value resources and so its conflicts'
-`meta.id` (its paths take both forms); and the module version handlers' `tenantModule`, whose
-routes take UUIDs. Not an id: `meta.group` of `LEDGER_ALREADY_REVERSED` is the entries' `entryGroup`, a
-plain UUID value that names no record (p10/04).
+error `meta` first (`kn_core::testing::assert_wire_errors`). Not an id: `meta.group` of
+`LEDGER_ALREADY_REVERSED` is the entries' `entryGroup`, a plain UUID value that names no record
+(p10/04).
+
+### Wire ids in the config audit, the settings API and the module routes (2026-12-23)
+
+- **Config audit** (R14, R18, R23, R33). `recordId`, `actorId` and the ids in `links.history` are
+  wire ids. An entry's id is `<configType>/<recordId>/<versionId>`, both wire ids. The filters are
+  `filter[recordId][eq]` and `filter[actorId][eq]` (they were `recordUUID` and `actorUUID`); a record
+  id's prefix names its config type, so the type filter is optional with it.
+- **Settings** (R14, R21-R23). A value's id, its `profileId` and `orgNodeId` linkages, the
+  `scopeId` of `source` and `chain`, and a conflict's `meta.id` are wire ids, on `/api/me`,
+  `/api/admin` and the platform's tenant settings routes. The paths no longer take a UUID. A tier's
+  `scopeId` stays its code, and the platform's stays `platform`. A bad linkage id stays
+  `400 INVALID_PAYLOAD` at the relationship, as any other linkage the settings API refuses.
+- **Modules** (R14, R21, R22). Module versions, in both stores, serve and take `mvr_` ids; installs
+  and applies take `tmo_` and `tma_` ids alone; `meta.tenantModule`, also in the `dependants` of
+  `MODULE_PORT_IN_USE`, is a wire id.
+- **Operation plans.** A plan checks its parameters against the contract, so a plan of one of these
+  operations takes the wire id and refuses a UUID when it is drafted.
+- **Tests.** `assert_wire_errors` has no exemption but `requestId` and that ledger group. `settings/it.rs`,
+  `setup_audit.rs` and `module_installs.rs` also read the raw bytes, and send a bare UUID to see it
+  refused.
+
+Still UUIDs, each its own contract: `module-tasks`, their heartbeats and `module-events` (typed
+`Uuid` in the module SDK), a dead letter's `eventId` and a replay's `deliveryId` (the module reads
+the same ids in the delivery), and the ids of the unstored `tenant-module-health-checks` and
+`tenant-module-dead-letter-replays` (no route takes them). Internal contracts keep UUIDs (R40).

@@ -352,8 +352,22 @@ fn version_in_use() -> ApiError {
     )
 }
 
-fn install_meta(install: Uuid) -> Map<String, Value> {
+/// The wire id of the module version `id` (kn-dev spec p10/09 R11).
+pub(crate) fn wire(id: Uuid) -> String {
+    core_model::prefixes::register_wire(TYPE, id)
+}
+
+/// The module version a request's wire id names (kn-dev spec p10/09 R21): a malformed,
+/// wrong-prefix or bare id is an unknown version.
+pub(crate) fn stored(id: &str) -> Result<Uuid, ApiError> {
+    core_model::prefixes::register()
+        .stored(TYPE, id)
+        .map_err(|_| not_found(id))
+}
+
+fn install_meta(state: &ModulesState, install: Uuid) -> Map<String, Value> {
     let mut meta = Map::new();
+    let install = state.records.wire_id(crate::installs::TYPE, install);
     meta.insert("tenantModule".to_owned(), json!(install));
     meta
 }
@@ -916,7 +930,7 @@ pub fn resource(version: &Version, links: &LinkBuilder, admin: bool, fields: &Fi
             attributes.insert(name.to_owned(), value);
         }
     }
-    let id = version.id.to_string();
+    let id = wire(version.id);
     json!({
         "type": TYPE,
         "id": id,
@@ -1250,7 +1264,7 @@ async fn get_tenant(
 ) -> Result<Response, ApiError> {
     let fields = Fields::of(&query, false)?;
     let TenantCaller { mut tx, scope, .. } = tenant_caller(&state, &head, VIEW_SETUP, false).await?;
-    let uuid = Uuid::try_parse(&id).map_err(|_| not_found(&id))?;
+    let uuid = stored(&id)?;
     let version = visible(&state, &mut tx, uuid, fields.manifest()).await?;
     tx.commit().await?;
     let version = version.ok_or_else(|| not_found(&id))?;
@@ -1294,7 +1308,7 @@ async fn delete_tenant(
         ..
     } = tenant_caller(&state, &head, MANAGE_MODULES, true).await?;
     let actor = actor.ok_or_else(ApiError::unauthorized)?;
-    let uuid = Uuid::try_parse(&id).map_err(|_| not_found(&id))?;
+    let uuid = stored(&id)?;
     tenant::serialize(&mut tx).await?;
     let Some(version) = tenant::get(&mut tx, uuid, false).await? else {
         let held = visible(&state, &mut tx, uuid, false).await?;
@@ -1302,7 +1316,7 @@ async fn delete_tenant(
     };
     // Kn-dev spec p4/03 C26: an install's version stays; the foreign key decides a race.
     if let Some(install) = crate::installs::store::using_tenant_version(&mut tx, uuid).await? {
-        return Err(version_in_use().with_meta(install_meta(install)));
+        return Err(version_in_use().with_meta(install_meta(&state, install)));
     }
     tenant::delete(&mut tx, state.blobs.as_ref(), &version)
         .await
@@ -1562,7 +1576,7 @@ async fn get_admin(
 ) -> Result<Response, ApiError> {
     let fields = Fields::of(&query, false)?;
     admin(&state, &head).await?;
-    let uuid = Uuid::try_parse(&id).map_err(|_| not_found(&id))?;
+    let uuid = stored(&id)?;
     let mut tx = state.db().begin_platform_read(ADMIN_TX).await?;
     let version = platform::get(&mut tx, uuid, fields.manifest()).await?;
     // C14: the registry's own blob, in the same labelled read.
@@ -1741,7 +1755,7 @@ async fn update_admin(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let caller = admin(&state, &head).await?;
-    let uuid = Uuid::try_parse(&id).map_err(|_| not_found(&id))?;
+    let uuid = stored(&id)?;
     let withdrawn = withdrawn_of(&bytes, &id)?;
     let mut tx = state.db().begin_platform(ADMIN_TX).await?;
     let version = platform::lock(&mut tx, uuid).await?.ok_or_else(|| not_found(&id))?;
@@ -1796,7 +1810,7 @@ async fn delete_admin(
     Path((_slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let caller = admin(&state, &head).await?;
-    let uuid = Uuid::try_parse(&id).map_err(|_| not_found(&id))?;
+    let uuid = stored(&id)?;
     let mut tx = state.db().begin_platform(ADMIN_TX).await?;
     let version = platform::lock(&mut tx, uuid).await?.ok_or_else(|| not_found(&id))?;
     if version.origin == Origin::Distribution {

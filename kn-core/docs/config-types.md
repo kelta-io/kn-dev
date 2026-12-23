@@ -267,7 +267,8 @@ G5 for exactly those items and runs every other check. Rules, answers and collis
 `openapi/core/config-audit.yaml`) is the setup audit trail: a read of `record_version` across the
 config types the caller has Cedar READ on for every row, newest first by (`created_at`, `id`).
 Personal types (`personalField`, such as `ui-menus`) are left out. Filters:
-`filter[configType][eq]`, `filter[recordUUID][eq]`, `filter[actorUUID][eq]`, `filter[since]`,
+`filter[configType][eq]`, `filter[recordId][eq]`, `filter[actorId][eq]` (wire ids, kn-dev spec
+p10/09 R23; the record id's prefix names its type), `filter[since]`,
 `filter[until]` (RFC 3339; the range defaults to the last `history.audit.default-range-seconds`
 and may not exceed `history.audit.max-range-seconds`). Pages are a live keyset: `next` carries
 `filter[before]` (the entries just older than the last one served) and `prev` carries
@@ -281,7 +282,7 @@ direction, and one single-row probe the other. `changedFields` lists only tracke
 caller's field security does not hide. `Cache-Control: private, no-store`.
 
 Every entry's `links.self` (spec p2/40 rule 4) is `GET /{slug}/api/admin/config/audit/{id}`, the
-id `<configType>/<recordUUID>/<historyUUID>` percent-encoded as one segment (`%2F`; the edge's
+id `<configType>/<recordId>/<versionId>` (both wire ids) percent-encoded as one segment (`%2F`; the edge's
 `/api/admin/**` route keeps it in one segment). It runs the list's caller check and readable
 types and serves the entry with the list's projection; a malformed or unknown id, a type the
 caller cannot audit now, another record's version or another tenant's entry is `404 NOT_FOUND`.

@@ -87,6 +87,13 @@ impl Prefixes {
         self.by_prefix.get(&prefix).map(String::as_str)
     }
 
+    /// The collection a wire id names by its prefix (R10): `None` for text that is no wire id and
+    /// for a prefix the table lacks.
+    pub fn collection_of_id(&self, wire: &str) -> Option<&str> {
+        let (prefix, _) = kn_wire_id::decode(wire).ok()?;
+        self.collection_of(prefix)
+    }
+
     /// Whether the table holds no collection.
     pub fn is_empty(&self) -> bool {
         self.by_name.is_empty()
@@ -232,5 +239,7 @@ mod tests {
         assert_eq!(wrong.expected().map(|p| p.to_string()), Some("usr".into()));
         assert_eq!(table.stored("users", &id.to_string()).unwrap_err().reason(), "bareUuid");
         assert_eq!(table.collection_of(Prefix::parse("inv").unwrap()), Some("invoices"));
+        assert_eq!(table.collection_of_id(&wire), Some("invoices"));
+        assert_eq!(table.collection_of_id(&id.to_string()), None);
     }
 }

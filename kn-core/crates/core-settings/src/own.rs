@@ -10,13 +10,13 @@ use axum::body::Bytes;
 use axum::extract::{FromRef, Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use kn_jsonapi::{Document, LinkBuilder, QueryParams, Resource};
+use kn_jsonapi::{Document, QueryParams, Resource};
 use kn_service::Routes;
 use kn_settings::SETTING_VALUES;
 use serde_json::{Value, json};
 
 use crate::api::{
-    ApiState, Call, Errors, LIST, NONE, RequestHead, actor, attributes, errors_of, filters, invalid_payload, keys_of,
+    ApiState, Call, Errors, LIST, NONE, RequestHead, actor, attributes, filters, invalid_payload, keys_of,
     not_found_in_body, self_link, signed_in, tenant_view, value_not_found,
 };
 use crate::authz;
@@ -37,8 +37,8 @@ where
 }
 
 /// An own value as a `setting-values` resource: no scope and no owner.
-fn resource(value: &StoredValue, links: &LinkBuilder) -> Result<Value, kn_jsonapi::DocumentError> {
-    let id = value.id.to_string();
+fn resource(value: &StoredValue, call: &Call) -> Result<Value, kn_jsonapi::DocumentError> {
+    let id = call.wire(SETTING_VALUES, value.id);
     let mut resource = Resource::new(SETTING_VALUES, id.as_str())
         .attribute("key", json!(value.key))
         .attribute("value", value.value.clone());
@@ -48,7 +48,7 @@ fn resource(value: &StoredValue, links: &LinkBuilder) -> Result<Value, kn_jsonap
         }
     }
     resource
-        .self_link(links.path(&["me", SETTING_VALUES, id.as_str()]))
+        .self_link(call.links().path(&["me", SETTING_VALUES, id.as_str()]))
         .build()
 }
 
@@ -58,12 +58,15 @@ async fn values(state: &ApiState, call: &Call) -> Result<Vec<StoredValue>, Error
         .service
         .own_values(&call.principal.tenant, call.principal.user_id)
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))
+        .map_err(|f| call.failure(f))
 }
 
 /// The caller's value `id`, of a setting they may still write: `404` otherwise.
 async fn own(state: &ApiState, call: &Call, id: &str) -> Result<StoredValue, Errors> {
-    let found = values(state, call).await?.into_iter().find(|v| v.id.to_string() == id);
+    let Some(uuid) = call.stored_id(SETTING_VALUES, id) else {
+        return Err(call.fail(value_not_found(id)));
+    };
+    let found = values(state, call).await?.into_iter().find(|v| v.id == uuid);
     let Some(value) = found else {
         return Err(call.fail(value_not_found(id)));
     };
@@ -108,7 +111,7 @@ async fn list(
         .iter()
         .filter(|v| view.definition(&v.key).is_some_and(authz::me_writes))
         .filter(|v| keys.as_ref().is_none_or(|k| k.contains(&v.key)))
-        .map(|v| call.rendered(resource(v, call.links())))
+        .map(|v| call.rendered(resource(v, &call)))
         .collect::<Result<Vec<_>, _>>()?;
     let link = call.links().path(&["me", SETTING_VALUES]);
     call.document(
@@ -124,7 +127,7 @@ async fn get(
 ) -> Result<Response, Errors> {
     let call = signed_in(&state, &head, &slug).await?;
     let value = own(&state, &call, &id).await?;
-    let data = call.rendered(resource(&value, call.links()))?;
+    let data = call.rendered(resource(&value, &call))?;
     call.document(StatusCode::OK, Document::resource(data))
 }
 
@@ -158,8 +161,8 @@ async fn create(
             value,
         )
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
-    let data = call.rendered(resource(&stored, call.links()))?;
+        .map_err(|f| call.failure(f))?;
+    let data = call.rendered(resource(&stored, &call))?;
     let location = data["links"]["self"].as_str().unwrap_or_default().to_owned();
     let mut response = call.document(StatusCode::CREATED, Document::resource(data))?;
     if let Ok(location) = HeaderValue::from_str(&location) {
@@ -191,8 +194,8 @@ async fn update(
             value,
         )
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
-    let data = call.rendered(resource(&stored, call.links()))?;
+        .map_err(|f| call.failure(f))?;
+    let data = call.rendered(resource(&stored, &call))?;
     call.document(StatusCode::OK, Document::resource(data))
 }
 
@@ -215,7 +218,7 @@ async fn delete(
             stored.id,
         )
         .await
-        .map_err(|f| call.fail_all(errors_of(f)))?;
+        .map_err(|f| call.failure(f))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

@@ -58,6 +58,11 @@ async fn draft(h: &Harness, tenant: &T, user: Uuid, attributes: Value) -> (Statu
         .await
 }
 
+/// The wire id of a setting value no tenant has (kn-dev spec p10/09 R21).
+fn missing_value() -> String {
+    kn_wire_id::encode(kn_wire_id::Prefix::parse("sva").unwrap(), Uuid::now_v7())
+}
+
 /// The admin of b drafts `createSettingValue`; the plan's id.
 async fn drafted(h: &Harness) -> String {
     let (status, body) = draft(
@@ -170,7 +175,7 @@ pub(crate) async fn cross_tenant_plan_is_422(pool: PgPoolOptions, connect: PgCon
         &h,
         &h.b,
         h.b.admin,
-        json!({"operation": "deleteSettingValue", "parameters": {"id": Uuid::now_v7().to_string(), "slug": h.a.slug}}),
+        json!({"operation": "deleteSettingValue", "parameters": {"id": missing_value(), "slug": h.a.slug}}),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
@@ -302,7 +307,7 @@ pub(crate) async fn a_success_is_applied_with_its_outcome(pool: PgPoolOptions, c
 /// of the operation is stored.
 pub(crate) async fn a_failure_is_failed_never_pending(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let missing = Uuid::now_v7().to_string();
+    let missing = missing_value();
     let (status, body) = draft(
         &h,
         &h.b,

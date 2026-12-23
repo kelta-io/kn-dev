@@ -126,7 +126,6 @@ async fn act(
     let id = state
         .records
         .stored_id(DEAD_LETTERS, raw)
-        .or_else(|| Uuid::try_parse(raw).ok())
         .ok_or_else(|| not_found(raw))?;
     let mut tx = state
         .db()

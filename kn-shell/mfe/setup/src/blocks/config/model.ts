@@ -24,8 +24,8 @@ export function auditQuery(filters: AuditFilters, size: number, before: string |
     }
   };
   set('filter[configType][eq]', filters.configType);
-  set('filter[recordUUID][eq]', filters.recordId);
-  set('filter[actorUUID][eq]', filters.actorId);
+  set('filter[recordId][eq]', filters.recordId);
+  set('filter[actorId][eq]', filters.actorId);
   set('filter[since]', filters.since);
   set('filter[until]', filters.until);
   if (before !== null) {

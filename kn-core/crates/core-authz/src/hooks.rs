@@ -726,6 +726,7 @@ impl AccessHook for SettingAccess {
                     }
                     (SettingVerdict::Hidden, false) => {
                         return Err(WriteError::Validation(core_settings::hooks::field_errors(
+                            context.registry.prefixes(),
                             &SettingsFailure::NotFound(key.to_owned()),
                         )));
                     }

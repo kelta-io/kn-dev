@@ -54,7 +54,7 @@ it('renders the packaged columns and applies a filter using the API field name',
       Object.fromEntries(requests.filter((r) => r.path === '/api/admin/config/audit').at(-1)?.query ?? []),
     ).toMatchObject({
       'filter[configType][eq]': 'example',
-      'filter[recordUUID][eq]': 'sample',
+      'filter[recordId][eq]': 'sample',
     }),
   );
 });

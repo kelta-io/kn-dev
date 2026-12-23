@@ -177,12 +177,12 @@ fn conflict(code: &str, detail: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::CONFLICT, code, detail)
 }
 
-fn already_installed(install: Uuid) -> ApiError {
+fn already_installed(state: &ModulesState, install: Uuid) -> ApiError {
     conflict(
         "MODULE_ALREADY_INSTALLED",
         "The tenant already has this module installed",
     )
-    .with_meta(meta(&[("tenantModule", json!(install))]))
+    .with_meta(meta(&[("tenantModule", json!(state.records.wire_id(TYPE, install)))]))
 }
 
 fn withdrawn() -> ApiError {
@@ -208,11 +208,7 @@ fn admitted_to_apply(principal: &core_identity_data::me::Principal) -> bool {
 }
 
 fn parse_install_id(state: &ModulesState, id: &str) -> Result<Uuid, ApiError> {
-    state
-        .records
-        .stored_id(TYPE, id)
-        .or_else(|| Uuid::try_parse(id).ok())
-        .ok_or_else(|| versions::not_found(id))
+    state.records.stored_id(TYPE, id).ok_or_else(|| versions::not_found(id))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -256,14 +252,9 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
     };
     let version = match &request.version {
         Some(id) => Some(
-            versions::visible(
-                state,
-                &mut tx,
-                Uuid::try_parse(id).map_err(|_| versions::not_found(id))?,
-                true,
-            )
-            .await?
-            .ok_or_else(|| versions::not_found(id))?,
+            versions::visible(state, &mut tx, versions::stored(id)?, true)
+                .await?
+                .ok_or_else(|| versions::not_found(id))?,
         ),
         None => None,
     };
@@ -281,7 +272,7 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
         match (request.operation, &install) {
             (Operation::Install, _) => {
                 if let Some(existing) = store::by_module(&mut tx, &version.module_id, false).await? {
-                    return Err(already_installed(existing.id));
+                    return Err(already_installed(state, existing.id));
                 }
             }
             (Operation::Upgrade, Some(install)) if install.module_id != version.module_id => {
@@ -751,6 +742,7 @@ async fn assemble(
     if let (Operation::Uninstall | Operation::Upgrade, Some(old)) = (operation, &before.installed) {
         let old_manifest = old.manifest.clone().unwrap_or(Value::Null);
         blockers.extend(plan::in_use(
+            session.registry().prefixes(),
             &module_id,
             &old_manifest,
             target.map(|t| &t.manifest),
@@ -1288,7 +1280,7 @@ async fn apply(
             let mut response = read_back(state, request_id, head, slug, APPLIES, apply_id).await;
             if response.status() == StatusCode::OK {
                 *response.status_mut() = StatusCode::CREATED;
-                let location = LinkBuilder::new(slug).resource(APPLIES, &apply_id.to_string());
+                let location = LinkBuilder::new(slug).resource(APPLIES, &state.records.wire_id(APPLIES, apply_id));
                 if let Ok(location) = HeaderValue::from_str(&location) {
                     response.headers_mut().insert(header::LOCATION, location);
                 }
@@ -1394,14 +1386,14 @@ async fn apply_in(
     let locked = match (request.operation, &before.install, &before.target) {
         (Operation::Install, _, Some(target)) => {
             if let Some(existing) = store::by_module(session.tx(), &target.version.module_id, true).await? {
-                return Err(already_installed(existing.id));
+                return Err(already_installed(state, existing.id));
             }
             None
         }
         (_, Some(install), _) => {
             let row = store::get(session.tx(), install.id, true)
                 .await?
-                .ok_or_else(|| versions::not_found(&install.id.to_string()))?;
+                .ok_or_else(|| versions::not_found(&state.records.wire_id(TYPE, install.id)))?;
             if row.version_id() != install.version_id() {
                 before.installed = versions::visible(state, session.tx(), row.version_id(), true).await?;
             }
@@ -1494,7 +1486,7 @@ async fn apply_in(
             };
             store::insert(session.tx(), &row).await.map_err(|error| {
                 if crate::store::is_unique(&error) {
-                    already_installed(install_id)
+                    already_installed(state, install_id)
                 } else {
                     error.into()
                 }
@@ -2420,8 +2412,8 @@ async fn enable(
     }
     let request = PlanRequest {
         operation: Operation::Upgrade,
-        version: Some(current.version_id().to_string()),
-        install: Some(current.id.to_string()),
+        version: Some(versions::wire(current.version_id())),
+        install: Some(state.records.wire_id(TYPE, current.id)),
         remove_data: false,
         plan_digest: None,
         allow_destructive: false,

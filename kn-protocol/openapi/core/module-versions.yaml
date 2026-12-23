@@ -126,7 +126,7 @@ paths:
       summary: One module version the tenant can see; a withdrawn registry version is still readable.
       description: Needs `VIEW_SETUP`. Another tenant's version is `404`.
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type } }
+      - { name: id, in: path, required: true, schema: { type: string, pattern: '^mvr_[0-9A-Za-z]{22}$', x-kn-id-prefix: mvr } }
       - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; without it the resource carries `manifest`. `package` (the stored package document, kn-dev spec p4/09 C14) is left out unless it is named, and is read under the same admission as the version.' }
       responses:
         '200':
@@ -155,7 +155,7 @@ paths:
       summary: Deletes one of the tenant's own versions and the blobs no other version references.
       description: Needs `MANAGE_MODULES`. A registry version is `409 MODULE_VERSION_READ_ONLY`. A version an install uses is `409 MODULE_VERSION_IN_USE` with `meta.tenantModule` (kn-dev spec p4/03 C26). Writes `module-version.deleted`.
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type } }
+      - { name: id, in: path, required: true, schema: { type: string, pattern: '^mvr_[0-9A-Za-z]{22}$', x-kn-id-prefix: mvr } }
       responses:
         '204': { $ref: ../common/jsonapi.yaml#/components/responses/Deleted }
         '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
@@ -261,7 +261,7 @@ paths:
       x-kn-tree: {scope: root-only}
       summary: One registry version.
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type } }
+      - { name: id, in: path, required: true, schema: { type: string, pattern: '^mvr_[0-9A-Za-z]{22}$', x-kn-id-prefix: mvr } }
       - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; without it the resource carries `manifest`. `package` (the stored package document, kn-dev spec p4/09 C14) is left out unless it is named, and is read under the same admission as the version.' }
       responses:
         '200':
@@ -292,7 +292,7 @@ paths:
         leaves the tenants'' lists and stays readable by id; it keeps serving the installs that use it, and a new install of it or an upgrade to it is `409 MODULE_VERSION_WITHDRAWN` (kn-dev spec p4/03 C26). A distribution version is `409 MODULE_VERSION_READ_ONLY`.
         Writes `platform-module-version.updated`.'
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type } }
+      - { name: id, in: path, required: true, schema: { type: string, pattern: '^mvr_[0-9A-Za-z]{22}$', x-kn-id-prefix: mvr } }
       requestBody:
         required: true
         content:
@@ -328,7 +328,7 @@ paths:
       description: 'A distribution version is `409 MODULE_VERSION_READ_ONLY`. A version any tenant''s install uses is `409 MODULE_VERSION_IN_USE`
         with no `meta`: the foreign key decides, so no read crosses tenants (kn-dev spec p4/03 C26). Writes `platform-module-version.deleted`.'
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, pattern: '^[a-z]{3}_[0-9A-Za-z]{22}$', x-kn-id-prefix: from-type } }
+      - { name: id, in: path, required: true, schema: { type: string, pattern: '^mvr_[0-9A-Za-z]{22}$', x-kn-id-prefix: mvr } }
       responses:
         '204': { $ref: ../common/jsonapi.yaml#/components/responses/Deleted }
         '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }

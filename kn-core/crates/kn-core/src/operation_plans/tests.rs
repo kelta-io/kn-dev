@@ -12,6 +12,8 @@ use super::consume::{Mismatch, clamp_codes, codes_of, operation_of, parameters_o
 
 const TENANT: &str = "0193a0b4-1111-7000-8000-000000000001";
 const ID: &str = "0193a0b4-2222-7000-8000-000000000002";
+/// [`ID`] as a setting value's wire id, the only form its path takes (kn-dev spec p10/09 R21).
+const VALUE: &str = "sva_02ySQ4lBm7eISW9rdw64yQ";
 const CAP: usize = 65_536;
 
 fn tenant() -> Uuid {
@@ -56,7 +58,7 @@ fn a_create_document_is_checked_member_by_member() {
         serde_json::to_vec(&json!({"data": {"type": "operation-plans", "attributes": attributes}})).unwrap()
     };
     let parsed = parse_create(&body(
-        json!({"operation": "deleteSettingValue", "parameters": {"id": ID}, "note": "old"}),
+        json!({"operation": "deleteSettingValue", "parameters": {"id": VALUE}, "note": "old"}),
     ))
     .unwrap();
     assert_eq!(parsed.operation, "deleteSettingValue");
@@ -145,7 +147,7 @@ fn a_body_against_the_schema() {
             "/data/attributes/body/data/attributes",
         ),
         (
-            draft("deleteSettingValue", json!({"id": ID}), json!({"data": {}})),
+            draft("deleteSettingValue", json!({"id": VALUE}), json!({"data": {}})),
             "/data/attributes/body",
         ),
     ];
@@ -170,7 +172,7 @@ fn a_body_against_the_schema() {
 #[test]
 fn cross_tenant_plan_is_422() {
     let error = check_draft(
-        &draft("deleteSettingValue", json!({"id": ID, "slug": "other"}), Value::Null),
+        &draft("deleteSettingValue", json!({"id": VALUE, "slug": "other"}), Value::Null),
         tenant(),
         CAP,
     )
@@ -205,7 +207,7 @@ fn basis_required_for_config_and_module_applies() {
     );
     apply.basis = Some(("config".to_owned(), digest.clone()));
     assert!(check_draft(&apply, tenant(), CAP).is_ok());
-    let mut other = draft("deleteSettingValue", json!({"id": ID}), Value::Null);
+    let mut other = draft("deleteSettingValue", json!({"id": VALUE}), Value::Null);
     other.basis = Some(("config".to_owned(), digest));
     assert_eq!(
         code_and_pointer(&check_draft(&other, tenant(), CAP).unwrap_err()).2,
@@ -217,7 +219,7 @@ fn basis_required_for_config_and_module_applies() {
 /// collection's `writePermission`.
 #[test]
 fn the_gate_comes_from_the_contract_or_the_collection() {
-    let delete = draft("deleteSettingValue", json!({"id": ID}), Value::Null);
+    let delete = draft("deleteSettingValue", json!({"id": VALUE}), Value::Null);
     let operation = CATALOG.operation("deleteSettingValue").unwrap();
     assert_eq!(gate_of(&delete, operation), vec!["CUSTOMIZE_APPLICATION".to_owned()]);
     let users = draft("createRecord", json!({"collection": "users"}), Value::Null);
@@ -262,9 +264,9 @@ fn digest_is_canonical() {
         Some(drafted)
     );
     // A query parameter is a parameter.
-    let delete = draft("deleteSettingValue", json!({"id": ID}), Value::Null);
+    let delete = draft("deleteSettingValue", json!({"id": VALUE}), Value::Null);
     let operation = CATALOG.operation("deleteSettingValue").unwrap();
-    let path = format!("/api/admin/setting-values/{ID}");
+    let path = format!("/api/admin/setting-values/{VALUE}");
     assert_eq!(
         received_digest(tenant(), "deleteSettingValue", &path, None, b""),
         Some(digest_of(&delete, tenant(), operation))
@@ -376,7 +378,7 @@ fn a_plan_renders_as_operation_plan_v1() {
         operation: "deleteSettingValue".to_owned(),
         method: "DELETE".to_owned(),
         path_template: "/api/admin/setting-values/{id}".to_owned(),
-        parameters: json!({"id": ID}),
+        parameters: json!({"id": VALUE}),
         body: Value::Null,
         basis: None,
         note: String::new(),

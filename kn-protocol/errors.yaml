@@ -3342,7 +3342,7 @@ meta:
     description: Every error without `source`. The request path as the service received it, without the tenant prefix or the query string (`/api/…`; spec p1/08 → Error envelope contract).
   - key: id
     since: p2/40
-    description: The id of the stored value a duplicate `setting-values` create collides with (`CONFLICT`, spec p2/40 → Settings).
+    description: The wire id of the stored value a duplicate `setting-values` create collides with (`CONFLICT`, spec p2/40 → Settings).
   - key: counts
     since: p1/08
     description: Per collection name, the records a refused cascade collected (`CASCADE_TOO_LARGE`, spec p1/08 C22).
@@ -3444,7 +3444,7 @@ meta:
     description: "The bytes a tenant's module versions already store (`MODULE_STORAGE_FULL`), or a quota's usage (`QUOTA_EXCEEDED`)."
   - key: tenantModule
     since: p4/03
-    description: "The id of the install a module error is about (`MODULE_ALREADY_INSTALLED`, a tenant's `MODULE_VERSION_IN_USE`; kn-dev spec p4/03)."
+    description: "The wire id (`tmo_…`, kn-dev spec p10/09) of the install a module error is about (`MODULE_ALREADY_INSTALLED`, a tenant's `MODULE_VERSION_IN_USE`; kn-dev spec p4/03)."
   - key: blockers
     since: p4/03
     description: "A module plan's blockers, each `{code, detail, pointer?, meta?}` (`findings`; `PLAN_BLOCKED` of a module apply, `MODULE_ENABLE_BLOCKED`; kn-dev spec p4/03 C5, C23). (kn-dev spec p9/12 R39) What blocks a purge (`ORG_NODE_PURGE_BLOCKED`): `{kind: \"reference\", collection, field, count}` and `{kind: \"domain\", id}`."

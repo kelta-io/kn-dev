@@ -129,11 +129,11 @@
         "page"
       ],
       "familyParameters": [
-        "filter[actorUUID][eq]",
+        "filter[actorId][eq]",
         "filter[after]",
         "filter[before]",
         "filter[configType][eq]",
-        "filter[recordUUID][eq]",
+        "filter[recordId][eq]",
         "filter[since]",
         "filter[until]",
         "page[size]"

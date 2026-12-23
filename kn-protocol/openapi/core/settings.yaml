@@ -245,11 +245,11 @@ paths:
         - name: profileId
           in: query
           required: false
-          schema: { type: string, format: uuid }
+          schema: { type: string, pattern: '^prf_[0-9A-Za-z]{22}$', x-kn-id-prefix: prf }
         - name: orgNodeId
           in: query
           required: false
-          schema: { type: string, format: uuid }
+          schema: { type: string, pattern: '^org_[0-9A-Za-z]{22}$', x-kn-id-prefix: org }
       responses:
         '200':
           description: The setting with `chain` and `definition`.
@@ -284,7 +284,7 @@ paths:
           in: query
           required: false
           description: The values of one org node (kn-dev spec p9/08 R5).
-          schema: { type: string, format: uuid }
+          schema: { type: string, pattern: '^org_[0-9A-Za-z]{22}$', x-kn-id-prefix: org }
       responses:
         '200':
           description: The values, ordered by key, then scope (`profile`, `org-node`, `tenant`, `tier`, `platform`), then profile, node and tier.
@@ -418,8 +418,8 @@ components:
       name: id
       in: path
       required: true
-      description: A stored value's id (a UUID; anything else is `404`).
-      schema: { type: string }
+      description: A stored value's wire id (kn-dev spec p10/09 R21; anything else is `404`).
+      schema: { type: string, pattern: '^sva_[0-9A-Za-z]{22}$', x-kn-id-prefix: sva }
     filterKeyIn:
       name: filter[key][in]
       in: query

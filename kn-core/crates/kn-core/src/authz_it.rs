@@ -540,6 +540,21 @@ impl Harness {
     }
 }
 
+/// `GET path` sent and read as it is: no id is turned into a wire id or back.
+async fn raw(h: &Harness, path: &str, tenant: &T, user: Uuid) -> (StatusCode, Value) {
+    let assertion = h.running.assertion(tenant.uuid(), Some(user), "GET", path);
+    let response = h
+        .http
+        .get(h.running.url(path))
+        .header(kn_service::assertion::HEADER, assertion)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.bytes().await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
 async fn read(response: reqwest::Response) -> (StatusCode, Value) {
     let status = response.status();
     let bytes = response.bytes().await.unwrap();

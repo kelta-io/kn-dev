@@ -414,6 +414,11 @@ fn provider_manifest(ports: &[(&str, u64)]) -> Value {
     })).collect::<Vec<_>>()})
 }
 
+/// The prefix table a refusal's ids are wired with.
+fn installs_table() -> Prefixes {
+    Prefixes::of([(installs::TYPE, "tmo")])
+}
+
 fn dependant(install: u128, module: &str, port: &str, version: u64, optional: bool) -> Vec<Required> {
     required(
         Uuid::from_u128(install),
@@ -429,20 +434,23 @@ fn uninstall_of_a_required_provider_is_in_use() {
     let before = provider_manifest(&[("acc-mail.send", 2), ("acc-mail.lists", 1)]);
     let mut dependants = dependant(1, "acc-crm", "acc-mail.send", 1, false);
     dependants.extend(dependant(2, "acc-shop", "acc-other.thing", 1, false));
-    let finding = in_use("acc-mail", &before, None, &dependants).expect("in use");
+    let finding = in_use(&installs_table(), "acc-mail", &before, None, &dependants).expect("in use");
     assert_eq!(finding.code, "MODULE_PORT_IN_USE");
     assert_eq!(
         finding.meta,
         Some(json!({"dependants": [{
-            "tenantModule": Uuid::from_u128(1).to_string(),
+            "tenantModule": installs_table().wire(installs::TYPE, &Uuid::from_u128(1).to_string()),
             "moduleId": "acc-crm",
             "port": "acc-mail.send",
             "version": 1,
         }]}))
     );
     // Nothing requires its ports: no blocker.
-    assert_eq!(in_use("acc-mail", &before, None, &dependants[1..]), None);
-    assert_eq!(in_use("acc-mail", &before, None, &[]), None);
+    assert_eq!(
+        in_use(&installs_table(), "acc-mail", &before, None, &dependants[1..]),
+        None
+    );
+    assert_eq!(in_use(&installs_table(), "acc-mail", &before, None, &[]), None);
 }
 
 /// Kn-dev spec p4/07 C5: an upgrade that drops a required port, or serves it below a dependant's
@@ -454,23 +462,29 @@ fn an_upgrade_that_drops_a_required_port_is_in_use() {
     dependants.extend(dependant(2, "acc-shop", "acc-mail.lists", 1, false));
 
     let dropped = provider_manifest(&[("acc-mail.send", 2)]);
-    let finding = in_use("acc-mail", &before, Some(&dropped), &dependants).expect("dropped");
+    let finding = in_use(&installs_table(), "acc-mail", &before, Some(&dropped), &dependants).expect("dropped");
     let listed = &finding.meta.as_ref().unwrap()["dependants"];
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["moduleId"], "acc-shop");
     assert_eq!(listed[0]["port"], "acc-mail.lists");
 
     let lowered = provider_manifest(&[("acc-mail.send", 1), ("acc-mail.lists", 1)]);
-    let finding = in_use("acc-mail", &before, Some(&lowered), &dependants).expect("lowered");
+    let finding = in_use(&installs_table(), "acc-mail", &before, Some(&lowered), &dependants).expect("lowered");
     let listed = &finding.meta.as_ref().unwrap()["dependants"];
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["moduleId"], "acc-crm");
     assert_eq!(listed[0]["version"], 2);
 
     let kept = provider_manifest(&[("acc-mail.send", 3), ("acc-mail.lists", 1), ("acc-mail.extra", 1)]);
-    assert_eq!(in_use("acc-mail", &before, Some(&kept), &dependants), None);
+    assert_eq!(
+        in_use(&installs_table(), "acc-mail", &before, Some(&kept), &dependants),
+        None
+    );
     // Enable plans the installed version against itself: nothing is dropped.
-    assert_eq!(in_use("acc-mail", &before, Some(&before), &dependants), None);
+    assert_eq!(
+        in_use(&installs_table(), "acc-mail", &before, Some(&before), &dependants),
+        None
+    );
 }
 
 /// Kn-dev spec p4/07 C5: an optional dependant blocks neither an uninstall nor an upgrade.
@@ -478,9 +492,12 @@ fn an_upgrade_that_drops_a_required_port_is_in_use() {
 fn an_optional_dependant_does_not_block() {
     let before = provider_manifest(&[("acc-mail.send", 2)]);
     let dependants = dependant(1, "acc-crm", "acc-mail.send", 2, true);
-    assert_eq!(in_use("acc-mail", &before, None, &dependants), None);
+    assert_eq!(in_use(&installs_table(), "acc-mail", &before, None, &dependants), None);
     let dropped = provider_manifest(&[]);
-    assert_eq!(in_use("acc-mail", &before, Some(&dropped), &dependants), None);
+    assert_eq!(
+        in_use(&installs_table(), "acc-mail", &before, Some(&dropped), &dependants),
+        None
+    );
 }
 
 #[test]

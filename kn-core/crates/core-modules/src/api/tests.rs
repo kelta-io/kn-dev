@@ -164,7 +164,10 @@ fn resource_is_annex_c() {
     let all = Fields::All { manifest: true };
     let tenant = resource(&v, &links, false, &all);
     assert_eq!(tenant["type"], TYPE);
-    assert_eq!(tenant["id"], v.id.to_string());
+    // Kn-dev spec p10/09 R14: the wire id, in the id and in the link.
+    let id = wire(v.id);
+    assert!(id.starts_with("mvr_"), "{id}");
+    assert_eq!(tenant["id"], id);
     let keys: Vec<&str> = tenant["attributes"]
         .as_object()
         .unwrap()
@@ -180,12 +183,9 @@ fn resource_is_annex_c() {
     assert_eq!(tenant["attributes"]["origin"], "fetched");
     assert_eq!(tenant["attributes"]["files"][0]["kind"], "manifest");
     assert_eq!(tenant["attributes"]["createdAt"], "1970-01-01T00:00:01Z");
-    assert_eq!(tenant["links"]["self"], format!("/acme/api/module-versions/{}", v.id));
+    assert_eq!(tenant["links"]["self"], format!("/acme/api/module-versions/{id}"));
     let admin = resource(&v, &links, true, &all);
-    assert_eq!(
-        admin["links"]["self"],
-        format!("/acme/api/admin/module-versions/{}", v.id)
-    );
+    assert_eq!(admin["links"]["self"], format!("/acme/api/admin/module-versions/{id}"));
 }
 
 /// C16: the default order is `moduleId`, then semantic version descending; `sort=createdAt`.

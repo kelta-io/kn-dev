@@ -1447,6 +1447,12 @@ pub(crate) fn bare(wire: &str) -> Uuid {
     parse_any(wire).unwrap()
 }
 
+/// Whether a percent escape (`%2F`) ends right before `at`: an id may follow one, as in a config
+/// audit entry's path.
+fn escape_ends(bytes: &[u8], at: usize) -> bool {
+    at >= 3 && bytes[at - 3] == b'%' && bytes[at - 2..at].iter().all(u8::is_ascii_hexdigit)
+}
+
 /// `text` with each wire id inside it written as its UUID, so the labels and `<id>` still apply
 /// (kn-dev spec p10/09).
 pub(crate) fn unwire(text: &str) -> String {
@@ -1456,7 +1462,7 @@ pub(crate) fn unwire(text: &str) -> String {
     let mut i = 0;
     while i + 26 <= bytes.len() {
         let end = i + 26;
-        let boundary_before = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        let boundary_before = i == 0 || !bytes[i - 1].is_ascii_alphanumeric() || escape_ends(bytes, i);
         let boundary_after = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
         if boundary_before
             && boundary_after
@@ -1490,25 +1496,18 @@ pub(crate) fn unwire_value(value: &mut serde_json::Value) {
 
 /// Panics when an error of `body` holds a bare UUID in its `meta` (kn-dev spec p10/09 R14): the
 /// readers [`unwire_value`] a body, so a test that compares ids cannot see the difference.
-/// `requestId` is no resource id, and a module installation has no wire id yet (`tenantModule`). An
-/// error that names a `setting` is the settings API's, which still serves its values' ids raw, so
-/// its `id` is the one the value's resource has. A ledger's group is a plain value that names no
-/// record (`entryGroup`, spec p10/04), so `LEDGER_ALREADY_REVERSED` names it as the entries serve it.
+/// `requestId` is no resource id. A ledger's group is a plain value that names no record
+/// (`entryGroup`, spec p10/04), so `LEDGER_ALREADY_REVERSED` names it as the entries serve it.
 pub(crate) fn assert_wire_errors(body: &serde_json::Value) {
     fn bare_in(value: &serde_json::Value) -> bool {
         match value {
             serde_json::Value::String(text) => Uuid::try_parse(text).is_ok(),
             serde_json::Value::Array(items) => items.iter().any(bare_in),
-            serde_json::Value::Object(map) => map
-                .iter()
-                .any(|(name, value)| !matches!(name.as_str(), "requestId" | "tenantModule") && bare_in(value)),
+            serde_json::Value::Object(map) => map.iter().any(|(name, value)| name != "requestId" && bare_in(value)),
             _ => false,
         }
     }
     for error in body["errors"].as_array().into_iter().flatten() {
-        if !error["meta"]["setting"].is_null() {
-            continue;
-        }
         let mut meta = error["meta"].clone();
         if error["code"] == "LEDGER_ALREADY_REVERSED"
             && let Some(meta) = meta.as_object_mut()
@@ -1538,7 +1537,7 @@ pub(crate) fn rewire(text: &str) -> String {
     let mut i = 0;
     while i + 36 <= bytes.len() {
         let end = i + 36;
-        let before = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-');
+        let before = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-') || escape_ends(bytes, i);
         let after = end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'-');
         if before
             && after
@@ -1570,6 +1569,8 @@ pub(crate) fn wire_path(prefixes: &core_model::Prefixes, path: &str) -> String {
     for segment in head.split('/') {
         let wired = match Uuid::parse_str(segment) {
             Ok(id) => wire_one(prefixes, previous, id),
+            // A segment that holds ids between escapes (`<type>%2F<id>%2F<version>`).
+            Err(_) if segment.contains('%') => rewire(segment),
             Err(_) => segment.to_owned(),
         };
         out.push(wired);
@@ -1581,13 +1582,17 @@ pub(crate) fn wire_path(prefixes: &core_model::Prefixes, path: &str) -> String {
             let query = query
                 .split('&')
                 .map(|part| {
-                    // Audit filters that address the persisted event attributes take the stored UUID.
-                    if part.starts_with("filter[recordUUID]")
-                        || part.starts_with("filter%5BrecordUUID%5D")
-                        || (head.ends_with("/audit-events")
-                            && (part.starts_with("filter[targetId]") || part.starts_with("filter%5BtargetId%5D")))
+                    // The audit log's target filter addresses a persisted attribute: the stored UUID.
+                    if head.ends_with("/audit-events")
+                        && (part.starts_with("filter[targetId]") || part.starts_with("filter%5BtargetId%5D"))
                     {
                         part.to_owned()
+                    } else if let Some((name, id)) = part.split_once('=')
+                        && let Some(collection) = named_collection(name)
+                        && let Ok(id) = Uuid::parse_str(id)
+                    {
+                        // One UUID may have two prefixes (a tenant is its own root node).
+                        format!("{name}={}", wire_one(prefixes, collection, id))
                     } else {
                         rewire(part)
                     }
@@ -1600,11 +1605,16 @@ pub(crate) fn wire_path(prefixes: &core_model::Prefixes, path: &str) -> String {
     }
 }
 
-fn wire_one(prefixes: &core_model::Prefixes, collection: &str, id: Uuid) -> String {
-    // The standalone module-version handlers still parse UUID paths and plan linkages.
-    if collection == "module-versions" {
-        return id.to_string();
+/// The collection whose id the query parameter `name` takes, when its name alone tells.
+fn named_collection(name: &str) -> Option<&'static str> {
+    match name {
+        "orgNodeId" | "filter[orgNodeId]" | "filter%5BorgNodeId%5D" => Some("org-nodes"),
+        "profileId" => Some("profiles"),
+        _ => None,
     }
+}
+
+fn wire_one(prefixes: &core_model::Prefixes, collection: &str, id: Uuid) -> String {
     let learned = LEARNED.lock().unwrap().get(&id).cloned();
     // A resource with no prefix keeps its bare id.
     let Some(prefix) = prefixes.prefix_of(collection).map(|p| p.to_string()).or(learned) else {

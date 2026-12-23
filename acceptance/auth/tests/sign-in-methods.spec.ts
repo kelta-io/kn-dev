@@ -106,7 +106,7 @@ test.describe('P5.02 sign-in methods', forSlice('p5/02'), () => {
     const changed = await patchRow(request, TYPE, id, { label });
     expect(changed.status, show(changed)).toBe(200);
     undo.add(async () => { expect((await patchRow(request, TYPE, id, { label: attrs(row).label ?? null })).status).toBe(200); });
-    const audit = rows(await api(request, 'GET', `/api/admin/config/audit?filter[configType][eq]=${TYPE}&filter[recordUUID][eq]=${id}`));
+    const audit = rows(await api(request, 'GET', `/api/admin/config/audit?filter[configType][eq]=${TYPE}&filter[recordId][eq]=${id}`));
     expect(audit.length).toBeGreaterThanOrEqual(1);
     expect(attrs(audit[0] as Json).configType).toBe(TYPE);
     expect(attrs(audit[0] as Json).changedFields).toContain('label');

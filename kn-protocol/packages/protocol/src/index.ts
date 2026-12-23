@@ -8516,7 +8516,7 @@ export type PrincipalPermissionsDocument = JsonApiDocumentResourceDocument & {
  */
 export type EffectiveSettingSource = {
   scope: "user" | "profile" | "org-node" | "tenant" | "tier" | "platform" | "default";
-  /** A user, profile, org node or tenant id, a tier code, or `platform`. Absent for `default`, and for `org-node` on `/api/me/**`. */
+  /** The wire id of a user, profile, org node or tenant (kn-dev spec p10/09 R14), a tier code, or `platform`. Absent for `default`, and for `org-node` on `/api/me/**`. */
   scopeId?: string;
 };
 

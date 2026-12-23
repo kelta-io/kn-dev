@@ -44,7 +44,7 @@ async fn setup_audit_projects_metadata_history(pool: PgPoolOptions, connect: PgC
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    let filtered = format!("?filter[configType][eq]=profiles&filter[recordUUID][eq]={id}");
+    let filtered = format!("?filter[configType][eq]=profiles&filter[recordId][eq]={id}");
     let (status, body) = h.get(&audit_path(&h.b, &filtered), &h.b, admin).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries = body["data"].as_array().unwrap();
@@ -82,7 +82,7 @@ async fn setup_audit_projects_metadata_history(pool: PgPoolOptions, connect: PgC
     assert!(!local(&page2["links"]["first"]).contains("before"));
 
     // A position is bound to its filters, and nothing but these filters is admitted.
-    let tampered = next.replace("filter%5BrecordUUID%5D%5Beq%5D=", "filter%5BactorUUID%5D%5Beq%5D=");
+    let tampered = next.replace("filter%5BrecordId%5D%5Beq%5D=", "filter%5BactorId%5D%5Beq%5D=");
     let (status, body) = h.get(&tampered, &h.b, admin).await;
     assert_eq!(
         (status, code(&body)),
@@ -92,7 +92,7 @@ async fn setup_audit_projects_metadata_history(pool: PgPoolOptions, connect: PgC
     for bad in [
         "?filter[configType][eq]=nope",
         "?filter[name][eq]=x",
-        "?filter[recordUUID][eq]=12",
+        "?filter[recordId][eq]=12",
         "?filter[since]=yesterday",
         "?filter[since]=2026-01-02T00:00:00Z&filter[until]=2026-01-01T00:00:00Z",
         "?filter[since]=2020-01-01T00:00:00Z&filter[until]=2026-01-01T00:00:00Z",
@@ -177,7 +177,7 @@ async fn setup_audit_entries_link_to_themselves(pool: PgPoolOptions, connect: Pg
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
     }
-    let filtered = format!("?filter[configType][eq]=profiles&filter[recordUUID][eq]={id}");
+    let filtered = format!("?filter[configType][eq]=profiles&filter[recordId][eq]={id}");
     let (status, list) = h.get(&audit_path(&h.b, &filtered), &h.b, admin).await;
     assert_eq!(status, StatusCode::OK, "{list}");
     let entries = list["data"].as_array().unwrap().clone();
@@ -244,13 +244,53 @@ async fn setup_audit_entries_link_to_themselves(pool: PgPoolOptions, connect: Pg
         (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
         "{body}"
     );
-    let tampered = prev.replace("filter%5BrecordUUID%5D%5Beq%5D=", "filter%5BactorUUID%5D%5Beq%5D=");
+    let tampered = prev.replace("filter%5BrecordId%5D%5Beq%5D=", "filter%5BactorId%5D%5Beq%5D=");
     let (status, body) = h.get(&tampered, &h.b, admin).await;
     assert_eq!(
         (status, code(&body)),
         (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
         "{body}"
     );
+
+    // The bytes served hold wire ids (kn-dev spec p10/09 R14, R18, R33), `links.history` works as
+    // served, and a bare UUID is refused (R23, R26).
+    let record: Uuid = id.parse().unwrap();
+    let wired = kn_wire_id::encode(kn_wire_id::Prefix::parse("prf").unwrap(), record);
+    let (status, served) = raw(&h, &audit_path(&h.b, &filtered.replace(&id, &wired)), &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{served}");
+    let first = &served["data"][0];
+    assert_eq!(first["attributes"]["recordId"], json!(wired), "{first}");
+    let actor = kn_wire_id::encode(kn_wire_id::Prefix::parse("usr").unwrap(), admin);
+    assert_eq!(first["attributes"]["actorId"], json!(actor), "{first}");
+    assert!(
+        first["id"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("profiles/{wired}/rvn_")),
+        "{first}"
+    );
+    let history = first["links"]["history"].as_str().unwrap();
+    assert!(
+        history.contains(&format!("/api/profiles/{wired}/_history/")),
+        "{history}"
+    );
+    let (status, version) = raw(&h, history, &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{version}");
+    let path = |filter: &str, value: &str| audit_path(&h.b, &format!("?filter%5B{filter}%5D%5Beq%5D={value}"));
+    for (filter, value, wanted) in [
+        ("recordId", wired.as_str(), StatusCode::OK),
+        ("actorId", actor.as_str(), StatusCode::OK),
+        ("recordId", &record.to_string(), StatusCode::BAD_REQUEST),
+        ("actorId", &admin.to_string(), StatusCode::BAD_REQUEST),
+        ("actorId", wired.as_str(), StatusCode::BAD_REQUEST),
+        ("recordUUID", &record.to_string(), StatusCode::BAD_REQUEST),
+    ] {
+        let (status, body) = raw(&h, &path(filter, value), &h.b, admin).await;
+        assert_eq!(status, wanted, "{filter}={value}: {body}");
+    }
+    let bare = entries[0]["id"].as_str().unwrap().replace('/', "%2F");
+    let (status, body) = raw(&h, &audit_path(&h.b, &format!("/{bare}")), &h.b, admin).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 
     // Unknown, malformed and foreign ids are not found.
     let entry_id = entries[0]["id"].as_str().unwrap().to_owned();
@@ -345,7 +385,7 @@ impl Harness {
 
     /// The audit entry ids of one record, newest first.
     async fn entries_of(&self, tenant: &T, record: &str) -> Vec<String> {
-        let path = audit_path(tenant, &format!("?filter[recordUUID][eq]={record}"));
+        let path = audit_path(tenant, &format!("?filter[recordId][eq]={record}"));
         let (status, body) = self.get(&path, tenant, tenant.admin).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         ids(&body)
@@ -454,7 +494,7 @@ async fn deleted_config_history_stays_readable_and_never_resurrects(pool: PgPool
     let entries = h.entries_of(&h.b, &id).await;
     assert_eq!(entries.len(), 3, "{entries:?}");
     let (status, body) = h
-        .get(&audit_path(&h.b, &format!("?filter[recordUUID][eq]={id}")), &h.b, admin)
+        .get(&audit_path(&h.b, &format!("?filter[recordId][eq]={id}")), &h.b, admin)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"][0]["attributes"]["operation"], json!("DELETED"), "{body}");
@@ -684,7 +724,7 @@ async fn config_item_over_one_mib_round_trips(pool: PgPoolOptions, connect: PgCo
         "the diff of two large versions is whole"
     );
     let (status, body) = h
-        .get(&audit_path(&h.b, &format!("?filter[recordUUID][eq]={id}")), &h.b, admin)
+        .get(&audit_path(&h.b, &format!("?filter[recordId][eq]={id}")), &h.b, admin)
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"][0]["attributes"]["changedFields"], json!(["description"]));
