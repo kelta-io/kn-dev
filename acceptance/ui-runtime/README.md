@@ -10,7 +10,13 @@ stack fails. No mocks, spinner-as-success, mutation retries or missing-env capab
 
 This suite is intentionally outside Phase1 and the CLOSED implemented-platform cohort. Its
 PR does not alter any milestone list, frozen discovery snapshot/hash, gate scope or case IDs.
-CI typechecks and lists it; a passing list does not execute a browser or prove runtime success.
+A pull request's CI typechecks and lists it; a passing list does not execute a browser or prove
+runtime success. `nightly.yml`'s `UI runtime` jobs run every case on main's images and fail on a case
+that fails or skips (`scripts/ui-runtime.sh`, `.claude/docs/ci.md`).
+
+The two signature cases (`controls-input.spec.ts`) cannot pass on any http test stack: the browser
+uploads to kn-files' store itself, the shell's CSP admits only `edge.connect-origins`, and that setting
+takes https origins only, while `compose/minio.yaml` serves http.
 
 ```
 npm ci
