@@ -14,6 +14,10 @@ A pull request's CI typechecks and lists it; a passing list does not execute a b
 runtime success. `nightly.yml`'s `UI runtime` jobs run every case on main's images and fail on a case
 that fails or skips (`scripts/ui-runtime.sh`, `.claude/docs/ci.md`).
 
+The two signature cases (`controls-input.spec.ts`) cannot pass on any http test stack: the browser
+uploads to kn-files' store itself, the shell's CSP admits only `edge.connect-origins`, and that setting
+takes https origins only, while `compose/minio.yaml` serves http.
+
 ```
 npm ci
 npm run typecheck
