@@ -92,15 +92,18 @@ test.describe('P8.35 the home and its links', forSlice('p8/35'), () => {
   // R6: one page heading each, inside the page's margin.
   test('the seeded app pages title once and keep the margin', async ({ page }) => {
     await signIn(page);
-    for (const [path, title] of [['/app/approvals', 'Approvals'], ['/app/inbox', 'Inbox'],
-      ['/bulk-jobs', 'Bulk jobs'], ['/bulk-jobs/new', 'New Bulk jobs']] as const) {
-      await page.goto(shellPath(path));
-      const heading = page.getByRole('heading', { level: 1 });
-      await expect(heading).toHaveText(title);
-      await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(1);
-      const box = await heading.boundingBox();
-      const main = await page.locator('main').boundingBox();
-      expect(box!.x - main!.x).toBeGreaterThanOrEqual(8);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const [path, title] of [['/app/approvals', 'Approvals'], ['/app/inbox', 'Inbox'],
+        ['/bulk-jobs', 'Bulk jobs'], ['/bulk-jobs/new', 'New Bulk jobs']] as const) {
+        await page.goto(shellPath(path));
+        const heading = page.getByRole('heading', { level: 1 });
+        await expect(heading).toHaveText(title);
+        await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(1);
+        const box = await heading.boundingBox();
+        const main = await page.locator('main').boundingBox();
+        expect(box!.x - main!.x).toBeGreaterThanOrEqual(8);
+      }
     }
   });
 

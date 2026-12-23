@@ -104,11 +104,10 @@ R6 and the corrected cases of p8/27 (home, empty sections) and p8/33 (both templ
 page) ran on a local all-in-one stack of R6's image on 2026-12-23 and pass, as do p3/12's inbox
 cases and p6/09's seeded views case. `core.portal.home` was checked by the unit test only.
 
-R7's case ran on 2026-12-23 on a local stack with this slice's shell and an API image from before
-R6 and the migration, and passes at 1280 and 390 px. The runtime, routes, record page, drawer,
-builder, list and related list suites ran there too: the cases that failed for a reason other than
-a missing fixture token fail the same way on the shell without R7, except the builder's stage case,
-which found the frame's test id and passes since that was changed.
+R6's and R7's cases ran together on 2026-12-23, on a local stack of images built from one commit
+that holds both, and pass at 1280 and 390 px. The runtime, routes, record page, drawer, builder,
+list and related list suites ran against R7's shell too: 11 of their cases fail, with the same
+errors on `main` from before this slice (18ead8e81).
 
 ## 7. Contracts touched
 
