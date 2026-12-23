@@ -1,0 +1,5552 @@
+{
+  "catalog": [
+    {
+      "a11y": {
+        "pattern": "table"
+      },
+      "bundle": null,
+      "events": [],
+      "key": "kn.record-list",
+      "props": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "columnLayout": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "defaultSort": {
+            "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+            "type": "string"
+          },
+          "filters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "control": {
+                  "enum": [
+                    "select",
+                    "text",
+                    "toggle"
+                  ]
+                },
+                "field": {
+                  "type": "string"
+                },
+                "filterValue": {},
+                "label": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "options": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "filterValue": {},
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "whenOff": {}
+              },
+              "required": [
+                "control",
+                "field",
+                "label",
+                "op"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "fixedFilters": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "op": {
+                  "type": "string"
+                },
+                "value": {
+                  "x-kn-bindable": true
+                }
+              },
+              "required": [
+                "field",
+                "op",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "hierarchy": {
+            "enum": [
+              "tree",
+              "scoped"
+            ],
+            "type": "string"
+          },
+          "routes": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "edit": {
+                "type": "string"
+              },
+              "list": {
+                "type": "string"
+              },
+              "new": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "list"
+            ],
+            "type": "object"
+          },
+          "rowActions": {
+            "items": {
+              "enum": [
+                "delete",
+                "edit"
+              ]
+            },
+            "type": "array"
+          },
+          "rowParams": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "slots": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string",
+            "x-kn-bindable": true
+          },
+          "tree": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "view": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "views": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "collection",
+          "routes"
+        ],
+        "type": "object"
+      },
+      "renderers": [
+        "web"
+      ],
+      "slots": [],
+      "surface": "runtime",
+      "version": "1.8.0"
+    }
+  ],
+  "context": {
+    "capabilities": [],
+    "locale": "x-fixture",
+    "now": "2026-03-31T12:00:00Z",
+    "renderer": "web",
+    "slug": "acme",
+    "timeZone": "Europe/Berlin",
+    "weekStart": 1
+  },
+  "description": "kn.record-list moves (kn-dev spec p8/31 R1-R12): a board card moves by one PATCH with If-Match, is busy while it runs and holds the next move; warnings toast; the refusal's detail, a stale write and an unanswered write are alerts; Undo sends the old values with the answer's ETag; the Move dialog; a calendar move shifts the end by the same difference, and another picked date field leaves it.",
+  "manifest": {
+    "messages": {
+      "blocks.mode.kanban": "Board",
+      "blocks.move.cancel": "Cancel",
+      "blocks.move.confirm": "Move",
+      "blocks.move.dismiss": "Dismiss",
+      "blocks.move.done": "Moved {name}.",
+      "blocks.move.failed": "Could not move {name}.",
+      "blocks.move.lanesTruncated": "Not every lane is shown.",
+      "blocks.move.menu": "Move…",
+      "blocks.move.refused": "Could not move {name}: {detail}",
+      "blocks.move.stale": "{name} changed elsewhere, so it was not moved. Move it again if you still want to.",
+      "blocks.move.title": "Move {name}",
+      "blocks.move.transitionOnly": "This value changes only through a transition.",
+      "blocks.move.unassigned": "Unassigned",
+      "blocks.move.undo": "Undo",
+      "blocks.move.unknown": "Moving {name} got no answer, so the outcome is unknown.",
+      "blocks.views.saved": "View saved.",
+      "tenant.record-list.items.state": "Stage"
+    },
+    "principal": {
+      "id": "u1",
+      "permissions": {
+        "objectPermissions": {
+          "items": {
+            "canCreate": true,
+            "canDelete": false,
+            "canEdit": true,
+            "canRead": true
+          }
+        }
+      }
+    },
+    "routes": [
+      {
+        "area": "app",
+        "name": "items.detail",
+        "path": "/items/:id",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-detail"
+        }
+      },
+      {
+        "area": "app",
+        "name": "items.new",
+        "path": "/items/new",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-form"
+        }
+      },
+      {
+        "area": "app",
+        "name": "items.list",
+        "path": "/items",
+        "permissions": [],
+        "target": {
+          "kind": "component",
+          "params": {
+            "collection": "items"
+          },
+          "ref": "kn.record-list"
+        }
+      }
+    ]
+  },
+  "runners": [
+    "core"
+  ],
+  "steps": [
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "subscriptionId": "00000000-0000-4000-8000-000000000001",
+              "type": "view.subscribe",
+              "view": "acme.page"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "afterMs": 5000,
+            "id": "e1",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "1",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": []
+                  },
+                  "status": "pending",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": null,
+              "name": null
+            }
+          }
+        ]
+      },
+      "input": {
+        "kind": "open",
+        "sizeClass": "regular",
+        "target": {
+          "query": {},
+          "view": "acme.page"
+        }
+      },
+      "note": "open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e2",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/ui-views/acme.page/render",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e3",
+            "kind": "timer"
+          }
+        ],
+        "patches": []
+      },
+      "input": {
+        "frame": {
+          "sequence": "1",
+          "subscriptionId": "00000000-0000-4000-8000-000000000001",
+          "type": "view.subscribed",
+          "watchGeneration": "0190a0c0-0000-7000-8000-0000000000aa"
+        },
+        "kind": "realtime"
+      },
+      "note": "the ack"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "frame": {
+              "collection": "items",
+              "type": "subscribe"
+            },
+            "kind": "realtime.send"
+          },
+          {
+            "headers": {},
+            "id": "e4",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/collection-definitions/items",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e5",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e6",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/field-types",
+            "query": [
+              [
+                "sort",
+                "key"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e7",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "$root",
+                "node": {
+                  "id": "$root",
+                  "kind": "root",
+                  "model": {
+                    "controlErrors": []
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "a11y": {
+                          "role": "table",
+                          "traits": []
+                        },
+                        "busy": false,
+                        "events": [],
+                        "id": "list",
+                        "key": "kn.record-list",
+                        "kind": "component",
+                        "model": {
+                          "loadingText": "blocks.list.loading",
+                          "status": "loading",
+                          "title": ""
+                        },
+                        "props": {
+                          "collection": "items",
+                          "routes": {
+                            "detail": "items.detail",
+                            "list": "items.list",
+                            "new": "items.new"
+                          },
+                          "views": true
+                        },
+                        "slots": {},
+                        "status": "ready",
+                        "testId": "view-node-list",
+                        "version": "1.0.0"
+                      }
+                    ]
+                  },
+                  "status": "ready",
+                  "testId": "view-runtime"
+                },
+                "op": "replace"
+              }
+            ],
+            "session": "s1",
+            "view": {
+              "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+              "name": "acme.page"
+            }
+          }
+        ]
+      },
+      "input": {
+        "id": "e2",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "area": "app",
+                "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+                "contractVersion": 1,
+                "definition": {
+                  "actions": {},
+                  "nodes": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "list",
+                      "kind": "component",
+                      "props": {
+                        "collection": "items",
+                        "routes": {
+                          "detail": "items.detail",
+                          "list": "items.list",
+                          "new": "items.new"
+                        },
+                        "views": true
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "schemaVersion": 1,
+                  "sources": {},
+                  "state": {}
+                },
+                "viewVersion": 1
+              },
+              "id": "acme.page",
+              "meta": {
+                "effectiveLimits": {
+                  "maxActions": 64,
+                  "maxActionsPerEvent": 8,
+                  "maxBindingSegments": 16,
+                  "maxBytes": 262144,
+                  "maxDepth": 32,
+                  "maxNodes": 500,
+                  "maxSourceConcurrency": 4,
+                  "maxSourcePageSize": 200,
+                  "maxSources": 12,
+                  "sourceTimeoutMs": 5000
+                },
+                "viewStamp": {
+                  "authzRevision": "1",
+                  "catalogGeneration": "1",
+                  "globalGeneration": "1",
+                  "limitGeneration": "1",
+                  "subjectId": "0190a0c0-0000-7000-8000-000000000001",
+                  "tenantId": "0190a0c0-0000-7000-8000-000000000002"
+                }
+              },
+              "type": "view-renders"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the render answer"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e6",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "date",
+                  "renderer": "date"
+                },
+                "id": "date",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "number",
+                  "renderer": "number"
+                },
+                "id": "number",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "picklist",
+                  "renderer": "picklist"
+                },
+                "id": "picklist",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "string",
+                  "renderer": "text"
+                },
+                "id": "string",
+                "type": "field-types"
+              },
+              {
+                "attributes": {
+                  "companions": [],
+                  "key": "datetime",
+                  "renderer": "datetime"
+                },
+                "id": "datetime",
+                "type": "field-types"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the field types answer"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e8",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/list-views",
+            "query": [
+              [
+                "filter[collectionId][eq]",
+                "c1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e9",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e10",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/me/list-views",
+            "query": [
+              [
+                "filter[collectionId][eq]",
+                "c1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e11",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body",
+                "value": {
+                  "kind": "busy",
+                  "text": "blocks.list.loading"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/chips",
+                "value": []
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/columnChooser",
+                "value": {
+                  "hidden": [],
+                  "shown": [
+                    {
+                      "label": "name",
+                      "value": "name"
+                    },
+                    {
+                      "label": "state",
+                      "value": "state"
+                    },
+                    {
+                      "label": "startsAt",
+                      "value": "startsAt"
+                    },
+                    {
+                      "label": "endsAt",
+                      "value": "endsAt"
+                    },
+                    {
+                      "label": "due",
+                      "value": "due"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/create",
+                "value": {
+                  "label": "blocks.list.new",
+                  "link": {
+                    "params": {
+                      "collection": "items"
+                    },
+                    "route": "items.new"
+                  }
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/favorite",
+                "value": {
+                  "params": {
+                    "collection": "items"
+                  },
+                  "route": "items.list"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/filterBuilder",
+                "value": {
+                  "fields": [
+                    {
+                      "boolean": false,
+                      "label": "name",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        }
+                      ],
+                      "options": [],
+                      "value": "name"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "state",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.eq",
+                          "value": "eq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.neq",
+                          "value": "neq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gt",
+                          "value": "gt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lt",
+                          "value": "lt"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.isnull",
+                          "value": "isnull"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.contains",
+                          "value": "contains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAny",
+                          "value": "containsAny"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.containsAll",
+                          "value": "containsAll"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.starts",
+                          "value": "starts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ends",
+                          "value": "ends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.icontains",
+                          "value": "icontains"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.istarts",
+                          "value": "istarts"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.iends",
+                          "value": "iends"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ieq",
+                          "value": "ieq"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.in",
+                          "value": "in"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.ancestorsOf",
+                          "value": "ancestorsOf"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.descendantOf",
+                          "value": "descendantOf"
+                        }
+                      ],
+                      "options": [
+                        {
+                          "label": "Open",
+                          "value": "open"
+                        },
+                        {
+                          "label": "Closed",
+                          "value": "closed"
+                        }
+                      ],
+                      "value": "state"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "startsAt",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        }
+                      ],
+                      "options": [],
+                      "relative": "datetime",
+                      "value": "startsAt"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "endsAt",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        }
+                      ],
+                      "options": [],
+                      "relative": "datetime",
+                      "value": "endsAt"
+                    },
+                    {
+                      "boolean": false,
+                      "label": "due",
+                      "operators": [
+                        {
+                          "label": "blocks.filterBuilder.op.gte",
+                          "value": "gte"
+                        },
+                        {
+                          "label": "blocks.filterBuilder.op.lte",
+                          "value": "lte"
+                        }
+                      ],
+                      "options": [],
+                      "relative": "date",
+                      "value": "due"
+                    }
+                  ],
+                  "label": "blocks.filterBuilder.label",
+                  "rows": []
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/group",
+                "value": {
+                  "label": "blocks.list.groupBy",
+                  "options": [
+                    {
+                      "label": "blocks.list.noGroup",
+                      "value": ""
+                    },
+                    {
+                      "label": "name",
+                      "value": "name"
+                    },
+                    {
+                      "label": "state",
+                      "value": "state"
+                    },
+                    {
+                      "label": "startsAt",
+                      "value": "startsAt"
+                    },
+                    {
+                      "label": "endsAt",
+                      "value": "endsAt"
+                    },
+                    {
+                      "label": "due",
+                      "value": "due"
+                    }
+                  ],
+                  "value": ""
+                }
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/loadingText"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/mode",
+                "value": {
+                  "options": [
+                    {
+                      "label": "blocks.mode.table",
+                      "value": "table"
+                    },
+                    {
+                      "label": "Board",
+                      "value": "kanban"
+                    },
+                    {
+                      "label": "blocks.mode.calendar",
+                      "value": "calendar"
+                    },
+                    {
+                      "label": "blocks.mode.gallery",
+                      "value": "gallery"
+                    }
+                  ],
+                  "value": "table"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/search",
+                "value": null
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/status",
+                "value": "ready"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/title",
+                "value": "Items"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/views",
+                "value": {
+                  "actions": [],
+                  "current": null,
+                  "error": null,
+                  "personal": [],
+                  "publish": null,
+                  "save": null,
+                  "shared": [],
+                  "status": "loading",
+                  "toolbarLabel": "blocks.views.toolbar"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e4",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "displayField": "name",
+                "displayName": "Items",
+                "fields": [
+                  {
+                    "name": "name",
+                    "operators": [
+                      {
+                        "name": "eq"
+                      }
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "name": "state",
+                    "picklist": {
+                      "values": [
+                        {
+                          "label": "Open",
+                          "value": "open"
+                        },
+                        {
+                          "label": "Closed",
+                          "value": "closed"
+                        }
+                      ]
+                    },
+                    "type": "picklist"
+                  },
+                  {
+                    "name": "startsAt",
+                    "operators": [
+                      {
+                        "name": "gte"
+                      },
+                      {
+                        "name": "lte"
+                      }
+                    ],
+                    "type": "datetime"
+                  },
+                  {
+                    "name": "endsAt",
+                    "operators": [
+                      {
+                        "name": "gte"
+                      },
+                      {
+                        "name": "lte"
+                      }
+                    ],
+                    "type": "datetime"
+                  },
+                  {
+                    "name": "due",
+                    "operators": [
+                      {
+                        "name": "gte"
+                      },
+                      {
+                        "name": "lte"
+                      }
+                    ],
+                    "type": "date"
+                  }
+                ],
+                "name": "items",
+                "readOnly": false
+              },
+              "id": "items",
+              "relationships": {
+                "collection": {
+                  "data": {
+                    "id": "c1",
+                    "type": "collections"
+                  }
+                }
+              },
+              "type": "collection-definitions"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the definition answers: both view lists read for collection c1"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e8",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "columns": [
+                    "name",
+                    "state"
+                  ],
+                  "displayName": "Board",
+                  "filters": [],
+                  "isDefault": true,
+                  "mode": "kanban",
+                  "modeConfig": {
+                    "kanban": {
+                      "laneField": "state"
+                    }
+                  },
+                  "name": "board",
+                  "sort": []
+                },
+                "id": "v1",
+                "type": "list-views"
+              },
+              {
+                "attributes": {
+                  "columns": [
+                    "name",
+                    "state"
+                  ],
+                  "displayName": "Schedule",
+                  "filters": [],
+                  "isDefault": false,
+                  "mode": "calendar",
+                  "modeConfig": {
+                    "calendar": {
+                      "dateField": "startsAt",
+                      "endDateField": "endsAt"
+                    }
+                  },
+                  "name": "schedule",
+                  "sort": []
+                },
+                "id": "v2",
+                "type": "list-views"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the shared views: the board is the default"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e12",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e13",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e14",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/_aggregate",
+            "query": [
+              [
+                "groupBy",
+                "state"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e15",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/columnChooser/hidden/-",
+                "value": {
+                  "label": "startsAt",
+                  "value": "startsAt"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/columnChooser/hidden/-",
+                "value": {
+                  "label": "endsAt",
+                  "value": "endsAt"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/columnChooser/hidden/-",
+                "value": {
+                  "label": "due",
+                  "value": "due"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/columnChooser/shown",
+                "value": [
+                  {
+                    "label": "name",
+                    "value": "name"
+                  },
+                  {
+                    "label": "state",
+                    "value": "state"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/group"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/mode/value",
+                "value": "kanban"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/views/actions/-",
+                "value": {
+                  "label": "blocks.views.update",
+                  "value": "viewUpdate"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/views/actions/-",
+                "value": {
+                  "label": "blocks.views.rename",
+                  "value": "viewRename"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/views/actions/-",
+                "value": {
+                  "label": "blocks.views.unsetDefault",
+                  "value": "viewDefault"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/views/actions/-",
+                "value": {
+                  "label": "blocks.views.delete",
+                  "tone": "danger",
+                  "value": "viewDelete"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/views/current",
+                "value": "v1"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/views/publish",
+                "value": "blocks.views.publish"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/views/save",
+                "value": "blocks.views.saveAs"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/views/shared/-",
+                "value": {
+                  "id": "v1",
+                  "isDefault": true,
+                  "label": "Board"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/views/shared/-",
+                "value": {
+                  "id": "v2",
+                  "isDefault": false,
+                  "label": "Schedule"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/views/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e10",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "NOT_FOUND",
+                "status": "404"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 404
+        }
+      },
+      "note": "no personal views: the board and its totals read"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/canMove",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/fetching",
+                "value": false
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/kind",
+                "value": "kanban"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/lanes",
+                "value": [
+                  {
+                    "cards": [
+                      {
+                        "fields": [],
+                        "key": "r1",
+                        "link": {
+                          "params": {
+                            "collection": "items",
+                            "id": "r1"
+                          },
+                          "route": "items.detail"
+                        },
+                        "movable": true,
+                        "title": "Alpha"
+                      },
+                      {
+                        "fields": [],
+                        "key": "r2",
+                        "link": {
+                          "params": {
+                            "collection": "items",
+                            "id": "r2"
+                          },
+                          "route": "items.detail"
+                        },
+                        "movable": true,
+                        "title": "Beta"
+                      }
+                    ],
+                    "count": null,
+                    "key": "open",
+                    "label": "Open"
+                  },
+                  {
+                    "cards": [],
+                    "count": null,
+                    "key": "closed",
+                    "label": "Closed"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/pagination",
+                "value": {
+                  "clampedSize": null,
+                  "page": 1,
+                  "pages": 1,
+                  "size": 25,
+                  "sizes": [
+                    10,
+                    25,
+                    50,
+                    100
+                  ],
+                  "total": 2
+                }
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/text"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/moveLabel",
+                "value": "Move…"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e12",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Alpha",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Beta",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-02T09:00:00Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 2,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the board"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/0/count",
+                "value": 2
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/1/count",
+                "value": 0
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e14",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "groups": [
+                  {
+                    "count": 2,
+                    "key": {
+                      "state": "open"
+                    }
+                  }
+                ],
+                "total": 2
+              },
+              "id": "items",
+              "type": "aggregates"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the lane totals: cards are movable"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/moving",
+                "value": {
+                  "cancelLabel": "Cancel",
+                  "confirmLabel": "Move",
+                  "controls": [
+                    {
+                      "disabled": false,
+                      "error": null,
+                      "field": "state",
+                      "free": false,
+                      "help": null,
+                      "label": "state",
+                      "options": [
+                        {
+                          "disabled": false,
+                          "label": "Open",
+                          "value": "open"
+                        },
+                        {
+                          "disabled": false,
+                          "label": "Closed",
+                          "value": "closed"
+                        }
+                      ],
+                      "renderer": "picklist",
+                      "required": false,
+                      "value": "open"
+                    }
+                  ],
+                  "key": "r2",
+                  "title": "Move Beta"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "moveOpen",
+        "node": "list",
+        "payload": {
+          "key": "r2"
+        },
+        "session": "s1"
+      },
+      "note": "the Move dialog: the lane control"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/moving"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "moveCancel",
+        "node": "list",
+        "payload": {},
+        "session": "s1"
+      },
+      "note": "cancelled"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "move",
+        "node": "list",
+        "payload": {
+          "key": "r2",
+          "to": {
+            "lane": "nope"
+          }
+        },
+        "session": "s1"
+      },
+      "note": "a lane the core did not project is ignored"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "move",
+        "node": "list",
+        "payload": {
+          "key": "r9",
+          "to": {
+            "lane": "closed"
+          }
+        },
+        "session": "s1"
+      },
+      "note": "a key it did not project is ignored"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "state": "closed"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            },
+            "headers": {
+              "If-Match": "\"MjAyNi0wMy0wMlQwOTowMDowMFo\""
+            },
+            "id": "e16",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e17",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/0/cards",
+                "value": [
+                  {
+                    "fields": [],
+                    "key": "r1",
+                    "link": {
+                      "params": {
+                        "collection": "items",
+                        "id": "r1"
+                      },
+                      "route": "items.detail"
+                    },
+                    "movable": true,
+                    "title": "Alpha"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/lanes/1/cards/-",
+                "value": {
+                  "busy": true,
+                  "fields": [],
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "move",
+        "node": "list",
+        "payload": {
+          "key": "r2",
+          "to": {
+            "lane": "closed"
+          }
+        },
+        "session": "s1"
+      },
+      "note": "Beta moves to Closed: one PATCH with If-Match, the card busy in its new lane"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "move",
+        "node": "list",
+        "payload": {
+          "key": "r1",
+          "to": {
+            "lane": "closed"
+          }
+        },
+        "session": "s1"
+      },
+      "note": "a second move waits: ignored"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "toast",
+            "severity": "warning",
+            "text": "Beta closes late."
+          },
+          {
+            "headers": {},
+            "id": "e18",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e19",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e20",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/_aggregate",
+            "query": [
+              [
+                "groupBy",
+                "state"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e21",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/lanes/1/cards/0/busy"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/undo",
+                "value": {
+                  "dismissLabel": "Dismiss",
+                  "label": "Undo",
+                  "text": "Moved Beta."
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e16",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "due": "2026-03-04",
+                "endsAt": "2026-03-27T16:30:00Z",
+                "name": "Beta",
+                "startsAt": "2026-03-27T08:00:00Z",
+                "state": "closed",
+                "updatedAt": "2026-03-31T12:00:00Z"
+              },
+              "id": "r2",
+              "type": "items"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "validationWarnings": [
+                {
+                  "message": "Beta closes late.",
+                  "rule": "late"
+                }
+              ]
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "saved with a warning: a toast, the Undo bar, the list reads again"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e18",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Alpha",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Beta",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "closed",
+                  "updatedAt": "2026-03-31T12:00:00Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 2,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the read shows the new lane"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/0/count",
+                "value": 1
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/1/count",
+                "value": 1
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e20",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "groups": [
+                  {
+                    "count": 1,
+                    "key": {
+                      "state": "open"
+                    }
+                  },
+                  {
+                    "count": 1,
+                    "key": {
+                      "state": "closed"
+                    }
+                  }
+                ],
+                "total": 2
+              },
+              "id": "items",
+              "type": "aggregates"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the totals"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "state": "open"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            },
+            "headers": {
+              "If-Match": "\"MjAyNi0wMy0zMVQxMjowMDowMFo\""
+            },
+            "id": "e22",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e23",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/lanes/0/cards/-",
+                "value": {
+                  "busy": true,
+                  "fields": [],
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/1/cards",
+                "value": []
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/undo"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "undoMove",
+        "node": "list",
+        "payload": {},
+        "session": "s1"
+      },
+      "note": "Undo sends the old lane with the answer's ETag"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e24",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e25",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e26",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/_aggregate",
+            "query": [
+              [
+                "groupBy",
+                "state"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e27",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/0/cards",
+                "value": [
+                  {
+                    "fields": [],
+                    "key": "r1",
+                    "link": {
+                      "params": {
+                        "collection": "items",
+                        "id": "r1"
+                      },
+                      "route": "items.detail"
+                    },
+                    "movable": true,
+                    "title": "Alpha"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/lanes/1/cards/-",
+                "value": {
+                  "fields": [],
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/moveError",
+                "value": "Could not move Beta: A closed item cannot reopen."
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e22",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "VALIDATION_RULE_FAILED",
+                "detail": "A closed item cannot reopen.",
+                "status": "422",
+                "title": "VALIDATION_RULE_FAILED"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 422
+        }
+      },
+      "note": "the undo is refused: the server's reason, no bar"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e24",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Alpha",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Beta",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "closed",
+                  "updatedAt": "2026-03-31T12:00:00Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 2,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the read"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e26",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "groups": [
+                  {
+                    "count": 1,
+                    "key": {
+                      "state": "open"
+                    }
+                  },
+                  {
+                    "count": 1,
+                    "key": {
+                      "state": "closed"
+                    }
+                  }
+                ],
+                "total": 2
+              },
+              "id": "items",
+              "type": "aggregates"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the totals"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/moveError"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "dismissMoveError",
+        "node": "list",
+        "payload": {},
+        "session": "s1"
+      },
+      "note": "dismissed"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "state": "open"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            },
+            "headers": {
+              "If-Match": "\"MjAyNi0wMy0zMVQxMjowMDowMFo\""
+            },
+            "id": "e28",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e29",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/lanes/0/cards/-",
+                "value": {
+                  "busy": true,
+                  "fields": [],
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/1/cards",
+                "value": []
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "move",
+        "node": "list",
+        "payload": {
+          "key": "r2",
+          "to": {
+            "lane": "open"
+          }
+        },
+        "session": "s1"
+      },
+      "note": "back to Open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e30",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e31",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e32",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/_aggregate",
+            "query": [
+              [
+                "groupBy",
+                "state"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e33",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/0/cards",
+                "value": [
+                  {
+                    "fields": [],
+                    "key": "r1",
+                    "link": {
+                      "params": {
+                        "collection": "items",
+                        "id": "r1"
+                      },
+                      "route": "items.detail"
+                    },
+                    "movable": true,
+                    "title": "Alpha"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/lanes/1/cards/-",
+                "value": {
+                  "fields": [],
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/moveError",
+                "value": "Beta changed elsewhere, so it was not moved. Move it again if you still want to."
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e28",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "errors": [
+              {
+                "code": "STALE_WRITE",
+                "detail": "stale",
+                "status": "409",
+                "title": "STALE_WRITE"
+              }
+            ]
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 409
+        }
+      },
+      "note": "a stale record"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e30",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Alpha",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Beta",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "closed",
+                  "updatedAt": "2026-03-31T12:00:00Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 2,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the read"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e32",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "groups": [
+                  {
+                    "count": 1,
+                    "key": {
+                      "state": "open"
+                    }
+                  },
+                  {
+                    "count": 1,
+                    "key": {
+                      "state": "closed"
+                    }
+                  }
+                ],
+                "total": 2
+              },
+              "id": "items",
+              "type": "aggregates"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the totals"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "state": "open"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            },
+            "headers": {
+              "If-Match": "\"MjAyNi0wMy0zMVQxMjowMDowMFo\""
+            },
+            "id": "e34",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e35",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/lanes/0/cards/-",
+                "value": {
+                  "busy": true,
+                  "fields": [],
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/1/cards",
+                "value": []
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/moveError"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "move",
+        "node": "list",
+        "payload": {
+          "key": "r2",
+          "to": {
+            "lane": "open"
+          }
+        },
+        "session": "s1"
+      },
+      "note": "again: the alert goes"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e36",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e37",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e38",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/_aggregate",
+            "query": [
+              [
+                "groupBy",
+                "state"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e39",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/0/cards",
+                "value": [
+                  {
+                    "fields": [],
+                    "key": "r1",
+                    "link": {
+                      "params": {
+                        "collection": "items",
+                        "id": "r1"
+                      },
+                      "route": "items.detail"
+                    },
+                    "movable": true,
+                    "title": "Alpha"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/lanes/1/cards/-",
+                "value": {
+                  "fields": [],
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/moveError",
+                "value": "Moving Beta got no answer, so the outcome is unknown."
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e34",
+        "kind": "answer",
+        "result": {
+          "failure": "network"
+        }
+      },
+      "note": "no answer: the outcome is unknown"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e36",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Alpha",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Beta",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "closed",
+                  "updatedAt": "2026-03-31T12:00:00Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 2,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the read"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e38",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "groups": [
+                  {
+                    "count": 1,
+                    "key": {
+                      "state": "open"
+                    }
+                  },
+                  {
+                    "count": 1,
+                    "key": {
+                      "state": "closed"
+                    }
+                  }
+                ],
+                "total": 2
+              },
+              "id": "items",
+              "type": "aggregates"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the totals"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/moving",
+                "value": {
+                  "cancelLabel": "Cancel",
+                  "confirmLabel": "Move",
+                  "controls": [
+                    {
+                      "disabled": false,
+                      "error": null,
+                      "field": "state",
+                      "free": false,
+                      "help": null,
+                      "label": "state",
+                      "options": [
+                        {
+                          "disabled": false,
+                          "label": "Open",
+                          "value": "open"
+                        },
+                        {
+                          "disabled": false,
+                          "label": "Closed",
+                          "value": "closed"
+                        }
+                      ],
+                      "renderer": "picklist",
+                      "required": false,
+                      "value": "closed"
+                    }
+                  ],
+                  "key": "r2",
+                  "title": "Move Beta"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "moveOpen",
+        "node": "list",
+        "payload": {
+          "key": "r2"
+        },
+        "session": "s1"
+      },
+      "note": "the dialog again"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/moving/controls/0/value",
+                "value": "open"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "moveChange",
+        "node": "list",
+        "payload": {
+          "field": "state",
+          "value": "open"
+        },
+        "session": "s1"
+      },
+      "note": "the keyboard path chooses Open"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "state": "open"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            },
+            "headers": {
+              "If-Match": "\"MjAyNi0wMy0zMVQxMjowMDowMFo\""
+            },
+            "id": "e40",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e41",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/lanes/0/cards/-",
+                "value": {
+                  "busy": true,
+                  "fields": [],
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/1/cards",
+                "value": []
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/moveError"
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/moving"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "moveConfirm",
+        "node": "list",
+        "payload": {},
+        "session": "s1"
+      },
+      "note": "confirm runs the same move"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e42",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "page[number]",
+                "1"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e43",
+            "kind": "timer"
+          },
+          {
+            "headers": {},
+            "id": "e44",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items/_aggregate",
+            "query": [
+              [
+                "groupBy",
+                "state"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e45",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": true
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/lanes/0/cards/1/busy"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/undo",
+                "value": {
+                  "dismissLabel": "Dismiss",
+                  "label": "Undo",
+                  "text": "Moved Beta."
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e40",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "due": "2026-03-04",
+                "endsAt": "2026-03-27T16:30:00Z",
+                "name": "Beta",
+                "startsAt": "2026-03-27T08:00:00Z",
+                "state": "open",
+                "updatedAt": "2026-03-31T12:00:01Z"
+              },
+              "id": "r2",
+              "type": "items"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "saved"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/fetching",
+                "value": false
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e42",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Alpha",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Beta",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-31T12:00:01Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 2,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the read"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/0/count",
+                "value": 2
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/lanes/1/count",
+                "value": 0
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e44",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "groups": [
+                  {
+                    "count": 2,
+                    "key": {
+                      "state": "open"
+                    }
+                  }
+                ],
+                "total": 2
+              },
+              "id": "items",
+              "type": "aggregates"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the totals"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/undo"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "dismissUndo",
+        "node": "list",
+        "payload": {},
+        "session": "s1"
+      },
+      "note": "the bar is dismissed"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "kind": "routeQuery",
+            "query": {
+              "view": "v2"
+            },
+            "session": "s1"
+          },
+          {
+            "headers": {},
+            "id": "e46",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "filter[startsAt][gte]",
+                "2026-02-22T23:00:00Z"
+              ],
+              [
+                "filter[startsAt][lte]",
+                "2026-04-05T21:59:59Z"
+              ],
+              [
+                "sort",
+                "startsAt"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "200"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e47",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/canMove"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/error",
+                "value": null
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/fetching"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/kind",
+                "value": "calendar"
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/lanes"
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/pagination"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/status",
+                "value": "loading"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/title",
+                "value": "⟦date:2026-03-01|style=monthYear⟧"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/truncated",
+                "value": null
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/weekdays",
+                "value": [
+                  "⟦date:2026-02-23|style=weekday⟧",
+                  "⟦date:2026-02-24|style=weekday⟧",
+                  "⟦date:2026-02-25|style=weekday⟧",
+                  "⟦date:2026-02-26|style=weekday⟧",
+                  "⟦date:2026-02-27|style=weekday⟧",
+                  "⟦date:2026-02-28|style=weekday⟧",
+                  "⟦date:2026-03-01|style=weekday⟧"
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/weeks",
+                "value": [
+                  [
+                    {
+                      "day": "2026-02-23",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-02-23|style=full⟧",
+                      "more": null,
+                      "number": 23,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-02-24",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-02-24|style=full⟧",
+                      "more": null,
+                      "number": 24,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-02-25",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-02-25|style=full⟧",
+                      "more": null,
+                      "number": 25,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-02-26",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-02-26|style=full⟧",
+                      "more": null,
+                      "number": 26,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-02-27",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-02-27|style=full⟧",
+                      "more": null,
+                      "number": 27,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-02-28",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-02-28|style=full⟧",
+                      "more": null,
+                      "number": 28,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-01",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-01|style=full⟧",
+                      "more": null,
+                      "number": 1,
+                      "today": false
+                    }
+                  ],
+                  [
+                    {
+                      "day": "2026-03-02",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-02|style=full⟧",
+                      "more": null,
+                      "number": 2,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-03",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-03|style=full⟧",
+                      "more": null,
+                      "number": 3,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-04",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-04|style=full⟧",
+                      "more": null,
+                      "number": 4,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-05",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-05|style=full⟧",
+                      "more": null,
+                      "number": 5,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-06",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-06|style=full⟧",
+                      "more": null,
+                      "number": 6,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-07",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-07|style=full⟧",
+                      "more": null,
+                      "number": 7,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-08",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-08|style=full⟧",
+                      "more": null,
+                      "number": 8,
+                      "today": false
+                    }
+                  ],
+                  [
+                    {
+                      "day": "2026-03-09",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-09|style=full⟧",
+                      "more": null,
+                      "number": 9,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-10",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-10|style=full⟧",
+                      "more": null,
+                      "number": 10,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-11",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-11|style=full⟧",
+                      "more": null,
+                      "number": 11,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-12",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-12|style=full⟧",
+                      "more": null,
+                      "number": 12,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-13",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-13|style=full⟧",
+                      "more": null,
+                      "number": 13,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-14",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-14|style=full⟧",
+                      "more": null,
+                      "number": 14,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-15",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-15|style=full⟧",
+                      "more": null,
+                      "number": 15,
+                      "today": false
+                    }
+                  ],
+                  [
+                    {
+                      "day": "2026-03-16",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-16|style=full⟧",
+                      "more": null,
+                      "number": 16,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-17",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-17|style=full⟧",
+                      "more": null,
+                      "number": 17,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-18",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-18|style=full⟧",
+                      "more": null,
+                      "number": 18,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-19",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-19|style=full⟧",
+                      "more": null,
+                      "number": 19,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-20",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-20|style=full⟧",
+                      "more": null,
+                      "number": 20,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-21",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-21|style=full⟧",
+                      "more": null,
+                      "number": 21,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-22",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-22|style=full⟧",
+                      "more": null,
+                      "number": 22,
+                      "today": false
+                    }
+                  ],
+                  [
+                    {
+                      "day": "2026-03-23",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-23|style=full⟧",
+                      "more": null,
+                      "number": 23,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-24",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-24|style=full⟧",
+                      "more": null,
+                      "number": 24,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-25",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-25|style=full⟧",
+                      "more": null,
+                      "number": 25,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-26",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-26|style=full⟧",
+                      "more": null,
+                      "number": 26,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-27",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-27|style=full⟧",
+                      "more": null,
+                      "number": 27,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-28",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-28|style=full⟧",
+                      "more": null,
+                      "number": 28,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-29",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-29|style=full⟧",
+                      "more": null,
+                      "number": 29,
+                      "today": false
+                    }
+                  ],
+                  [
+                    {
+                      "day": "2026-03-30",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-30|style=full⟧",
+                      "more": null,
+                      "number": 30,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-03-31",
+                      "entries": [],
+                      "inMonth": true,
+                      "label": "⟦date:2026-03-31|style=full⟧",
+                      "more": null,
+                      "number": 31,
+                      "today": true
+                    },
+                    {
+                      "day": "2026-04-01",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-04-01|style=full⟧",
+                      "more": null,
+                      "number": 1,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-04-02",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-04-02|style=full⟧",
+                      "more": null,
+                      "number": 2,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-04-03",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-04-03|style=full⟧",
+                      "more": null,
+                      "number": 3,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-04-04",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-04-04|style=full⟧",
+                      "more": null,
+                      "number": 4,
+                      "today": false
+                    },
+                    {
+                      "day": "2026-04-05",
+                      "entries": [],
+                      "inMonth": false,
+                      "label": "⟦date:2026-04-05|style=full⟧",
+                      "more": null,
+                      "number": 5,
+                      "today": false
+                    }
+                  ]
+                ]
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/mode/value",
+                "value": "calendar"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/modeField",
+                "value": {
+                  "label": "blocks.mode.calendar.field",
+                  "options": [
+                    {
+                      "label": "startsAt",
+                      "value": "startsAt"
+                    },
+                    {
+                      "label": "endsAt",
+                      "value": "endsAt"
+                    },
+                    {
+                      "label": "due",
+                      "value": "due"
+                    }
+                  ],
+                  "value": "startsAt"
+                }
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/moveLabel"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/views/actions/2/label",
+                "value": "blocks.views.setDefault"
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/views/current",
+                "value": "v2"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "selectView",
+        "node": "list",
+        "payload": {
+          "view": "v2"
+        },
+        "session": "s1"
+      },
+      "note": "the calendar view, whose end date field is endsAt"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/status",
+                "value": "ready"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/weeks/4/4/entries/-",
+                "value": {
+                  "key": "r1",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r1"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Alpha"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/weeks/4/4/entries/-",
+                "value": {
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/moveLabel",
+                "value": "Move…"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e46",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Alpha",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Beta",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-31T12:00:01Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 2,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the month: chips are movable"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "move",
+        "node": "list",
+        "payload": {
+          "key": "r2",
+          "to": {
+            "day": "2026-05-01"
+          }
+        },
+        "session": "s1"
+      },
+      "note": "a day outside the drawn month is ignored"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "endsAt": "2026-03-30T15:30:00Z",
+                  "startsAt": "2026-03-30T07:00:00Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            },
+            "headers": {
+              "If-Match": "\"MjAyNi0wMy0zMVQxMjowMDowMVo\""
+            },
+            "id": "e48",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e49",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/weeks/4/4/entries",
+                "value": [
+                  {
+                    "key": "r1",
+                    "link": {
+                      "params": {
+                        "collection": "items",
+                        "id": "r1"
+                      },
+                      "route": "items.detail"
+                    },
+                    "movable": true,
+                    "title": "Alpha"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/weeks/5/0/entries/-",
+                "value": {
+                  "busy": true,
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "move",
+        "node": "list",
+        "payload": {
+          "key": "r2",
+          "to": {
+            "day": "2026-03-30"
+          }
+        },
+        "session": "s1"
+      },
+      "note": "Beta to the 30th, over the clock change: start keeps 09:00 on the viewer's clock and the end moves by the same difference"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e50",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "filter[startsAt][gte]",
+                "2026-02-22T23:00:00Z"
+              ],
+              [
+                "filter[startsAt][lte]",
+                "2026-04-05T21:59:59Z"
+              ],
+              [
+                "sort",
+                "startsAt"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "200"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e51",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/weeks/5/0/entries/0/busy"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/undo",
+                "value": {
+                  "dismissLabel": "Dismiss",
+                  "label": "Undo",
+                  "text": "Moved Beta."
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e48",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "due": "2026-03-04",
+                "endsAt": "2026-03-30T15:30:00Z",
+                "name": "Beta",
+                "startsAt": "2026-03-30T07:00:00Z",
+                "state": "open",
+                "updatedAt": "2026-03-31T12:00:02Z"
+              },
+              "id": "r2",
+              "type": "items"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "saved"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": []
+      },
+      "input": {
+        "id": "e50",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Alpha",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-30T15:30:00Z",
+                  "name": "Beta",
+                  "startsAt": "2026-03-30T07:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-31T12:00:02Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 2,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the read"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e52",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "filter[due][gte]",
+                "2026-02-23"
+              ],
+              [
+                "filter[due][lte]",
+                "2026-04-05"
+              ],
+              [
+                "sort",
+                "due"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "200"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e53",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/status",
+                "value": "loading"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/weeks/1/2/entries/-",
+                "value": {
+                  "key": "r1",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r1"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Alpha"
+                }
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/weeks/1/2/entries/-",
+                "value": {
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/weeks/4/4/entries",
+                "value": []
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/weeks/5/0/entries",
+                "value": []
+              },
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/modeField/value",
+                "value": "due"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "modeField",
+        "node": "list",
+        "payload": {
+          "field": "due"
+        },
+        "session": "s1"
+      },
+      "note": "another date field is picked: the end date field is not its end"
+    },
+    {
+      "expect": {
+        "effects": [],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/status",
+                "value": "ready"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "id": "e52",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": [
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-27T16:30:00Z",
+                  "name": "Alpha",
+                  "startsAt": "2026-03-27T08:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-01T09:00:00Z"
+                },
+                "id": "r1",
+                "type": "items"
+              },
+              {
+                "attributes": {
+                  "due": "2026-03-04",
+                  "endsAt": "2026-03-30T15:30:00Z",
+                  "name": "Beta",
+                  "startsAt": "2026-03-30T07:00:00Z",
+                  "state": "open",
+                  "updatedAt": "2026-03-31T12:00:02Z"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            ],
+            "jsonapi": {
+              "version": "1.1"
+            },
+            "meta": {
+              "page": {
+                "number": 1,
+                "size": 25,
+                "total": 2,
+                "totalPages": 1
+              }
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "the month by due"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "body": {
+              "data": {
+                "attributes": {
+                  "due": "2026-03-10"
+                },
+                "id": "r2",
+                "type": "items"
+              }
+            },
+            "headers": {
+              "If-Match": "\"MjAyNi0wMy0zMVQxMjowMDowMlo\""
+            },
+            "id": "e54",
+            "kind": "http",
+            "method": "PATCH",
+            "path": "/api/items/r2",
+            "query": [],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e55",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "replace",
+                "path": "/model/body/weeks/1/2/entries",
+                "value": [
+                  {
+                    "key": "r1",
+                    "link": {
+                      "params": {
+                        "collection": "items",
+                        "id": "r1"
+                      },
+                      "route": "items.detail"
+                    },
+                    "movable": true,
+                    "title": "Alpha"
+                  }
+                ]
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/body/weeks/2/1/entries/-",
+                "value": {
+                  "busy": true,
+                  "key": "r2",
+                  "link": {
+                    "params": {
+                      "collection": "items",
+                      "id": "r2"
+                    },
+                    "route": "items.detail"
+                  },
+                  "movable": true,
+                  "title": "Beta"
+                }
+              },
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/undo"
+              }
+            ],
+            "session": "s1"
+          }
+        ]
+      },
+      "input": {
+        "generation": "2",
+        "kind": "event",
+        "name": "move",
+        "node": "list",
+        "payload": {
+          "key": "r2",
+          "to": {
+            "day": "2026-03-10"
+          }
+        },
+        "session": "s1"
+      },
+      "note": "only the due date is written"
+    },
+    {
+      "expect": {
+        "effects": [
+          {
+            "headers": {},
+            "id": "e56",
+            "kind": "http",
+            "method": "GET",
+            "path": "/api/items",
+            "query": [
+              [
+                "filter[due][gte]",
+                "2026-02-23"
+              ],
+              [
+                "filter[due][lte]",
+                "2026-04-05"
+              ],
+              [
+                "sort",
+                "due"
+              ],
+              [
+                "page[number]",
+                "1"
+              ],
+              [
+                "page[size]",
+                "200"
+              ]
+            ],
+            "timeoutMs": 30000
+          },
+          {
+            "afterMs": 30000,
+            "id": "e57",
+            "kind": "timer"
+          }
+        ],
+        "patches": [
+          {
+            "generation": "2",
+            "ops": [
+              {
+                "id": "list",
+                "op": "remove",
+                "path": "/model/body/weeks/2/1/entries/0/busy"
+              },
+              {
+                "id": "list",
+                "op": "add",
+                "path": "/model/undo",
+                "value": {
+                  "dismissLabel": "Dismiss",
+                  "label": "Undo",
+                  "text": "Moved Beta."
+                }
+              }
+            ],
+            "session": "s1"
+          }
+        ],
+        "tree": {
+          "contractVersion": 1,
+          "generation": "2",
+          "root": {
+            "id": "$root",
+            "kind": "root",
+            "model": {
+              "controlErrors": []
+            },
+            "slots": {
+              "children": [
+                {
+                  "a11y": {
+                    "role": "table",
+                    "traits": []
+                  },
+                  "busy": false,
+                  "events": [],
+                  "id": "list",
+                  "key": "kn.record-list",
+                  "kind": "component",
+                  "model": {
+                    "body": {
+                      "error": null,
+                      "kind": "calendar",
+                      "status": "ready",
+                      "title": "⟦date:2026-03-01|style=monthYear⟧",
+                      "truncated": null,
+                      "weekdays": [
+                        "⟦date:2026-02-23|style=weekday⟧",
+                        "⟦date:2026-02-24|style=weekday⟧",
+                        "⟦date:2026-02-25|style=weekday⟧",
+                        "⟦date:2026-02-26|style=weekday⟧",
+                        "⟦date:2026-02-27|style=weekday⟧",
+                        "⟦date:2026-02-28|style=weekday⟧",
+                        "⟦date:2026-03-01|style=weekday⟧"
+                      ],
+                      "weeks": [
+                        [
+                          {
+                            "day": "2026-02-23",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-02-23|style=full⟧",
+                            "more": null,
+                            "number": 23,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-02-24",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-02-24|style=full⟧",
+                            "more": null,
+                            "number": 24,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-02-25",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-02-25|style=full⟧",
+                            "more": null,
+                            "number": 25,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-02-26",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-02-26|style=full⟧",
+                            "more": null,
+                            "number": 26,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-02-27",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-02-27|style=full⟧",
+                            "more": null,
+                            "number": 27,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-02-28",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-02-28|style=full⟧",
+                            "more": null,
+                            "number": 28,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-01",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-01|style=full⟧",
+                            "more": null,
+                            "number": 1,
+                            "today": false
+                          }
+                        ],
+                        [
+                          {
+                            "day": "2026-03-02",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-02|style=full⟧",
+                            "more": null,
+                            "number": 2,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-03",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-03|style=full⟧",
+                            "more": null,
+                            "number": 3,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-04",
+                            "entries": [
+                              {
+                                "key": "r1",
+                                "link": {
+                                  "params": {
+                                    "collection": "items",
+                                    "id": "r1"
+                                  },
+                                  "route": "items.detail"
+                                },
+                                "movable": true,
+                                "title": "Alpha"
+                              }
+                            ],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-04|style=full⟧",
+                            "more": null,
+                            "number": 4,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-05",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-05|style=full⟧",
+                            "more": null,
+                            "number": 5,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-06",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-06|style=full⟧",
+                            "more": null,
+                            "number": 6,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-07",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-07|style=full⟧",
+                            "more": null,
+                            "number": 7,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-08",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-08|style=full⟧",
+                            "more": null,
+                            "number": 8,
+                            "today": false
+                          }
+                        ],
+                        [
+                          {
+                            "day": "2026-03-09",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-09|style=full⟧",
+                            "more": null,
+                            "number": 9,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-10",
+                            "entries": [
+                              {
+                                "key": "r2",
+                                "link": {
+                                  "params": {
+                                    "collection": "items",
+                                    "id": "r2"
+                                  },
+                                  "route": "items.detail"
+                                },
+                                "movable": true,
+                                "title": "Beta"
+                              }
+                            ],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-10|style=full⟧",
+                            "more": null,
+                            "number": 10,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-11",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-11|style=full⟧",
+                            "more": null,
+                            "number": 11,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-12",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-12|style=full⟧",
+                            "more": null,
+                            "number": 12,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-13",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-13|style=full⟧",
+                            "more": null,
+                            "number": 13,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-14",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-14|style=full⟧",
+                            "more": null,
+                            "number": 14,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-15",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-15|style=full⟧",
+                            "more": null,
+                            "number": 15,
+                            "today": false
+                          }
+                        ],
+                        [
+                          {
+                            "day": "2026-03-16",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-16|style=full⟧",
+                            "more": null,
+                            "number": 16,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-17",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-17|style=full⟧",
+                            "more": null,
+                            "number": 17,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-18",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-18|style=full⟧",
+                            "more": null,
+                            "number": 18,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-19",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-19|style=full⟧",
+                            "more": null,
+                            "number": 19,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-20",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-20|style=full⟧",
+                            "more": null,
+                            "number": 20,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-21",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-21|style=full⟧",
+                            "more": null,
+                            "number": 21,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-22",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-22|style=full⟧",
+                            "more": null,
+                            "number": 22,
+                            "today": false
+                          }
+                        ],
+                        [
+                          {
+                            "day": "2026-03-23",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-23|style=full⟧",
+                            "more": null,
+                            "number": 23,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-24",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-24|style=full⟧",
+                            "more": null,
+                            "number": 24,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-25",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-25|style=full⟧",
+                            "more": null,
+                            "number": 25,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-26",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-26|style=full⟧",
+                            "more": null,
+                            "number": 26,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-27",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-27|style=full⟧",
+                            "more": null,
+                            "number": 27,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-28",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-28|style=full⟧",
+                            "more": null,
+                            "number": 28,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-29",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-29|style=full⟧",
+                            "more": null,
+                            "number": 29,
+                            "today": false
+                          }
+                        ],
+                        [
+                          {
+                            "day": "2026-03-30",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-30|style=full⟧",
+                            "more": null,
+                            "number": 30,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-03-31",
+                            "entries": [],
+                            "inMonth": true,
+                            "label": "⟦date:2026-03-31|style=full⟧",
+                            "more": null,
+                            "number": 31,
+                            "today": true
+                          },
+                          {
+                            "day": "2026-04-01",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-04-01|style=full⟧",
+                            "more": null,
+                            "number": 1,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-04-02",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-04-02|style=full⟧",
+                            "more": null,
+                            "number": 2,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-04-03",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-04-03|style=full⟧",
+                            "more": null,
+                            "number": 3,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-04-04",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-04-04|style=full⟧",
+                            "more": null,
+                            "number": 4,
+                            "today": false
+                          },
+                          {
+                            "day": "2026-04-05",
+                            "entries": [],
+                            "inMonth": false,
+                            "label": "⟦date:2026-04-05|style=full⟧",
+                            "more": null,
+                            "number": 5,
+                            "today": false
+                          }
+                        ]
+                      ]
+                    },
+                    "chips": [],
+                    "columnChooser": {
+                      "hidden": [
+                        {
+                          "label": "startsAt",
+                          "value": "startsAt"
+                        },
+                        {
+                          "label": "endsAt",
+                          "value": "endsAt"
+                        },
+                        {
+                          "label": "due",
+                          "value": "due"
+                        }
+                      ],
+                      "shown": [
+                        {
+                          "label": "name",
+                          "value": "name"
+                        },
+                        {
+                          "label": "state",
+                          "value": "state"
+                        }
+                      ]
+                    },
+                    "create": {
+                      "label": "blocks.list.new",
+                      "link": {
+                        "params": {
+                          "collection": "items"
+                        },
+                        "route": "items.new"
+                      }
+                    },
+                    "favorite": {
+                      "params": {
+                        "collection": "items"
+                      },
+                      "route": "items.list"
+                    },
+                    "filterBuilder": {
+                      "fields": [
+                        {
+                          "boolean": false,
+                          "label": "name",
+                          "operators": [
+                            {
+                              "label": "blocks.filterBuilder.op.eq",
+                              "value": "eq"
+                            }
+                          ],
+                          "options": [],
+                          "value": "name"
+                        },
+                        {
+                          "boolean": false,
+                          "label": "state",
+                          "operators": [
+                            {
+                              "label": "blocks.filterBuilder.op.eq",
+                              "value": "eq"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.neq",
+                              "value": "neq"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.gt",
+                              "value": "gt"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.gte",
+                              "value": "gte"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.lt",
+                              "value": "lt"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.lte",
+                              "value": "lte"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.isnull",
+                              "value": "isnull"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.contains",
+                              "value": "contains"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.containsAny",
+                              "value": "containsAny"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.containsAll",
+                              "value": "containsAll"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.starts",
+                              "value": "starts"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.ends",
+                              "value": "ends"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.icontains",
+                              "value": "icontains"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.istarts",
+                              "value": "istarts"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.iends",
+                              "value": "iends"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.ieq",
+                              "value": "ieq"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.in",
+                              "value": "in"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.ancestorsOf",
+                              "value": "ancestorsOf"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.descendantOf",
+                              "value": "descendantOf"
+                            }
+                          ],
+                          "options": [
+                            {
+                              "label": "Open",
+                              "value": "open"
+                            },
+                            {
+                              "label": "Closed",
+                              "value": "closed"
+                            }
+                          ],
+                          "value": "state"
+                        },
+                        {
+                          "boolean": false,
+                          "label": "startsAt",
+                          "operators": [
+                            {
+                              "label": "blocks.filterBuilder.op.gte",
+                              "value": "gte"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.lte",
+                              "value": "lte"
+                            }
+                          ],
+                          "options": [],
+                          "relative": "datetime",
+                          "value": "startsAt"
+                        },
+                        {
+                          "boolean": false,
+                          "label": "endsAt",
+                          "operators": [
+                            {
+                              "label": "blocks.filterBuilder.op.gte",
+                              "value": "gte"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.lte",
+                              "value": "lte"
+                            }
+                          ],
+                          "options": [],
+                          "relative": "datetime",
+                          "value": "endsAt"
+                        },
+                        {
+                          "boolean": false,
+                          "label": "due",
+                          "operators": [
+                            {
+                              "label": "blocks.filterBuilder.op.gte",
+                              "value": "gte"
+                            },
+                            {
+                              "label": "blocks.filterBuilder.op.lte",
+                              "value": "lte"
+                            }
+                          ],
+                          "options": [],
+                          "relative": "date",
+                          "value": "due"
+                        }
+                      ],
+                      "label": "blocks.filterBuilder.label",
+                      "rows": []
+                    },
+                    "mode": {
+                      "options": [
+                        {
+                          "label": "blocks.mode.table",
+                          "value": "table"
+                        },
+                        {
+                          "label": "Board",
+                          "value": "kanban"
+                        },
+                        {
+                          "label": "blocks.mode.calendar",
+                          "value": "calendar"
+                        },
+                        {
+                          "label": "blocks.mode.gallery",
+                          "value": "gallery"
+                        }
+                      ],
+                      "value": "calendar"
+                    },
+                    "modeField": {
+                      "label": "blocks.mode.calendar.field",
+                      "options": [
+                        {
+                          "label": "startsAt",
+                          "value": "startsAt"
+                        },
+                        {
+                          "label": "endsAt",
+                          "value": "endsAt"
+                        },
+                        {
+                          "label": "due",
+                          "value": "due"
+                        }
+                      ],
+                      "value": "due"
+                    },
+                    "moveLabel": "Move…",
+                    "search": null,
+                    "status": "ready",
+                    "title": "Items",
+                    "undo": {
+                      "dismissLabel": "Dismiss",
+                      "label": "Undo",
+                      "text": "Moved Beta."
+                    },
+                    "views": {
+                      "actions": [
+                        {
+                          "label": "blocks.views.update",
+                          "value": "viewUpdate"
+                        },
+                        {
+                          "label": "blocks.views.rename",
+                          "value": "viewRename"
+                        },
+                        {
+                          "label": "blocks.views.setDefault",
+                          "value": "viewDefault"
+                        },
+                        {
+                          "label": "blocks.views.delete",
+                          "tone": "danger",
+                          "value": "viewDelete"
+                        }
+                      ],
+                      "current": "v2",
+                      "error": null,
+                      "personal": [],
+                      "publish": "blocks.views.publish",
+                      "save": "blocks.views.saveAs",
+                      "shared": [
+                        {
+                          "id": "v1",
+                          "isDefault": true,
+                          "label": "Board"
+                        },
+                        {
+                          "id": "v2",
+                          "isDefault": false,
+                          "label": "Schedule"
+                        }
+                      ],
+                      "status": "ready",
+                      "toolbarLabel": "blocks.views.toolbar"
+                    }
+                  },
+                  "props": {
+                    "collection": "items",
+                    "routes": {
+                      "detail": "items.detail",
+                      "list": "items.list",
+                      "new": "items.new"
+                    },
+                    "views": true
+                  },
+                  "slots": {},
+                  "status": "ready",
+                  "testId": "view-node-list",
+                  "version": "1.0.0"
+                }
+              ]
+            },
+            "status": "ready",
+            "testId": "view-runtime"
+          },
+          "session": "s1",
+          "view": {
+            "contentHash": "59c46a6933591c99d31ec275f0e1c0c33586a0b5d06ed3158d2cdec0d610da16",
+            "name": "acme.page"
+          }
+        }
+      },
+      "input": {
+        "id": "e54",
+        "kind": "answer",
+        "result": {
+          "body": {
+            "data": {
+              "attributes": {
+                "due": "2026-03-10",
+                "endsAt": "2026-03-30T15:30:00Z",
+                "name": "Beta",
+                "startsAt": "2026-03-30T07:00:00Z",
+                "state": "open",
+                "updatedAt": "2026-03-31T12:00:03Z"
+              },
+              "id": "r2",
+              "type": "items"
+            },
+            "jsonapi": {
+              "version": "1.1"
+            }
+          },
+          "headers": {
+            "Content-Type": "application/vnd.api+json"
+          },
+          "status": 200
+        }
+      },
+      "note": "saved"
+    }
+  ]
+}

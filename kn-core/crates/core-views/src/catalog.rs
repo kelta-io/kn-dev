@@ -95,6 +95,8 @@ impl Descriptor {
 pub struct CollectionField {
     /// The field's name.
     pub name: String,
+    /// Its field type's key, `DATETIME` or `LOOKUP` (kn-dev spec p8/31 R14).
+    pub type_key: String,
     /// A write must supply it: required, with no default, and not maintained by the server.
     pub must_supply: bool,
     /// The collection a reference field targets.

@@ -8,10 +8,10 @@ use serde_json::{Map, Value};
 use crate::controller::{Controller, Env};
 use crate::io::{Io, Reply};
 use crate::models::{
-    activity, defined_values, favorites, image, inbox, layout, map, menu_tree, module_route_button,
-    org_node_usage, record_composer, record_detail, record_form, record_input, record_links,
-    record_list, record_page, record_pager, related_record, row_actions, signature, split_view,
-    stage_path, timeline, tree_block, upload_button, value_input, wizard,
+    activity, defined_values, favorites, image, inbox, interval_tree, layout, map, menu_tree,
+    module_route_button, org_node_usage, record_composer, record_detail, record_form, record_input,
+    record_links, record_list, record_page, record_pager, related_record, row_actions, signature,
+    split_view, stage_path, timeline, tree_block, upload_button, value_input, wizard,
 };
 
 /// Whether `key` keeps a model from requests of its own (reads, or a flow such as an upload).
@@ -53,6 +53,8 @@ pub(crate) fn has_reads(key: &str) -> bool {
             | "kn.timeline"
             // Kn-dev spec p8/25: the record page's composer.
             | record_composer::KEY
+            // Kn-dev spec p8/31: a timeline with `move` reads definitions and writes.
+            | interval_tree::KEY
             // Kn-dev spec p8/30: Previous and Next over a list.
             | record_pager::KEY
             // Kn-dev spec p8/29: the referenced record's card or chip.
@@ -108,6 +110,8 @@ pub(crate) fn block_model(
         org_node_usage::KEY => org_node_usage::model(controller, node, props, env),
         key if record_links::is_key(key) => record_links::model(controller, node, key, env),
         inbox::KEY => inbox::model(controller, node, props, env),
+        // Its model is drawn from its source (`project::draw_model`).
+        interval_tree::KEY => Value::Null,
         // Its row actions join the source's model (`row_actions::with_row_actions`).
         _ => layout::model(controller, node, key, props, env).unwrap_or(Value::Null),
     }
@@ -186,6 +190,7 @@ pub(crate) fn start(
         related_record::KEY => related_record::start(controller, io, env, node, props),
         key if record_links::is_key(key) => record_links::start(controller, io, env, node, key),
         inbox::KEY => inbox::start(controller, io, env, node, props),
+        interval_tree::KEY => interval_tree::start(controller, io, node, props),
         _ => {}
     }
 }
@@ -233,6 +238,7 @@ pub(crate) fn answered(
             record_links::answered(controller, io, env, node, key, step, reply);
         }
         inbox::KEY => inbox::answered(controller, io, env, node, step, reply),
+        interval_tree::KEY => interval_tree::answered(controller, io, env, node, step, reply),
         _ => layout::answered(controller, io, env, node, key, step, reply),
     }
 }
@@ -260,6 +266,7 @@ pub(crate) fn resume(
         record_composer::KEY => record_composer::resume(controller, io, env, node, &props),
         related_record::KEY => related_record::resume(controller, io, env, node),
         key if record_links::is_key(key) => record_links::resume(controller, io, env, node),
+        interval_tree::KEY => interval_tree::resume(controller, io, env, node, &props),
         _ => {}
     }
 }
@@ -358,6 +365,7 @@ pub(crate) fn event(
 ) -> bool {
     match key {
         "kn.favorite-toggle" => favorites::event(controller, io, env, node, props, name),
+        interval_tree::KEY => interval_tree::event(controller, io, env, node, props, name, payload),
         "kn.menu-tree" => menu_tree::event(controller, io, node, props, name, payload),
         "kn.record-list" => record_list::event(controller, io, env, node, props, name, payload),
         "kn.tree" => tree_block::event(controller, io, env, node, props, name, payload),

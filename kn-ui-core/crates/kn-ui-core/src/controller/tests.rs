@@ -506,3 +506,25 @@ fn a_changed_grid_row_draft_is_unsaved_work() {
     assert_eq!(of_kind(&effects, "confirm").len(), 1, "{effects:?}");
     assert!(node(&core, "side").is_some());
 }
+
+/// Kn-dev spec p8/31 R20: a preview reports a move and writes nothing.
+#[test]
+fn a_preview_move_is_inert() {
+    use crate::models::record_move::harness::{TREE, fixture, replay};
+    let mut file = fixture(TREE);
+    file["steps"][0]["input"]["preview"] = serde_json::Value::Bool(true);
+    let mut drawn = replay(&file, None);
+    let effects = drawn.send(
+        "board",
+        "move",
+        serde_json::json!({"key": "v1", "to": {"at": 0.5}}),
+    );
+    assert!(
+        effects.iter().any(|effect| effect["kind"] == "inert"),
+        "{effects:?}"
+    );
+    assert!(effects.iter().all(|effect| effect["method"] != "PATCH"));
+    let model = drawn.model("board");
+    let rows = model["rows"].as_array().expect("rows");
+    assert!(rows.iter().all(|row| row.get("busy").is_none()), "{model}");
+}

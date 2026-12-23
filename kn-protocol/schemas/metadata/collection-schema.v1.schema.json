@@ -293,6 +293,10 @@
         "isRelationship": {
           "type": "boolean"
         },
+        "lifecycle": {
+          "type": "string",
+          "description": "Kn-dev spec p8/31 R3a: the active lifecycle that binds the field (p10/01 R11): the value changes only through a transition, so a client offers no direct edit by a move. Absent on an unbound field."
+        },
         "description": {
           "type": [
             "string",

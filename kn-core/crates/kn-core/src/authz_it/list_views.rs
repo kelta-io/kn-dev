@@ -314,3 +314,55 @@ async fn a_shared_view_protects_its_field(pool: PgPoolOptions, connect: PgConnec
     };
     assert_eq!(rows, 0, "R19: the views go with their collection");
 }
+
+/// Kn-dev spec p8/31 R12: `calendar.endDateField` is a date field of `dateField`'s type and another
+/// field; each refusal is at the member, and a saved view keeps it.
+#[sqlx::test(migrations = false)]
+async fn a_calendar_end_date_field_is_checked_and_kept(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect).await;
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "amount", "type": "INTEGER"},
+        {"name": "startsAt", "type": "DATETIME"},
+        {"name": "endsAt", "type": "DATETIME"},
+        {"name": "dueOn", "type": "DATE"}
+    ]);
+    let mut body = definition("shifts", fields);
+    body["data"]["attributes"]["displayName"] = json!("shifts");
+    let path = definitions_path(&w.h.b, None);
+    let (status, body) =
+        w.h.call(Method::POST, &path, &w.h.b, Some(w.h.b.admin), Some(body))
+            .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let shifts = w.h.collection_id(&w.h.b, "shifts").await;
+    let calendar = |end: &str| {
+        let calendar = json!({"dateField": "startsAt", "endDateField": end});
+        json!({"columns": ["title"], "mode": "calendar", "modeConfig": {"calendar": calendar}})
+    };
+    let pointer = "/data/attributes/modeConfig/calendar/endDateField";
+    for (end, code) in [
+        ("nope", None),
+        ("amount", Some("invalid")),
+        ("title", Some("invalid")),
+        ("dueOn", Some("invalid")),
+        ("startsAt", Some("invalid")),
+    ] {
+        let (status, answer) = w
+            .admin(Method::POST, "list-views", Some(view(shifts, calendar(end))))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{end}: {answer}");
+        assert!(pointers(&answer).contains(&pointer.to_owned()), "{end}: {answer}");
+        if let Some(code) = code {
+            assert_eq!(answer["errors"][0]["code"], json!(code), "{end}: {answer}");
+        }
+    }
+    let id = w
+        .made(w.h.b.admin, "list-views", view(shifts, calendar("endsAt")))
+        .await;
+    let (status, got) = w.admin(Method::GET, &format!("list-views/{id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    assert_eq!(
+        got["data"]["attributes"]["modeConfig"]["calendar"],
+        json!({"dateField": "startsAt", "endDateField": "endsAt"})
+    );
+}

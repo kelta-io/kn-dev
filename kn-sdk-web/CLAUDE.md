@@ -322,6 +322,13 @@ Shallow checkout history is fetched explicitly or verification fails, never gues
 - `view-runtime/check.ts` holds the drawer's publish rules (`VIEW_DRAWER_NESTED`, `VIEW_DRAWER_STATE_AND_ACTION`) as kn-core's `core-views`, by the corpus.
 - After a change to the core, `kn-ui-core/scripts/write-built.sh` rebuilds the WASM, and `packages/mcp-view` (`node scripts/build.ts`) the view bundle.
 
+## Drag to schedule (kn-dev spec p8/31)
+
+- The board and calendar (`list/ModelBodies.tsx`) and `kn.interval-tree` 1.3.0 with `move` (`interval-tree/Timeline.tsx`) draw the core's lanes, places, `movable` and `busy`. Their only move logic maps a pointer to `to`: `{lane}` (board), `{day}` (calendar), `{lane?, at?}` (timeline; `at` is where the bar's left edge lands, left out under half a snap or 8 px; `lane` left out when unchanged). Every drag has a menu path ("Move…", and the board's "Move to").
+- `move/useDrag.tsx` is the one gesture: pointer events (no HTML5 drag), a mouse after 5 px, a touch after a 400 ms press so a swipe scrolls, the release's `click` swallowed, `Escape` cancels. No drag at the block's compact size class. A non-passive `touchmove` listener, registered before any touch, holds the scroll only while a drag is active.
+- `move/Move.tsx` holds the shared parts: `MoveFrame` (the lifecycle note, `lanesTruncated`, the `aria-live="assertive"` refusal, the Undo bar in a `status` region, the dialog over `CoreFieldControl`, focus back on `[data-move-trigger]`) and `MoveMenu` (44×44).
+- `view-runtime/check.ts` `moveProblems` mirrors the structural refusals of core's `interval_tree` (corpus); field types are the server's. A read-only session has no `movable` item, so the MCP view app draws no menu or drag.
+
 ## Record pager (kn-dev spec p8/30)
 
 - `kn.record-pager` 1.0.0 (`@kn/blocks` `src/record-pager/RecordPager.tsx`, descriptor `descriptors/record-pager.ts`): one prop `selectionState`; publish needs exactly one `kn.record-list` writing that entry (`VIEW_PAGER_LIST`, mirrored in `view-runtime/check.ts`). Model `render-models/kn.record-pager.v1`; events `next`, `previous`.

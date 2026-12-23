@@ -199,6 +199,9 @@ state of the same query, not a page. The admin page is a view of blocks
 | C13 | `/api/list-views` shows only views of collections the caller may read. | yes | Today any caller with the route reads every view. |
 | C14 | `kn-migrate-from-kelta` maps `visibility: PUBLIC` to shared, `PRIVATE` rows and `user-ui-preferences` saved views to personal rows, `filterLogic` and `GROUP` to a report line. | Phase 7 | Data migration, not API compatibility. |
 
+**Moves (kn-dev spec p8/31).** The board and calendar modes take one `move` action written as one `PATCH` with `If-Match`, with Undo
+and a "Move…" dialog; `modeConfig.calendar` has `endDateField`, which a drop moves with the start.
+
 ## 4. Not ported
 
 | What | Why | Evidence |
@@ -206,7 +209,7 @@ state of the same query, not a page. The admin page is a view of blocks
 | `filterLogic` (custom AND/OR) | No screen reads it, and the filter builder is AND-only. The list grammar has no OR. | no use under `kelta-ui/app/src`; inventory `shell.list-view-modes` note |
 | `chartConfig` | No screen reads it. | no use under `kelta-ui/app/src` |
 | `visibility: GROUP` | Groups are `later`. | spec p2 → Not in Phase 2 |
-| `endDateField`, week and day views, drag to reschedule | Reserved in the model, never rendered. | `ARC/6-calendar.md` §1 |
+| Week and day views | Reserved in the model, never rendered. | `ARC/6-calendar.md` §1 |
 | Mass edit on lists | `dataops.mass-edit` is `later`. | inventory |
 | Long-form operator aliases | One grammar. | DOC → Filter grammar |
 | Per-view `density`, `stickyFirstColumn` | C8, C9 | |

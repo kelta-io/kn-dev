@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use core_catalogs::FieldTypeCatalog;
 use core_model::kernel::{COLLECTIONS, FIELDS};
 use core_model::spec::{Kind, Tenancy};
-use core_model::{Collection, SystemCollectionRegistry};
+use core_model::{Collection, Lifecycle, SystemCollectionRegistry};
 use core_storage::definition::{self, UserCollection};
 use serde_json::{Map, Value, json};
 
@@ -940,6 +940,9 @@ fn build(
         {
             field.insert("picklist".into(), picklist.clone());
         }
+        if let Some(user) = user {
+            mark_bound(&mut field, field_name, &user.lifecycles);
+        }
         let constraints = row.get("constraints").and_then(Value::as_object);
         if let Some(values) = constraints.and_then(|c| c.get("enumValues")).filter(|v| !v.is_null()) {
             field.insert("enum".into(), values.clone());
@@ -1011,6 +1014,14 @@ fn build(
         collection: collection.clone(),
         fields: served,
     })
+}
+
+/// Kn-dev spec p8/31 R3a: a field a lifecycle binds is served with that lifecycle's name.
+/// [`project`] keeps the member on every field it keeps.
+fn mark_bound(field: &mut Map<String, Value>, name: &str, lifecycles: &[Lifecycle]) {
+    if let Some(lifecycle) = lifecycles.iter().find(|lifecycle| lifecycle.field == name) {
+        field.insert("lifecycle".into(), json!(lifecycle.name));
+    }
 }
 
 /// Kn-dev spec p2/48 R1: the collection's range keys as `range-keys.v1` holds them, every `scope`
@@ -1093,6 +1104,42 @@ mod tests {
         let status = InputAttribute { name: "status", ..FILE };
         serve_inputs(&mut attributes, &[status]);
         assert_eq!(attributes, served(), "a field wins over an input of its name");
+    }
+
+    /// Kn-dev spec p8/31 R3a: a bound field names its lifecycle, another field none, and the
+    /// caller's field filtering keeps the marker.
+    #[test]
+    fn bound_fields_are_marked() {
+        let lifecycles = [Lifecycle {
+            name: "quote-flow".to_owned(),
+            field: "stage".to_owned(),
+            initial_state: "draft".to_owned(),
+            create_states: Vec::new(),
+            states: Vec::new(),
+            transitions: Vec::new(),
+        }];
+        let fields: Vec<Value> = ["stage", "title", "amount"]
+            .into_iter()
+            .map(|name| {
+                let mut field = record(json!({"name": name}));
+                mark_bound(&mut field, name, &lifecycles);
+                Value::Object(field)
+            })
+            .collect();
+        let mut attributes = json!({"fields": fields});
+        let view = DefinitionView {
+            hidden: ["amount".to_owned()].into(),
+            read_only: ["stage".to_owned()].into(),
+            ..Default::default()
+        };
+        project(&mut attributes, &view);
+        assert_eq!(
+            attributes["fields"],
+            json!([
+                {"name": "stage", "lifecycle": "quote-flow", "readOnly": true},
+                {"name": "title"}
+            ])
+        );
     }
 
     /// The caller's view still applies after: `project` hashes over what it shows, input included.

@@ -1,7 +1,7 @@
 # P8.31 — Drag to schedule (security): move a record on a time axis, a calendar or a board in one write
 
-> **Status:** ⚪ Draft (2026-12-21). Q1–Q4 decided on Craig's delegation (§5); ready to build; not built. Slice G of p8/23 §9. Written by an
-> extractor session from a read of the code (§0).
+> **Status:** 🟡 Built, in review (2026-12-22). Q1–Q4 decided on Craig's delegation (§5). The black-box cases in `acceptance/ui-runtime` are
+> not yet run on a stack. Slice G of p8/23 §9. Written by an extractor session from a read of the code (§0).
 > **Security slice:** listed paths (`.github/security-paths.yaml`) the PR touches, so it waits for Craig's review (rule 10): `kn-apple/` (the
 > drag), `kn-core/crates/core-authz/` (`list_views.rs`, the `endDateField` check, R12), and `kn-sdk-web/packages/mcp-view/` +
 > `kn-protocol/ui/mcp-view/` (the catalog regenerates with the `kn.interval-tree` descriptor). `kn-ui-core`'s `egress/` and `read_only.rs` and

@@ -3365,6 +3365,7 @@
   notes: |
     built: slice p2/28 (kelta-io/kn-protocol#132, kelta-io/kn-core#147, kelta-io/kn-sdk-web#60 and #61, kelta-io/kn-shell#67 and #68): shared `list-views` rows, read through their collection.
     built: slice p8/18: a filter's value may be a relative value, `{"$user": "id"}`, `{"$today": "<duration>"}` or `{"$now": "<duration>"}` (kn-protocol `relative-value.v1`), checked by core-authz `list_views` (`invalidToken`) and bound per reader by kn-ui-core at the list's first page read; `in` takes an array; the core filter builder's relative mode (`filterRelative`). Test `kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts › a shared view with $today and $user shows each reader their own rows`.
+    Kn-dev spec p8/31 (drag to schedule): one `move` on `kn.interval-tree` and the board and calendar modes, one `PATCH` with `If-Match`, Undo and a "Move…" dialog (kn-ui-core `record_move`).
 
 - id: core.ui-meta.saved-views-favorites
   name: "Personal saved views, favorites and UI preferences"
@@ -7480,6 +7481,7 @@
     Kn-dev spec p8/28 (drawer): `kn.drawer` is a view-placeable panel (side panel, a sheet at compact) opened by a state entry, an action or the address (`?panel=`, Back closes it); a record page's `create-related` action opens its form in one and stays on the page; a views-mode list honors `selectState`.
     Kn-dev spec p8/29 (related record): `kn.related-record` shows the referenced record's chosen fields (default its `keyFields`) as a card or a chip with a hover and focus peek, read as the caller; a reference value on a record detail peeks too (kn-ui-core `related_record`).
     Kn-dev spec p8/30 (record queue): `kn.record-pager` steps a split view's list in its own filter and sort with `j`/`k`; `kn.split-view` draws on Apple (kn-ui-core `record_pager`).
+    Kn-dev spec p8/31 (drag to schedule): one `move` on `kn.interval-tree` and the board and calendar modes, one `PATCH` with `If-Match`, Undo and a "Move…" dialog (kn-ui-core `record_move`).
 
 - id: shell.resource-browser
   name: "Admin resource browser (records in setup)"

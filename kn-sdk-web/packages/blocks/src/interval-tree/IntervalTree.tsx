@@ -2,7 +2,9 @@ import type { RenderModelIntervalTree } from '@kn/protocol';
 import { ErrorMessage, Skeleton, useT } from '@kn/ui';
 import { Fragment, type ReactNode } from 'react';
 import type { RowPath } from '../data-table/format.ts';
+import { MoveFrame } from '../move/Move.tsx';
 import type { ViewComponentProps } from '../view-runtime/registry.tsx';
+import { Timeline } from './Timeline.tsx';
 
 export interface IntervalTreeProps {
   /** A declared view source; its result's `data` list is the rows. */
@@ -18,20 +20,53 @@ export interface IntervalTreeProps {
   readonly select?: string | undefined;
   /** The accessible name of the list. */
   readonly title?: string | undefined;
+  /** Moving records (kn-dev spec p8/31 R13): the fields a move writes. */
+  readonly move?:
+    | {
+        readonly startField: string;
+        readonly endField?: string;
+        readonly laneField?: string;
+        readonly snapMinutes?: number;
+        readonly lanes?: { readonly source: string; readonly label?: string };
+      }
+    | undefined;
+  /** With `move`: where the axis starts and ends (instants). */
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
 }
 
 /**
  * `kn.interval-tree` in a view (kn-dev spec p4/16 G6, p2/46 R25): rows drawn as nested bars on one
  * time axis (a trace's spans, a schedule, process stages). The core lays them out (tree order,
  * depth, the bar's offset and width, the ticks, the durations' text); this draws
- * `render-models/kn.interval-tree.v1` and sends `selectRow {key}`.
+ * `render-models/kn.interval-tree.v1` and sends `selectRow {key}`. With `move` it draws the lanes of
+ * `Timeline.tsx` in a frame that moves records (kn-dev spec p8/31).
  */
-export function IntervalTreeNode({
-  testId: nodeTestId,
-  props,
-  model,
-  dispatch,
-}: ViewComponentProps<RenderModelIntervalTree>): ReactNode {
+export function IntervalTreeNode(node: ViewComponentProps<RenderModelIntervalTree>): ReactNode {
+  const { testId: nodeTestId, props, model, dispatch } = node;
+  const testId = `${nodeTestId}-tree`;
+  if (props.move === undefined) return <Tree {...node} />;
+  // The frame stays mounted over a re-read: it holds the alert, the Undo bar and the dialog.
+  return (
+    <MoveFrame testId={testId} model={model ?? {}} error={model?.error} dispatch={dispatch}>
+      {(drag) =>
+        model?.lanes === undefined || model.lanes.length === 0 ? (
+          <Tree {...node} />
+        ) : (
+          <Timeline
+            testId={testId}
+            title={typeof props.title === 'string' ? props.title : undefined}
+            model={model}
+            drag={drag}
+            dispatch={dispatch}
+          />
+        )
+      }
+    </MoveFrame>
+  );
+}
+
+function Tree({ testId: nodeTestId, props, model, dispatch }: ViewComponentProps<RenderModelIntervalTree>): ReactNode {
   const t = useT();
   const testId = `${nodeTestId}-tree`;
   if (model === undefined || model.data === 'pending') {

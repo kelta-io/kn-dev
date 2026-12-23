@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.record-list.v1.schema.json",
   "title": "kn.record-list render model v1",
-  "description": "The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterRemoveApplied {key}` (a chip), `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`, `filterRelative {key, value}` (kn-dev spec p8/18 Q1: a field's `relative` kind takes a `relative-value.v1` token, today moved by days or Me; `null` returns the row to its text): the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label.",
+  "description": "The `model` of a `kn.record-list` node (kn-dev spec p1/11 → Record list, p2/46 R25): the block reads the collection's definition, the field types and its pages itself, and holds its collection on the socket (R40). `status`: `loading` until the definition and the field types are read; `error` when the definition failed (`$retry` reads again); `misconfigured` when a fixed filter cannot be sent (nothing is read); `noUser` when a fixed filter names the signed-in user and nobody is (empty, nothing read); `ready`. Every text is resolved (`ui-messages`, the host's `format`). Each cell is the core's display of the value (`display`). The renderer sends `search {text}` (after its own 300 ms), `filter {field, value}` (a select or a toggle), `filterText {field, text}` (each keystroke: the core applies it after 300 ms, never while `error` shows), `sort {field}`, `page {number}`, `open {key}` (a row's click: navigate to its `link`), `delete {key}`, `confirmDelete`, `cancelDelete` and `retryList` (the page's read failed). A `toast` effect follows a delete. With `views: true` (spec p2/28) the list's state is the route's query (`open`'s `target.query`, kept in the block after) over the selected saved view over the props: `views` (the shared and the caller's own `list-views`; `selectView {view}`, the actions, `viewSave`, `viewPublish`, the `dialog`'s `dialogName {value}`, `dialogDefault {value}`, `dialogSubmit`, `dialogCancel`, `confirmViewDelete`, `cancelViewDelete`), `mode` (`mode {mode}`: a switch is stored as the caller's choice for the view in `ui.list.mode-choices`), `modeField` (`modeField {field}`), `group` (`group {field}`), `columnChooser` (`columns {fields}`), `filterBuilder` (`filterAdd`, `filterRemove {key}`, `filterRemoveApplied {key}` (a chip), `filterField {key, value}`, `filterOp {key, value}`, `filterValue {key, value}`, `filterRelative {key, value}` (kn-dev spec p8/18 Q1: a field's `relative` kind takes a `relative-value.v1` token, today moved by days or Me; `null` returns the row to its text): the core applies the complete rows after 300 ms), `sort {field, add}` (up to five levels), `pageSize {size}` and `body`; the views mode's model has no `filters`, `list`, `columns`, `rows` or `pagination` at the top. A column's `label` is the `columnLayout` label, else the app's message `tenant.record-list.<collection>.<field>`, else the field's label. The board and the calendar move records (kn-dev spec p8/31): each card and chip says `movable`, and `busy` while its write runs. The renderer offers no drag or Move on one that is not movable, and sends `move {key, to}` (`to` is `{lane}` on a board, `{day}` on a calendar; `lane` null is the empty lane), `undoMove`, `dismissUndo`, `dismissMoveError`, `moveOpen {key}`, `moveChange {field, value}`, `moveConfirm` and `moveCancel`.",
   "type": "object",
   "required": [
     "status",
@@ -288,6 +288,8 @@
           ]
         },
         "selected": { "type": "boolean", "description": "Kn-dev spec p8/28 R4a: with `selectState` a gallery card is chosen, not followed (no `link`); `selected` says its id is the entry's value." },
+        "movable": { "type": "boolean" },
+        "busy": { "const": true },
         "image": {
           "type": [
             "string",
@@ -979,6 +981,10 @@
     "moveError": {
       "type": "string"
     },
+    "undo": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.interval-tree.v1.schema.json#/$defs/undo"},
+    "moving": {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/ui/render-models/kn.interval-tree.v1.schema.json#/$defs/moving"},
+    "moveLabel": {"type": "string"},
+    "note": {"type": "string"},
     "dialog": {
       "type": "object",
       "required": [
@@ -1649,10 +1655,13 @@
                         "required": [
                           "key",
                           "title",
-                          "link"
+                          "link",
+                          "movable"
                         ],
                         "additionalProperties": false,
                         "properties": {
+                          "movable": { "type": "boolean" },
+                          "busy": { "const": true },
                           "key": {
                             "type": "string"
                           },

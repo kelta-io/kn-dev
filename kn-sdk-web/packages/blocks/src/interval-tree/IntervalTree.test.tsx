@@ -1,9 +1,13 @@
 /** `kn.interval-tree` in a view, through the shared core (kn-dev spec p4/16 G6, p2/46 R25). */
-import { screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { AnswerResult, HttpEffect } from '@kn/ui-core';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiAnswer, moduleAnswer, moduleHttp } from '../module-route-button/coreModules.ts';
-import { component, renderCoreView } from '../testing/coreView.tsx';
+import { component, renderCoreView, viewRender } from '../testing/coreView.tsx';
 import { createViewRegistry } from '../view-runtime/registry.tsx';
 import { IntervalTreeNode } from './IntervalTree.tsx';
 
@@ -94,5 +98,119 @@ describe('kn.interval-tree (view)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await harness.settle();
     expect(harness.reads.length).toBeGreaterThan(before);
+  });
+});
+
+const FIXTURE = JSON.parse(
+  readFileSync(
+    path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../../../kn-protocol/ui/conformance/render/models/kn.interval-tree.move.json',
+    ),
+    'utf8',
+  ),
+) as {
+  context: Record<string, unknown>;
+  manifest: Record<string, unknown>;
+  steps: {
+    input: { kind: string; id?: string; result?: { status: number; body: unknown } };
+    expect: { effects: { kind: string; id: string; method?: string; path?: string; query?: [string, string][] }[] };
+  }[];
+};
+
+const keyOf = (method: string, at: string, query: readonly (readonly unknown[])[] = []) =>
+  `${method} ${at}?${query.map(([name, value]) => `${name}=${value}`).join('&')}`;
+
+/** The core's fixture answers its reads and its first write: the board of `kn.interval-tree` with `move`. */
+async function mountMoving() {
+  const effects = new Map<string, string>();
+  const answers = new Map<string, { status: number; body: unknown }>();
+  for (const { input, expect: expected } of FIXTURE.steps) {
+    if (input.kind === 'answer' && input.id !== undefined && input.result !== undefined) {
+      const key = effects.get(input.id);
+      if (key !== undefined && !answers.has(key)) answers.set(key, input.result);
+    }
+    for (const effect of expected.effects) {
+      if (effect.kind === 'http' && effect.path !== undefined && effect.method !== undefined) {
+        effects.set(effect.id, keyOf(effect.method, effect.path, effect.query));
+      }
+    }
+  }
+  const sent: HttpEffect[] = [];
+  const answer = answers.get(keyOf('GET', '/api/ui-views/acme.page/render'));
+  const served = answer?.body as { data: { attributes: { definition: Record<string, unknown> } } };
+  // The whole view: the two timelines share one source, so its read names both lane fields.
+  const { definition } = served.data.attributes;
+  const harness = await renderCoreView({
+    definition,
+    context: FIXTURE.context,
+    manifest: FIXTURE.manifest,
+    host: {
+      http: (effect) => {
+        if (effect.method !== 'GET') sent.push(effect);
+        if (effect.path === '/api/ui-views/acme.page/render') {
+          const body = viewRender(definition, 'acme.page', 'app');
+          return Promise.resolve({ status: 200, headers: {}, body } as AnswerResult);
+        }
+        const found = answers.get(keyOf(effect.method, effect.path, effect.query));
+        return Promise.resolve(
+          found === undefined ? apiAnswer(404, { errors: [] }) : apiAnswer(found.status, found.body),
+        );
+      },
+    },
+  });
+  await harness.settle();
+  return { ...harness, sent };
+}
+
+const trigger = (key: string) => document.querySelector<HTMLButtonElement>(`[data-move-trigger="${key}"]`);
+
+describe('kn.interval-tree with move (view)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, 'elementFromPoint');
+  });
+
+  it('move from the dialog by keyboard', async () => {
+    const harness = await mountMoving();
+    const user = userEvent.setup();
+    trigger('v1')?.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+    await harness.settle();
+    const dialog = screen.getByRole('dialog');
+    const start = dialog.querySelector('input[type="datetime-local"]') as HTMLInputElement;
+    fireEvent.change(start, { target: { value: '2026-03-31T11:00' } });
+    await harness.settle();
+    start.focus();
+    await user.keyboard('{Enter}');
+    await harness.settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(harness.sent.map((effect) => `${effect.method} ${effect.path}`)).toEqual(['PATCH /api/visits/v1']);
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger('v1')));
+  });
+
+  it('a drag maps the pointer to the lane and the place, and never also selects', async () => {
+    const harness = await mountMoving();
+    const lanes = screen.getAllByTestId('view-node-board-tree-lane');
+    const item = trigger('v1')?.closest('li') as HTMLElement;
+    const track = item.closest('[data-track]') as HTMLElement;
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({ width: 1000 } as DOMRect);
+    // Over the second lane, without moving along the axis: the time is not part of the move.
+    document.elementFromPoint = () => lanes[1] as Element;
+    fireEvent.pointerDown(item, {
+      isPrimary: true,
+      button: 0,
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 12, clientY: 90 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 12, clientY: 90 });
+    await harness.settle();
+    const body = JSON.parse(JSON.stringify(harness.sent[0]?.body)) as { data: Record<string, unknown> };
+    expect(body.data.attributes ?? {}).toEqual({});
+    expect(body.data.relationships).toEqual({ technician: { data: { id: 'ben', type: 'people' } } });
   });
 });

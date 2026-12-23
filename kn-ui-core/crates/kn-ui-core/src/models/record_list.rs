@@ -230,6 +230,8 @@ pub(crate) fn resume(
     node: &str,
     props: &Map<String, Value>,
 ) {
+    // A move dialog's reference search that waited for its target's definition (p8/31 R9).
+    crate::models::record_list_views::resume_moves(controller, io, env, node, props);
     if phase(controller, node) != "loading" {
         return;
     }
