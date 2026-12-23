@@ -482,8 +482,10 @@ impl Client {
 
     /// First access (spec p1/09b Q9): the claim page's form, posted with the token from the link's
     /// fragment and [`ADMIN_PASSWORD`]. A `503` ("Please try again in a moment": the password
-    /// hasher's limit, which a loaded CI node reaches) is retried, as a person would.
+    /// hasher's limit, which a loaded CI node reaches) is retried for up to 30 seconds, as a person
+    /// would.
     pub async fn claim(&self, token: &str) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let mut attempt = 1;
         loop {
             let claimed = self
@@ -498,13 +500,26 @@ impl Client {
                     ]),
                 )
                 .await;
-            if claimed.status == 503 && attempt < 5 {
+            if claimed.status == 503 && std::time::Instant::now() < deadline {
                 attempt += 1;
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                 continue;
             }
             assert_eq!(claimed.status, 200, "attempt {attempt}: {}", claimed.body);
             return;
+        }
+    }
+
+    /// `GET path`, asked again for up to 30 seconds while the answer is a `503` (a page that fails
+    /// closed when a loaded CI node's core call times out).
+    pub async fn get_when_ready(&self, path: &str, jar: &[String]) -> Answer {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let answer = self.send("GET", path, jar, None).await;
+            if answer.status != 503 || std::time::Instant::now() >= deadline {
+                return answer;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
     }
 
@@ -527,7 +542,7 @@ impl Client {
                 .finish()
         ));
         let mut jar = Vec::new();
-        let started = self.send("GET", &authorize, &jar, None).await;
+        let started = self.get_when_ready(&authorize, &jar).await;
         assert_eq!(started.status, 302, "{}", started.body);
         jar.extend(started.cookies.iter().cloned());
         let auth_request = started.location_param("auth_request");
@@ -538,7 +553,7 @@ impl Client {
             .strip_prefix(&self.origin)
             .unwrap()
             .to_owned();
-        let page = self.send("GET", &login, &jar, None).await;
+        let page = self.get_when_ready(&login, &jar).await;
         assert_eq!(page.status, 200, "{}", page.body);
         jar.extend(page.cookies.iter().cloned());
         let signed_in = self
