@@ -20,8 +20,8 @@ again. Each release carries `kn-js-engine.wasm` and its `.sha256` as assets.
 |---|---|---|
 | Rust toolchain | 1.99.1, targets `wasm32-wasip1` (the engine) and the build machine's (the build tool) | `rust-toolchain.toml` at the repo root |
 | Crates | every version and checksum | [`Cargo.lock`](Cargo.lock), built `--locked` |
-| javy | crate `javy` 8.1.0 (the crate line of javy CLI 9.x), no optional feature | `Cargo.toml`, exact |
-| QuickJS | quickjs-ng 0.15.1, the source inside `rquickjs-sys` 0.12.2 | `Cargo.toml`, exact (`rquickjs`) |
+| rquickjs | crate `rquickjs` 0.15.0, features `array-buffer`, `bindgen`, `disable-assertions`, `loader` | `Cargo.toml`, exact |
+| QuickJS | quickjs-ng 0.18.0, the source inside `rquickjs-sys` 0.15.0 | `Cargo.toml`, exact (`rquickjs`) |
 | wasi-sdk | 34.0, `wasi-sdk-34.0-x86_64-linux.tar.gz`, sha256 `b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4` | the script downloads it from the wasi-sdk release and checks the digest; it compiles QuickJS's C (`clang`, `ar`, the sysroot) and reads its header for bindgen (`libclang`, and `clang` for the compiler's own headers), so no clang of the build machine is used |
 | wit-bindgen | 0.57.1 | `Cargo.toml`, exact |
 | The WIT | kn-protocol's `wit/kn-extension/` at the same kn-dev commit | read through the link `../kn-extension/wit` |
@@ -49,7 +49,7 @@ with it. On a machine that is not x86-64 Linux, set `WASI_SDK` to wasi-sdk 34.0 
    cargo +1.99.1 build --release --locked -p kn-js-engine --target wasm32-wasip1
    ```
 
-   javy's crates do target `wasm32-wasip2`, but the pre-initializer snapshots a core module, and
+   The pre-initializer snapshots a core module, not a `wasm32-wasip2` component, and
    QuickJS's C needs wasi-libc's preview1 calls either way. The spec allows this path
    (kn-dev spec p4/11 → Guest SDKs).
 
@@ -115,9 +115,9 @@ KN_WASM_GUESTS=/tmp/a cargo test --release --locked --manifest-path crates/kn-js
 
 ## Upgrading an input
 
-A new javy, QuickJS, wasi-sdk, toolchain, wizer or adapter changes the digest. In one PR: change
+A new rquickjs, QuickJS, wasi-sdk, toolchain, wizer or adapter changes the digest. In one PR: change
 the pin (the table above, the script, `Cargo.toml` or `cargo update -p <crate> --precise <version>`),
 rebuild, run the tests, and commit the new `kn-js-engine.wasm.sha256`. kn-core then vendors the
 new engine from the release, and its release note says that fuel use may have moved (kn-dev spec
-p4/11 → Determinism). `cargo deny` checks the engine's graph on every PR; QuickJS and javy
+p4/11 → Determinism). `cargo deny` checks the engine's graph on every PR; QuickJS and rquickjs
 advisories are tracked with wasmtime's (kn-core's runbook).

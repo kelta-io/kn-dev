@@ -47,7 +47,7 @@ This slice builds the one sandbox in core (README design call 10) and its first 
 - **`runtime: wasm` hooks and validators**, pinned by `sha256`, running inside the write's
   transaction. A sync hook never runs over HTTP (design call 6).
 - **Two guest SDKs.** Rust: the `kn-extension` crate on `wit-bindgen`. JavaScript: `@kn/extension`,
-  whose bundles run on kn's own engine component, built on javy's QuickJS.
+  whose bundles run on kn's own engine component, built on QuickJS.
 - **The wasm stub.** One stub component and one stub bundle exercise every verdict and host
   function. The stub module's wasm-only version `conformance-stub-wasm` (slice 10's
   `kn-module-stub`, spec p4/10 C34) carries them, and the black-box cases install it.
@@ -323,18 +323,18 @@ A JavaScript capability is a **bundle**, not a component. The platform runs it o
 (design call D2).
 
 - **The engine** is kn-sdk-rust's `kn-js-engine`.
-  - It is a Rust component implementing `kn:extension/js-engine@1.0.0`, on the crates of javy 9.x
-    (QuickJS). Spike c chose that engine.
+  - It is a Rust component implementing `kn:extension/js-engine@1.0.0`, on QuickJS through
+    `rquickjs`. Spike c chose QuickJS through javy; RUSTSEC-2026-0709 ended that (N21).
   - It is pre-initialized with wizer, so the QuickJS runtime is in its snapshot.
   - kn-core vendors the built engine at `crates/core-wasm/engine/kn-js-engine.wasm`, with its
     `sha256` and the kn-sdk-rust tag that built it.
   - At startup, `core-wasm` checks the vendored engine's digest. A mismatch refuses to start (`78`).
   - **Provenance.** kn-sdk-rust's `crates/kn-js-engine/BUILD.md` pins every build input: the Rust
-    toolchain, wasi-sdk (for QuickJS's C), wizer, the preview1 adapter and javy's crates. kn-core's
+    toolchain, wasi-sdk (for QuickJS's C), wizer, the preview1 adapter and the engine's crates. kn-core's
     CI rebuilds the engine from the named tag with those inputs and fails unless the `sha256`
     matches the vendored file, so a swapped binary cannot pass review as a binary diff.
     `crates/core-wasm/engine/` has CODEOWNERS. `cargo deny` covers the engine's dependency graph in
-    kn-sdk-rust, and the runbook tracks QuickJS and javy advisories with wasmtime's.
+    kn-sdk-rust, and the runbook tracks QuickJS and rquickjs advisories with wasmtime's.
 - **A bundle** is one UTF-8 ES module with no `import`. It exports one or more of `beforeSave`,
   `beforeDelete` and `validate`.
   - Its manifest entry pins its bytes by `sha256` like a component's (→ Capabilities).
@@ -1302,7 +1302,7 @@ settings, the wiring, the JavaScript engine and the guest SDKs.
 | N18 | **A changed value that stage 7 refuses is `invalid-change` even under `failurePolicy: ignore`.** A `change` the hook may not make (outside `writes`, an excluded field, no grant) is dropped under `ignore`. | Stage 7 runs after every hook: dropping one hook's change there would need the stages run again. |
 | N19 | **The budget cross-check** refuses a write of any of the three settings with code `crossCheck` at `value` (`400`), and compares the written value with the two others as the write's view resolves them. | The check is `core_settings::hooks::budget_refusal`. |
 | N20 | **`service()` reads `KN_WASM_*` itself** (`config::wasm_bootstrap_from_env`); `kn-core serve` and `kn serve` take no new argument. | `kn` needs no code change for this slice: a pin bump is pin-only, and `kn::DECLARED_VARS` takes the names from `kn_core::config::VARS`. |
-| N21 | **The engine builds for `wasm32-wasip1`** with the preview1 reactor adapter (wasmtime 50.0.2's), on the crate `javy` 8.1.0 (the "9.x" line is javy's CLI), rquickjs 0.12.2 and quickjs-ng 0.15.1. wizer, the adapter and `wit-component` are library dependencies of the engine's build tool, pinned by its `Cargo.lock`. | → Guest SDKs allows the adapter. kn-sdk-rust `crates/kn-js-engine/BUILD.md`. |
+| N21 | **The engine builds for `wasm32-wasip1`** with the preview1 reactor adapter (wasmtime 50.0.2's), on `rquickjs` 0.15.0 and quickjs-ng 0.18.0, with no javy (2026-12-22: RUSTSEC-2026-0709 needs `rquickjs-sys` 0.15, and no released javy takes it). wizer, the adapter and `wit-component` are library dependencies of the engine's build tool, pinned by its `Cargo.lock`. | → Guest SDKs allows the adapter. kn-sdk-rust `crates/kn-js-engine/BUILD.md`. |
 | N22 | **A JavaScript stack overflow is wasmtime's trap**, never `InternalError: stack overflow`: QuickJS compiles its own check out under WASI. Out of memory is `exception("InternalError: out of memory")`, which the host maps to `memory` by its text; a bundle that catches it answers its own verdict. | What the engine does. |
 | N23 | **A JavaScript bomb at the default limits ends on `fuel`**, not `memory`: QuickJS burns fuel faster than it fills 64 MiB. | Measured (`core_wasm::js::tests::engine_outcomes_map` lowers the cap to see `memory`). |
 | N24 | **A bundle's exported functions may be `async`**; a promise that never settles is `invalid-result`. `console.debug` exists. `kn.records.get` answers `undefined` for none. | Needed to observe `import()` rejecting; the rest is the engine's binding. |

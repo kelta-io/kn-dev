@@ -70,7 +70,7 @@ reads. Every guest string is escaped; lines are capped per call (`wasm.log.max-l
 `crates/core-wasm/engine/kn-js-engine.wasm` is vendored with its `sha256`. A process whose vendored
 engine does not match refuses to start. To move to a new engine: copy the release's file and
 digest from kn-sdk-rust, update `engine/SOURCE` with the tag, and let CI's `engine-provenance`
-rebuild and compare. QuickJS and javy advisories are tracked with wasmtime's.
+rebuild and compare. QuickJS and rquickjs advisories are tracked with wasmtime's.
 
 ## Bootstrap
 
